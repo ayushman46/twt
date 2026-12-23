@@ -768,7 +768,7 @@ const amazon: Handler = (n) => {
     if (fromQuery && ASIN_RE.test(fromQuery.toUpperCase())) asin = fromQuery.toUpperCase();
   }
   if (!asin) return mk(n, 'other', 'amazon', pathKey(n), { title: slugTitle(segs) ?? 'Amazon' });
-  return mk(n, 'book', 'amazon', `asin:${asin}`, { url: `https://${n.host}/dp/${asin}`, id: asin, title: (slug && prettySlug(slug)) ?? `Amazon ${asin}` });
+  return mk(n, 'book', 'amazon', `asin:${asin}`, { url: `https://${n.host}/dp/${asin}`, id: asin, title: (slug && prettySlug(slug)) ?? 'Amazon link' });
 };
 
 const amazonShort: Handler = (n) => (n.segs.length ? mk(n, 'book', 'amazon-short', pathKey(n), { title: 'Amazon link' }) : null);
@@ -1230,7 +1230,8 @@ const SITE_SUFFIX =
 export function cleanCardTitle(raw: string, c: Pick<Classified, 'subtype' | 'domain'>): { title: string; description?: string } {
   let s = raw.replace(/\s+/g, ' ').trim();
   if (c.subtype === 'github') {
-    const m = /^GitHub\s*-\s*([^\s:]+\/[^\s:]+?)(?::\s*(.+))?$/.exec(s);
+    // "GitHub - owner/repo: What it does" and the bare "owner/repo: What it does".
+    const m = /^(?:GitHub\s*-\s*)?([\w.-]+\/[\w.-]+?)(?::\s*(.+))?$/.exec(s);
     if (m) return { title: m[1]!, description: m[2]?.trim() || undefined };
   }
   s = s.replace(/^\[(?:\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?\]\s*/i, '');
@@ -1244,6 +1245,8 @@ export function cleanCardTitle(raw: string, c: Pick<Classified, 'subtype' | 'dom
       .replace(/\s+Book Online at Low Prices in India.*$/i, '');
   }
   for (let i = 0; i < 2; i++) s = s.replace(SITE_SUFFIX, '');
+  // MDN: "View Transition API - Web APIs" → "View Transition API" (the section name is site chrome).
+  if (/(?:^|\.)developer\.mozilla\.org$/.test(c.domain)) s = s.replace(/\s+-\s+(?:Web APIs|CSS(?::[^-]*)?|HTML(?::[^-]*)?|JavaScript|HTTP|SVG(?::[^-]*)?|MDN.*|Glossary|Learn web development|Accessibility|WebAssembly)\s*$/i, '');
   if (c.subtype === 'medium' || /medium\.com$/.test(c.domain)) s = s.replace(/\s*\|\s*by [^|]+$/i, '');
   s = s.replace(/\s*-\s*Apps on Google Play$/i, '').replace(/\s+on the App Store$/i, '').replace(/\s*\|\s*by\s.+\|\s*$/i, '');
   s = s.trim();
@@ -1588,12 +1591,13 @@ export function libraryQuery(r: Pick<Resource, 'subtype' | 'id' | 'url' | 'domai
 
 const mdText = (s: string) => s.replace(/([\\[\]*_`<>])/g, '\\$1').replace(/\s+/g, ' ').trim();
 const mdUrl = (s: string) => s.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** The reader's own calendar day, written out ("4 Mar 2026"): never a UTC date that can be a day off. */
+const localDay = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Markdown export grouped by type: title, URL, who shared it and how often it was saved. */
 export function shelfToMarkdown(list: readonly Resource[], o: { heading?: string; scope?: string; now?: number } = {}): string {
   const now = o.now ?? Date.now();
-  const lines: string[] = [`# ${o.heading ?? 'Shelf'}`, '', `Resources from my saved X posts — exported from twtdash on ${isoDay(now)}${o.scope ? ` · ${o.scope}` : ''} · ${list.length} ${list.length === 1 ? 'resource' : 'resources'}`, ''];
+  const lines: string[] = [`# ${o.heading ?? 'Shelf'}`, '', `Links from my saved X posts — exported from twtdash on ${localDay(now)}${o.scope ? ` · ${o.scope}` : ''} · ${list.length} ${list.length === 1 ? 'link' : 'links'}`, ''];
   for (const t of RESOURCE_TYPES) {
     const items = list.filter((r) => r.type === t);
     if (!items.length) continue;
@@ -1602,7 +1606,7 @@ export function shelfToMarkdown(list: readonly Resource[], o: { heading?: string
       const desc = r.description ? ` — ${mdText(r.description.length > 160 ? r.description.slice(0, 157) + '…' : r.description)}` : '';
       lines.push(`- [${mdText(r.title)}](${mdUrl(r.url)})${desc}`);
       const who = r.sharers.slice(0, 5).map((s) => `@${s.handle}`).join(', ') + (r.sharers.length > 5 ? ` +${r.sharers.length - 5} more` : '');
-      lines.push(`  - Shared by ${who || 'unknown'} · saved in ${r.count} ${r.count === 1 ? 'post' : 'posts'} · last saved ${isoDay(r.lastSavedAt)}`);
+      lines.push(`  - Shared by ${who || 'unknown'} · saved in ${r.count} ${r.count === 1 ? 'post' : 'posts'} · last saved ${localDay(r.lastSavedAt)}`);
     }
     lines.push('');
   }

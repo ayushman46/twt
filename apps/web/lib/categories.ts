@@ -39,3 +39,11 @@ export const SITE_CATEGORIES: CategoryDefinition[] = (() => {
   const fallback = DEFAULT_CATEGORIES.find((c) => c.id === FALLBACK_CATEGORY_ID);
   return fallback ? [...list, fallback] : list;
 })();
+
+/**
+ * The categories posts are sorted into, as the extension lists them. "Other"
+ * is where posts that fit none of them land, so it is not counted: the site
+ * says "17 categories" exactly when the app shows 17 plus Other.
+ */
+export const SORTED_CATEGORIES: CategoryDefinition[] = SITE_CATEGORIES.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+export const CATEGORY_COUNT = SORTED_CATEGORIES.length;

@@ -1,6 +1,7 @@
 import { Languages, Mic } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { getLocale, t, useLocale, useT } from '@/i18n';
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger, Tip } from './ui/overlays';
 import { cn } from './ui/primitives';
 
@@ -64,14 +65,19 @@ export function isVoiceSupported(): boolean {
   return recognitionCtor() !== null;
 }
 
-function initialLanguage(): string {
+/** The voice language the reader picked from the menu, if any. */
+function savedLanguage(): string | null {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved && VOICE_LANGUAGES.some((l) => l.code === saved)) return saved;
+    return saved && VOICE_LANGUAGES.some((l) => l.code === saved) ? saved : null;
   } catch {
-    /* storage blocked */
+    return null; // storage blocked
   }
-  for (const pref of typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []) {
+}
+
+/** Until they pick one: the language chosen for twtdash itself (Hindi UI → speak Hindi), then the browser's own list. */
+function defaultLanguage(ui: string): string {
+  for (const pref of [...(ui === 'en' ? [] : [ui]), ...(typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : [])]) {
     const base = pref.toLowerCase().split('-')[0];
     const hit = VOICE_LANGUAGES.find((l) => l.code.startsWith(`${base}-`));
     if (hit) return hit.code;
@@ -79,7 +85,11 @@ function initialLanguage(): string {
   return 'en-IN';
 }
 
-const blockedHelp = 'Allow the microphone for twtdash: click the icon at the right of the address bar (or open the site settings), then try again.';
+/** A voice language's name for UI text: English names in English, otherwise its own ("தமிழ்"). */
+const langName = (l: VoiceLanguage) => (getLocale() === 'en' ? l.name : l.native);
+
+const blocked = () => toast.error(t('voice.blocked'), { description: t('voice.blockedHelp') });
+const noMic = () => toast.error(t('voice.noMic'), { description: t('voice.noMicHelp') });
 
 /**
  * Ask for the microphone up front. In an extension tab this reliably shows
@@ -91,7 +101,7 @@ async function ensureMicrophone(): Promise<boolean> {
     const status = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
     if (status?.state === 'granted') return true;
     if (status?.state === 'denied') {
-      toast.error('Microphone access is blocked', { description: blockedHelp });
+      blocked();
       return false;
     }
   } catch {
@@ -105,11 +115,11 @@ async function ensureMicrophone(): Promise<boolean> {
   } catch (err) {
     const name = (err as { name?: string }).name;
     if (name === 'NotAllowedError' || name === 'SecurityError') {
-      toast.error('Microphone access is blocked', { description: blockedHelp });
+      blocked();
       return false;
     }
     if (name === 'NotFoundError') {
-      toast.error('No microphone found', { description: 'Connect a microphone, or check your system’s sound settings.' });
+      noMic();
       return false;
     }
     return true; // let speech recognition report anything else
@@ -121,25 +131,25 @@ function reportError(error: string, language: VoiceLanguage) {
     case 'aborted':
       return;
     case 'no-speech':
-      toast('Didn’t catch that', { description: `Nothing was heard. Check your mic and try again, speaking in ${language.name}.` });
+      toast(t('voice.noSpeech'), { description: t('voice.noSpeechHelp', { language: langName(language) }) });
       return;
     case 'not-allowed':
-      toast.error('Microphone access is blocked', { description: blockedHelp });
+      blocked();
       return;
     case 'service-not-allowed':
-      toast.error('Voice input isn’t available here', { description: 'This browser’s speech service is turned off. Voice input works in Chrome and Edge.' });
+      toast.error(t('voice.unavailable'), { description: t('voice.unavailableHelp') });
       return;
     case 'audio-capture':
-      toast.error('No microphone found', { description: 'Connect a microphone, or check your system’s sound settings.' });
+      noMic();
       return;
     case 'network':
-      toast.error('Voice input needs an internet connection', { description: 'Your browser’s speech service couldn’t be reached. Check your connection and try again.' });
+      toast.error(t('voice.offline'), { description: t('voice.offlineHelp') });
       return;
     case 'language-not-supported':
-      toast.error(`${language.name} isn’t supported for voice input in this browser`, { description: 'Pick another language from the menu next to the mic.' });
+      toast.error(t('voice.unsupported', { language: langName(language) }), { description: t('voice.unsupportedHelp') });
       return;
     default:
-      toast.error('Voice input stopped', { description: 'Something went wrong with speech recognition. Try again.' });
+      toast.error(t('voice.failed'), { description: t('voice.failedHelp') });
   }
 }
 
@@ -155,9 +165,13 @@ export interface VoiceSearchButtonProps {
   purpose?: string;
 }
 
-export function VoiceSearchButton({ onResult, lang, onListeningChange, className, disabled, purpose = 'Speak' }: VoiceSearchButtonProps) {
+export function VoiceSearchButton({ onResult, lang, onListeningChange, className, disabled, purpose }: VoiceSearchButtonProps) {
+  const t = useT();
   const Recognition = useMemo(recognitionCtor, []);
-  const [picked, setPicked] = useState(initialLanguage);
+  // Follows the UI language live (it loads a moment after the first paint) until the reader picks a voice language.
+  const ui = useLocale();
+  const [saved, setPicked] = useState(savedLanguage);
+  const picked = saved ?? defaultLanguage(ui);
   const [listening, setListening] = useState(false);
   const [starting, setStarting] = useState(false);
   const recRef = useRef<RecognitionLike | null>(null);
@@ -215,7 +229,7 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
       setListening(true);
     } catch {
       recRef.current = null;
-      toast.error('Couldn’t start voice input', { description: 'Another tab may be using the microphone. Try again.' });
+      toast.error(t('voice.startFailed'), { description: t('voice.startFailedHelp') });
     }
   };
 
@@ -223,43 +237,43 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
 
   return (
     <div className={cn('inline-flex items-center gap-0.5', className)}>
-      <Tip label={listening ? 'Stop listening' : `${purpose} · ${language.native}`}>
+      <Tip label={listening ? t('voice.stopListening') : `${purpose ?? t('voice.speak')} · ${language.native}`}>
         <button
           type="button"
           onClick={() => (listening ? stop() : void start())}
           disabled={disabled || starting}
           aria-pressed={listening}
-          aria-label={listening ? 'Stop voice input' : `Voice input in ${language.name}`}
+          aria-label={listening ? t('voice.stop') : t('voice.inputIn', { language: langName(language) })}
           className={cn(
             'grid size-8 shrink-0 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
-            listening ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-panel-2 hover:text-fg active:bg-panel-3',
+            listening ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
           )}
         >
           {listening ? <Mic strokeWidth={1.75} className="animate-pulse" /> : <Mic strokeWidth={1.75} />}
         </button>
       </Tip>
       <Menu>
-        <Tip label={`Voice language: ${language.name}`}>
+        <Tip label={t('voice.languageIs', { language: langName(language) })}>
           <MenuTrigger asChild>
             <button
               type="button"
               disabled={disabled}
-              aria-label={`Voice language: ${language.name}`}
-              className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-panel-2 hover:text-fg active:scale-[0.96] active:bg-panel-3 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-panel-2 data-[state=open]:text-fg"
+              aria-label={t('voice.languageIs', { language: langName(language) })}
+              className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-hover hover:text-fg active:scale-[0.96] active:bg-active disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-panel-2 data-[state=open]:text-fg"
             >
               <Languages className="size-4" strokeWidth={1.75} />
             </button>
           </MenuTrigger>
         </Tip>
         <MenuContent align="start" className="w-60">
-          <MenuLabel>Voice language</MenuLabel>
+          <MenuLabel>{t('voice.language')}</MenuLabel>
           <MenuRadioGroup value={code} onValueChange={choose}>
             {VOICE_LANGUAGES.map((l) => (
               <MenuRadioItem key={l.code} value={l.code}>
                 <span className="font-medium" lang={l.code}>
                   {l.native}
                 </span>
-                {l.native !== l.name ? <span className="text-[12px] text-faint">{l.name}</span> : null}
+                {l.native !== l.name ? <span className="text-[12px] text-muted">{l.name}</span> : null}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>

@@ -1,21 +1,23 @@
 import { format } from 'date-fns';
 import { ArrowRight, ArrowUpDown, Copy, Download, ExternalLink, LayoutGrid, Library, List, Search, SearchX, X } from 'lucide-react';
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { fmtLongDate, fmtNumber, fmtShortDate, plural } from '@/lib/format';
+import { fmtLongDate, fmtNumber, fmtShortDate } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
-import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, SHELF_SORT_LABELS, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type Sharer, type ShelfSort } from '@/lib/resources';
+import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type Sharer, type ShelfSort } from '@/lib/resources';
 import type { Bookmark } from '@/lib/types';
+import { rich, t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate, type Route } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
 import { copyText } from '@/components/BookmarkMenu';
 import { DetailPanel } from '@/components/DetailPanel';
-import { TYPE_ICON, useShelf } from '@/components/ShelfWidget';
+import { kindLabel, TYPE_ICON, typeLabel, useShelf } from '@/components/ShelfWidget';
 import { SyncButton } from '@/components/SyncControl';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Input, Kbd, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Input, Kbd, Page, PageHeader, Stat, StatStrip, cn } from '@/components/ui/primitives';
+import { Segmented } from '@/components/ui/segmented';
 
 type Filter = ResourceType | 'all';
 type ShelfLayout = 'grid' | 'list';
@@ -56,6 +58,10 @@ function downloadText(filename: string, content: string) {
 }
 
 const filterHash = (f: Filter) => (f === 'all' ? '#/shelf' : `#/shelf/${RESOURCE_META[f].slug}`);
+
+const sortLabel = (sort: ShelfSort) => t(`shelf.sort.${sort}`);
+
+const strong = (s: string) => <span className="font-medium text-fg tabular-nums">{s}</span>;
 
 /* ---------- windowed rows (fixed height, window scroll) ---------- */
 
@@ -153,11 +159,11 @@ function VirtualRows<T>({
 
 /* ---------- pieces ---------- */
 
-function Faces({ sharers, size = 18 }: { sharers: Sharer[]; size?: number }) {
+function Faces({ sharers, size = 20 }: { sharers: Sharer[]; size?: number }) {
   if (!sharers.length) return null;
-  const names = sharers.slice(0, 8).map((s) => `@${s.handle}`).join(', ') + (sharers.length > 8 ? ` +${sharers.length - 8} more` : '');
+  const names = sharers.slice(0, 8).map((s) => `@${s.handle}`).join(', ') + (sharers.length > 8 ? ` ${t('shelf.andMore', { count: sharers.length - 8 })}` : '');
   return (
-    <span className="flex shrink-0 -space-x-1" title={`Shared by ${names}`}>
+    <span className="flex shrink-0 -space-x-1.5" title={t('shelf.sharedBy', { names })}>
       {sharers.slice(0, 3).map((s) => (
         <Avatar key={s.handle} src={s.avatar} name={s.name} handle={s.handle} size={size} className="ring-2 ring-panel" />
       ))}
@@ -184,27 +190,28 @@ interface CardActions {
 }
 
 function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) => void; onFind: () => void }) {
+  const t = useT();
   const lib = useLibrary();
   const posts = useMemo(() => r.postIds.slice(0, 50).map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b), [r, lib.byId]);
   return (
     <PopoverContent align="start" className="w-[min(360px,calc(100vw-24px))] p-1.5" onKeyDown={(e) => e.stopPropagation()}>
-      <div className="px-2.5 pt-1.5 pb-2 text-[12px] text-muted">Saved in {plural(r.count, 'post')}</div>
+      <div className="px-2.5 pt-1.5 pb-2 text-[12px] text-muted">{t('shelf.savedIn', { count: r.count })}</div>
       <div className="max-h-[320px] overflow-y-auto">
         {posts.map((b) => (
-          <button key={b.id} type="button" onClick={() => onPick(b.id)} className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left outline-none transition-colors duration-150 hover:bg-panel-2 focus-visible:bg-panel-2 active:bg-panel-3">
+          <button key={b.id} type="button" onClick={() => onPick(b.id)} className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active focus-visible:-outline-offset-2">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={24} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[12px] text-muted">
-                <span className="font-medium text-fg">{b.author.name || b.author.handle}</span> · saved {fmtShortDate(b.savedAt)}
+                <span className="font-medium text-fg">{b.author.name || b.author.handle}</span> · {t('shelf.savedWhen', { when: fmtShortDate(b.savedAt) })}
               </span>
-              <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2">{b.text || b.card?.title || b.article?.title || 'Media post'}</span>
+              <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2">{b.text || b.card?.title || b.article?.title || t('common.mediaPost')}</span>
             </span>
           </button>
         ))}
       </div>
       <div className="mt-1 border-t border-line pt-1">
-        <button type="button" onClick={onFind} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium text-fg-2 outline-none transition-colors duration-150 hover:bg-panel-2 hover:text-fg focus-visible:bg-panel-2">
-          {r.count > posts.length ? `See all ${fmtNumber(r.count)} in Library` : 'Find these in Library'}
+        <button type="button" onClick={onFind} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:-outline-offset-2">
+          {r.count > posts.length ? t('shelf.seeAll', { count: r.count }) : t('shelf.findInLibrary')}
           <ArrowRight className="ml-auto size-4 text-muted" strokeWidth={1.75} />
         </button>
       </div>
@@ -213,14 +220,15 @@ function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) =>
 }
 
 function PostsButton({ r, actions, className, compact }: { r: Resource; actions: CardActions; className?: string; compact?: boolean }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const label = compact ? `×${fmtNumber(r.count)}` : `in ${plural(r.count, 'post')}`;
+  const label = compact ? `×${fmtNumber(r.count)}` : t('shelf.inPosts', { count: r.count });
   const cls = cn('relative z-10 rounded-md whitespace-nowrap text-muted underline-offset-[3px] outline-none transition-colors duration-150 hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]', className);
   if (r.count === 1) {
     return (
       <button type="button" className={cls} onClick={() => actions.onOpenPost(r, r.postIds[0])}>
         {label}
-        <span className="sr-only">: open the post that shared {r.title}</span>
+        <span className="sr-only">{t('shelf.openPostSr', { title: r.title })}</span>
       </button>
     );
   }
@@ -229,7 +237,7 @@ function PostsButton({ r, actions, className, compact }: { r: Resource; actions:
       <PopoverTrigger asChild>
         <button type="button" className={cls}>
           {label}
-          <span className="sr-only">: show the posts that shared {r.title}</span>
+          <span className="sr-only">{t('shelf.showPostsSr', { title: r.title })}</span>
         </button>
       </PopoverTrigger>
       {open ? (
@@ -250,16 +258,16 @@ function PostsButton({ r, actions, className, compact }: { r: Resource; actions:
 }
 
 function HoverActions({ r, className }: { r: Resource; className?: string }) {
-  const btn = 'grid size-7 place-items-center rounded-lg text-muted outline-none transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:bg-panel-3 focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
+  const btn = 'grid size-7 place-items-center rounded-lg text-muted outline-none transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
   return (
     <div className={cn('relative z-10 flex items-center gap-0.5 transition-opacity duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', className)}>
-      <Tip label="Copy link">
-        <button type="button" onClick={() => void copyText(r.url)} aria-label={`Copy link to ${r.title}`} className={btn}>
+      <Tip label={t('common.copyLink')}>
+        <button type="button" onClick={() => void copyText(r.url)} aria-label={t('shelf.copyLinkTo', { title: r.title })} className={btn}>
           <Copy className="size-3.5" strokeWidth={1.75} />
         </button>
       </Tip>
-      <Tip label="Open in new tab">
-        <a href={r.url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${r.title} in a new tab`} className={btn}>
+      <Tip label={t('shelf.openNewTab')}>
+        <a href={r.url} target="_blank" rel="noreferrer noopener" aria-label={t('shelf.openTitle', { title: r.title })} className={btn}>
           <ExternalLink className="size-3.5" strokeWidth={1.75} />
         </a>
       </Tip>
@@ -282,36 +290,56 @@ function SiteButton({ domain, actions, className }: { domain: string; actions: C
       type="button"
       onClick={() => actions.onSite(domain)}
       className={cn('relative z-10 min-w-0 truncate rounded text-left text-muted outline-none transition-colors duration-150 hover:text-fg hover:underline focus-visible:underline', className)}
-      title={`More from ${domain}`}
+      title={t('shelf.moreFrom', { domain })}
     >
       {domain}
     </button>
   );
 }
 
+/** The post that shared a link, as one plain line (its own links removed): fills a card whose link has no description. */
+function useSharedIn(r: Resource): string | null {
+  const lib = useLibrary();
+  return useMemo(() => {
+    if (r.description) return null;
+    for (const id of r.postIds.slice(0, 3)) {
+      const b = lib.byId.get(id);
+      const text = b?.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+      if (b && text && text.length > 12) return t('shelf.sharedIn', { name: b.author.name || `@${b.author.handle}`, text });
+    }
+    return null;
+  }, [r, lib.byId]);
+}
+
 const ResourceCard = memo(function ResourceCard({ r, actions }: { r: Resource; actions: CardActions }) {
+  useT();
+  const sharedIn = useSharedIn(r);
   return (
     <article className="group relative isolate flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-line-strong has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[var(--ring)]">
       <div className="flex min-h-7 items-center gap-2 text-[12px]">
         <TypeIcon type={r.type} />
-        <span className="shrink-0 text-muted">{r.kind}</span>
+        <span className="shrink-0 text-muted">{kindLabel(r)}</span>
         <span aria-hidden className="text-faint">·</span>
         <SiteButton domain={r.domain} actions={actions} />
         <HoverActions r={r} className="-my-1 ml-auto" />
       </div>
       <div className="mt-2.5 flex min-h-0 flex-1 gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="line-clamp-2 text-[14.5px] leading-[1.4] font-semibold tracking-[-0.01em] text-fg">
+          <h2 className="line-clamp-2 text-[14px] leading-[1.4] font-semibold tracking-[-0.01em] text-fg">
             <TitleLink r={r} />
           </h2>
-          {r.description ? <p className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-muted">{r.description}</p> : null}
+          {r.description || sharedIn ? (
+            <p dir="auto" className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-muted">
+              {r.description ?? sharedIn}
+            </p>
+          ) : null}
         </div>
         {r.image ? <Thumb src={r.image} className="size-14" /> : null}
       </div>
       <div className="mt-3 flex min-h-5 items-center gap-2 text-[12px] text-muted">
         <Faces sharers={r.sharers} />
         <PostsButton r={r} actions={actions} />
-        <time dateTime={new Date(r.lastSavedAt).toISOString()} title={`Last saved ${fmtLongDate(r.lastSavedAt)}`} className="ml-auto shrink-0 tabular-nums">
+        <time dateTime={new Date(r.lastSavedAt).toISOString()} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="ml-auto shrink-0 tabular-nums">
           {fmtShortDate(r.lastSavedAt)}
         </time>
       </div>
@@ -320,14 +348,15 @@ const ResourceCard = memo(function ResourceCard({ r, actions }: { r: Resource; a
 });
 
 const ResourceRow = memo(function ResourceRow({ r, actions, first }: { r: Resource; actions: CardActions; first: boolean }) {
+  useT();
   return (
     <div
       className={cn(
-        'group relative flex h-full items-center gap-3 px-3 text-[13px] transition-colors duration-150 hover:bg-panel-2 has-[a:focus-visible]:bg-panel-2 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[var(--ring)] has-[a:focus-visible]:ring-inset',
+        'group relative flex h-full items-center gap-3 px-3 text-[13px] transition-colors duration-150 hover:bg-hover has-[a:focus-visible]:bg-hover has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[var(--ring)] has-[a:focus-visible]:ring-inset',
         !first && 'border-t border-line',
       )}
     >
-      <Tip label={r.kind}>
+      <Tip label={kindLabel(r)}>
         <span className="relative z-10 grid size-5 shrink-0 place-items-center">
           <TypeIcon type={r.type} />
         </span>
@@ -335,13 +364,13 @@ const ResourceRow = memo(function ResourceRow({ r, actions, first }: { r: Resour
       <div className="min-w-0 flex-1 truncate font-medium text-fg">
         <TitleLink r={r} />
       </div>
-      <SiteButton domain={r.domain} actions={actions} className="hidden w-[168px] shrink-0 text-[12.5px] md:block" />
+      <SiteButton domain={r.domain} actions={actions} className="hidden w-[168px] shrink-0 text-[12px] md:block" />
       <div className="hidden w-[132px] shrink-0 items-center gap-2 text-[12px] lg:flex">
-        <Faces sharers={r.sharers} size={16} />
+        <Faces sharers={r.sharers} />
         <PostsButton r={r} actions={actions} />
       </div>
-      <PostsButton r={r} actions={actions} compact className="shrink-0 rounded-full bg-panel-2 px-2 py-0.5 text-[11.5px] no-underline tabular-nums lg:hidden" />
-      <time dateTime={new Date(r.lastSavedAt).toISOString()} title={`Last saved ${fmtLongDate(r.lastSavedAt)}`} className="hidden w-14 shrink-0 text-right text-[12px] text-muted tabular-nums sm:block">
+      <PostsButton r={r} actions={actions} compact className="shrink-0 rounded-full bg-panel-2 px-2 py-0.5 text-[12px] no-underline tabular-nums lg:hidden" />
+      <time dateTime={new Date(r.lastSavedAt).toISOString()} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="hidden w-14 shrink-0 text-right text-[12px] text-muted tabular-nums sm:block">
         {fmtShortDate(r.lastSavedAt)}
       </time>
       <HoverActions r={r} className="hidden sm:flex" />
@@ -349,34 +378,14 @@ const ResourceRow = memo(function ResourceRow({ r, actions, first }: { r: Resour
   );
 });
 
-function Segment({ id, label, count, active, onSelect, onKeyDown }: { id: Filter; label: string; count: number; active: boolean; onSelect: () => void; onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => void }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      tabIndex={active ? 0 : -1}
-      data-filter={id}
-      onClick={onSelect}
-      onKeyDown={onKeyDown}
-      className={cn(
-        'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--ring)] active:scale-[0.98]',
-        active ? 'bg-accent-soft text-accent' : 'text-fg-2 hover:bg-panel-2 hover:text-fg',
-      )}
-    >
-      {label}
-      <span className={cn('text-[12px] font-normal tabular-nums', active ? 'text-accent' : 'text-muted')}>{fmtNumber(count)}</span>
-    </button>
-  );
-}
-
 function ShelfSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-16 sm:px-8" aria-busy="true" aria-label="Loading your shelf">
-      <div className="skeleton h-8 w-28 rounded-lg" />
-      <div className="skeleton mt-3 h-4 w-full max-w-[520px] rounded" />
-      <div className="skeleton mt-2 h-3.5 w-64 rounded" />
-      <div className="mt-6 flex h-9 gap-1 overflow-hidden rounded-lg border border-line bg-panel p-1">
+    <Page>
+      <div className="pt-8" aria-busy="true" aria-label={t('shelf.loading')}>
+      <div className="skeleton h-[30px] w-28 rounded-lg" />
+      <div className="skeleton mt-2 h-4 w-full max-w-[520px] rounded" />
+      <div className="skeleton mt-3 h-3.5 w-64 rounded" />
+      <div className="mt-6 flex h-8 gap-1 overflow-hidden rounded-lg bg-panel p-0.5 shadow-[inset_0_0_0_1px_var(--line)]">
         {[56, 72, 76, 70, 82, 64, 68].map((w, i) => (
           <div key={i} className="skeleton h-7 shrink-0 rounded-md" style={{ width: w }} />
         ))}
@@ -400,19 +409,21 @@ function ShelfSkeleton() {
               <div className="skeleton mt-3 h-3 w-full rounded" />
             </div>
             <div className="mt-auto flex items-center gap-2">
-              <div className="skeleton size-[18px] rounded-full" />
+              <div className="skeleton size-5 rounded-full" />
               <div className="skeleton h-3 w-20 rounded" />
             </div>
           </div>
         ))}
       </div>
-    </div>
+      </div>
+    </Page>
   );
 }
 
 /* ---------- screen ---------- */
 
 export function ShelfView({ route }: { route: Route }) {
+  const t = useT();
   const lib = useLibrary();
   const openDetail = useUi((s) => s.openDetail);
   const ready = !lib.loading && !lib.partial;
@@ -463,7 +474,9 @@ export function ShelfView({ route }: { route: Route }) {
 
   const pills = useMemo<Filter[]>(() => {
     if (!shelf) return [];
-    const present = RESOURCE_TYPES.filter((t) => shelf.counts[t] > 0 || t === filter);
+    // Biggest kinds first ("Other links" last), so the tabs a person needs are the ones in view.
+    const order = (t: ResourceType) => (t === 'other' ? -1 : shelf.counts[t]);
+    const present = RESOURCE_TYPES.filter((t) => shelf.counts[t] > 0 || t === filter).sort((a, b) => order(b) - order(a) || RESOURCE_TYPES.indexOf(a) - RESOURCE_TYPES.indexOf(b));
     return ['all', ...present];
   }, [shelf, filter]);
 
@@ -513,30 +526,16 @@ export function ShelfView({ route }: { route: Route }) {
   }, [detailItems]);
 
   const selectFilter = useCallback((f: Filter) => navigate(filterHash(f)), []);
-  const onPillKey = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    const i = pills.indexOf(filter);
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? pills.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + pills.length) % pills.length;
-    const f = pills[next]!;
-    selectFilter(f);
-    requestAnimationFrame(() => pillsRef.current?.querySelector<HTMLButtonElement>(`[data-filter="${f}"]`)?.focus());
-  };
 
-  // Keep the selected segment in view when the control scrolls (narrow screens).
+  // Keep the selected tab in view when the control scrolls sideways (narrow screens).
   useEffect(() => {
-    const group = pillsRef.current;
-    const scroller = group?.parentElement;
-    const el = group?.querySelector<HTMLElement>(`[data-filter="${filter}"]`);
-    if (!scroller || !el || scroller.scrollWidth <= scroller.clientWidth) return;
-    const left = el.offsetLeft - group.offsetLeft;
-    if (left < scroller.scrollLeft || left + el.offsetWidth > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = Math.max(0, left - 24);
+    pillsRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [filter, pills.length]);
 
   const exportList = (list: readonly Resource[], scope?: string, slug?: string) => {
     if (!list.length) return;
     downloadText(`twtdash-shelf${slug ? '-' + slug : ''}-${format(Date.now(), 'yyyy-MM-dd')}.md`, shelfToMarkdown(list, { scope }));
-    toast.success(`Exported ${plural(list.length, 'resource')}`, { description: 'Markdown file, grouped by type.' });
+    toast.success(t('shelf.exported', { count: list.length }), { description: t('shelf.exportedDesc') });
   };
 
   const renderCard = useCallback((r: Resource) => <ResourceCard r={r} actions={actions} />, [actions]);
@@ -548,69 +547,54 @@ export function ShelfView({ route }: { route: Route }) {
 
   if (!lib.counts.total) {
     return (
-      <EmptyState icon={<Library strokeWidth={1.75} />} title="Your shelf is empty" action={<SyncButton hasData={false} size="lg" />}>
-        Sync your X bookmarks and every repo, paper, video and tool they link to will be collected here, on this device.
-      </EmptyState>
+      <Page>
+        <PageHeader title={t('nav.shelf')} subtitle={t('shelf.subtitle')} />
+        <EmptyState icon={<Library strokeWidth={1.75} />} title={t('shelf.emptyTitle')} action={<SyncButton hasData={false} />}>
+          {t('shelf.emptyBody')}
+        </EmptyState>
+      </Page>
     );
   }
 
   const s = shelf!;
   const filtering = !!query || filter !== 'all';
-  const filterLabel = filter === 'all' ? 'resources' : RESOURCE_META[filter].label.toLowerCase();
+  // Goes into the exported Markdown, which stays in English like the library export.
   const scopeText = [filter !== 'all' ? RESOURCE_META[filter].label : '', query ? `matching “${query}”` : ''].filter(Boolean).join(' ');
-  const facts: Array<[string, string]> = [
-    [fmtNumber(s.posts), s.posts === 1 ? 'post with links' : 'posts with links'],
-    ...(stats && stats.multi ? ([[fmtNumber(stats.multi), 'saved more than once']] as Array<[string, string]>) : []),
-    ...(stats && stats.fresh ? ([[`+${fmtNumber(stats.fresh)}`, 'this week']] as Array<[string, string]>) : []),
-  ];
 
   return (
     <div className="relative [&_svg.lucide]:stroke-[1.75]">
-      <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 pb-16 sm:px-8">
-        <header className="animate-fade-in">
-          <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-fg">Shelf</h1>
-          <p className="mt-1.5 max-w-[620px] text-[14px] leading-relaxed text-muted">
-            The repos, papers, videos, courses and tools inside your saved posts. Found, deduplicated and organised on this device.
-          </p>
-          {s.total ? (
-            <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
-              {([[fmtNumber(s.total), s.total === 1 ? 'resource' : 'resources'], ...facts] as Array<[string, string]>).map(([v, label]) => (
-                <span key={label} className="whitespace-nowrap">
-                  <span className="font-medium text-fg tabular-nums">{v}</span> {label}
-                </span>
-              ))}
-            </p>
-          ) : null}
-        </header>
+      <Page>
+        <PageHeader title={t('nav.shelf')} subtitle={t('shelf.subtitle')} />
+        {s.total ? (
+          <StatStrip className="mt-6">
+            <Stat label={t('shelf.kpi.links')} value={fmtNumber(s.total)} meta={t('shelf.kpi.linksMeta', { count: s.posts })} />
+            <Stat label={t('shelf.kpi.kinds')} value={fmtNumber(RESOURCE_TYPES.filter((k) => s.counts[k] > 0).length)} meta={t('shelf.kpi.kindsMeta')} />
+            <Stat label={t('shelf.kpi.multi')} value={fmtNumber(stats?.multi ?? 0)} loading={!stats} meta={t('shelf.kpi.multiMeta')} />
+            <Stat label={t('shelf.kpi.fresh')} value={fmtNumber(stats?.fresh ?? 0)} loading={!stats} meta={t('shelf.kpi.freshMeta')} />
+          </StatStrip>
+        ) : null}
 
         {!s.total ? (
           <EmptyState
             icon={<Library strokeWidth={1.75} />}
-            title="No resources yet"
+            title={t('shelf.noneTitle')}
             action={
               <Button variant="secondary" onClick={() => navigate('#/library/all')}>
-                Browse your library
+                {t('shelf.browse')}
               </Button>
             }
           >
-            When your saved posts link to repos, papers, videos, courses or tools, they’ll be collected here automatically.
+            {t('shelf.noneBody')}
           </EmptyState>
         ) : (
           <>
-            <div className="mt-6 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <div ref={pillsRef} role="radiogroup" aria-label="Filter by type" className="inline-flex gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
-                {pills.map((f) => (
-                  <Segment
-                    key={f}
-                    id={f}
-                    label={f === 'all' ? 'All' : RESOURCE_META[f].label}
-                    count={f === 'all' ? matches.length : (matchCounts.get(f) ?? 0)}
-                    active={filter === f}
-                    onSelect={() => selectFilter(f)}
-                    onKeyDown={onPillKey}
-                  />
-                ))}
-              </div>
+            <div ref={pillsRef} className="mt-6 max-w-full">
+              <Segmented<Filter>
+                label={t('shelf.filterByType')}
+                value={filter}
+                onChange={selectFilter}
+                options={pills.map((f) => ({ value: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: fmtNumber(f === 'all' ? matches.length : (matchCounts.get(f) ?? 0)) }))}
+              />
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -627,14 +611,14 @@ export function ShelfView({ route }: { route: Route }) {
                       else (e.target as HTMLInputElement).blur();
                     }
                   }}
-                  placeholder="Search titles, sites, people. Try site:github.com"
-                  aria-label="Search your shelf"
+                  placeholder={t('shelf.searchPlaceholder')}
+                  aria-label={t('shelf.searchLabel')}
                   spellCheck={false}
-                  className="h-9 rounded-lg border-line bg-panel pr-10 pl-9 text-[13.5px] shadow-none [&::-webkit-search-cancel-button]:hidden"
+                  className="h-9 rounded-lg border-line bg-panel pr-10 pl-9 shadow-none [&::-webkit-search-cancel-button]:hidden"
                 />
                 <div className="absolute top-1/2 right-2 -translate-y-1/2">
                   {search ? (
-                    <button type="button" onClick={() => (setSearch(''), searchRef.current?.focus())} className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg" aria-label="Clear search">
+                    <button type="button" onClick={() => (setSearch(''), searchRef.current?.focus())} className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
                       <X className="size-3.5" />
                     </button>
                   ) : (
@@ -646,64 +630,52 @@ export function ShelfView({ route }: { route: Route }) {
               <div className="flex items-center gap-2">
                 <Menu>
                   <MenuTrigger asChild>
-                    <Button size="md" variant="ghost" className="h-9 rounded-lg px-2.5 text-fg-2" aria-label={`Sort: ${SHELF_SORT_LABELS[sort]}`}>
-                      <ArrowUpDown className="text-muted" /> <span className="hidden sm:inline">{SHELF_SORT_LABELS[sort]}</span>
+                    <Button size="md" variant="ghost" className="px-2.5 text-fg-2" aria-label={t('shelf.sortLabel', { sort: sortLabel(sort) })}>
+                      <ArrowUpDown className="text-muted" /> <span className="hidden sm:inline">{sortLabel(sort)}</span>
                     </Button>
                   </MenuTrigger>
                   <MenuContent className="w-48">
-                    <MenuLabel>Sort by</MenuLabel>
+                    <MenuLabel>{t('library.sortBy')}</MenuLabel>
                     <MenuRadioGroup value={sort} onValueChange={(v) => setSort(v as ShelfSort)}>
                       {SORTS.map((k) => (
                         <MenuRadioItem key={k} value={k}>
-                          {SHELF_SORT_LABELS[k]}
+                          {sortLabel(k)}
                         </MenuRadioItem>
                       ))}
                     </MenuRadioGroup>
                   </MenuContent>
                 </Menu>
 
-                <div className="flex h-9 items-center gap-0.5 rounded-lg border border-line bg-panel p-[3px]" role="group" aria-label="Layout">
-                  {(
-                    [
-                      ['grid', 'Cards', <LayoutGrid key="g" strokeWidth={1.75} />],
-                      ['list', 'List', <List key="l" strokeWidth={1.75} />],
-                    ] as const
-                  ).map(([id, label, icon]) => (
-                    <Tip key={id} label={label}>
-                      <button
-                        type="button"
-                        onClick={() => setLayout(id)}
-                        aria-label={`${label} layout`}
-                        aria-pressed={layout === id}
-                        className={cn(
-                          'grid h-full w-8 place-items-center rounded-md transition-colors duration-150 active:scale-[0.96] [&_svg]:size-4',
-                          layout === id ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-panel-2 hover:text-fg',
-                        )}
-                      >
-                        {icon}
-                      </button>
-                    </Tip>
-                  ))}
-                </div>
+                <Segmented<ShelfLayout>
+                  label={t('shelf.layout')}
+                  size="md"
+                  iconOnly
+                  value={layout}
+                  onChange={setLayout}
+                  options={[
+                    { value: 'grid', label: t('shelf.layoutCards'), icon: <LayoutGrid /> },
+                    { value: 'list', label: t('shelf.layoutList'), icon: <List /> },
+                  ]}
+                />
 
                 <Menu>
                   <MenuTrigger asChild>
-                    <Button size="md" variant="outline" className="h-9 rounded-lg shadow-none" aria-label="Export shelf">
-                      <Download className="text-muted" /> <span className="hidden sm:inline">Export</span>
+                    <Button size="md" variant="outline" className="shadow-none" aria-label={t('shelf.export')}>
+                      <Download className="text-muted" /> <span className="hidden sm:inline">{t('settings.export')}</span>
                     </Button>
                   </MenuTrigger>
                   <MenuContent className="w-60">
-                    <MenuLabel>Markdown (.md)</MenuLabel>
+                    <MenuLabel>{t('common.exportMd')}</MenuLabel>
                     {filtering ? (
                       <MenuItem disabled={!items.length} onSelect={() => exportList(items, scopeText, filter !== 'all' ? RESOURCE_META[filter].slug : undefined)}>
-                        This view <span className="ml-auto pl-4 text-[11.5px] text-muted tabular-nums">{fmtNumber(items.length)}</span>
+                        {t('shelf.exportView')} <span className="ml-auto pl-4 text-[12px] text-muted tabular-nums">{fmtNumber(items.length)}</span>
                       </MenuItem>
                     ) : null}
                     <MenuItem onSelect={() => exportList(sorted)}>
-                      Entire shelf <span className="ml-auto pl-4 text-[11.5px] text-muted tabular-nums">{fmtNumber(s.total)}</span>
+                      {t('shelf.exportAll')} <span className="ml-auto pl-4 text-[12px] text-muted tabular-nums">{fmtNumber(s.total)}</span>
                     </MenuItem>
                     <MenuSeparator />
-                    <div className="px-2.5 pt-1 pb-1.5 text-[12px] leading-snug text-muted">Grouped by type, with who shared each link and how often you saved it.</div>
+                    <div className="px-2.5 pt-1 pb-1.5 text-[12px] leading-snug text-muted">{t('shelf.exportNote')}</div>
                   </MenuContent>
                 </Menu>
               </div>
@@ -712,19 +684,16 @@ export function ShelfView({ route }: { route: Route }) {
             <div className="mt-6 mb-3 flex min-h-6 items-center justify-between gap-3 text-[13px] text-muted" aria-live="polite">
               <span className="truncate">
                 {query ? (
-                  <>
-                    <span className="font-medium text-fg tabular-nums">{fmtNumber(items.length)}</span> {items.length === 1 ? 'match' : 'matches'} for “{query}”
-                    {filter !== 'all' ? <> in {RESOURCE_META[filter].label}</> : null}
-                  </>
+                  rich(filter !== 'all' ? t('shelf.matchesIn', { count: items.length, query, type: typeLabel(filter) }) : t('shelf.matches', { count: items.length, query }), { b: strong })
                 ) : (
                   <>
-                    <span className="font-medium text-fg tabular-nums">{fmtNumber(items.length)}</span> {items.length === 1 && filter !== 'all' ? RESOURCE_META[filter].one.toLowerCase() : filterLabel} · {SHELF_SORT_LABELS[sort].toLowerCase()}
+                    {strong(fmtNumber(items.length))} {t('shelf.resourcesWord', { count: items.length })} · {sortLabel(sort)}
                   </>
                 )}
               </span>
               {filtering ? (
-                <button type="button" onClick={() => (setSearch(''), selectFilter('all'))} className="shrink-0 rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg">
-                  Clear filters
+                <button type="button" onClick={() => (setSearch(''), selectFilter('all'))} className="shrink-0 rounded-md px-1.5 py-0.5 text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg">
+                  {t('shelf.clearFilters')}
                 </button>
               ) : null}
             </div>
@@ -732,25 +701,25 @@ export function ShelfView({ route }: { route: Route }) {
             {!items.length ? (
               <EmptyState
                 icon={<SearchX strokeWidth={1.75} />}
-                title="Nothing matches"
+                title={t('shelf.nothingTitle')}
                 action={
                   <Button variant="secondary" onClick={() => (setSearch(''), selectFilter('all'))}>
-                    Clear filters
+                    {t('shelf.clearFilters')}
                   </Button>
                 }
               >
-                {query ? 'Try fewer words, or search everything with “All”.' : `No ${filterLabel} on your shelf yet.`}
+                {query ? t('shelf.nothingQuery') : t('shelf.nothingKind')}
               </EmptyState>
             ) : layout === 'grid' ? (
-              <VirtualRows key="grid" items={items} getKey={getKey} render={renderCard} minColWidth={300} maxCols={4} rowHeight={GRID_ROW} gap={12} label="Resources" />
+              <VirtualRows key="grid" items={items} getKey={getKey} render={renderCard} minColWidth={300} maxCols={4} rowHeight={GRID_ROW} gap={12} label={t('shelf.resources')} />
             ) : (
               <div className="overflow-hidden rounded-xl border border-line bg-panel">
-                <VirtualRows key="list" items={items} getKey={getKey} render={renderRow} minColWidth={10_000} maxCols={1} rowHeight={LIST_ROW} gap={0} label="Resources" />
+                <VirtualRows key="list" items={items} getKey={getKey} render={renderRow} minColWidth={10_000} maxCols={1} rowHeight={LIST_ROW} gap={0} label={t('shelf.resources')} />
               </div>
             )}
           </>
         )}
-      </div>
+      </Page>
 
       <DetailPanel items={detailItems} onSearch={(q) => (useUi.getState().setQuery(q), navigate('#/library/all'))} />
     </div>

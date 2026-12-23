@@ -24,7 +24,7 @@ async function waitFile(dir, re, timeout = 15_000) {
   throw new Error(`no download matching ${re} in ${dir}`);
 }
 
-/** Click a Settings → Data export button (`data-export="md|csv|json"`). */
+/** Click a Settings → Data export button (`data-export="md|csv|zip|json"`). */
 async function clickDataButton(page, kind) {
   const ok = await page.evaluate((k) => {
     const btn = document.querySelector(`main button[data-export="${k}"]`);
@@ -86,6 +86,25 @@ export async function run({ base, suite }) {
       const linked = rows.filter((b) => md.includes(`](${b.url})`)).length;
       assert(linked >= Math.min(10, rows.length), `only ${linked} post links in the Markdown`);
       return { data: { links: linked } };
+    });
+
+    await suite.check('Obsidian vault is a zip with one note per post and an index', async () => {
+      await clickDataButton(page, 'zip');
+      const file = await waitFile(dir, /\.zip$/);
+      const buf = readFileSync(file);
+      assertEq(buf.readUInt32LE(0), 0x04034b50, 'zip signature');
+      const end = buf.length - 22;
+      assertEq(buf.readUInt32LE(end), 0x06054b50, 'end-of-archive record');
+      assertEq(buf.readUInt16LE(end + 10), rows.length + 1, 'files in the vault (notes + index)');
+      const text = buf.toString('utf8');
+      assert(text.includes('---\nauthor: "'), 'notes have no front-matter');
+      assert(text.includes('[['), 'the index does not link to the notes');
+      return { data: { bytes: buf.length } };
+    });
+
+    await suite.check('exports say what happened', async () => {
+      const toasts = await page.$$eval('[data-sonner-toast]', (l) => l.map((e) => e.textContent));
+      assert(toasts.some((x) => new RegExp(String(rows.length)).test(x)), `no "Exported N posts" message: ${toasts.join(' | ')}`);
     });
 
     await suite.check('re-importing the JSON backup merges without duplicates', async () => {

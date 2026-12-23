@@ -1,0 +1,138 @@
+/** Words for a sync status (see ./sync-status for the rules). Shared by the dashboard and the popup. */
+import { t, type MessageKey } from '@/i18n';
+import { fmtAgo } from './format';
+import { MessageError } from './messages';
+import type { SyncAction, SyncView } from './sync-status';
+import type { SyncMode, SyncState } from './storage';
+import type { SyncReason, SyncRun } from './types';
+
+const REASONS: Record<SyncReason, MessageKey> = {
+  userStopped: 'sync.reason.userStopped',
+  tabClosed: 'sync.reason.tabClosed',
+  browserClosed: 'sync.reason.browserClosed',
+  loggedOut: 'sync.reason.loggedOut',
+  noProfile: 'sync.reason.noProfile',
+  rateLimited: 'sync.reason.rateLimited',
+  loadFailed: 'sync.reason.loadFailed',
+  couldNotOpen: 'sync.reason.couldNotOpen',
+};
+
+export function syncReasonText(reason: SyncReason | undefined): string {
+  return t((reason && REASONS[reason]) || 'sync.reason.unknown');
+}
+
+/** One line that says where syncing stands. `total` is the number of posts in the library. */
+export function syncStatusText(v: SyncView, total: number): string {
+  switch (v.kind) {
+    case 'syncing':
+      return t('sync.inXTab');
+    case 'paused':
+      return t('sync.statusPaused');
+    case 'failed':
+      return t('sync.statusFailed', { reason: syncReasonText(v.reason) });
+    case 'stopped':
+      return t('sync.statusStopped', { count: v.found, reason: syncReasonText(v.reason) });
+    case 'interrupted':
+      return total ? t('sync.statusInterrupted', { count: total }) : t('sync.statusInterruptedEmpty');
+    case 'synced':
+      return t('sync.synced', { when: fmtAgo(v.at) });
+    case 'never':
+      return t('sync.never');
+  }
+}
+
+/** Label of the main Sync button for what it will do. */
+export function syncActionLabel(action: SyncAction, v: SyncView): string {
+  switch (action) {
+    case 'focus':
+      return t('sync.goToXTab');
+    case 'firstSync':
+      return t('sync.syncBookmarks');
+    case 'resumeImport':
+      return t('sync.resumeImport');
+    case 'retry':
+      // Logged out: the fix is on X, and the sync tab offers "Log in to X".
+      return v.kind === 'failed' && (v.reason === 'loggedOut' || v.reason === 'noProfile') ? t('sync.openX') : t('sync.tryAgain');
+    case 'resume':
+      return t('sync.resume');
+    case 'sync':
+      return t('sync.sync');
+  }
+}
+
+const FIXES: Partial<Record<SyncReason, MessageKey>> = {
+  loggedOut: 'sync.fix.loggedOut',
+  noProfile: 'sync.fix.loggedOut',
+  rateLimited: 'sync.fix.rateLimited',
+  loadFailed: 'sync.fix.loadFailed',
+  couldNotOpen: 'sync.fix.couldNotOpen',
+};
+
+/** What to do about a sync that failed, stopped or never finished. */
+export function syncFixText(v: SyncView): string | undefined {
+  switch (v.kind) {
+    case 'failed':
+      return t((v.reason && FIXES[v.reason]) || 'sync.fix.generic');
+    case 'interrupted':
+      return t('sync.fix.interrupted');
+    case 'stopped':
+      return t('sync.fix.stopped');
+    case 'paused':
+      return t('sync.fix.paused');
+    default:
+      return undefined;
+  }
+}
+
+/** Is this state a problem the user should notice (shown in the warning colour)? */
+export function syncNeedsAttention(v: SyncView): boolean {
+  return v.kind === 'failed' || v.kind === 'interrupted' || v.kind === 'paused';
+}
+
+/** A message to the background got no usable answer: say so in plain words, never the raw error. */
+export function sendErrorText(err: unknown): string {
+  if (err instanceof MessageError && err.code === 'unavailable') return t('sync.errorReload');
+  return t('sync.errorDetail');
+}
+
+/**
+ * What a finished run says (the dashboard's result toast). `firstImportDone`:
+ * a full import of this source has reached the end at some point.
+ */
+export function syncResult(s: SyncState, firstImportDone = false): { kind: 'success' | 'info' | 'error'; title: string; description?: string; retry?: { label: string; mode: SyncMode } } | null {
+  const likes = s.source === 'like';
+  if (s.status === 'done') {
+    // A quick sync only runs once the first import is complete, so it ends "up to date" too.
+    const complete = !!s.ended || s.mode === 'quick';
+    if (!complete && firstImportDone) {
+      // A later full pass that X cut short: nothing is missing that was there before.
+      return { kind: 'info', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }), description: t('sync.resultEarly') };
+    }
+    if (!complete) {
+      return {
+        kind: 'info',
+        title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }),
+        description: t('sync.resultIncomplete'),
+        retry: { label: t('sync.resumeImport'), mode: 'full' },
+      };
+    }
+    if (s.added) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }) };
+    return { kind: 'success', title: t(likes ? 'sync.resultNoneLikes' : 'sync.resultNone') };
+  }
+  if (s.status === 'stopped') {
+    return { kind: 'info', title: t('sync.statusStopped', { count: s.found, reason: syncReasonText(s.reason) }), retry: { label: t('sync.resume'), mode: s.mode } };
+  }
+  if (s.status === 'error') {
+    return { kind: 'error', title: t('sync.statusFailed', { reason: syncReasonText(s.reason) }), retry: { label: t('sync.tryAgain'), mode: s.mode } };
+  }
+  return null;
+}
+
+/** How a past run ended, for the sync history (nothing to add for a run that finished). */
+export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended'>): string | undefined {
+  if (r.status === 'error') return t('sync.runFailed', { reason: syncReasonText(r.reason) });
+  if (r.status === 'stopped') return t('sync.runStopped', { reason: syncReasonText(r.reason) });
+  // Runs recorded before `ended` existed say nothing either way.
+  if (r.mode === 'full' && r.ended === false) return t('sync.runEarly');
+  return undefined;
+}

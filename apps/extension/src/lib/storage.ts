@@ -1,7 +1,7 @@
 import { storage } from 'wxt/utils/storage';
 import { DEFAULT_AI_MODEL, isKnownModel, type LicenseStatus } from '@twtdash/shared';
 import { isLanguagePref, type LanguagePref } from '@/i18n/codes';
-import type { Source } from './types';
+import type { Source, SyncReason } from './types';
 
 export type ViewMode = 'grid' | 'list' | 'table' | 'gallery';
 export type AiProvider = 'off' | 'pro' | 'byok';
@@ -23,6 +23,8 @@ export interface Settings {
   language: LanguagePref;
   defaultView: ViewMode;
   density: 'comfortable' | 'compact';
+  /** Single-key shortcuts (j, k, s, e, g h …). Off for speech-input and screen-reader users who need it (WCAG 2.1.4). */
+  singleKeyShortcuts: boolean;
   showSummaries: boolean;
   showMetrics: boolean;
   /** Remove a post from twtdash when it's un-bookmarked on X. */
@@ -42,6 +44,10 @@ export interface Settings {
   };
   license: LicenseInfo | null;
   onboarded: boolean;
+  /** Currency for Pro prices; 'auto' shows rupees to Indian users (see lib/pricing). */
+  currency: 'auto' | 'inr' | 'usd';
+  /** Ask the website once a day whether a newer version exists. */
+  updateCheck: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   defaultView: 'grid',
   density: 'comfortable',
+  singleKeyShortcuts: true,
   showSummaries: true,
   showMetrics: true,
   mirrorDeletions: true,
@@ -58,6 +65,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: { provider: 'off', apiKey: '', model: DEFAULT_AI_MODEL, summaries: true, autoRun: true },
   license: null,
   onboarded: false,
+  currency: 'auto',
+  updateCheck: true,
 };
 
 export const settingsItem = storage.defineItem<Settings>('local:settings', { fallback: DEFAULT_SETTINGS });
@@ -67,8 +76,11 @@ export function mergeSettings(s: Partial<Settings> | null | undefined): Settings
   // Earlier builds used Claude: retire stale model ids and Anthropic keys.
   if (!isKnownModel(ai.model)) ai.model = DEFAULT_AI_MODEL;
   if (ai.apiKey.startsWith('sk-ant-')) ai.apiKey = '';
+  // Earlier builds switched to Pro before a license existed; AI stays off until one is activated.
+  if (ai.provider === 'pro' && !s?.license) ai.provider = 'off';
   const language = isLanguagePref(s?.language) ? s.language : DEFAULT_SETTINGS.language;
-  return { ...DEFAULT_SETTINGS, ...s, ai, language };
+  const currency = s?.currency === 'inr' || s?.currency === 'usd' ? s.currency : 'auto';
+  return { ...DEFAULT_SETTINGS, ...s, ai, language, currency };
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -82,8 +94,10 @@ export async function updateSettings(patch: Partial<Settings> | ((s: Settings) =
   return next;
 }
 
-export type SyncStatus = 'idle' | 'starting' | 'running' | 'done' | 'stopped' | 'error';
+/** `paused`: the X tab is in the background, where X stops loading more posts. */
+export type SyncStatus = 'idle' | 'starting' | 'running' | 'paused' | 'done' | 'stopped' | 'error';
 export type SyncMode = 'quick' | 'full';
+export type { SyncReason };
 
 export interface SyncState {
   status: SyncStatus;
@@ -91,10 +105,17 @@ export interface SyncState {
   source: Source;
   mode: SyncMode;
   tabId?: number;
+  /** The X tab was opened by twtdash (safe to reuse or close). */
+  ownTab?: boolean;
   startedAt?: number;
   finishedAt?: number;
   found: number;
   added: number;
+  /** Why a run stopped or failed; the UI turns it into words. */
+  reason?: SyncReason;
+  /** The run scrolled to the very end of the timeline. */
+  ended?: boolean;
+  /** Legacy English text from older versions (newer runs use `reason`). */
   message?: string;
 }
 
@@ -111,6 +132,18 @@ export const lastSyncItem = storage.defineItem<Record<Source, number | null>>('l
 /** Number of posts captured since the dashboard was last opened (toolbar badge). */
 export const unseenItem = storage.defineItem<number>('local:unseen', { fallback: 0 });
 
+/**
+ * The first full import of each source. `completedAt` is set only when a sync
+ * really reached the end of the timeline; until then the default Sync is a
+ * full one and the app never says "up to date".
+ */
+export interface BackfillInfo {
+  startedAt?: number;
+  completedAt?: number;
+}
+export type Backfill = Partial<Record<Source, BackfillInfo>>;
+export const backfillItem = storage.defineItem<Backfill>('local:backfill', { fallback: {} });
+
 export function isSyncActive(s: SyncState): boolean {
-  return s.status === 'starting' || s.status === 'running';
+  return s.status === 'starting' || s.status === 'running' || s.status === 'paused';
 }

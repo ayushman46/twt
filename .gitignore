@@ -28,3 +28,7 @@ Thumbs.db
 
 # Large generated media (keep local, not in git)
 promo/
+
+# Launch video: rendered masters and captures (regenerate with video/launch/*.mjs)
+video/launch/out/
+video/launch/assets/*.png

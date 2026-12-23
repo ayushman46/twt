@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>twtdash launch video</title>
+<style>
+  @font-face { font-family: Geist; src: url(assets/geist.woff2) format('woff2'); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #000; overflow: hidden; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0b0b0c; font-family: Geist, 'Nirmala UI', system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  .shot { position: absolute; inset: 0; overflow: hidden; display: none; }
+  .foot { position: absolute; left: 0; top: 0; will-change: transform; transform-origin: 0 0; }
+  .tint { position: absolute; inset: 0; pointer-events: none; }
+  .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .word { font-weight: 700; letter-spacing: -0.055em; line-height: 0.9; white-space: nowrap; }
+  .line { position: absolute; background: rgb(255 255 255 / 0.34); pointer-events: none; }
+  .line.h { left: 0; width: 1920px; height: 1px; }
+  .line.v { top: 0; height: 1080px; width: 1px; }
+  #pill { position: absolute; left: 0; top: 0; white-space: pre; font-weight: 600; letter-spacing: -0.025em; transform-origin: 50% 50%; }
+  #pill .bar { background: currentColor; color: inherit; border-radius: 3px; }
+  #pill .bar span { visibility: hidden; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .chip { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 14px; height: 76px; padding: 0 26px 0 20px; border-radius: 16px; background: #fff; color: #111; font-size: 30px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+  .chip i { width: 14px; height: 14px; border-radius: 4px; background: #3d5bd9; }
+  .chip b { font-weight: 500; color: #8a8a85; font-variant-numeric: tabular-nums; }
+  .field { display: flex; align-items: center; gap: 28px; width: 1180px; height: 150px; padding: 0 44px; border-radius: 30px; background: #fff; color: #111; font-size: 68px; font-weight: 500; letter-spacing: -0.03em; }
+  .field svg { width: 60px; height: 60px; flex: none; color: #8a8a85; }
+  .caret { width: 4px; height: 76px; background: #3d5bd9; margin-left: 4px; }
+  .q { position: absolute; color: #0b0b0c; font-weight: 700; line-height: 1; }
+  .cell { position: absolute; overflow: hidden; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="shots"></div>
+  <div class="line h" id="lt"></div><div class="line h" id="lb"></div><div class="line v" id="ll"></div><div class="line v" id="lr"></div>
+  <div id="pill"></div>
+  <div id="flash"></div>
+</div>
+<script type="module">
+import { BEAT, DURATION, PILLS, TYPE_SPEED } from './timeline.mjs';
+
+const W = 1920, H = 1080;
+const $ = (id) => document.getElementById(id);
+const shotsEl = $('shots');
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const easeOut = (p) => 1 - (1 - clamp(p)) ** 3;
+const easeInOut = (p) => { p = clamp(p); return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2; };
+const hash = (n) => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+
+const GRADE = {
+  none: '',
+  lift: 'brightness(1.28) contrast(1.06) saturate(1.1)',
+  warm: 'sepia(.45) saturate(1.7) hue-rotate(-14deg) contrast(1.12) brightness(.92)',
+  cool: 'saturate(1.25) hue-rotate(10deg) contrast(1.16) brightness(.86)',
+  mono: 'grayscale(1) contrast(1.4) brightness(.95)',
+  dusk: 'saturate(1.5) hue-rotate(-28deg) contrast(1.1) brightness(.8)',
+  soft: 'blur(14px) brightness(.55) saturate(1.2)',
+  softLight: 'blur(14px) brightness(.9) saturate(1.1)',
+};
+
+const images = new Map();
+function img(name) {
+  if (!images.has(name)) {
+    const el = new Image();
+    el.src = `assets/${name}.png`;
+    images.set(name, el);
+  }
+  return images.get(name);
+}
+function foot(parent, name, grade = 'none') {
+  const el = img(name).cloneNode();
+  el.className = 'foot';
+  el.style.filter = GRADE[grade];
+  parent.append(el);
+  return el;
+}
+const place = (el, x, y, s, r = 0) => (el.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`);
+
+/* ------------------------------------------------------------- Shot kinds */
+
+/** A tall capture streaming past the camera. speed in source px/s; rot 0 or 90. */
+function scroll(name, { speed = 2000, scale = 1.4, rot = 0, grade = 'none', offset = 0, cx = 0.57, tint } = {}) {
+  return {
+    build(el) {
+      this.f = foot(el, name, grade);
+      if (tint) el.insertAdjacentHTML('beforeend', `<div class="tint" style="background:${tint.color};mix-blend-mode:${tint.mode ?? 'multiply'}"></div>`);
+    },
+    update(lt) {
+      const im = this.f;
+      const h = (im.naturalHeight || 4320) * scale;
+      const travel = Math.max(1, h - (rot ? W : H) - 40);
+      let pos = (offset + Math.abs(speed) * lt * scale) % travel;
+      if (speed < 0) pos = travel - pos;
+      const iw = im.naturalWidth * scale;
+      // Keep the camera on the card column (the sidebar is the left 14% of a capture).
+      const side = clamp(cx * iw - (rot ? H : W) / 2, 0.145 * iw, iw - (rot ? H : W));
+      if (rot) im.style.transform = `translate(${-pos}px, ${H + side}px) rotate(-90deg) scale(${scale})`;
+      else place(im, -side, -pos, scale);
+    },
+  };
+}
+
+/** A screen held with a slow push toward (cx, cy) and a fast whip-in from `from` ('l','r','u','d'). z = zoom. */
+function hold(name, { grade = 'none', z0 = 1.9, z1 = 1.75, cx = 0.57, cy = 0.4, from = 'r', w = W, h = H } = {}) {
+  return {
+    build(el) {
+      el.style.background = '#0b0b0c';
+      this.f = foot(el, name, grade);
+    },
+    update(lt, dur) {
+      const z = lerp(z0, z1, clamp(lt / dur));
+      const base = Math.max(w / (this.f.naturalWidth || 3840), h / (this.f.naturalHeight || 2160));
+      const iw = (this.f.naturalWidth || 3840) * base * z, ih = (this.f.naturalHeight || 2160) * base * z;
+      const whip = (1 - easeOut(lt / 0.16)) * 0.3 * w;
+      const dx = from === 'l' ? -whip : from === 'r' ? whip : 0;
+      const dy = from === 'u' ? -whip : from === 'd' ? whip : 0;
+      place(this.f, clamp(w / 2 - cx * iw, w - iw, 0) + dx, clamp(h / 2 - cy * ih, h - ih, 0) + dy, base * z);
+    },
+  };
+}
+
+function grid(cells, cols, rows, gap = 6) {
+  return {
+    build(el) {
+      el.style.background = '#0b0b0c';
+      const cw = (W - gap * (cols - 1)) / cols, ch = (H - gap * (rows - 1)) / rows;
+      this.parts = cells.map((c, i) => {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        Object.assign(cell.style, { left: `${(i % cols) * (cw + gap)}px`, top: `${Math.floor(i / cols) * (ch + gap)}px`, width: `${cw}px`, height: `${ch}px` });
+        el.append(cell);
+        c.build(cell);
+        return c;
+      });
+      this.appear = cells.map((_, i) => i);
+    },
+    update(lt, dur) {
+      this.parts.forEach((c, i) => {
+        c.f.parentElement.style.visibility = lt >= (i * dur * 0.3) / this.parts.length ? 'visible' : 'hidden';
+        c.update(lt + i * 0.37, 8);
+      });
+    },
+  };
+}
+
+const text = (html, { bg = '#0b0b0c', color = '#fff', size = 300, extra = '' } = {}) => ({
+  build(el) {
+    el.style.background = bg;
+    el.innerHTML = `<div class="center"><div class="word" style="font-size:${size}px;color:${color};${extra}">${html}</div></div>`;
+    this.w = el.querySelector('.word');
+  },
+  update(lt) {
+    const s = lerp(1.14, 1, easeOut(lt / 0.14)) + lt * 0.02;
+    this.w.style.transform = `scale(${s})`;
+  },
+});
+
+const CATS = ['AI & ML', 'Programming', 'Design & UI', 'Startups', 'Marketing', 'Finance', 'Productivity', 'Career', 'Science', 'Health', 'Learning', 'Tools & Apps', 'News', 'Culture', 'Humor', 'Sports', 'Crypto', 'Writing'];
+const sorted = {
+  build(el) {
+    el.style.background = '#0b0b0c';
+    this.bg = foot(el, 'library-tall-dark', 'soft');
+    this.chips = CATS.map((c, i) => {
+      const d = document.createElement('div');
+      d.className = 'chip';
+      d.innerHTML = `<i></i>${c}<b>${Math.round(40 + hash(i + 7) * 380)}</b>`;
+      el.append(d);
+      return d;
+    });
+  },
+  update(lt, dur) {
+    place(this.bg, -420, -300 - lt * 120, 1.3);
+    const cols = 6, cw = 296, rh = 118, x0 = (W - cols * cw) / 2 + 6, y0 = (H - 3 * rh) / 2 + 20;
+    this.chips.forEach((d, i) => {
+      const p = easeInOut((lt - 0.05 - i * 0.022) / 0.34);
+      const sx = hash(i * 3 + 1) * W * 1.3 - W * 0.15, sy = hash(i * 3 + 2) * H * 1.6 - H * 0.3, sr = (hash(i * 3 + 3) - 0.5) * 50;
+      const tx = x0 + (i % cols) * cw, ty = y0 + Math.floor(i / cols) * rh;
+      d.style.transform = `translate(${lerp(sx, tx, p)}px,${lerp(sy, ty, p)}px) rotate(${lerp(sr, 0, p)}deg) scale(${lerp(1.25, 0.94, p)})`;
+      d.style.opacity = clamp(lt / 0.05);
+    });
+  },
+};
+
+const SEARCH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+const typing = (bgName, query, { grade = 'soft', lang } = {}) => ({
+  build(el) {
+    el.style.background = '#0b0b0c';
+    this.bg = foot(el, bgName, grade);
+    el.insertAdjacentHTML('beforeend', `<div class="center" style="padding-bottom:120px"><div class="field">${SEARCH_ICON}<span ${lang ? `lang="${lang}"` : ''}></span><div class="caret"></div></div></div>`);
+    this.span = el.querySelector('.field span');
+    this.field = el.querySelector('.field');
+    this.chars = [...new Intl.Segmenter(lang ?? 'en', { granularity: 'grapheme' }).segment(query)].map((g) => g.segment);
+  },
+  update(lt, dur) {
+    place(this.bg, -160, -80 - lt * 60, (W / (this.bg.naturalWidth || 3840)) * 1.2);
+    const n = Math.ceil(clamp((lt - 0.05) / (dur * 0.5)) * this.chars.length);
+    this.span.textContent = this.chars.slice(0, n).join('');
+    this.field.style.transform = `scale(${lerp(0.9, 1, easeOut(lt / 0.16))})`;
+    this.field.querySelector('.caret').style.opacity = Math.floor(lt * 5) % 2 ? 0.25 : 1;
+  },
+});
+
+const questions = {
+  build(el) {
+    el.style.background = '#fff';
+    this.qs = Array.from({ length: 90 }, (_, i) => {
+      const d = document.createElement('div');
+      d.className = 'q';
+      d.textContent = '?';
+      const size = 26 + hash(i * 5) ** 2 * 120;
+      Object.assign(d.style, { left: `${hash(i * 5 + 1) * 1900}px`, top: `${hash(i * 5 + 2) * 1060 - 30}px`, fontSize: `${size}px`, transform: `rotate(${(hash(i * 5 + 3) - 0.5) * 40}deg)` });
+      el.append(d);
+      return d;
+    });
+  },
+  update(lt, dur) {
+    const shown = Math.floor(easeOut(lt / (dur * 0.9)) * this.qs.length);
+    this.qs.forEach((d, i) => (d.style.display = i < shown ? 'block' : 'none'));
+  },
+};
+
+const LOGO = (size, tile = '#3d5bd9', mark = '#fff') => `<svg width="${size}" height="${size}" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="${tile}"/><path transform="translate(-2 0)" d="M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z" fill="${mark}"/><rect x="52" y="49" width="24" height="9" rx="4.5" fill="${tile}"/></svg>`;
+
+const wordmark = (bg, { size = 380, tile = '#fff', mark = '#3d5bd9', sub = '' } = {}) => ({
+  build(el) {
+    el.style.background = bg;
+    el.innerHTML = `<div class="center" style="flex-direction:column;gap:38px"><div id="wm" style="display:flex;align-items:center;gap:${size * 0.14}px">${LOGO(size * 0.82, tile, mark)}<div class="word" style="font-size:${size}px">twtdash</div></div>${sub ? `<div style="font-size:40px;font-weight:500;letter-spacing:-0.02em;color:rgb(255 255 255/.72)">${sub}</div>` : ''}</div>`;
+    this.w = el.querySelector('#wm');
+    this.frame = Boolean(sub);
+  },
+  update(lt) {
+    this.w.style.transform = `scale(${lerp(1.3, 1, easeOut(lt / 0.2)) - lt * 0.012})`;
+    if (this.frame) frameRect = this.w.getBoundingClientRect();
+  },
+});
+
+const endCard = {
+  build(el) {
+    el.style.background = '#0b0b0c';
+    const ring = 'twtdash.vercel.app  ✦  free for Chrome and Firefox  ✦  '.repeat(2);
+    el.innerHTML = `<div class="center" style="flex-direction:column"><div style="position:relative;width:820px;height:820px;display:flex;align-items:center;justify-content:center">
+      <svg id="ring" viewBox="0 0 820 820" width="820" height="820" style="position:absolute;inset:0"><defs><path id="c" d="M410,410 m-350,0 a350,350 0 1,1 700,0 a350,350 0 1,1 -700,0"/></defs><text fill="#fff" font-size="44" font-weight="500" letter-spacing="1" font-family="Geist"><textPath href="#c" textLength="2185">${ring}</textPath></text></svg>
+      <div id="tile">${LOGO(300)}</div></div></div>`;
+    this.ring = el.querySelector('#ring');
+    this.tile = el.querySelector('#tile');
+  },
+  update(lt) {
+    this.ring.style.transform = `rotate(${-lt * 26}deg)`;
+    this.ring.style.opacity = clamp(lt / 0.25);
+    this.tile.style.transform = `scale(${lerp(1.5, 1, easeOut(lt / 0.3))})`;
+  },
+};
+
+const intro = {
+  build(el) {
+    this.bg = scroll('library-tall-dark', { speed: 5200, scale: 1.7, grade: 'warm' });
+    this.bg.build(el);
+    el.insertAdjacentHTML('beforeend', `<div class="center"><div class="word" style="font-size:330px;mix-blend-mode:difference">twtdash</div></div><div class="tint" id="burn" style="background:#fff"></div>`);
+    this.w = el.querySelector('.word');
+    this.burn = el.querySelector('#burn');
+  },
+  update(lt, dur, t, frame) {
+    this.bg.update(lt, dur);
+    this.w.style.opacity = lt < 0.08 ? 0 : hash(frame * 13) > 0.16 ? 1 : 0.35;
+    this.w.style.transform = `scale(${1 + lt * 0.05})`;
+    this.burn.style.opacity = clamp((lt - dur * 0.72) / (dur * 0.28)) ** 2;
+  },
+};
+
+/* --------------------------------------------------------------- Timeline */
+
+const SHOTS = [
+  [0, 2, intro],
+  [2, 4, scroll('library-tall-dark', { speed: 1000, scale: 1.5, grade: 'lift', offset: 500 })],
+  [4, 6, scroll('library-tall-light', { speed: -3200, scale: 2.2, grade: 'warm', offset: 300 })],
+  [6, 8, scroll('library-tall-light', { speed: 4200, scale: 2.6, rot: 90, grade: 'dusk', offset: 800 })],
+  [8, 10, grid([
+    scroll('library-tall-dark', { speed: 2600, scale: 0.8, grade: 'mono', cx: 0.4 }),
+    scroll('library-tall-light', { speed: -1800, scale: 0.9, grade: 'mono', offset: 900, cx: 0.6 }),
+    scroll('library-tall-dark', { speed: 1500, scale: 1.2, grade: 'mono', offset: 2000, cx: 0.75 }),
+    scroll('library-tall-light', { speed: 2400, scale: 1.1, grade: 'mono', offset: 400, cx: 0.35 }),
+    scroll('library-tall-dark', { speed: -3200, scale: 1.0, grade: 'mono', offset: 1500, cx: 0.6 }),
+    scroll('library-tall-light', { speed: 2800, scale: 0.8, grade: 'mono', cx: 0.8 }),
+  ], 3, 2)],
+  [10, 12, questions],
+  [12, 14, hold('home-light', { z0: 1.5, z1: 1.36, cx: 0.5, cy: 0.3, from: 'd' })],
+  [14, 16, sorted],
+  [16, 18, hold('category-dark', { z0: 1.7, z1: 1.55, cx: 0.5, cy: 0.42, from: 'l', grade: 'lift' })],
+  [18, 20, typing('library-dark', 'virat century')],
+  [20, 21, hold('search-dark', { z0: 2.3, z1: 2.15, cx: 0.4, cy: 0.12, from: 'u', grade: 'lift' })],
+  [21, 22, typing('sports-light', 'क्रिकेट', { grade: 'softLight', lang: 'hi' })],
+  [22, 24, hold('recall-dark', { z0: 1.75, z1: 1.6, cx: 0.52, cy: 0.42, from: 'r', grade: 'lift' })],
+  [24, 26, hold('detail-dark', { z0: 1.8, z1: 1.65, cx: 0.86, cy: 0.3, from: 'l', grade: 'lift' })],
+  [26, 28, grid(
+    ['home-light', 'library-dark', 'insights-dark', 'shelf-dark', 'recall-dark', 'library-light', 'hindi-home-light', 'ask-dark', 'category-dark', 'sports-light', 'wrapped-dark', 'hindi-library-dark'].map((n, i) =>
+      hold(n, { z0: 1.55, z1: 1.3, cx: 0.55 + (i % 3) * 0.08, cy: 0.3 + (i % 2) * 0.12, w: 474, h: 356, grade: n.endsWith('dark') ? 'lift' : 'none' }),
+    ), 4, 3)],
+  [28, 30, wordmark('#3d5bd9')],
+  [30, 32, wordmark('#0b0b0c', { size: 200, tile: '#3d5bd9', mark: '#fff', sub: 'Your X bookmarks, finally organised.' })],
+  [32, 33, hold('home-light', { from: 'r', cx: 0.5, cy: 0.3, z0: 1.5, z1: 1.42 })],
+  [33, 34, hold('library-dark', { from: 'l', cx: 0.5, cy: 0.45, z0: 1.9, z1: 1.8, grade: 'lift' })],
+  [34, 35, hold('insights-dark', { from: 'u', cx: 0.55, cy: 0.35, z0: 1.6, z1: 1.52, grade: 'lift' })],
+  [35, 36, hold('shelf-dark', { from: 'd', cx: 0.5, cy: 0.5, z0: 1.7, z1: 1.62, grade: 'lift' })],
+  [36, 38, { build(el) { this.bg = scroll('library-tall-dark', { speed: 6400, scale: 2.2, grade: 'soft' }); this.bg.build(el); el.insertAdjacentHTML('beforeend', '<div class="center"><div class="word" style="font-size:640px">one</div></div>'); this.w = el.querySelector('.word'); }, update(lt, dur) { this.bg.update(lt, dur); this.w.style.transform = `scale(${lerp(1.5, 1, easeOut(lt / 0.16)) + lt * 0.05})`; } }],
+  [38, 39, hold('library-light', { from: 'r', cx: 0.5, cy: 0.45, z0: 1.9, z1: 1.8 })],
+  [39, 40, hold('wrapped-dark', { from: 'l', cx: 0.3, cy: 0.5, z0: 1.5, z1: 1.42, grade: 'lift' })],
+  [40, 41, hold('ask-dark', { from: 'd', cx: 0.6, cy: 0.38, z0: 1.7, z1: 1.62, grade: 'lift' })],
+  [41, 42, hold('hindi-home-light', { from: 'u', cx: 0.5, cy: 0.3, z0: 1.6, z1: 1.52 })],
+  [42, 43, hold('palette-dark', { from: 'r', cx: 0.5, cy: 0.38, z0: 1.9, z1: 1.8, grade: 'lift' })],
+  [43, 44, hold('hindi-library-dark', { from: 'l', cx: 0.55, cy: 0.42, z0: 1.9, z1: 1.8, grade: 'lift' })],
+  [44, 45, text('Free.')],
+  [45, 46, text('Private.', { bg: '#fff', color: '#0b0b0c' })],
+  [46, 47, text('Yours.', { bg: '#3d5bd9' })],
+  [47, 48, text('हिंदी में भी.', { size: 230, extra: 'letter-spacing:-0.02em;line-height:1.3;font-family:"Nirmala UI",sans-serif' })],
+  [48, 999, endCard],
+].map(([a, b, kind]) => {
+  const el = document.createElement('div');
+  el.className = 'shot';
+  shotsEl.append(el);
+  kind.build(el);
+  return { from: a * BEAT, to: b >= 999 ? DURATION + 1 : b * BEAT, kind, el };
+});
+
+/* -------------------------------------------------------------------- Pill */
+
+const pillEl = $('pill');
+const STYLE = {
+  light: { bg: '#fff', fg: '#0b0b0c', size: 46, pad: '12px 24px', radius: 14 },
+  dark: { bg: '#0b0b0c', fg: '#fff', size: 46, pad: '12px 24px', radius: 14 },
+  accent: { bg: '#3d5bd9', fg: '#fff', size: 46, pad: '16px 30px', radius: 30 },
+  big: { bg: '#0b0b0c', fg: '#fff', size: 128, pad: '14px 52px 22px', radius: 34 },
+};
+const GLYPHS = '#@0O3*1e/';
+let frameRect = null;
+
+function wrap(textValue, max) {
+  if (!max) return [textValue];
+  const lines = [''];
+  for (const w of textValue.split(' ')) {
+    if ((lines.at(-1) + ' ' + w).trim().length > max) lines.push(w);
+    else lines[lines.length - 1] = (lines.at(-1) + ' ' + w).trim();
+  }
+  return lines;
+}
+
+function renderPill(t, frame) {
+  const p = PILLS.find((x) => t >= x.at * BEAT && t < x.until * BEAT);
+  if (!p) return (pillEl.style.display = 'none'), null;
+  const st = STYLE[p.style ?? 'light'];
+  const lt = t - p.at * BEAT;
+  let full = p.text;
+  let typed = p.instant ? full.length : Math.floor((lt - 0.04) / TYPE_SPEED);
+  if (p.count) {
+    full = `${Math.round(p.count * easeOut(lt / 0.75)).toLocaleString('en-IN')}${p.suffix}`;
+    typed = full.length;
+  }
+  const lines = wrap(full, p.wrap);
+  let i = 0;
+  const html = lines
+    .map((line) =>
+      line
+        .split(' ')
+        .map((word) => {
+          const start = i;
+          i += word.length + 1;
+          if (typed <= start) return `<span class="bar"><span>${word}</span></span>`;
+          const chars = Array.from(word).map((ch, k) => {
+            const pos = start + k;
+            if (pos >= typed) return `<span style="opacity:0">${ch}</span>`;
+            return pos >= typed - 2 && typed < full.length && hash(frame * 31 + pos) > 0.45 ? GLYPHS[Math.floor(hash(frame * 17 + pos) * GLYPHS.length)] : ch;
+          });
+          return chars.join('');
+        })
+        .join(' '),
+    )
+    .join('\n');
+  Object.assign(pillEl.style, { display: 'block', background: st.bg, color: st.fg, fontSize: `${st.size * (p.scale ?? 1)}px`, padding: st.pad, borderRadius: `${st.radius}px`, textAlign: 'center', lineHeight: '1.18', letterSpacing: p.style === 'big' ? '-0.05em' : '-0.025em', fontWeight: p.style === 'big' ? 700 : 600 });
+  pillEl.innerHTML = html;
+  const w = pillEl.offsetWidth, h = pillEl.offsetHeight;
+  const pop = lerp(p.style === 'big' ? 1.22 : 0.86, 1, easeOut(lt / 0.1));
+  pillEl.style.transform = `translate(${(W - w) / 2}px, ${H * (p.y ?? 0.5) - h / 2}px) scale(${pop})`;
+  return p.style === 'big' ? null : { left: (W - w) / 2, right: (W + w) / 2, top: H * (p.y ?? 0.5) - h / 2, bottom: H * (p.y ?? 0.5) + h / 2, dark: p.style === 'dark' };
+}
+
+const FLASHES = [12, 28, 32, 48].map((b) => b * BEAT);
+
+window.renderAt = (t, frame = Math.round(t * 24)) => {
+  frameRect = null;
+  for (const s of SHOTS) {
+    const on = t >= s.from && t < s.to;
+    s.el.style.display = on ? 'block' : 'none';
+    if (on) s.kind.update(t - s.from, s.to - s.from, t, frame);
+  }
+  const r = renderPill(t, frame) ?? frameRect;
+  for (const id of ['lt', 'lb', 'll', 'lr']) $(id).style.display = r ? 'block' : 'none';
+  if (r) {
+    const color = r.dark ? 'rgb(0 0 0 / .3)' : 'rgb(255 255 255 / .34)';
+    $('lt').style.cssText += `;top:${r.top}px;background:${color}`;
+    $('lb').style.cssText += `;top:${r.bottom}px;background:${color}`;
+    $('ll').style.cssText += `;left:${r.left}px;background:${color}`;
+    $('lr').style.cssText += `;left:${r.right}px;background:${color}`;
+  }
+  let flash = 0;
+  for (const f of FLASHES) if (t >= f && t < f + 0.12) flash = Math.max(flash, 0.75 * (1 - (t - f) / 0.12));
+  $('flash').style.opacity = flash;
+};
+
+window.DURATION = DURATION;
+window.READY = Promise.all([document.fonts.load('600 40px Geist'), document.fonts.load('700 40px Geist'), ...[...images.values()].map((im) => im.decode().catch(() => console.warn('missing', im.src)))]).then(() => true);
+
+// Open the file directly to preview: ?t=12.5 shows one frame, ?play runs in real time.
+const q = new URLSearchParams(location.search);
+window.READY.then(() => {
+  if (q.has('play')) { const t0 = performance.now(); const tick = () => { window.renderAt(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(tick); }; tick(); }
+  else window.renderAt(Number(q.get('t') ?? 0));
+});
+</script>
+</body>
+</html>

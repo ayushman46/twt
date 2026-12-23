@@ -3,14 +3,15 @@
  * type glyphs, the non-blocking `useShelf` hook and "New on your shelf".
  */
 import { ArrowRight, BookOpen, Briefcase, Database, FileText, FolderGit2, GraduationCap, Link2, MonitorPlay, Newspaper, Podcast, ScrollText, Wrench, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { perfStat } from '@/lib/perf';
-import { peekShelf, prepareShelf, RESOURCE_META, RESOURCE_TYPES, type ResourceType, type Shelf } from '@/lib/resources';
+import { peekShelf, prepareShelf, RESOURCE_META, RESOURCE_TYPES, type Resource, type ResourceType, type Shelf } from '@/lib/resources';
 import type { Bookmark } from '@/lib/types';
+import { t, tMaybe, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
-import { Button, cn } from './ui/primitives';
+import { Button } from './ui/primitives';
 
 export const TYPE_ICON: Record<ResourceType, LucideIcon> = {
   repo: FolderGit2,
@@ -27,26 +28,15 @@ export const TYPE_ICON: Record<ResourceType, LucideIcon> = {
   other: Link2,
 };
 
-/** Text color for a type label, tuned against the theme foreground. */
-export const typeInk = (t: ResourceType) => `color-mix(in oklab, ${RESOURCE_META[t].color} 74%, var(--fg))`;
-/** Soft background wash for a type. */
-export const typeWash = (t: ResourceType, pct = 14) => `color-mix(in oklab, ${RESOURCE_META[t].color} ${pct}%, var(--panel))`;
+/* Labels in the UI language (English lives in lib/resources too, for search and export). */
 
-export function TypeGlyph({ type, size = 32, className }: { type: ResourceType; size?: number; className?: string }) {
-  const Icon = TYPE_ICON[type];
-  const c = RESOURCE_META[type].color;
-  const style: CSSProperties = {
-    width: size,
-    height: size,
-    background: typeWash(type),
-    color: typeInk(type),
-    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${c} 22%, transparent)`,
-  };
-  return (
-    <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-[10px]', className)} style={style}>
-      <Icon style={{ width: Math.round(size * 0.5), height: Math.round(size * 0.5) }} strokeWidth={2} />
-    </span>
-  );
+/** "Videos" */
+export const typeLabel = (type: ResourceType) => t(`shelf.type.${type}`);
+/** "Video" */
+export const typeOne = (type: ResourceType) => t(`shelf.one.${type}`);
+/** The card's kind ("Code", "Model", "Playlist"…): its subtype's own label, else the type's. */
+export function kindLabel(r: Pick<Resource, 'type' | 'subtype' | 'kind'>): string {
+  return tMaybe(`shelf.kind.${r.subtype}`) ?? (r.kind === RESOURCE_META[r.type].one ? typeOne(r.type) : r.kind);
 }
 
 /**
@@ -78,6 +68,7 @@ export function useShelf(bookmarks: readonly Bookmark[], ready: boolean): Shelf 
 
 /** "New on your shelf": the latest resources to appear in saved posts (Home). */
 export function ShelfWidget({ limit = 5, className }: { limit?: number; className?: string }) {
+  useT();
   const lib = useLibrary();
   const shelf = useShelf(lib.bookmarks, !lib.loading && !lib.partial);
 
@@ -86,7 +77,7 @@ export function ShelfWidget({ limit = 5, className }: { limit?: number; classNam
     () =>
       shelf
         ? RESOURCE_TYPES.filter((t) => t !== 'other' && shelf.counts[t] > 0)
-            .sort((a, b) => shelf.counts[b] - shelf.counts[a])
+            .sort((a, b) => shelf.counts[b] - shelf.counts[a] || RESOURCE_TYPES.indexOf(a) - RESOURCE_TYPES.indexOf(b))
             .slice(0, 4)
         : [],
     [shelf],
@@ -98,18 +89,18 @@ export function ShelfWidget({ limit = 5, className }: { limit?: number; classNam
     <section className={className} aria-labelledby="shelf-widget-title">
       <div className="mb-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="shelf-widget-title" className="text-[15px] font-semibold tracking-[-0.01em]">
-            New on your shelf
+          <h2 id="shelf-widget-title" className="text-section">
+            {t('shelf.widgetTitle')}
           </h2>
-          <p className="mt-0.5 text-[13px] text-muted">Repos, papers and tools pulled from your latest saves.</p>
+          <p className="mt-0.5 text-[13px] text-muted">{t('shelf.widgetSub')}</p>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => navigate('#/shelf')}>
-          Open shelf <ArrowRight />
+        <Button size="sm" variant="ghost" className="-mr-3" onClick={() => navigate('#/shelf')}>
+          {t('shelf.widgetOpen')} <ArrowRight />
         </Button>
       </div>
       <div className="overflow-hidden rounded-xl border border-line bg-panel">
         {!shelf ? (
-          <div className="divide-y divide-line" aria-busy="true" aria-label="Loading shelf">
+          <div className="divide-y divide-line" aria-busy="true" aria-label={t('shelf.loading')}>
             {Array.from({ length: limit }, (_, i) => (
               <div key={i} className="px-4 py-3">
                 <div className="skeleton h-3 w-3/4 rounded" />
@@ -125,15 +116,15 @@ export function ShelfWidget({ limit = 5, className }: { limit?: number; classNam
                   href={r.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none"
+                  className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[14px] font-medium text-fg">{r.title}</div>
-                    <div className="mt-0.5 truncate text-[12.5px] text-muted">
-                      {r.kind} · {r.domain}
+                    <div className="mt-0.5 truncate text-[12px] text-muted">
+                      {kindLabel(r)} · {r.domain}
                     </div>
                   </div>
-                  <span className="shrink-0 text-[12.5px] text-muted tabular-nums">{fmtShortDate(r.firstSavedAt)}</span>
+                  <span className="shrink-0 text-[12px] text-muted tabular-nums">{fmtShortDate(r.firstSavedAt)}</span>
                 </a>
               </li>
             ))}
@@ -141,15 +132,15 @@ export function ShelfWidget({ limit = 5, className }: { limit?: number; classNam
         )}
         {shelf && topTypes.length ? (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2.5">
-            {topTypes.map((t) => (
+            {topTypes.map((type) => (
               <button
-                key={t}
+                key={type}
                 type="button"
-                onClick={() => navigate(`#/shelf/${RESOURCE_META[t].slug}`)}
+                onClick={() => navigate(`#/shelf/${RESOURCE_META[type].slug}`)}
                 className="inline-flex h-7 items-center gap-1.5 rounded-full bg-panel-2 px-2.5 text-[12px] text-fg-2 transition-colors hover:bg-panel-3 hover:text-fg"
               >
-                {RESOURCE_META[t].label}
-                <span className="text-muted tabular-nums">{fmtNumber(shelf.counts[t])}</span>
+                {typeLabel(type)}
+                <span className="text-muted tabular-nums">{fmtNumber(shelf.counts[type])}</span>
               </button>
             ))}
           </div>

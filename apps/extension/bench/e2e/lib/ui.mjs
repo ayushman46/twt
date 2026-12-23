@@ -36,6 +36,8 @@ export const L = {
   removeFromApp: /remove from twtdash|twtdash से हटाएं/i,
   newCollectionItem: /new collection|नया कलेक्शन/i,
   topCategories: /top categories|शीर्ष श्रेणियां/i,
+  removedFromX: /Removed from X|X से हटाई गई/,
+  removedFromXHint: /un-bookmarked this on X|X पर बुकमार्क से हटा/,
 };
 
 /** CSS selector matching any alternative of an aria-label key. */
@@ -150,6 +152,8 @@ export async function domClick(page, selector, { within } = {}) {
 export async function readCount(page) {
   return page.evaluate(() => {
     const el = document.querySelector('main h1 + span');
+    // The library pill reads "6 of 64" while filtering (and "64 में से 6" in Hindi): data-count is the shown count.
+    if (el?.hasAttribute('data-count')) return Number(el.getAttribute('data-count'));
     const n = Number((el?.textContent ?? '').replace(/[^\d]/g, ''));
     return el && /\d/.test(el.textContent ?? '') ? n : null;
   });

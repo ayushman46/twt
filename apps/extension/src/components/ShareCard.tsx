@@ -4,16 +4,21 @@
  * download / copy / share).
  *
  * The card follows the app's identity: a flat off-white or near-black page,
- * one accent, Geist, hairline rules on a simple grid. Everything is drawn from
+ * one accent (the logo and the top bar of each list), Geist, hairline rules on
+ * a simple grid. Everything is drawn from
  * data and vector paths — no remote images unless an avatar can be fetched
  * with CORS — so the canvas never gets tainted and export always works.
  */
 import { Check, ChevronDown, Copy, Download, LoaderCircle, Share2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { buildShareText, shareIntentUrl, WRAPPED_SITE, type WrappedStats } from '@/lib/wrapped';
+import { catName, t as tr, useLocale, useT, type MessageKey } from '@/i18n';
+import { fmtCompact, fmtNumber } from '@/lib/format';
+import { buildShareText, shareIntentUrl, whatsappShareUrl, WRAPPED_SITE, type WrappedStats } from '@/lib/wrapped';
+import { factText, fmtHour, personaLine, personaName, shareDraftsText } from '@/lib/wrapped-text';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
+import { Segmented } from './ui/segmented';
 
 export type ShareFormat = 'feed' | 'story';
 /** Card style. ("gradient" is gone; older saved preferences fall back to dark.) */
@@ -28,9 +33,9 @@ export interface ShareOptions {
   handle?: string | null;
 }
 
-export const SHARE_SIZES: Record<ShareFormat, { w: number; h: number; label: string; ratio: string }> = {
-  feed: { w: 1080, h: 1350, label: 'Feed', ratio: '4:5' },
-  story: { w: 1080, h: 1920, label: 'Story', ratio: '9:16' },
+export const SHARE_SIZES: Record<ShareFormat, { w: number; h: number; label: MessageKey; ratio: string }> = {
+  feed: { w: 1080, h: 1350, label: 'wrapped.sizeFeed', ratio: '4:5' },
+  story: { w: 1080, h: 1920, label: 'wrapped.sizeStory', ratio: '9:16' },
 };
 
 /* ======================================================================== */
@@ -301,16 +306,12 @@ interface Block {
   draw: (y: number) => void;
 }
 
-function periodLabel(s: WrappedStats): string {
-  if (s.period === 'year') return `${s.label} Wrapped`;
-  if (s.period === '12m') return '12-month Wrapped';
-  if (s.period === '30d') return '30-day Wrapped';
-  return 'All-time Wrapped';
-}
+/** "2026 Wrapped", "30-day Wrapped"… */
+const periodLabel = (s: WrappedStats) => tr('wrapped.cardPeriod', { period: s.period, year: s.label });
 
+/** Exact below 1 lakh, compact above ("1.2L", "1.2 लाख"), in the UI locale. */
 function compactNumber(n: number): string {
-  if (n < 100_000) return new Intl.NumberFormat().format(n);
-  return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  return n < 100_000 ? fmtNumber(n) : fmtCompact(n);
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -354,18 +355,17 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
   };
 
   // Persona -------------------------------------------------------------
-  const persona = s.persona;
-  const kicker = opts.handle ? `@${opts.handle.replace(/^@/, '')} · Bookmark persona` : 'My bookmark persona';
+  const kicker = opts.handle ? tr('wrapped.cardKickerHandle', { handle: opts.handle.replace(/^@/, '') }) : tr('wrapped.cardKicker');
   const setName = (sz: number) => {
     font(ctx, 600, sz);
     tracking(ctx, -sz * 0.04);
   };
-  const nameFit = fitWrap(ctx, persona.name, CW - 40, 2, story ? 136 : 120, story ? 84 : 76, setName);
+  const nameFit = fitWrap(ctx, personaName(s), CW - 40, 2, story ? 136 : 120, story ? 84 : 76, setName);
   const nameLH = Math.round(nameFit.size * 0.98);
   const lineSize = story ? 38 : 34;
   font(ctx, 400, lineSize);
   tracking(ctx, -0.3);
-  const lineLines = wrap(ctx, persona.line, CW - 40, 2);
+  const lineLines = wrap(ctx, personaLine(s), CW - 40, 2);
   const lineLH = Math.round(lineSize * 1.36);
   const kickerH = 34;
   const personaH = kickerH + 28 + nameLH * nameFit.lines.length + 26 + lineLH * lineLines.length;
@@ -374,20 +374,14 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     tracking(ctx, -0.2);
     ctx.fillStyle = t.muted;
     ctx.fillText(ellipsize(ctx, kicker, CW), P, y + 26);
-    // Name, with the accent full stop that marks every Wrapped headline.
+    // Name: one colour, no ornament.
     setName(nameFit.size);
     ctx.fillStyle = t.fg;
     let ny = y + kickerH + 28 + nameFit.size * 0.78;
-    nameFit.lines.forEach((line, i) => {
+    for (const line of nameFit.lines) {
       ctx.fillText(line, P - nameFit.size * 0.04, ny);
-      if (i === nameFit.lines.length - 1 && !/[.…!?]$/.test(line)) {
-        const lw = ctx.measureText(line).width;
-        ctx.fillStyle = t.accent;
-        ctx.fillText('.', P - nameFit.size * 0.04 + lw, ny);
-        ctx.fillStyle = t.fg;
-      }
       ny += nameLH;
-    });
+    }
     tracking(ctx, 0);
     // One-liner
     font(ctx, 400, lineSize);
@@ -403,9 +397,9 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
 
   // Key numbers: three columns between hairlines -------------------------
   const tiles: Array<{ value: string; label: string }> = [
-    { value: compactNumber(s.total), label: s.total === 1 ? 'post saved' : 'posts saved' },
-    { value: s.streak ? String(s.streak.days) : '—', label: s.streak && s.streak.days === 1 ? 'day streak' : 'day streak' },
-    { value: s.busiestHour ? s.busiestHour.label : '—', label: 'peak hour' },
+    { value: compactNumber(s.total), label: tr('wrapped.cardPostsSaved', { count: s.total }) },
+    { value: s.streak ? String(s.streak.days) : '—', label: tr('wrapped.cardDayStreak') },
+    { value: s.busiestHour ? fmtHour(s.busiestHour.hour) : '—', label: tr('wrapped.peakHour') },
   ];
   const tileH = story ? 220 : 200;
   const drawTiles = (y: number) => {
@@ -443,7 +437,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
   };
   const maxShare = s.categories[0]?.share || 1;
   const drawCategories = (x: number, y: number, w: number, rows: number) => {
-    sectionLabel('Top categories', x, y);
+    sectionLabel(tr('wrapped.slide.categories'), x, y);
     let ry = y + 56;
     s.categories.slice(0, rows).forEach((c, i) => {
       font(ctx, 500, 24);
@@ -457,7 +451,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
       font(ctx, 500, 29);
       tracking(ctx, -0.4);
       ctx.fillStyle = t.fg;
-      ctx.fillText(ellipsize(ctx, c.name, w - 52 - pw - 20), x + 52, ry + 30);
+      ctx.fillText(ellipsize(ctx, catName(c), w - 52 - pw - 20), x + 52, ry + 30);
       tracking(ctx, 0);
       // Bar
       const bx = x + 52;
@@ -473,7 +467,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     });
   };
   const drawAuthors = (x: number, y: number, w: number, rows: number) => {
-    sectionLabel('Most saved accounts', x, y);
+    sectionLabel(tr('wrapped.cardTopAccounts'), x, y);
     let ry = y + 56;
     for (const a of s.authors.slice(0, rows)) {
       const r = 24;
@@ -495,13 +489,14 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     }
   };
 
-  const facts = s.funFacts.filter((f) => !opts.hideAuthors || !f.mentionsAuthor);
+  // Facts that name people respect the privacy switch; the top account's share is already in the accounts list.
+  const facts = s.funFacts.filter((f) => (!opts.hideAuthors || !f.mentionsAuthor) && !(showAuthors && f.id === 'author'));
   const factBlock = (count: number): Block | null => {
     const list = facts.slice(0, count);
     if (!list.length) return null;
     font(ctx, 400, 29);
     const textX = P + 52;
-    const wrapped = list.map((f) => wrap(ctx, f.text, W - P - textX, 2));
+    const wrapped = list.map((f) => wrap(ctx, factText(f, s), W - P - textX, 2));
     const rowsH = wrapped.map((l) => 28 + l.length * 40 + 8);
     const h = rowsH.reduce((a, b) => a + b, 0);
     return {
@@ -534,7 +529,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     ctx.fillStyle = t.fg;
     ctx.fillText(WRAPPED_SITE.replace(/^https?:\/\//, ''), P, y + 30);
     font(ctx, 400, 24);
-    const cta = 'Get your own Wrapped, free';
+    const cta = tr('wrapped.cardCta');
     const cw = ctx.measureText(cta).width;
     ctx.fillStyle = t.muted;
     ctx.fillText(cta, W - P - cw, y + 30);
@@ -606,7 +601,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
 
 /** Render a share image (fonts and CORS avatars loaded first). */
 export async function renderShareImage(s: WrappedStats, opts: ShareOptions): Promise<Blob> {
-  const sample = [s.persona.name, s.persona.line, ...s.categories.map((c) => c.name), ...s.authors.map((a) => `${a.name} @${a.handle}`), ...s.funFacts.map((f) => f.text), opts.handle ?? ''].join(' ');
+  const sample = [personaName(s), personaLine(s), periodLabel(s), tr('wrapped.cardCta'), ...s.categories.map(catName), ...s.authors.map((a) => `${a.name} @${a.handle}`), ...s.funFacts.map((f) => factText(f, s)), opts.handle ?? ''].join(' ');
   const avatars = new Map<string, ImageBitmap | null>();
   const wantAvatars = !opts.hideAuthors ? s.authors.slice(0, 4).filter((a) => a.avatar) : [];
   await Promise.all([
@@ -667,6 +662,14 @@ function canNativeShare(): boolean {
   }
 }
 
+function WhatsAppLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" />
+    </svg>
+  );
+}
+
 function XLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
@@ -675,50 +678,29 @@ function XLogo({ className }: { className?: string }) {
   );
 }
 
-const THEME_SWATCH: Record<ShareTheme, { label: string; bg: string; fg: string }> = {
-  dark: { label: 'Dark', bg: THEMES.dark.bg, fg: THEMES.dark.fg },
-  light: { label: 'Light', bg: THEMES.light.bg, fg: THEMES.light.fg },
+const THEME_SWATCH: Record<ShareTheme, { label: MessageKey; bg: string; fg: string }> = {
+  dark: { label: 'settings.themeDark', bg: THEMES.dark.bg, fg: THEMES.dark.fg },
+  light: { label: 'settings.themeLight', bg: THEMES.light.bg, fg: THEMES.light.fg },
 };
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ id: T; label: string; hint?: string; swatch?: { bg: string; fg: string } }>; onChange: (v: T) => void }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
-      {options.map((o) => {
-        const on = value === o.id;
-        return (
-          <button
-            key={o.id}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(o.id)}
-            className={cn(
-              'flex min-h-8 flex-1 items-center justify-center gap-2 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 active:scale-[0.98]',
-              on ? 'bg-accent-soft text-accent' : 'text-fg-2 hover:bg-panel-2 hover:text-fg',
-            )}
-          >
-            {o.swatch ? <span aria-hidden className="size-3.5 shrink-0 rounded-full ring-1 ring-line-strong" style={{ background: o.swatch.bg }} /> : null}
-            {o.label}
-            {o.hint ? <span className={cn('text-[12px] font-normal tabular-nums', on ? 'text-accent' : 'text-muted')}>{o.hint}</span> : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+/** "Feed · 1080×1350" */
+const sizeText = (f: ShareFormat) => tr('wrapped.sizeDesc', { label: tr(SHARE_SIZES[f].label), w: String(SHARE_SIZES[f].w), h: String(SHARE_SIZES[f].h) });
 
 export function ShareStudio({ stats, handle, className }: { stats: WrappedStats; handle?: string | null; className?: string }) {
+  const t = useT();
+  const locale = useLocale();
   const [prefs, setPrefs] = useState(readPrefs);
   const [preview, setPreview] = useState<{ key: string; url: string; blob: Blob } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<null | 'copy' | 'x' | 'download' | 'share'>(null);
+  const [busy, setBusy] = useState<null | 'copy' | 'x' | 'whatsapp' | 'download' | 'share'>(null);
   const [copied, setCopied] = useState(false);
   const native = useMemo(canNativeShare, []);
   const coarse = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, []);
   const copyable = useMemo(canCopyImage, []);
 
   const opts: ShareOptions = useMemo(() => ({ ...prefs, handle }), [prefs, handle]);
-  const key = `${stats.period}|${stats.total}|${stats.now}|${opts.format}|${opts.theme}|${opts.hideAuthors}|${handle ?? ''}`;
+  // The image is drawn in the UI language, so a language change redraws it.
+  const key = `${stats.period}|${stats.total}|${stats.now}|${opts.format}|${opts.theme}|${opts.hideAuthors}|${handle ?? ''}|${locale}`;
   const latest = useRef(key);
   latest.current = key;
 
@@ -779,8 +761,8 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-      toast.success('Image copied', { description: 'Paste it anywhere: a post, a story or a chat.' });
-    } else toast.error('Couldn’t copy the image', { description: 'Your browser blocked it. Use Download instead.' });
+      toast.success(t('wrapped.imageCopied'), { description: t('wrapped.imageCopiedDesc') });
+    } else toast.error(t('wrapped.copyFailed'), { description: t('wrapped.copyFailedDesc') });
   };
 
   const onDownload = async (which: ShareFormat | 'both') => {
@@ -791,16 +773,19 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
         saveBlob(await blobFor(f), fileName(stats, f));
         if (formats.length > 1) await new Promise((r) => setTimeout(r, 350));
       }
-      toast.success(formats.length > 1 ? 'Both images downloaded' : 'Image downloaded', { description: formats.map((f) => `${SHARE_SIZES[f].label} · ${SHARE_SIZES[f].w}×${SHARE_SIZES[f].h}`).join(' and ') });
+      toast.success(formats.length > 1 ? t('wrapped.downloadedBoth') : t('wrapped.downloaded'), {
+        description: formats.length > 1 ? t('wrapped.and', { a: sizeText(formats[0]!), b: sizeText(formats[1]!) }) : sizeText(formats[0]!),
+      });
     } catch {
-      toast.error('Couldn’t create the image');
+      toast.error(t('wrapped.createFailed'));
     } finally {
       setBusy(null);
     }
   };
 
-  const onShareX = async () => {
-    setBusy('x');
+  /** X and WhatsApp links carry text only: put the image on the clipboard (or in Downloads), open the composer, say how to add it. */
+  const shareTo = async (where: 'x' | 'whatsapp') => {
+    setBusy(where);
     const copied = await copyImage();
     if (!copied) {
       try {
@@ -810,9 +795,11 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
       }
     }
     setBusy(null);
-    window.open(shareIntentUrl(stats), '_blank', 'noopener,noreferrer');
-    toast.success(copied ? 'Image copied. Paste it into your post.' : 'Image downloaded. Attach it to your post.', {
-      description: copied ? 'Press Ctrl+V (⌘V on Mac) in the X composer to add your Wrapped card.' : 'Use the image button in the X composer to add your Wrapped card.',
+    const drafts = shareDraftsText(stats);
+    window.open(where === 'x' ? shareIntentUrl(stats, drafts) : whatsappShareUrl(stats, drafts), '_blank', 'noopener,noreferrer');
+    const x = where === 'x';
+    toast.success(copied ? t(x ? 'wrapped.xCopied' : 'wrapped.waCopied') : t(x ? 'wrapped.xDownloaded' : 'wrapped.waDownloaded'), {
+      description: copied ? t(x ? 'wrapped.xCopiedDesc' : 'wrapped.waCopiedDesc') : t(x ? 'wrapped.xDownloadedDesc' : 'wrapped.waDownloadedDesc'),
       duration: 8000,
     });
   };
@@ -822,9 +809,9 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
     try {
       const blob = await blobFor(opts.format);
       const file = new File([blob], fileName(stats, opts.format), { type: 'image/png' });
-      await navigator.share({ files: [file], title: 'My twtdash Wrapped', text: buildShareText(stats) });
+      await navigator.share({ files: [file], title: t('wrapped.nativeTitle'), text: buildShareText(stats, shareDraftsText(stats)) });
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') toast.error('Sharing didn’t work', { description: 'Try Download or Copy image instead.' });
+      if ((err as Error)?.name !== 'AbortError') toast.error(t('wrapped.shareFailed'), { description: t('wrapped.shareFailedDesc') });
     } finally {
       setBusy(null);
     }
@@ -836,101 +823,125 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
   const spin = <LoaderCircle className="animate-spin" />;
 
   return (
-    <div className={cn('grid items-center gap-8 md:grid-cols-[minmax(0,1fr)_minmax(280px,320px)] md:gap-12 [&_svg.lucide]:stroke-[1.75]', className)}>
+    <div className={cn('grid items-center gap-4 sm:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(280px,320px)] md:gap-12 [&_svg.lucide]:stroke-[1.75]', className)}>
       <figure className="flex min-w-0 justify-center">
+        {/*
+          Sized from the story stage (cqh) so the preview and the controls fit one screen. In one column the
+          preview takes what the fixed parts leave (bars, title, three option rows, the buttons: about 510px).
+        */}
         <div
-          className="relative overflow-hidden rounded-xl border border-line bg-panel transition-[aspect-ratio,height] duration-200 ease-out"
-          style={{ aspectRatio: `${size.w} / ${size.h}`, height: opts.format === 'story' ? 'min(64vh, 560px)' : 'min(56vh, 500px)', maxWidth: '100%' }}
+          className="relative h-[clamp(150px,calc(100cqh-510px),480px)] overflow-hidden rounded-xl border border-line bg-panel transition-[aspect-ratio,height] duration-200 ease-out md:h-[clamp(200px,50cqh,480px)]"
+          style={{ aspectRatio: `${size.w} / ${size.h}`, maxWidth: '100%' }}
         >
-          {preview ? <img src={preview.url} alt={`Preview of your Wrapped card: ${stats.persona.name}, ${stats.total} saves`} className={cn('size-full object-contain transition-opacity duration-200', !ready && 'opacity-60')} /> : null}
+          {preview ? <img src={preview.url} alt={t('wrapped.previewAlt', { persona: personaName(stats), count: stats.total })} className={cn('size-full object-contain transition-opacity duration-200', !ready && 'opacity-60')} /> : null}
           {!ready && !failed ? (
             <div className="absolute inset-0 grid place-items-center">
-              <LoaderCircle className="size-5 animate-spin text-muted" aria-label="Rendering image" />
+              <LoaderCircle className="size-5 animate-spin text-muted" aria-label={t('wrapped.rendering')} />
             </div>
           ) : null}
-          {failed ? <div className="absolute inset-0 grid place-items-center p-6 text-center text-[13px] text-muted">Couldn’t draw the image in this browser.</div> : null}
+          {failed ? <div className="absolute inset-0 grid place-items-center p-6 text-center text-[13px] text-muted">{t('wrapped.drawFailed')}</div> : null}
         </div>
-        <figcaption className="sr-only">
-          {size.label} image, {size.w} by {size.h} pixels
-        </figcaption>
+        <figcaption className="sr-only">{t('wrapped.imageCaption', { label: t(size.label), w: String(size.w), h: String(size.h) })}</figcaption>
       </figure>
 
-      <div className="flex min-w-0 flex-col gap-5" data-no-tap>
-        <div className="space-y-2">
-          <div className="text-[13px] font-medium text-fg-2">Size</div>
-          <Segmented
-            label="Image size"
-            value={prefs.format}
-            onChange={(format) => setPrefs((p) => ({ ...p, format }))}
-            options={[
-              { id: 'feed', label: 'Feed', hint: '4:5' },
-              { id: 'story', label: 'Story', hint: '9:16' },
-            ]}
-          />
+      <div className="flex min-w-0 flex-col gap-4" data-no-tap>
+        <div className="divide-y divide-line border-y border-line">
+          <div className="flex min-h-12 items-center justify-between gap-3 py-2">
+            <span id="wr-size" className="text-[13px] font-medium text-fg-2">
+              {t('wrapped.size')}
+            </span>
+            <Segmented
+              labelledBy="wr-size"
+              value={prefs.format}
+              onChange={(format) => setPrefs((p) => ({ ...p, format }))}
+              options={[
+                { value: 'feed', label: t('wrapped.sizeFeed'), count: '4:5' },
+                { value: 'story', label: t('wrapped.sizeStory'), count: '9:16' },
+              ]}
+            />
+          </div>
+          <div className="flex min-h-12 items-center justify-between gap-3 py-2">
+            <span id="wr-style" className="text-[13px] font-medium text-fg-2">
+              {t('wrapped.style')}
+            </span>
+            <Segmented
+              labelledBy="wr-style"
+              value={prefs.theme}
+              onChange={(theme) => setPrefs((p) => ({ ...p, theme }))}
+              options={(Object.keys(THEME_SWATCH) as ShareTheme[]).map((id) => ({
+                value: id,
+                label: t(THEME_SWATCH[id].label),
+                icon: <span aria-hidden className="!size-3.5 rounded-full shadow-[inset_0_0_0_1px_var(--line-strong)]" style={{ background: THEME_SWATCH[id].bg }} />,
+              }))}
+            />
+          </div>
+          <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2">
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-fg-2">{t('wrapped.hideAuthors')}</span>
+              <span className="block text-[12px] text-muted">{t('wrapped.hideAuthorsDesc')}</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.hideAuthors}
+              onClick={() => setPrefs((p) => ({ ...p, hideAuthors: !p.hideAuthors }))}
+              className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150', prefs.hideAuthors ? 'bg-accent-fill' : 'bg-panel-3 ring-1 ring-line-strong ring-inset')}
+            >
+              <span className="sr-only">{t('wrapped.hideAuthors')}</span>
+              <span className={cn('block size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform duration-150 ease-out', prefs.hideAuthors ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
+            </button>
+          </label>
         </div>
-        <div className="space-y-2">
-          <div className="text-[13px] font-medium text-fg-2">Style</div>
-          <Segmented
-            label="Card style"
-            value={prefs.theme}
-            onChange={(theme) => setPrefs((p) => ({ ...p, theme }))}
-            options={(Object.keys(THEME_SWATCH) as ShareTheme[]).map((id) => ({ id, label: THEME_SWATCH[id].label, swatch: THEME_SWATCH[id] }))}
-          />
-        </div>
-        <label className="flex cursor-pointer items-center justify-between gap-3 border-y border-line py-3">
-          <span className="min-w-0">
-            <span className="block text-[13.5px] font-medium text-fg">Hide author names</span>
-            <span className="block text-[12.5px] text-muted">Keep other accounts off your image</span>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.hideAuthors}
-            onClick={() => setPrefs((p) => ({ ...p, hideAuthors: !p.hideAuthors }))}
-            className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150', prefs.hideAuthors ? 'bg-accent' : 'bg-panel-3 ring-1 ring-line-strong ring-inset')}
-          >
-            <span className="sr-only">Hide author names</span>
-            <span className={cn('block size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform duration-150 ease-out', prefs.hideAuthors ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
-          </button>
-        </label>
 
         <div className="flex flex-col gap-2">
+          {/* One filled button: the system share sheet on a phone (it attaches the image), X on a computer. */}
           {nativePrimary ? (
-            <Button variant="primary" size="lg" className="h-10 w-full rounded-lg text-[14px]" onClick={() => void onNativeShare()} disabled={!!busy}>
-              {busy === 'share' ? spin : <Share2 />} Share image
+            <Button variant="primary" size="lg" className="h-10 w-full text-[14px]" onClick={() => void onNativeShare()} disabled={!!busy}>
+              {busy === 'share' ? spin : <Share2 />} {t('wrapped.shareImage')}
             </Button>
-          ) : null}
-          <Button variant={nativePrimary ? 'outline' : 'primary'} size="lg" className={cn('h-10 w-full rounded-lg text-[14px]', nativePrimary && 'shadow-none')} onClick={() => void onShareX()} disabled={!!busy}>
-            {busy === 'x' ? spin : <XLogo className="size-4" />} Share on X
-          </Button>
+          ) : (
+            <Button variant="primary" size="lg" className="h-10 w-full text-[14px]" onClick={() => void shareTo('x')} disabled={!!busy}>
+              {busy === 'x' ? spin : <XLogo className="size-4" />} {t('wrapped.shareOnX')}
+            </Button>
+          )}
+          <div className="flex gap-2">
+            {nativePrimary ? (
+              <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void shareTo('x')} disabled={!!busy} aria-label={t('wrapped.shareOnX')}>
+                {busy === 'x' ? spin : <XLogo className="size-4" />} X
+              </Button>
+            ) : null}
+            <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void shareTo('whatsapp')} disabled={!!busy} aria-label={t('wrapped.shareOnWhatsApp')}>
+              {busy === 'whatsapp' ? spin : <WhatsAppLogo className="size-4" />} <span className="truncate">{nativePrimary ? 'WhatsApp' : t('wrapped.shareOnWhatsApp')}</span>
+            </Button>
+          </div>
           <div className="flex gap-2">
             {copyable ? (
-              <Button variant="outline" className="h-9 flex-1 rounded-lg shadow-none" onClick={() => void onCopy()} disabled={!!busy}>
-                {busy === 'copy' ? spin : copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy image'}
+              <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void onCopy()} disabled={!!busy}>
+                {busy === 'copy' ? spin : copied ? <Check /> : <Copy />} {copied ? t('wrapped.copied') : t('wrapped.copyImage')}
               </Button>
             ) : null}
             <Menu>
               <MenuTrigger asChild>
-                <Button variant="outline" className="h-9 flex-1 rounded-lg shadow-none" disabled={!!busy}>
-                  {busy === 'download' ? spin : <Download />} Download <ChevronDown className="!size-3.5 text-muted" />
+                <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" disabled={!!busy}>
+                  {busy === 'download' ? spin : <Download />} {t('wrapped.download')} <ChevronDown className="!size-3.5 text-muted" />
                 </Button>
               </MenuTrigger>
               <MenuContent align="end" className="min-w-[230px]">
                 <MenuItem onSelect={() => void onDownload(opts.format)}>
-                  <Download strokeWidth={1.75} /> This size <span className="ml-auto text-[11.5px] text-muted tabular-nums">{`${size.w}×${size.h}`}</span>
+                  <Download strokeWidth={1.75} /> {t('wrapped.thisSize')} <span className="ml-auto text-[12px] text-muted tabular-nums">{`${size.w}×${size.h}`}</span>
                 </MenuItem>
                 <MenuItem onSelect={() => void onDownload('both')}>
-                  <Download strokeWidth={1.75} /> Both sizes <span className="ml-auto text-[11.5px] text-muted">feed + story</span>
+                  <Download strokeWidth={1.75} /> {t('wrapped.bothSizes')} <span className="ml-auto text-[12px] text-muted">{t('wrapped.feedStory')}</span>
                 </MenuItem>
               </MenuContent>
             </Menu>
             {native && !nativePrimary ? (
-              <Button variant="outline" size="icon" className="size-9 rounded-lg shadow-none" onClick={() => void onNativeShare()} disabled={!!busy} aria-label="More sharing options">
+              <Button variant="outline" size="icon" className="size-9 shadow-none" onClick={() => void onNativeShare()} disabled={!!busy} aria-label={t('wrapped.moreSharing')}>
                 {busy === 'share' ? spin : <Share2 />}
               </Button>
             ) : null}
           </div>
-          <p className="mt-1 text-[12px] leading-relaxed text-muted">Your image is made on this device. Nothing is uploaded; you choose where it goes.</p>
+          <p className="mt-1 text-[12px] leading-relaxed text-muted max-sm:hidden">{t('wrapped.privacyNote')}</p>
         </div>
       </div>
     </div>

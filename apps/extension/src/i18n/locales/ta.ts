@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'வகை',
   'common.collection': 'தொகுப்பு',
   'common.tag': 'குறிச்சொல்',
-  'common.select': 'தேர்ந்தெடு',
   'common.importFailed': 'இறக்குமதி தோல்வியடைந்தது',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'விரிதாள் (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'ஸ்மார்ட் காட்சிகள்',
   'sidebar.showMore': 'மேலும் காட்டு',
   'sidebar.aiOrganizing': 'AI ஒழுங்குபடுத்துகிறது…',
-  'sidebar.unlockPro': 'twtdash Pro-வைத் திறக்கவும்',
   'sidebar.toggleTheme': 'தீம் மாற்று',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'கட்டளைப் பலகம்',
   'palette.placeholder': 'புக்மார்க்குகளைத் தேடு, வகைக்குச் செல் அல்லது கட்டளையை இயக்கு…',
-  'palette.empty': 'பொருத்தம் இல்லை. எல்லா புக்மார்க்குகளிலும் தேட Enter அழுத்தவும்.',
   'palette.search': 'தேடு',
   'palette.bookmarks': 'புக்மார்க்குகள்',
   'palette.goTo': 'செல்',
   'palette.actions': 'செயல்கள்',
 
   /* Post detail panel */
-  'detail.label': 'பதிவின் விவரங்கள்',
   'detail.addTag': 'குறிச்சொல் சேர்',
   'detail.addTags': 'குறிச்சொற்களைச் சேர்…',
   'detail.notePlaceholder': 'இதை ஏன் சேமித்தீர்கள்? தனிப்பட்ட குறிப்பை எழுதுங்கள்…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} தேர்ந்தெடுக்கப்பட்டது',
   'bulk.selectAll': 'அனைத்து {count}ஐயும் தேர்ந்தெடு',
   'bulk.clear': 'தேர்வை அழி',
-  'bulk.aiCategorize': 'AI மூலம் வகைப்படுத்து',
   'bulk.removeFromTwtdash': 'twtdash-இலிருந்து அகற்று',
 
   /* Post menu */
   'menu.removed': 'twtdash-இலிருந்து {count} பதிவுகள் அகற்றப்பட்டன',
   'menu.movedTo': '{name}க்கு நகர்த்தப்பட்டது',
-  'menu.addedTo': '{name}க்குச் சேர்க்கப்பட்டது',
 
   /* Collection dialog */
   'collection.new': 'புதிய தொகுப்பு',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'லைக்குகள்',
   'layout.views': 'பார்வைகள்',
   'layout.saved': 'சேமித்தவை',
-  'layout.noMedia': 'இந்தக் காட்சியில் படங்களோ வீடியோக்களோ இல்லை.',
   'view.grid': 'கட்டம்',
   'view.list': 'பட்டியல்',
   'view.table': 'அட்டவணை',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'பொது',
   'settings.categories': 'வகைகள்',
-  'settings.ai': 'AI மூலம் ஒழுங்குபடுத்தல்',
   'settings.sync': 'ஒத்திசைவு & பிடிப்பு',
   'settings.data': 'தரவு & ஏற்றுமதி',
   'settings.plan': 'திட்டம்',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Proவுக்கு மேம்படுத்து',
   'settings.activate': 'செயல்படுத்து',
   'settings.saveKey': 'Key-ஐ சேமி',
-  'settings.aiOff': 'முடக்கு',
   'settings.aiByok': 'இலவச NVIDIA key',
   'settings.organizeNow': 'இப்போதே ஒழுங்குபடுத்து',
 

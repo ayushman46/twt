@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'కేటగిరీ',
   'common.collection': 'కలెక్షన్',
   'common.tag': 'ట్యాగ్',
-  'common.select': 'ఎంచుకో',
   'common.importFailed': 'దిగుమతి విఫలమైంది',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'స్ప్రెడ్‌షీట్ (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'స్మార్ట్ వ్యూలు',
   'sidebar.showMore': 'మరిన్ని చూపించు',
   'sidebar.aiOrganizing': 'AI నిర్వహిస్తోంది…',
-  'sidebar.unlockPro': 'twtdash Pro అన్‌లాక్ చేయి',
   'sidebar.toggleTheme': 'థీమ్ మార్చు',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'కమాండ్ పాలెట్',
   'palette.placeholder': 'బుక్‌మార్క్‌లు వెతకండి, కేటగిరీకి వెళ్లండి లేదా కమాండ్ రన్ చేయండి…',
-  'palette.empty': 'ఏమీ దొరకలేదు. అన్ని బుక్‌మార్క్‌లలో వెతకడానికి Enter నొక్కండి.',
   'palette.search': 'వెతుకు',
   'palette.bookmarks': 'బుక్‌మార్క్‌లు',
   'palette.goTo': 'వెళ్ళు',
   'palette.actions': 'చర్యలు',
 
   /* Post detail panel */
-  'detail.label': 'పోస్ట్ వివరాలు',
   'detail.addTag': 'ట్యాగ్ జోడించు',
   'detail.addTags': 'ట్యాగ్‌లు జోడించు…',
   'detail.notePlaceholder': 'ఎందుకు సేవ్ చేశారు? ప్రైవేట్ నోట్ రాయండి…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} ఎంచుకున్నారు',
   'bulk.selectAll': 'మొత్తం {count} ఎంచుకో',
   'bulk.clear': 'ఎంపికను తొలగించు',
-  'bulk.aiCategorize': 'AIతో కేటగిరీ చేయి',
   'bulk.removeFromTwtdash': 'twtdash నుండి తీసివేయి',
 
   /* Post menu */
   'menu.removed': 'twtdash నుండి {count} పోస్ట్‌లను తీసివేశారు',
   'menu.movedTo': '{name}కి తరలించారు',
-  'menu.addedTo': '{name}కి జోడించారు',
 
   /* Collection dialog */
   'collection.new': 'కొత్త కలెక్షన్',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'లైక్‌లు',
   'layout.views': 'వ్యూలు',
   'layout.saved': 'సేవ్ చేసినవి',
-  'layout.noMedia': 'ఈ వ్యూలో ఫోటోలు లేదా వీడియోలు లేవు.',
   'view.grid': 'గ్రిడ్',
   'view.list': 'జాబితా',
   'view.table': 'టేబుల్',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'సాధారణం',
   'settings.categories': 'కేటగిరీలు',
-  'settings.ai': 'AI ద్వారా వర్గీకరణ',
   'settings.sync': 'సింక్ & క్యాప్చర్',
   'settings.data': 'డేటా & ఎగుమతి',
   'settings.plan': 'ప్లాన్',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Proకి అప్‌గ్రేడ్ చేయి',
   'settings.activate': 'యాక్టివేట్ చేయి',
   'settings.saveKey': 'Key సేవ్ చేయి',
-  'settings.aiOff': 'ఆఫ్',
   'settings.aiByok': 'ఉచిత NVIDIA key',
   'settings.organizeNow': 'ఇప్పుడే వర్గీకరించు',
 

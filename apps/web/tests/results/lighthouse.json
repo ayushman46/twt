@@ -1,7 +1,7 @@
 {
   "default": {
-    "baseUrl": "http://localhost:3302",
-    "finishedAt": "2026-10-27T22:00:51.360Z",
+    "baseUrl": "http://localhost:3410",
+    "finishedAt": "2026-12-23T12:16:46.242Z",
     "runsPerPage": 3,
     "targets": {
       "performance": 90,
@@ -12,26 +12,27 @@
     "pass": false,
     "pages": {
       "/": {
-        "url": "http://localhost:3302/",
+        "url": "http://localhost:3410/",
         "median": {
           "scores": {
-            "performance": 79,
+            "performance": 74,
             "accessibility": 100,
             "best-practices": 100,
             "seo": 100
           },
           "metrics": {
             "FCP": "1.4 s",
-            "LCP": "3.2 s",
-            "TBT": "560 ms",
+            "LCP": "3.5 s",
+            "TBT": "710 ms",
             "CLS": "0",
-            "SI": "2.7 s"
+            "SI": "1.9 s"
           },
           "failing": [],
           "opportunities": [
-            "legacy-javascript (100 ms)"
+            "unused-javascript (300 ms)",
+            "uses-responsive-images (100 ms)"
           ],
-          "benchmarkIndex": 804,
+          "benchmarkIndex": 784,
           "cpuSlowdownMultiplier": 4,
           "warnings": [
             "The tested device appears to have a slower CPU than  Lighthouse expects. This can negatively affect your performance score. Learn more about [calibrating an appropriate CPU slowdown multiplier](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#cpu-throttling)."
@@ -45,195 +46,35 @@
         "runs": [
           {
             "scores": {
-              "performance": 67,
+              "performance": 69,
               "accessibility": 100,
               "best-practices": 100,
               "seo": 100
             },
             "metrics": {
-              "FCP": "2.2 s",
-              "LCP": "3.8 s",
-              "TBT": "700 ms",
+              "FCP": "1.8 s",
+              "LCP": "3.5 s",
+              "TBT": "940 ms",
               "CLS": "0",
-              "SI": "4.1 s"
+              "SI": "2.5 s"
             },
-            "benchmarkIndex": 809
+            "benchmarkIndex": 575
           },
           {
             "scores": {
-              "performance": 79,
+              "performance": 74,
               "accessibility": 100,
               "best-practices": 100,
               "seo": 100
             },
             "metrics": {
               "FCP": "1.4 s",
-              "LCP": "3.2 s",
-              "TBT": "560 ms",
+              "LCP": "3.5 s",
+              "TBT": "710 ms",
               "CLS": "0",
-              "SI": "2.7 s"
+              "SI": "1.9 s"
             },
-            "benchmarkIndex": 804
-          },
-          {
-            "scores": {
-              "performance": 83,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "1.4 s",
-              "LCP": "3.0 s",
-              "TBT": "440 ms",
-              "CLS": "0",
-              "SI": "1.4 s"
-            },
-            "benchmarkIndex": 812
-          }
-        ]
-      },
-      "/hi": {
-        "url": "http://localhost:3302/hi",
-        "median": {
-          "scores": {
-            "performance": 81,
-            "accessibility": 100,
-            "best-practices": 100,
-            "seo": 100
-          },
-          "metrics": {
-            "FCP": "2.0 s",
-            "LCP": "3.6 s",
-            "TBT": "330 ms",
-            "CLS": "0",
-            "SI": "2.9 s"
-          },
-          "failing": [],
-          "opportunities": [],
-          "benchmarkIndex": 1029,
-          "cpuSlowdownMultiplier": 4,
-          "warnings": [],
-          "lighthouseVersion": "12.8.2",
-          "formFactor": "mobile"
-        },
-        "misses": [
-          "performance"
-        ],
-        "runs": [
-          {
-            "scores": {
-              "performance": 79,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "2.0 s",
-              "LCP": "3.6 s",
-              "TBT": "370 ms",
-              "CLS": "0",
-              "SI": "2.8 s"
-            },
-            "benchmarkIndex": 797
-          },
-          {
-            "scores": {
-              "performance": 81,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "2.0 s",
-              "LCP": "3.6 s",
-              "TBT": "330 ms",
-              "CLS": "0",
-              "SI": "2.9 s"
-            },
-            "benchmarkIndex": 1029
-          },
-          {
-            "scores": {
-              "performance": 86,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "2.1 s",
-              "LCP": "3.6 s",
-              "TBT": "140 ms",
-              "CLS": "0",
-              "SI": "2.8 s"
-            },
-            "benchmarkIndex": 1667
-          }
-        ]
-      },
-      "/install": {
-        "url": "http://localhost:3302/install",
-        "median": {
-          "scores": {
-            "performance": 84,
-            "accessibility": 100,
-            "best-practices": 100,
-            "seo": 100
-          },
-          "metrics": {
-            "FCP": "1.1 s",
-            "LCP": "2.8 s",
-            "TBT": "470 ms",
-            "CLS": "0",
-            "SI": "2.3 s"
-          },
-          "failing": [],
-          "opportunities": [
-            "legacy-javascript (260 ms)"
-          ],
-          "benchmarkIndex": 753,
-          "cpuSlowdownMultiplier": 4,
-          "warnings": [
-            "The tested device appears to have a slower CPU than  Lighthouse expects. This can negatively affect your performance score. Learn more about [calibrating an appropriate CPU slowdown multiplier](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#cpu-throttling)."
-          ],
-          "lighthouseVersion": "12.8.2",
-          "formFactor": "mobile"
-        },
-        "misses": [
-          "performance"
-        ],
-        "runs": [
-          {
-            "scores": {
-              "performance": 80,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "1.1 s",
-              "LCP": "2.9 s",
-              "TBT": "590 ms",
-              "CLS": "0",
-              "SI": "2.3 s"
-            },
-            "benchmarkIndex": 740
-          },
-          {
-            "scores": {
-              "performance": 84,
-              "accessibility": 100,
-              "best-practices": 100,
-              "seo": 100
-            },
-            "metrics": {
-              "FCP": "1.1 s",
-              "LCP": "2.8 s",
-              "TBT": "470 ms",
-              "CLS": "0",
-              "SI": "2.3 s"
-            },
-            "benchmarkIndex": 753
+            "benchmarkIndex": 784
           },
           {
             "scores": {
@@ -244,12 +85,178 @@
             },
             "metrics": {
               "FCP": "1.1 s",
-              "LCP": "2.8 s",
-              "TBT": "430 ms",
+              "LCP": "2.1 s",
+              "TBT": "520 ms",
               "CLS": "0",
-              "SI": "2.3 s"
+              "SI": "1.4 s"
+            },
+            "benchmarkIndex": 860
+          }
+        ]
+      },
+      "/hi": {
+        "url": "http://localhost:3410/hi",
+        "median": {
+          "scores": {
+            "performance": 72,
+            "accessibility": 100,
+            "best-practices": 100,
+            "seo": 100
+          },
+          "metrics": {
+            "FCP": "2.1 s",
+            "LCP": "3.8 s",
+            "TBT": "580 ms",
+            "CLS": "0",
+            "SI": "2.5 s"
+          },
+          "failing": [],
+          "opportunities": [
+            "unused-javascript (260 ms)",
+            "uses-responsive-images (150 ms)",
+            "legacy-javascript (110 ms)"
+          ],
+          "benchmarkIndex": 731,
+          "cpuSlowdownMultiplier": 4,
+          "warnings": [
+            "The tested device appears to have a slower CPU than  Lighthouse expects. This can negatively affect your performance score. Learn more about [calibrating an appropriate CPU slowdown multiplier](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#cpu-throttling)."
+          ],
+          "lighthouseVersion": "12.8.2",
+          "formFactor": "mobile"
+        },
+        "misses": [
+          "performance"
+        ],
+        "runs": [
+          {
+            "scores": {
+              "performance": 71,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "2.0 s",
+              "LCP": "3.9 s",
+              "TBT": "590 ms",
+              "CLS": "0",
+              "SI": "2.4 s"
+            },
+            "benchmarkIndex": 781
+          },
+          {
+            "scores": {
+              "performance": 72,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "2.1 s",
+              "LCP": "3.8 s",
+              "TBT": "580 ms",
+              "CLS": "0",
+              "SI": "2.5 s"
+            },
+            "benchmarkIndex": 731
+          },
+          {
+            "scores": {
+              "performance": 76,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "2.0 s",
+              "LCP": "3.8 s",
+              "TBT": "440 ms",
+              "CLS": "0",
+              "SI": "2.2 s"
             },
             "benchmarkIndex": 776
+          }
+        ]
+      },
+      "/install": {
+        "url": "http://localhost:3410/install",
+        "median": {
+          "scores": {
+            "performance": 79,
+            "accessibility": 100,
+            "best-practices": 100,
+            "seo": 100
+          },
+          "metrics": {
+            "FCP": "1.3 s",
+            "LCP": "2.9 s",
+            "TBT": "660 ms",
+            "CLS": "0",
+            "SI": "1.3 s"
+          },
+          "failing": [],
+          "opportunities": [
+            "unused-javascript (150 ms)"
+          ],
+          "benchmarkIndex": 766,
+          "cpuSlowdownMultiplier": 4,
+          "warnings": [
+            "The tested device appears to have a slower CPU than  Lighthouse expects. This can negatively affect your performance score. Learn more about [calibrating an appropriate CPU slowdown multiplier](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#cpu-throttling)."
+          ],
+          "lighthouseVersion": "12.8.2",
+          "formFactor": "mobile"
+        },
+        "misses": [
+          "performance"
+        ],
+        "runs": [
+          {
+            "scores": {
+              "performance": 77,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "1.3 s",
+              "LCP": "2.9 s",
+              "TBT": "750 ms",
+              "CLS": "0",
+              "SI": "1.7 s"
+            },
+            "benchmarkIndex": 743
+          },
+          {
+            "scores": {
+              "performance": 79,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "1.3 s",
+              "LCP": "2.9 s",
+              "TBT": "660 ms",
+              "CLS": "0",
+              "SI": "1.3 s"
+            },
+            "benchmarkIndex": 766
+          },
+          {
+            "scores": {
+              "performance": 80,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100
+            },
+            "metrics": {
+              "FCP": "1.3 s",
+              "LCP": "2.8 s",
+              "TBT": "630 ms",
+              "CLS": "0",
+              "SI": "1.4 s"
+            },
+            "benchmarkIndex": 785
           }
         ]
       }

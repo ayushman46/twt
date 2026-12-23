@@ -81,6 +81,11 @@
 html {
   background-color: var(--bg);
   -webkit-text-size-adjust: 100%;
+  /*
+   * The sticky header is 3.5rem tall: keep anchor jumps and keyboard focus
+   * (Tab / Shift+Tab scrolling) clear of it, with a little air.
+   */
+  scroll-padding-top: calc(3.5rem + 1rem);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -192,10 +197,23 @@ html[data-rv] [data-reveal][data-shown] {
   opacity: 1;
 }
 
-/* Skip layout and paint for long sections until they near the viewport. */
-.cv-auto {
+/*
+ * No content-visibility:auto on sections: their placeholder heights made
+ * header links (#pricing, #faq) land thousands of pixels away from the
+ * section. tests/site-check.mjs checks where every nav link lands.
+ *
+ * The one exception has an exact height, so skipping it moves nothing:
+ * the language list (components/landing/built-for-india.tsx) is a fixed grid
+ * of 28px rows with 6px gaps: 4 rows on phones, 2 from 640px up.
+ */
+.lang-grid {
   content-visibility: auto;
-  contain-intrinsic-size: auto 900px;
+  contain-intrinsic-size: auto 130px;
+}
+@media (width >= 40rem) {
+  .lang-grid {
+    contain-intrinsic-size: auto 62px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -264,7 +282,6 @@ html[data-rv] [data-reveal][data-shown] {
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.3;
-    scroll-margin-top: 5rem;
   }
   .prose-legal h3 {
     margin-top: 1.8em;

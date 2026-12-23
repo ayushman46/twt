@@ -34,9 +34,18 @@ interface TweetTextProps {
   className?: string;
   onHashtag?: (tag: string) => void;
   onMention?: (handle: string) => void;
+  /** The post's language from X ("und" when unknown), so screen readers use the right voice. */
+  lang?: string;
 }
 
-export function TweetText({ text, highlight, className, onHashtag, onMention }: TweetTextProps) {
+/** A BCP 47 tag for the `lang` attribute, or undefined when X didn't know the language. */
+export function postLang(lang: string | undefined): string | undefined {
+  // X also uses private codes: qme (media only), qht (hashtags only), zxx (no text). Those aren't languages.
+  if (!lang || /^(und|zxx|mis|mul|q[a-t][a-z])$/.test(lang)) return undefined;
+  return /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : undefined;
+}
+
+export function TweetText({ text, highlight, className, onHashtag, onMention, lang }: TweetTextProps) {
   const re = useMemo(() => highlightRegex(highlight), [highlight]);
   const nodes = useMemo(() => {
     const out: ReactNode[] = [];
@@ -95,5 +104,9 @@ export function TweetText({ text, highlight, className, onHashtag, onMention }: 
     return out;
   }, [text, re, onHashtag, onMention]);
 
-  return <div className={cn('break-words whitespace-pre-wrap', className)}>{nodes}</div>;
+  return (
+    <div lang={postLang(lang)} dir="auto" className={cn('break-words whitespace-pre-wrap', className)}>
+      {nodes}
+    </div>
+  );
 }

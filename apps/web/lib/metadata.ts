@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BRAND } from "@twtdash/shared";
-import { LOCALE_META, LOCALES, languageAlternates, localePath, type Locale } from "./i18n/config";
+import { LOCALE_META, LOCALES, languageAlternates, localePath, type Locale, type TranslatedPath } from "./i18n/config";
 import type { Dictionary } from "./i18n/types";
 import { OG_IMAGE_ALT, SITE_URL } from "./site";
 
@@ -75,7 +75,7 @@ export function pageMetadata({
   description: string;
   path: string;
   locale?: Locale;
-  translated?: "/install";
+  translated?: Exclude<TranslatedPath, "/">;
   ogAlt?: string;
 }): Metadata {
   const fullTitle = `${title} · ${BRAND.name}`;

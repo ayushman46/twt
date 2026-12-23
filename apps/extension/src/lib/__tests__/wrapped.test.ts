@@ -10,6 +10,7 @@ import {
   hourLabel,
   pickPersona,
   shareIntentUrl,
+  storyFacts,
   type PersonaFeatures,
   type PersonaId,
   type WrappedStats,
@@ -280,6 +281,7 @@ describe('personas', () => {
     ['market', { categoryShares: { finance: 0.2, crypto: 0.15, startups: 0.1, other: 0.55 } }],
     ['learner', { categoryShares: { learning: 0.2, science: 0.15, other: 0.65 } }],
     ['optimizer', { categoryShares: { health: 0.2, productivity: 0.2, other: 0.6 } }],
+    ['sports', { categoryShares: { sports: 0.3, humor: 0.1, other: 0.6 } }],
     ['culture', { categoryShares: { culture: 0.2, humor: 0.2, other: 0.6 } }],
     ['news', { categoryShares: { news: 0.35, other: 0.65 } }],
     ['polymath', { categoryShares: { ai: 0.15, dev: 0.12, design: 0.15, finance: 0.15, health: 0.15, news: 0.14, humor: 0.14 } }],
@@ -303,7 +305,38 @@ describe('personas', () => {
 
   it('groups custom categories by name', () => {
     const p = pickPersona({ ...base, categoryShares: { 'c-123': 0.45, other: 0.55 }, categoryNames: { 'c-123': 'Cricket & IPL' } });
-    expect(p.id).toBe('culture');
+    expect(p.id).toBe('sports');
+    expect(p.why).toEqual({ key: 'group.sports', vars: { pct: 45 } });
+    expect(pickPersona({ ...base, categoryShares: { 'c-9': 0.45, other: 0.55 }, categoryNames: { 'c-9': 'Bollywood & music' } }).id).toBe('culture');
+  });
+
+  it('breaks category ties in the reader’s own category order, whatever order the posts arrive in', () => {
+    const at = Date.parse('2026-05-01T10:00:00Z');
+    const list = ['design', 'dev', 'design', 'ai', 'dev', 'ai'].map((category, i) => bm(at + i * 3_600_000, { category }));
+    const cats = [
+      { id: 'dev', name: 'Programming', emoji: '', color: '' },
+      { id: 'ai', name: 'AI & ML', emoji: '', color: '' },
+      { id: 'design', name: 'Design & UI', emoji: '', color: '' },
+    ];
+    const ids = (l: Bookmark[], categories?: typeof cats) => computeWrapped(l, { period: 'year', now: NOW, timeZone: UTC, categories }).categories.map((c) => c.id);
+    expect(ids(list, cats)).toEqual(['dev', 'ai', 'design']);
+    expect(ids([...list].reverse(), cats)).toEqual(['dev', 'ai', 'design']);
+    // Without the reader's list: the built-in order.
+    expect(ids(list)).toEqual(['ai', 'dev', 'design']);
+  });
+
+  it('keeps every fact for the story and never repeats what a slide already said', () => {
+    const s = computeWrapped(
+      Array.from({ length: 120 }, (_, i) =>
+        bm(Date.parse('2026-03-01T15:00:00Z') + (i % 40) * 86_400_000 + (i % 3) * 3_600_000, { author: { id: 'u', name: 'A', handle: i % 4 ? `h${i % 9}` : 'top', avatar: '', verified: false }, facets: i % 5 ? [] : ['thread'], text: 'word '.repeat(400) }),
+      ),
+      { period: 'year', now: NOW, timeZone: UTC },
+    );
+    expect(s.funFacts).toEqual(s.allFacts.slice(0, 3));
+    const story = storyFacts(s).map((f) => f.id);
+    expect(story.length).toBeGreaterThan(0);
+    for (const told of ['author', 'growth', 'weekday', 'read', 'most-liked']) expect(story).not.toContain(told);
+    expect(new Set(story).size).toBe(story.length);
   });
 
   it('falls back to a moderate lean, then the polymath', () => {
@@ -372,7 +405,7 @@ describe('fun facts and sharing', () => {
       const long: WrappedStats = {
         ...s,
         total: 1_234_567,
-        persona: { ...PERSONAS[id], reason: '' },
+        persona: { ...PERSONAS[id], reason: '', why: { key: 'firstSave', vars: {} } },
         categories: [{ id: 'x', name: 'An Extremely Long Custom Category Name That Goes On And On Forever And Ever', emoji: '🏏', color: '#000', count: 1, share: 1 }],
       };
       const t = buildShareText(long);

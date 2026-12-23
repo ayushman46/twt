@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Dictionary } from "@/lib/i18n/types";
+import { installLabels } from "@/lib/install-cta";
 import { installHref } from "@/lib/site";
 import { HEAD_SCRIPT } from "@/lib/head-script";
 import { SiteFooter } from "./site-footer";
@@ -13,6 +14,8 @@ export function SharedHead() {
 /** Everything inside <body> that both root layouts (English and हिन्दी) share. */
 export function SiteShell({ dict, children }: { dict: Dictionary; children: ReactNode }) {
   // The header is a client component: hand it only its own strings.
+  const labels = installLabels(dict);
+  const header = { ...dict.header, cta: labels.chromeShort, ctaLong: labels.chromeLong };
   return (
     <>
       <a
@@ -21,7 +24,7 @@ export function SiteShell({ dict, children }: { dict: Dictionary; children: Reac
       >
         {dict.shell.skipToContent}
       </a>
-      <SiteHeader locale={dict.locale} t={dict.header} chromeHref={installHref("chrome", dict.locale)} />
+      <SiteHeader locale={dict.locale} t={header} chromeHref={installHref("chrome", dict.locale)} />
       <main id="main" className="flex-1">
         {children}
       </main>

@@ -33,7 +33,7 @@ export async function run({ base, suite }) {
       for (const id of ids) await page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
       await page.waitForSelector(aria('clearSelection', 'button'), { timeout: 3000 });
       assertEq(await selectedCount(page), 3, 'selected checkboxes');
-      assert(!(await page.$('aside[role="dialog"]')), 'detail panel opened in select mode');
+      assert(!(await page.$('[data-detail]')), 'detail panel opened in select mode');
       const barText = await page.$eval(BAR, (e) => e.textContent);
       assert(/3/.test(barText), `bar text "${barText.slice(0, 60)}"`);
     });
@@ -48,9 +48,9 @@ export async function run({ base, suite }) {
     await suite.check('bulk mark read / unread', async () => {
       const rows = await idbAll(page, 'bookmarks');
       const allRead = ids.every((id) => rows.find((b) => b.id === id).read === 1);
-      await (await barButton(page, allRead ? 'circle' : 'circle-check')).click();
+      await (await barButton(page, allRead ? 'circle-dot' : 'circle-check')).click();
       await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.read === (allRead ? 0 : 1)));
-      await (await barButton(page, allRead ? 'circle-check' : 'circle')).click();
+      await (await barButton(page, allRead ? 'circle-check' : 'circle-dot')).click();
       await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.read === (allRead ? 1 : 0)));
     });
 
@@ -120,7 +120,7 @@ export async function run({ base, suite }) {
       await page.click(`main article[data-id="${second}"] footer`);
       await page.keyboard.up('Control');
       await page.waitForFunction(() => document.querySelectorAll('main [data-id] button[role="checkbox"][aria-checked="true"]').length === 2, { timeout: 3000 });
-      assert(!(await page.$('aside[role="dialog"]')), 'ctrl-click opened the detail panel');
+      assert(!(await page.$('[data-detail]')), 'ctrl-click opened the detail panel');
       await page.keyboard.press('Escape');
     });
 

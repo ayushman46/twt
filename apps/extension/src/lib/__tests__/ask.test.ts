@@ -32,6 +32,7 @@ import {
   selectContext,
   skeleton,
   suggestQuestions,
+  AskError,
   toAskError,
   toAskPost,
   translateText,
@@ -560,6 +561,19 @@ describe('translation', () => {
     await expect(requestTranslation({ apiKey: 'k', model: 'm', text: 'x', target: 'hi', fetch: vi.fn(reply('')) as unknown as typeof fetch })).rejects.toMatchObject({ kind: 'invalid_output' });
   });
 
+  it('fails with a translatable message (never raw English) when AI is not set up', async () => {
+    const err = await translateText('Hello', 'hi', DEFAULT_SETTINGS).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AskError);
+    expect(err).toMatchObject({ key: 'ask.error.setupTranslate', code: 'config' });
+    // A lost connection and an empty reply from the Pro API are keyed as well.
+    const offline = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(translateText('Hello', 'hi', pro, { fetch: offline as unknown as typeof fetch })).rejects.toMatchObject({ key: 'ask.error.unreachable' });
+    const empty = vi.fn(async () => Response.json({ text: '  ', model: 'm', truncated: false }));
+    await expect(translateText('Hello', 'hi', pro, { fetch: empty as unknown as typeof fetch })).rejects.toMatchObject({ key: 'ask.error.emptyPro' });
+  });
+
   it('picks a sensible default target language', () => {
     expect(defaultTranslateTarget('Raise when you do not need the money', null, null)).toBe('hi');
     expect(defaultTranslateTarget('Raise when you do not need the money', null, 'ta')).toBe('ta');
@@ -596,5 +610,39 @@ describe('suggestQuestions', () => {
       'इस हफ्ते मैंने क्या-क्या सेव किया?',
     ]);
     expect(new Set(s.map((x) => x.lang))).toEqual(new Set(['en', 'hi', 'hinglish']));
+  });
+
+  const input = () => ({
+    bookmarks: library,
+    categories: [...categories.values()],
+    categoryCounts: new Map([
+      ['ai', 3],
+      ['startups', 2],
+      ['culture', 2],
+    ]),
+    tags: [['fundraising', 3]] as Array<[string, number]>,
+    authors: [{ handle: 'mayabuilds', count: 3 }],
+    now: NOW,
+  });
+
+  it('suggests only English questions in an English UI', () => {
+    const s = suggestQuestions({ ...input(), locale: 'en' });
+    expect(s.length).toBeGreaterThanOrEqual(5);
+    expect(s.every((x) => x.lang === 'en')).toBe(true);
+    // No Devanagari, and none of the Hinglish stock phrases.
+    for (const x of s) {
+      expect(x.text).not.toMatch(/[\u0900-\u097F]/);
+      expect(x.text).not.toMatch(/\b(ke baare|maine|kya|kaun)\b/i);
+    }
+    expect(s[0]!.text).toBe('What did I save about AI?');
+    expect(new Set(s.map((x) => x.text)).size).toBe(s.length);
+  });
+
+  it('suggests Hindi and Hinglish questions in a Hindi UI', () => {
+    const s = suggestQuestions({ ...input(), locale: 'hi' });
+    expect(s.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(s.map((x) => x.lang))).toEqual(new Set(['hi', 'hinglish']));
+    for (const x of s) if (x.lang === 'hi') expect(x.text).toMatch(/[\u0900-\u097F]/);
+    expect(s[0]!.text).toBe('मैंने AI के बारे में क्या सेव किया?');
   });
 });

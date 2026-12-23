@@ -82,7 +82,7 @@ export async function deleteTag(tag: string) {
 
 export const COLLECTION_COLORS = ['#7C5CFF', '#3B82F6', '#06B6D4', '#10B981', '#84CC16', '#EAB308', '#F97316', '#EF4444', '#EC4899', '#A855F7', '#64748B'];
 
-export async function createCollection(input: Pick<Collection, 'name' | 'emoji' | 'color'> & { description?: string }): Promise<Collection> {
+export async function createCollection(input: Pick<Collection, 'name' | 'emoji' | 'color' | 'icon'> & { description?: string }): Promise<Collection> {
   const order = await db.collections.count();
   const col: Collection = { id: uid('col_'), createdAt: Date.now(), order, ...input, name: input.name.trim() || 'Untitled' };
   await db.collections.add(col);
@@ -144,10 +144,4 @@ export async function deleteCategory(id: string) {
   invalidateCategories();
 }
 
-export async function wipeLibrary() {
-  await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns], async () => {
-    await db.bookmarks.clear();
-    await db.collections.clear();
-    await db.syncRuns.clear();
-  });
-}
+// "Delete everything" lives in ./wipe (it also clears Recall and sync state).

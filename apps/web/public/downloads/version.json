@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "released": "2026-12-23",
+  "notes": "",
+  "downloads": {
+    "chrome": "/downloads/twtdash-chrome.zip",
+    "firefox": "/downloads/twtdash-firefox.zip"
+  },
+  "sha256": {
+    "chrome": "32edfeeb058960fb0f8a5b22088709b75f7e7ccb346f71c4a4fc132e62683f0c",
+    "firefox": "bbaf1345263b1a9045f85b12db4a8dc789c6d316db53b7656f10aece6defeda2"
+  }
+}

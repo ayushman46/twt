@@ -13,6 +13,7 @@ export interface HeaderCopy {
   nav: NavLink[];
   installGuide: NavLink;
   homeAria: string;
+  /** Header CTA, short and long (mobile menu). Chosen from `installCta` by components/site/site-shell.tsx. */
   cta: string;
   ctaLong: string;
   openMenu: string;
@@ -22,30 +23,10 @@ export interface HeaderCopy {
   language: string;
 }
 
-export interface MockupCopy {
-  caption: string;
-  tab: string;
-  search: string;
-  nav: {
-    home: string;
-    all: string;
-    unread: string;
-    starred: string;
-    archive: string;
-    insights: string;
-    recall: string;
-    shelf: string;
-    ask: string;
-    wrapped: string;
-  };
-  discover: string;
-  categories: string;
-  title: string;
-  filters: string;
-  sort: string;
-  all: string;
-  thread: string;
-}
+/** One of the real dashboard captures in public/media/product (see scripts/capture-product.mjs). */
+type BaseShot = "library" | "search" | "category" | "recall" | "shelf";
+/** `-hi` captures show the same screen with the interface in Hindi; "india-hi" is the India section's image. */
+export type ShotName = BaseShot | `${BaseShot}-hi` | "india-hi";
 
 export interface Dictionary {
   locale: Locale;
@@ -60,128 +41,74 @@ export interface Dictionary {
     install: { title: string; description: string };
   };
   shell: { skipToContent: string };
-  header: HeaderCopy;
+  header: Omit<HeaderCopy, "cta" | "ctaLong">;
+  /**
+   * Install buttons. Until a store listing is live (lib/site.ts storeLive), every
+   * CTA is an honest manual download with a short note, never "Add to Chrome".
+   */
+  installCta: {
+    store: { chrome: string; chromeLong: string; firefox: string };
+    manual: { chrome: string; chromeShort: string; firefox: string; note: string };
+  };
   footer: {
     tagline: string;
+    /** "Published by …" line, only when PUBLISHER_NAME is set. */
+    publisher?: string;
     columns: Array<{ title: string; links: NavLink[] }>;
     rights: string;
     disclaimer: string;
   };
   hero: {
-    pillBadge: string;
-    pillShort: string;
-    pillLong: string;
+    /** The one promise. Two short lines on desktop. */
     titleLine1: string;
-    titleAccent: string;
+    titleLine2: string;
     description: string;
-    ctaChrome: string;
-    ctaFirefox: string;
+    /** Text link next to the primary button. */
+    firefox: string;
     badges: string[];
     mobile: { text: string; whatsapp: string; copy: string; copied: string; shareText: string };
-    mockup: MockupCopy;
+    /** Alt text and visible caption for the capture of the real dashboard. */
+    shotAlt: string;
+    shotCaption: string;
   };
-  how: {
+  /** Launch video (public/media/twtdash-launch.mp4). The block is left out while the file is missing. */
+  video: { title: string; description: string; play: string; label: string };
+  /** The problem, then how twtdash solves it in three steps. */
+  problem: {
     title: ReactNode;
-    description: string;
+    body: string;
+    stepsLabel: string;
     steps: Array<{ title: string; body: string }>;
+    guide: string;
   };
-  whatsNew: {
+  /** Benefits, each shown with a real capture. */
+  benefits: {
     title: ReactNode;
     description: string;
-    recall: {
-      title: string;
-      body: string;
-      today: string;
-      progress: string;
-      streak: string;
-      savedAgo: string;
-      post: string;
-      ratings: [string, string, string];
-      why: string;
-    };
-    ask: {
-      title: string;
-      body: string;
-      question: string;
-      answer: ReactNode;
-      sources: string;
-      languages: string;
-      key: string;
-    };
-    shelf: {
-      title: string;
-      body: string;
-      kinds: Array<{ id: "repo" | "paper" | "video" | "article" | "tool" | "book" | "course"; label: string; count: number }>;
-      items: Array<{ kind: "repo" | "paper" | "video" | "book"; title: string; meta: string }>;
-      onDevice: string;
-    };
-    wrapped: {
-      title: string;
-      body: string;
-      year: string;
-      saved: string;
-      savedCount: string;
-      personaLabel: string;
-      persona: string;
-      topCategory: string;
-      share: string;
-    };
-    voice: {
-      title: string;
-      body: string;
-      listening: string;
-      transcript: string;
-      result: string;
-      translate: string;
-      original: string;
-      translated: string;
-    };
+    items: Array<{ shot: ShotName; title: string; body: (n: number) => string; points: string[]; alt: string }>;
+    more: { title: string; items: Array<{ title: string; body: string }> };
   };
   india: {
     title: ReactNode;
     description: string;
-    languages: { title: string; body: string; beta: string; /** English, Hindi, Bengali, … in UI_LANGUAGES order. */ names: string[] };
-    hinglish: { title: string; body: string; post: string; sortedInto: string; author: string };
-    voice: { title: string; body: string };
-    numbers: { title: string; body: string; ours: string; theirs: string; label: string };
-    lowEnd: { title: string; body: string };
-    freeAi: { title: string; body: string };
-    privacy: { title: string; body: string };
+    shotAlt: string;
+    points: Array<{ title: string; body: (price: string) => string }>;
+    languagesLabel: string;
+    beta: string;
   };
-  features: {
+  /** Privacy and trust: verifiable facts only. */
+  trust: {
     title: ReactNode;
     description: string;
-    sync: { title: string; body: string };
-    capture: { title: string; body: string };
-    categories: { title: string; body: (n: number) => string };
-    ai: { title: string; body: string };
-    search: { title: string; body: ReactNode };
-    library: { title: string; body: string };
-    insights: { title: string; body: string };
-    export: { title: string; body: string };
-    extras: string[];
-  };
-  categories: {
-    title: (n: number) => ReactNode;
-    description: string;
-    listLabel: string;
-    yourOwn: string;
-    note: string;
-    /** Display names by category id; missing ids fall back to the English taxonomy name. */
-    names?: Record<string, string>;
-  };
-  search: {
-    title: ReactNode;
-    description: string;
-    operators: string[];
-    demo: { label: string; results: string; examples: Array<{ label: string; caption: string }> };
-  };
-  privacy: {
-    title: ReactNode;
-    description: string;
-    points: Array<{ title: string; body: string }>;
-    link: string;
-    diagram: { caption: string; browser: string; bookmarks: string; onDevice: string; nvidia: string; nvidiaNote: string };
+    facts: Array<{ title: string; body: ReactNode }>;
+    leaves: {
+      title: string;
+      caption: string;
+      columns: [string, string, string];
+      rows: Array<{ when: string; what: string; where: string }>;
+    };
+    release: (version: string, date: string) => string;
+    links: { privacy: string; verify: string };
   };
   pricing: {
     title: ReactNode;
@@ -198,17 +125,27 @@ export interface Dictionary {
       name: string;
       tagline: string;
       forever: string;
-      cta: string;
       aiBanner: string;
       aiBannerNote: string;
       features: string[];
     };
-    pro: { name: string; badge: string; tagline: string; cta: string; features: string[]; fine: string };
+    pro: {
+      name: string;
+      badge: string;
+      tagline: string;
+      cta: string;
+      /** Shown instead of the checkout button while NEXT_PUBLIC_CHECKOUT_URL is unset. */
+      soon: string;
+      soonNote: string;
+      features: string[];
+      fine: string;
+    };
   };
   faq: {
     title: ReactNode;
     description: ReactNode;
-    items: Array<{ q: string; a: ReactNode; id?: string }>;
+    /** `text` is the same answer as plain text, for FAQPage structured data. */
+    items: Array<{ q: string; a: ReactNode; text: string; id?: string }>;
   };
-  cta: { title: ReactNode; body: string; chrome: string; firefox: string; footnote: string };
+  cta: { title: ReactNode; body: string; footnote: string };
 }

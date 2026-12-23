@@ -43,9 +43,8 @@ export function fmtNumber(n: number): string {
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** Cached Intl.DateTimeFormat for the active locale. */
-export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const loc = getFormatLocale();
+/** Cached Intl.DateTimeFormat for the active locale (or `loc`). */
+export function dateFormat(options: Intl.DateTimeFormatOptions, loc = getFormatLocale()): Intl.DateTimeFormat {
   const id = `${loc}|${JSON.stringify(options)}`;
   let f = dateFormats.get(id);
   if (!f) {
@@ -60,7 +59,80 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFo
 }
 
 export function fmtDate(ms: number | Date, options: Intl.DateTimeFormatOptions): string {
-  return dateFormat(options).format(ms);
+  return getLocale() === 'hi' ? fmtHindi(ms, options) : dateFormat(options).format(ms);
+}
+
+/*
+ * Hindi as people read it. CLDR's Hindi abbreviates months with the ॰ sign
+ * ("अक्तू॰"), writes "5:35 pm" and has no time-of-day words; everyday Hindi
+ * says "29 अक्टूबर, शाम 5:35". Dates are assembled from parts here so every
+ * caller of fmtDate gets the same wording.
+ */
+const HI_MONTHS = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
+const HI_MONTHS_SHORT = ['जन', 'फ़र', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुल', 'अग', 'सित', 'अक्टू', 'नव', 'दिस'];
+/** Hindi date styles: months in full ("29 अक्टूबर 2026"), never "29 अक्तू॰ 2026". */
+const HI_DATE_STYLE: Record<NonNullable<Intl.DateTimeFormatOptions['dateStyle']>, Intl.DateTimeFormatOptions> = {
+  full: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+  long: { day: 'numeric', month: 'long', year: 'numeric' },
+  medium: { day: 'numeric', month: 'long', year: 'numeric' },
+  short: { day: 'numeric', month: 'numeric', year: '2-digit' },
+};
+
+/** Time of day for an hour (0–23): रात 12–3, सुबह 4–11, दोपहर 12–3, शाम 4–7, रात 8–11. */
+export function hindiDayPeriod(hour: number): string {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 4 && h < 12) return 'सुबह';
+  if (h >= 12 && h < 16) return 'दोपहर';
+  if (h >= 16 && h < 20) return 'शाम';
+  return 'रात';
+}
+
+const h12 = (h: number) => (h % 12 === 0 ? 12 : h % 12);
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** Wall-clock hour, minute and month in a zone (en-US numbers, so parsing is safe). */
+function clockParts(ms: number | Date, timeZone?: string): { hour: number; minute: number; month: number } {
+  const p: Record<string, number> = {};
+  for (const x of dateFormat({ hour: 'numeric', minute: 'numeric', month: 'numeric', hourCycle: 'h23', timeZone }, 'en-US').formatToParts(ms)) if (x.type !== 'literal') p[x.type] = Number(x.value);
+  return { hour: (p.hour ?? 0) % 24, minute: p.minute ?? 0, month: (p.month ?? 1) - 1 };
+}
+
+function fmtHindi(ms: number | Date, options: Intl.DateTimeFormatOptions): string {
+  const { dateStyle, timeStyle, ...rest } = options;
+  const o: Intl.DateTimeFormatOptions = { ...(dateStyle ? HI_DATE_STYLE[dateStyle] : null), ...(timeStyle ? { hour: 'numeric', minute: '2-digit' } : null), ...rest };
+  // 24-hour clocks and seconds have no day-period wording: Intl handles them, months still fixed.
+  const ownTime = o.hour !== undefined && o.hour12 !== false && o.hourCycle !== 'h23' && o.hourCycle !== 'h24' && o.second === undefined;
+  const { hour, minute, dayPeriod: _dp, hour12: _h12, hourCycle: _hc, ...dateOnly } = o;
+  const hasDate = dateOnly.weekday !== undefined || dateOnly.era !== undefined || dateOnly.year !== undefined || dateOnly.month !== undefined || dateOnly.day !== undefined;
+  const clock = clockParts(ms, o.timeZone);
+  let date = '';
+  if (hasDate || !ownTime) {
+    const parts = dateFormat(ownTime ? dateOnly : o).formatToParts(ms);
+    date = parts
+      .map((p) => {
+        // With a day the month is written out ("16 नवंबर": Hindi month names are short); alone, on a chart axis, it may be clipped ("नव").
+        if (p.type === 'month' && (o.month === 'long' || o.month === 'short')) return (o.month === 'long' || o.day !== undefined ? HI_MONTHS : HI_MONTHS_SHORT)[clock.month]!;
+        if (p.type === 'dayPeriod') return hindiDayPeriod(clock.hour);
+        return p.value.replace(/॰/g, '');
+      })
+      .join('')
+      .trim();
+    if (!ownTime) return date;
+  }
+  const time = `${hindiDayPeriod(clock.hour)} ${h12(clock.hour)}${minute !== undefined ? `:${pad2(clock.minute)}` : ''}`;
+  return hour !== undefined && date ? `${date}, ${time}` : time;
+}
+
+/**
+ * An hour of the day: "1 AM" in English, "रात 1" / "शाम 6" in Hindi (callers
+ * add "बजे" in sentences), the time-of-day form in other Indian languages.
+ */
+export function fmtHour(h: number): string {
+  const at = new Date(2020, 0, 1, h);
+  const loc = getLocale();
+  if (loc === 'en') return dateFormat({ hour: 'numeric' }).format(at);
+  if (loc === 'hi') return `${hindiDayPeriod(h)} ${h12(h)}`;
+  return dateFormat({ hour: 'numeric', dayPeriod: 'short' }).format(at);
 }
 
 function isThisYear(ms: number): boolean {
@@ -73,7 +145,7 @@ function startOfDay(ms: number): number {
   return d.getTime();
 }
 
-/** "Mar 4" / "4 मार्च" */
+/** "Mar 4" / "4 मार्च", "16 नवंबर" */
 export function fmtMonthDay(ms: number | Date): string {
   return fmtDate(ms, { month: 'short', day: 'numeric' });
 }
@@ -88,19 +160,32 @@ export function fmtTime(ms: number | Date): string {
   return fmtDate(ms, { hour: 'numeric', minute: '2-digit' });
 }
 
-/** "2h", "3d", "Mar 4", "Mar 4, 2023" — like X's timestamps ("2 घं॰", "4 मार्च"). */
+/** Hindi duration words: nominative for "23 घंटे" on cards, oblique before पहले/में ("1 घंटे पहले"). */
+const HI_UNIT: Record<'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year', { one: string; many: string; oblique: string }> = {
+  second: { one: 'सेकंड', many: 'सेकंड', oblique: 'सेकंड' },
+  minute: { one: 'मिनट', many: 'मिनट', oblique: 'मिनट' },
+  hour: { one: 'घंटा', many: 'घंटे', oblique: 'घंटे' },
+  day: { one: 'दिन', many: 'दिन', oblique: 'दिन' },
+  week: { one: 'हफ़्ता', many: 'हफ़्ते', oblique: 'हफ़्ते' },
+  month: { one: 'महीना', many: 'महीने', oblique: 'महीने' },
+  year: { one: 'साल', many: 'साल', oblique: 'साल' },
+};
+
+/** "2h", "3d", "Mar 4", "Mar 4, 2023" — like X's timestamps ("2 घंटे", "4 मार्च"). */
 export function fmtShortDate(ms: number): string {
   const diff = Date.now() - ms;
   if (diff < 0) return fmtMonthDay(ms);
   if (diff < 60_000) return t('time.now');
-  const unitDisplay = getLocale() === 'en' ? 'narrow' : 'short';
-  if (diff < 3_600_000) return numberFormat({ style: 'unit', unit: 'minute', unitDisplay }).format(Math.floor(diff / 60_000));
-  if (diff < DAY) return numberFormat({ style: 'unit', unit: 'hour', unitDisplay }).format(Math.floor(diff / 3_600_000));
-  if (diff < 7 * DAY) return numberFormat({ style: 'unit', unit: 'day', unitDisplay }).format(Math.floor(diff / DAY));
+  const loc = getLocale();
+  const unitDisplay = loc === 'en' ? 'narrow' : 'short';
+  const unit = (u: 'minute' | 'hour' | 'day', n: number) => (loc === 'hi' ? `${fmtNumber(n)} ${n === 1 ? HI_UNIT[u].one : HI_UNIT[u].many}` : numberFormat({ style: 'unit', unit: u, unitDisplay }).format(n));
+  if (diff < 3_600_000) return unit('minute', Math.floor(diff / 60_000));
+  if (diff < DAY) return unit('hour', Math.floor(diff / 3_600_000));
+  if (diff < 7 * DAY) return unit('day', Math.floor(diff / DAY));
   return isThisYear(ms) ? fmtMonthDay(ms) : fmtDate(ms, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-/** "Mar 4, 2023, 3:45 PM" / "4 मार्च 2023, 3:45 pm" */
+/** "Mar 4, 2023, 3:45 PM" / "4 मार्च 2023, दोपहर 3:45" */
 export function fmtLongDate(ms: number): string {
   return fmtDate(ms, { dateStyle: 'medium', timeStyle: 'short' });
 }
@@ -108,6 +193,11 @@ export function fmtLongDate(ms: number): string {
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
 
 function relative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
+  if (getLocale() === 'hi' && unit in HI_UNIT) {
+    // "5 महीने पहले", "1 साल पहले" (CLDR says "5 माह पहले", "1 वर्ष पहले").
+    const n = Math.abs(value);
+    return `${fmtNumber(n)} ${HI_UNIT[unit as keyof typeof HI_UNIT].oblique} ${value < 0 || Object.is(value, -0) ? 'पहले' : 'में'}`;
+  }
   const loc = getFormatLocale();
   let f = relativeFormats.get(loc);
   if (!f) {
@@ -135,6 +225,20 @@ export function fmtRelative(ms: number): string {
   if (abs < 30 * DAY) return relative(sign * Math.round(abs / DAY), 'day');
   if (abs < 365 * DAY) return relative(sign * Math.max(1, Math.round(abs / (30.44 * DAY))), 'month');
   return relative(sign * Math.max(1, Math.round(abs / (365.25 * DAY))), 'year');
+}
+
+/**
+ * How long ago something happened, for status lines ("Synced 2 hours ago").
+ * Earlier today is relative ("just now", "5 minutes ago", "2 hours ago"): a clock time
+ * makes the reader do the subtraction. Older than today falls back to fmtRelative
+ * ("yesterday at 5:40 PM", "3 days ago").
+ */
+export function fmtAgo(ms: number, now = Date.now()): string {
+  const diff = now - ms;
+  if (ms < startOfDay(now) || diff < 0) return fmtRelative(ms);
+  if (diff < 60_000) return t('time.justNow');
+  if (diff < 3_600_000) return relative(-Math.floor(diff / 60_000), 'minute');
+  return relative(-Math.floor(diff / 3_600_000), 'hour');
 }
 
 export function fmtDuration(ms?: number): string {

@@ -1,16 +1,20 @@
 import { addDays, addMonths, startOfMonth, startOfWeek } from 'date-fns';
-import { ArrowDownRight, ArrowUpRight, ChartColumn, Heart, Table2 } from 'lucide-react';
+import { ChartColumn, FlaskConical, Heart, RefreshCw, Table2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { ColumnChart } from '@/components/ColumnChart';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
+import { startSync } from '@/components/SyncControl';
 import { catName, getLocale, rich, t, useLocale, useT, type MessageKey } from '@/i18n';
+import { loadDemoLibrary } from '@/lib/demo';
 import { usePaintMark } from '@/lib/perf';
 import { fmtCompact, fmtDate, fmtMonthDay, fmtNumber } from '@/lib/format';
 import type { Bookmark, Facet } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { navigate, scopeHash } from '@/hooks/route';
 import { Avatar } from '@/components/Brand';
-import { EmptyState, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Page, PageHeader, Stat, StatStrip, cn } from '@/components/ui/primitives';
+import { Segmented } from '@/components/ui/segmented';
 
 type Range = '30d' | '90d' | '12m' | 'all';
 const RANGES: Array<{ id: Range; label: MessageKey }> = [
@@ -34,37 +38,13 @@ function Panel({ title, subtitle, children, action, className }: { title: string
     <section className={cn('rounded-xl border border-line bg-panel p-5', className)}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
-          {subtitle ? <p className="mt-0.5 text-[12.5px] text-muted">{subtitle}</p> : null}
+          <h2 className="text-section">{title}</h2>
+          {subtitle ? <p className="mt-0.5 text-[12px] text-muted">{subtitle}</p> : null}
         </div>
         {action}
       </div>
       {children}
     </section>
-  );
-}
-
-function StatTile({ label, value, delta, hint }: { label: string; value: ReactNode; delta?: { value: number; vs: string }; hint?: string }) {
-  const up = (delta?.value ?? 0) >= 0;
-  return (
-    <div className="min-w-0 rounded-xl border border-line bg-panel p-4">
-      <div className="text-[12.5px] text-muted">{label}</div>
-      <div className="mt-2 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{value}</div>
-      {delta && delta.value === 0 ? (
-        <div className="mt-2 text-[12px] text-muted">{t('home.sameAsLastWeek')}</div>
-      ) : delta ? (
-        <div className="mt-2 flex items-center gap-1 text-[12px] text-muted">
-          <span className={cn('inline-flex items-center font-medium tabular-nums', up ? 'text-good' : 'text-fg-2')}>
-            {up ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
-            {up ? '+' : ''}
-            {fmtNumber(delta.value)}
-          </span>
-          {delta.vs}
-        </div>
-      ) : hint ? (
-        <div className="mt-2 truncate text-[12px] text-muted">{hint}</div>
-      ) : null}
-    </div>
   );
 }
 
@@ -80,13 +60,13 @@ function BarList({ rows, onSelect, max }: { rows: Array<{ key: string; label: Re
             onClick={() => onSelect?.(r.key)}
             disabled={!onSelect}
             title={`${r.title}: ${fmtNumber(r.value)}`}
-            className="group grid w-full grid-cols-[minmax(0,180px)_1fr_auto] items-center gap-3 rounded-lg px-1.5 py-1.5 text-left hover:bg-panel-2 disabled:cursor-default disabled:hover:bg-transparent"
+            className="group grid w-full grid-cols-[minmax(0,180px)_1fr_auto] items-center gap-3 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-hover active:bg-active disabled:cursor-default disabled:hover:bg-transparent"
           >
-            <span className="flex min-w-0 items-center gap-2 text-[13px] text-fg-2">{r.label}</span>
-            <span className="relative h-2 rounded-full bg-panel-2">
-              <span className="absolute inset-y-0 left-0 rounded-full bg-fg/25 transition-colors group-hover:bg-fg/40" style={{ width: `${Math.max(1.5, (r.value / top) * 100)}%` }} />
+            <span className="flex min-w-0 items-center gap-2 text-[13px] text-fg-2 group-hover:text-fg">{r.label}</span>
+            <span className="relative h-2 rounded-full bg-panel-2 forced-colors:border forced-colors:border-[CanvasText]">
+              <span className="absolute inset-y-0 left-0 rounded-full bg-fg/25 transition-colors group-hover:bg-accent forced-colors:bg-[CanvasText]" style={{ width: `${Math.max(1.5, (r.value / top) * 100)}%` }} />
             </span>
-            <span className="w-12 text-right text-[12.5px] font-medium text-fg tabular-nums">{fmtNumber(r.value)}</span>
+            <span className="w-12 text-right text-[12px] font-medium text-fg tabular-nums">{fmtNumber(r.value)}</span>
           </button>
         </li>
       ))}
@@ -177,13 +157,13 @@ function Heatmap({ list }: { list: Bookmark[] }) {
         <div className="inline-grid min-w-full grid-cols-[36px_repeat(24,minmax(14px,1fr))] gap-[3px]" role="grid" aria-label={t('insights.heatmapAria')}>
           <span />
           {Array.from({ length: 24 }, (_, h) => (
-            <span key={h} className="pb-1 text-center text-[10px] text-muted">
+            <span key={h} className="pb-1 text-center text-[11px] whitespace-nowrap text-muted">
               {h % 6 === 0 ? hourLabel(h) : ''}
             </span>
           ))}
           {grid.map((row, d) => (
             <div key={d} className="contents" role="row">
-              <span className="pr-1 text-[11px] leading-[18px] text-muted">{DAYS[d]}</span>
+              <span className="pr-1 text-[11px] leading-[18px] text-muted lg:leading-6">{DAYS[d]}</span>
               {row.map((v, h) => (
                 <span
                   key={h}
@@ -192,7 +172,7 @@ function Heatmap({ list }: { list: Bookmark[] }) {
                   aria-label={`${DAYS[d]} ${hourLabel(h)}: ${t('chart.saved', { count: v })}`}
                   onPointerEnter={() => setHover({ d, h })}
                   onPointerLeave={() => setHover(null)}
-                  className={cn('h-[18px] rounded-[4px] transition-transform', hover?.d === d && hover?.h === h && 'scale-110 ring-2 ring-fg/30')}
+                  className={cn('h-[18px] rounded-[4px] transition-transform lg:h-6 forced-colors:forced-color-adjust-none', hover?.d === d && hover?.h === h && 'scale-110 ring-2 ring-fg/30')}
                   style={{ background: cellColor(level(v)) }}
                 />
               ))}
@@ -213,7 +193,7 @@ function Heatmap({ list }: { list: Bookmark[] }) {
         <span className="flex items-center gap-1.5">
           {t('insights.less')}
           {[0, 1, 2, 3, 4, 5].map((l) => (
-            <span key={l} className="size-3 rounded-[3px]" style={{ background: cellColor(l) }} />
+            <span key={l} className="size-3 rounded-[3px] forced-colors:forced-color-adjust-none" style={{ background: cellColor(l) }} />
           ))}
           {t('insights.more')}
         </span>
@@ -228,6 +208,7 @@ export function InsightsView() {
   const lib = useLibrary();
   const [range, setRange] = useState<Range>('12m');
   const [showTable, setShowTable] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
 
   const list = useMemo(() => {
     const start = rangeStart(range);
@@ -267,87 +248,113 @@ export function InsightsView() {
 
   usePaintMark('route:insights:painted', !lib.loading && !lib.partial);
 
-  if (lib.loading || lib.partial) {
+  const pending = lib.loading || lib.partial;
+  const empty = !pending && !lib.counts.total;
+  const header = (
+    <PageHeader
+      title={t('nav.insights')}
+      subtitle={t('insights.subtitle')}
+      // Nothing to filter in an empty library: the header is the title alone.
+      actions={empty ? undefined : <Segmented label={t('insights.timeRange')} value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r.id, label: t(r.label) }))} disabled={pending} />}
+    />
+  );
+
+  if (pending) {
     return (
-      <div className="mx-auto w-full max-w-[1240px] px-5 pt-6 pb-16 sm:px-8">
-        <div className="skeleton h-8 w-40 rounded-lg" />
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Page>
+        {header}
+        <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-4" aria-hidden>
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-[92px] rounded-xl" />
+            <div key={i} className="h-[106px] bg-panel p-4">
+              <div className="skeleton h-3 w-24 rounded" />
+              <div className="skeleton mt-3 h-[26px] w-14 rounded-md" />
+            </div>
           ))}
         </div>
-        <div className="skeleton mt-4 h-[300px] rounded-xl" />
-      </div>
+        <div className="skeleton mt-4 h-[332px] rounded-xl" />
+      </Page>
     );
   }
 
-  if (!lib.counts.total) {
+  if (empty) {
     return (
-      <EmptyState icon={<ChartColumn />} title={t('insights.empty')}>
-        {t('insights.emptyBody')}
-      </EmptyState>
+      <Page>
+        {header}
+        <EmptyState
+          icon={<ChartColumn />}
+          title={t('insights.empty')}
+          action={
+            <>
+              <Button variant="primary" size="md" onClick={() => void startSync('bookmark', 'full')}>
+                <RefreshCw /> {t('sync.syncBookmarks')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                loading={loadingDemo}
+                onClick={async () => {
+                  setLoadingDemo(true);
+                  try {
+                    const n = await loadDemoLibrary();
+                    toast.success(t('welcome.demoLoaded', { count: n }), { description: t('welcome.demoLoadedDesc') });
+                  } finally {
+                    setLoadingDemo(false);
+                  }
+                }}
+              >
+                {!loadingDemo ? <FlaskConical /> : null} {t('welcome.demo')}
+              </Button>
+            </>
+          }
+        >
+          {t('insights.emptyBody')}
+        </EmptyState>
+      </Page>
     );
   }
 
   const topCat = stats.categories[0] ? lib.categoryMap.get(stats.categories[0][0]) : undefined;
   const readPct = list.length ? Math.round((stats.read / list.length) * 100) : 0;
+  const weekDelta = stats.thisWeek - stats.lastWeek;
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-5 pt-6 pb-16 sm:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em]">{t('nav.insights')}</h1>
-          <p className="mt-1 text-[13.5px] text-muted">{t('insights.subtitle')}</p>
-        </div>
-        <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line-strong bg-panel p-0.5 [scrollbar-width:none]" role="radiogroup" aria-label={t('insights.timeRange')}>
-          {RANGES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              role="radio"
-              aria-checked={range === r.id}
-              onClick={() => setRange(r.id)}
-              className={cn('inline-flex h-7 shrink-0 items-center rounded-md px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors', range === r.id ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg')}
-            >
-              {t(r.label)}
-            </button>
-          ))}
-        </div>
-      </div>
+    <Page>
+      {header}
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label={t('insights.savedInPeriod')} value={fmtNumber(list.length)} hint={t('insights.inLibrary', { count: fmtNumber(lib.counts.total) })} />
-        <StatTile label={t('home.savedThisWeek')} value={fmtNumber(stats.thisWeek)} delta={{ value: stats.thisWeek - stats.lastWeek, vs: t('insights.vsLastWeek') }} />
-        <StatTile label={t('insights.avgPerWeek')} value={stats.perWeek >= 10 ? fmtCompact(Math.round(stats.perWeek)) : stats.perWeek.toFixed(1)} hint={t('insights.opened', { pct: readPct })} />
-        <StatTile
-          label={t('home.topCategory')}
-          value={
-            topCat ? (
-              <span className="flex min-w-0 items-center gap-2 text-[22px] leading-none">
-                <CategoryGlyph category={topCat} className="size-4 text-muted" />
-                <span className="truncate">{catName(topCat)}</span>
-              </span>
-            ) : (
-              '—'
-            )
-          }
-          hint={stats.categories[0] ? t('common.posts', { count: stats.categories[0][1] }) : undefined}
+      <StatStrip className="mt-6">
+        <Stat label={t('insights.savedInPeriod')} value={fmtNumber(list.length)} meta={t('insights.inLibrary', { count: fmtNumber(lib.counts.total) })} />
+        <Stat
+          label={t('home.savedThisWeek')}
+          value={fmtNumber(stats.thisWeek)}
+          delta={{ value: weekDelta, display: fmtNumber(Math.abs(weekDelta)), vs: t('insights.vsLastWeek'), same: t('home.sameAsLastWeek') }}
         />
-      </div>
+        <Stat label={t('insights.avgPerWeek')} value={stats.perWeek >= 10 ? fmtCompact(Math.round(stats.perWeek)) : stats.perWeek.toFixed(1)} meta={t('insights.opened', { pct: readPct })} />
+        <Stat
+          label={t('home.topCategory')}
+          text={!!topCat}
+          icon={topCat ? <CategoryGlyph category={topCat} /> : undefined}
+          value={topCat ? catName(topCat) : '—'}
+          title={topCat ? catName(topCat) : undefined}
+          meta={stats.categories[0] ? t('common.posts', { count: stats.categories[0][1] }) : undefined}
+          onClick={topCat ? () => navigate(scopeHash({ kind: 'category', value: topCat.id })) : undefined}
+        />
+      </StatStrip>
 
       <Panel
         className="mt-4"
         title={t('insights.overTime')}
         subtitle={unit === 'week' ? t('insights.perWeek') : t('insights.perMonth')}
         action={
-          <button
-            type="button"
-            onClick={() => setShowTable((x) => !x)}
-            aria-pressed={showTable}
-            className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors', showTable ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg')}
-          >
-            <Table2 className="size-3.5" /> {t('insights.table')}
-          </button>
+          <Segmented
+            iconOnly
+            label={t('insights.showAs')}
+            value={showTable ? 'table' : 'chart'}
+            onChange={(v) => setShowTable(v === 'table')}
+            options={[
+              { value: 'chart', label: t('insights.chart'), icon: <ChartColumn /> },
+              { value: 'table', label: t('insights.table'), icon: <Table2 /> },
+            ]}
+          />
         }
       >
         {showTable ? (
@@ -360,9 +367,9 @@ export function InsightsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {[...buckets].reverse().map((b) => (
+                {[...buckets].reverse().map((b, i) => (
                   <tr key={b.key}>
-                    <td className="px-3 py-1.5 text-fg-2">{b.full}</td>
+                    <td className="px-3 py-1.5 text-fg-2">{i === 0 ? t('chart.soFar', { period: b.full }) : b.full}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{fmtNumber(b.count)}</td>
                   </tr>
                 ))}
@@ -370,7 +377,7 @@ export function InsightsView() {
             </table>
           </div>
         ) : (
-          <ColumnChart data={buckets.map((b) => ({ key: b.key, label: b.label, full: b.full, value: b.count }))} height={240} />
+          <ColumnChart data={buckets.map((b, i) => ({ key: b.key, label: b.label, full: b.full, value: b.count, partial: i === buckets.length - 1 }))} height={240} />
         )}
       </Panel>
 
@@ -434,14 +441,14 @@ export function InsightsView() {
           <ol className="divide-y divide-line">
             {stats.popular.map((b, i) => (
               <li key={b.id}>
-                <a href={b.url} target="_blank" rel="noreferrer noopener" className="flex items-center gap-3 py-3 hover:opacity-80">
-                  <span className="w-5 text-center text-[12.5px] font-medium text-faint tabular-nums">{i + 1}</span>
-                  <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={30} />
+                <a href={b.url} target="_blank" rel="noreferrer noopener" className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-hover active:bg-active">
+                  <span className="w-5 text-center text-[12px] font-medium text-muted tabular-nums">{i + 1}</span>
+                  <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px] text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
+                    <div className="truncate text-[13px] text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
                     <div className="text-[12px] text-muted">@{b.author.handle}</div>
                   </div>
-                  <span className="flex shrink-0 items-center gap-1 text-[12.5px] font-medium text-fg-2 tabular-nums">
+                  <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-fg-2 tabular-nums">
                     <Heart className="size-3.5 text-muted" aria-hidden />
                     {fmtCompact(b.metrics.likes)}
                   </span>
@@ -451,6 +458,6 @@ export function InsightsView() {
           </ol>
         </Panel>
       ) : null}
-    </div>
+    </Page>
   );
 }

@@ -1,31 +1,43 @@
 /** The four library layouts, all virtualized (only on-screen items are mounted). */
-import { Heart, Play, Star } from 'lucide-react';
+import { Heart, ImageOff, Play, Star } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/i18n';
 import { fmtCompact, fmtShortDate, mediaUrl } from '@/lib/format';
-import type { Bookmark, Category, Media } from '@/lib/types';
+import type { Bookmark, Category, Collection, Media } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
-import { CARD_LINES, CategoryChip, SelectBox, TweetCard } from './TweetCard';
-import { Highlight, highlightRegex } from './TweetText';
+import { AvatarSelect, CARD_LINES, CategoryChip, CollectionChip, RemovedFromXChip, SelectBox, TweetCard, cardClick, postHeading } from './TweetCard';
+import { Highlight, highlightRegex, postLang } from './TweetText';
 import { VirtualMasonry, virtualRegistry } from './VirtualMasonry';
-import { cn } from './ui/primitives';
+import { EmptyState, cn } from './ui/primitives';
+
+export type Density = 'comfortable' | 'compact';
 
 export interface LayoutProps {
   resetKey: string;
   items: Bookmark[];
   categoryMap: Map<string, Category>;
+  collectionMap: Map<string, Collection>;
   highlight?: string[];
   selection: Set<string>;
+  /** The keyboard's current post (roving Tab stop). Falls back to the first post. */
   focusId: string | null;
   selectMode: boolean;
   showSummary: boolean;
   showMetrics: boolean;
+  density: Density;
+  /** Play the card entrance animation (first paint only, not on every filter change). */
+  intro: boolean;
   onOpen: (id: string) => void;
-  onToggleSelect: (id: string) => void;
+  onToggleSelect: (id: string, range?: boolean) => void;
   onSearch: (q: string) => void;
 }
 
 const getId = (b: Bookmark) => b.id;
+
+/** Which post holds the list's single Tab stop. */
+function useTabStop(items: Bookmark[], focusId: string | null): string | undefined {
+  return focusId && items.some((b) => b.id === focusId) ? focusId : items[0]?.id;
+}
 
 /** Card height estimate; refined by measurement once rendered. */
 function estimateCard(b: Bookmark, colWidth: number): number {
@@ -50,15 +62,19 @@ function estimateCard(b: Bookmark, colWidth: number): number {
 }
 
 export function MasonryGrid(p: LayoutProps) {
+  const t = useT();
+  const tabStop = useTabStop(p.items, p.focusId);
   const render = useCallback(
     (b: Bookmark, i: number) => (
       <TweetCard
         b={b}
-        animate={i < 9}
+        animate={p.intro && i < 9}
         category={p.categoryMap.get(b.category)}
+        collections={p.collectionMap}
         highlight={p.highlight}
         selected={p.selection.has(b.id)}
         focused={p.focusId === b.id}
+        tabStop={tabStop === b.id}
         selectMode={p.selectMode}
         showSummary={p.showSummary}
         showMetrics={p.showMetrics}
@@ -67,71 +83,82 @@ export function MasonryGrid(p: LayoutProps) {
         onSearch={p.onSearch}
       />
     ),
-    [p.categoryMap, p.highlight, p.selection, p.focusId, p.selectMode, p.showSummary, p.showMetrics, p.onOpen, p.onToggleSelect, p.onSearch],
+    [p.intro, p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.selectMode, p.showSummary, p.showMetrics, p.onOpen, p.onToggleSelect, p.onSearch],
   );
-  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={330} maxCols={5} gap={16} />;
+  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={330} maxCols={5} gap={16} keepKey={p.focusId} label={t('layout.posts')} />;
 }
 
-const ListRow = memo(function ListRow({
-  b,
-  selected,
-  focused,
-  selectMode,
-  showMetrics,
-  category,
-  re,
-  onOpen,
-  onToggleSelect,
-}: {
+interface RowProps {
   b: Bookmark;
   selected: boolean;
   focused: boolean;
+  tabStop: boolean;
   selectMode: boolean;
   showMetrics: boolean;
   category?: Category;
+  collections: Map<string, Collection>;
   re: RegExp | null;
   onOpen: (id: string) => void;
-  onToggleSelect: (id: string) => void;
-}) {
+  onToggleSelect: (id: string, range?: boolean) => void;
+}
+
+const rowCls = (selected: boolean, focused: boolean) =>
+  cn(
+    'group relative flex cursor-pointer rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent',
+    selected ? 'border-accent bg-accent-soft forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : focused ? 'border-accent/60 bg-panel-2' : 'border-transparent hover:bg-hover',
+  );
+
+const rowText = (b: Bookmark, t: ReturnType<typeof useT>) => b.text || b.summary || b.card?.title || b.article?.title || (b.media.length ? t('common.mediaPost') : '');
+
+const ListRow = memo(function ListRow({ b, selected, focused, tabStop, selectMode, showMetrics, category, collections, re, onOpen, onToggleSelect }: RowProps) {
   const t = useT();
   const thumb = b.media[0]?.url ?? b.card?.image ?? b.quoted?.media[0]?.url;
+  const headingId = `post-h-${b.id}`;
   return (
     <div
       data-id={b.id}
-      onClick={(e) => (selectMode || e.metaKey || e.ctrlKey || e.shiftKey ? onToggleSelect(b.id) : onOpen(b.id))}
-      className={cn(
-        'group relative flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition-colors',
-        selected ? 'border-accent bg-accent-soft' : focused ? 'border-accent/60 bg-panel-2' : 'border-transparent hover:bg-panel-2',
-      )}
+      tabIndex={tabStop ? 0 : -1}
+      role="article"
+      aria-labelledby={headingId}
+      onClick={(e) => cardClick(e, b.id, selectMode, onOpen, onToggleSelect)}
+      className={cn(rowCls(selected, focused), 'items-start gap-3 px-3 py-3')}
     >
-      <div className="relative shrink-0">
-        <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={36} />
-        <SelectBox checked={selected} onToggle={() => onToggleSelect(b.id)} className={cn('absolute -top-1 -left-1', selected || selectMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')} />
-      </div>
+      <h2 id={headingId} className="sr-only">
+        {postHeading(b, t)}
+      </h2>
+      {!b.read ? <span aria-hidden title={t('card.unread')} className="absolute top-[22px] left-[3px] size-1.5 rounded-full bg-accent forced-colors:bg-[CanvasText]" /> : null}
+      <AvatarSelect b={b} selected={selected} selectMode={selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-[14px] font-semibold text-fg">{b.author.name}</span>
-          {b.author.verified ? <Verified className="size-3.5 shrink-0 fill-accent text-accent-fg" /> : null}
-          {!b.read ? <span role="img" aria-label={t('card.unread')} title={t('card.unread')} className="size-1.5 shrink-0 rounded-full bg-accent" /> : null}
+          {b.author.verified ? <Verified className="size-3.5" /> : null}
           <span className="truncate text-[12px] text-muted">
-            @{b.author.handle} · {fmtShortDate(b.createdAt)}
+            @{b.author.handle} · <time dateTime={new Date(b.createdAt).toISOString()}>{fmtShortDate(b.createdAt)}</time>
           </span>
-          {b.starred ? <Star className="ml-auto size-3.5 shrink-0 fill-amber-400 text-amber-400" /> : null}
+          {b.starred ? (
+            <span className="ml-auto inline-flex shrink-0">
+              <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" />
+              <span className="sr-only">{t('nav.starred')}</span>
+            </span>
+          ) : null}
         </div>
-        <p className="mt-0.5 line-clamp-2 text-[14px] leading-[1.55] text-fg-2">
-          <Highlight text={b.summary && !b.text ? b.summary : b.text || b.card?.title || b.article?.title || (b.media.length ? t('common.mediaPost') : '')} re={re} />
+        <p lang={b.text ? postLang(b.lang) : undefined} dir="auto" className="mt-0.5 line-clamp-2 max-w-[820px] text-[14px] leading-[1.55] text-fg-2">
+          <Highlight text={rowText(b, t)} re={re} />
         </p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="mt-1 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
           <CategoryChip category={category} className="h-5" />
+          <CollectionChip ids={b.collections} collections={collections} className="h-5" />
+          <RemovedFromXChip b={b} />
           {b.tags.slice(0, 2).map((tag) => (
             <span key={tag} className="max-w-[140px] truncate text-[12px] text-muted">
               #{tag}
             </span>
           ))}
           {showMetrics && b.metrics.likes ? (
-            <span className="ml-auto inline-flex items-center gap-1 text-[12px] text-muted tabular-nums">
-              <Heart className="size-3.5" />
-              {fmtCompact(b.metrics.likes)}
+            <span className="ml-auto inline-flex items-center gap-1 text-[12px] text-muted tabular-nums" title={t('metric.likes', { count: b.metrics.likes })}>
+              <Heart aria-hidden className="size-3.5" />
+              <span aria-hidden>{fmtCompact(b.metrics.likes)}</span>
+              <span className="sr-only">{t('metric.likes', { count: b.metrics.likes })}</span>
             </span>
           ) : null}
         </div>
@@ -141,7 +168,7 @@ const ListRow = memo(function ListRow({
           <img src={mediaUrl(thumb, 'small')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
           {b.media[0] && b.media[0].type !== 'photo' ? (
             <span className="absolute inset-0 grid place-items-center bg-black/20">
-              <Play className="size-4 fill-white text-white" />
+              <Play aria-hidden className="size-4 fill-white text-white" />
             </span>
           ) : null}
         </div>
@@ -150,42 +177,104 @@ const ListRow = memo(function ListRow({
   );
 });
 
+/** Compact density: one 36px line per post (checkbox or avatar, author, text, category, date). */
+const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, selectMode, category, re, onOpen, onToggleSelect }: RowProps) {
+  const t = useT();
+  const headingId = `post-h-${b.id}`;
+  return (
+    <div
+      data-id={b.id}
+      tabIndex={tabStop ? 0 : -1}
+      role="article"
+      aria-labelledby={headingId}
+      onClick={(e) => cardClick(e, b.id, selectMode, onOpen, onToggleSelect)}
+      className={cn(rowCls(selected, focused), 'h-9 items-center gap-2.5 rounded-lg px-2')}
+    >
+      <h2 id={headingId} className="sr-only">
+        {postHeading(b, t)}
+      </h2>
+      <span aria-hidden className="grid w-1.5 shrink-0 place-items-center">
+        {!b.read ? <span title={t('card.unread')} className="size-1.5 rounded-full bg-accent forced-colors:bg-[CanvasText]" /> : null}
+      </span>
+      <AvatarSelect b={b} selected={selected} selectMode={selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} size={24} />
+      <span className="w-36 shrink-0 truncate text-[13px] font-medium text-fg">{b.author.name || `@${b.author.handle}`}</span>
+      <span lang={b.text ? postLang(b.lang) : undefined} dir="auto" className="min-w-0 flex-1 truncate text-[13px] text-fg-2">
+        <Highlight text={rowText(b, t).replace(/\s+/g, ' ')} re={re} />
+      </span>
+      {/* Fixed slot, so the category column lines up whether or not a post is starred. */}
+      <span className="grid w-4 shrink-0 place-items-center">
+        {b.starred ? (
+          <>
+            <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" />
+            <span className="sr-only">{t('nav.starred')}</span>
+          </>
+        ) : null}
+      </span>
+      <CategoryChip category={category} className="hidden h-5 w-36 md:inline-flex" />
+      <time dateTime={new Date(b.createdAt).toISOString()} className="w-16 shrink-0 text-right text-[12px] text-muted tabular-nums">
+        {fmtShortDate(b.createdAt)}
+      </time>
+    </div>
+  );
+});
+
 const estimateRow = (b: Bookmark) => (b.media.length || b.card?.image ? 98 : 92);
+const estimateCompact = () => 36;
 
 export function ListLayout(p: LayoutProps) {
+  const t = useT();
   const re = useMemo(() => highlightRegex(p.highlight), [p.highlight]);
+  const tabStop = useTabStop(p.items, p.focusId);
+  const compact = p.density === 'compact';
+  const Row = compact ? CompactRow : ListRow;
   const render = useCallback(
     (b: Bookmark) => (
-      <ListRow
+      <Row
         b={b}
         selected={p.selection.has(b.id)}
         focused={(p.focusId ?? '') === b.id}
+        tabStop={tabStop === b.id}
         selectMode={p.selectMode}
         showMetrics={p.showMetrics}
         category={p.categoryMap.get(b.category)}
+        collections={p.collectionMap}
         re={re}
         onOpen={p.onOpen}
         onToggleSelect={p.onToggleSelect}
       />
     ),
-    [p.selection, p.focusId, p.selectMode, p.showMetrics, p.categoryMap, re, p.onOpen, p.onToggleSelect],
+    [Row, p.selection, p.focusId, tabStop, p.selectMode, p.showMetrics, p.categoryMap, p.collectionMap, re, p.onOpen, p.onToggleSelect],
   );
+  // Rows span the toolbar's width: avatars start on its left edge and thumbnails, likes and dates end on its right edge
+  // (the hover fill bleeds into the gutter). The text itself stops at a comfortable reading width.
   return (
-    <div className="mx-auto max-w-3xl">
-      <VirtualMasonry items={p.items} getKey={getId} estimate={estimateRow} render={render} minColWidth={1} maxCols={1} gap={2} overscan={1200} />
+    <div className={compact ? '-mx-2' : '-mx-3'}>
+      <VirtualMasonry
+        key={p.density}
+        items={p.items}
+        getKey={getId}
+        estimate={compact ? estimateCompact : estimateRow}
+        render={render}
+        minColWidth={1}
+        maxCols={1}
+        gap={compact ? 0 : 2}
+        overscan={1200}
+        keepKey={p.focusId}
+        label={t('layout.posts')}
+      />
     </div>
   );
 }
 
-const ROW = 46;
-
 /** Windowed table: fixed-height rows between two spacer rows. */
 export function TableLayout(p: LayoutProps) {
   const t = useT();
+  const ROW = p.density === 'compact' ? 36 : 40;
   const re = useMemo(() => highlightRegex(p.highlight), [p.highlight]);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const [range, setRange] = useState({ start: 0, end: 40 });
   const allSelected = p.items.length > 0 && p.items.every((b) => p.selection.has(b.id));
+  const tabStop = useTabStop(p.items, p.focusId);
 
   useEffect(() => {
     let raf = 0;
@@ -209,7 +298,7 @@ export function TableLayout(p: LayoutProps) {
       window.removeEventListener('resize', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [p.items.length]);
+  }, [p.items.length, ROW]);
 
   useEffect(() => {
     virtualRegistry.scrollToKey = (key) => {
@@ -218,32 +307,38 @@ export function TableLayout(p: LayoutProps) {
       if (i < 0 || !el) return false;
       const abs = el.getBoundingClientRect().top + window.scrollY + i * ROW;
       if (abs < window.scrollY + 140 || abs + ROW > window.scrollY + window.innerHeight - 40) window.scrollTo({ top: abs - window.innerHeight / 2 });
+      // Mount the row now so keyboard focus can land on it.
+      const start = Math.max(0, i - 20);
+      setRange((r) => (i >= r.start && i < r.end ? r : { start, end: Math.min(p.items.length, start + 60) }));
       return true;
     };
     return () => {
       virtualRegistry.scrollToKey = undefined;
     };
-  }, [p.items]);
+  }, [p.items, ROW]);
 
   const rows = p.items.slice(range.start, range.end);
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-panel">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] table-fixed text-left text-[13px]">
+          <caption className="sr-only">{t('layout.posts')}</caption>
           <colgroup>
-            <col className="w-10" />
+            <col className="w-11" />
             <col />
-            <col className="w-44" />
-            <col className="w-44" />
-            <col className="w-20" />
-            <col className="w-20" />
-            <col className="w-28" />
+            <col className="w-36 xl:w-44" />
+            <col className="w-40 xl:w-44" />
+            <col className="w-[72px] xl:w-20" />
+            <col className="w-[72px] xl:w-20" />
+            <col className="w-24 xl:w-28" />
           </colgroup>
           <thead className="bg-panel-2/60 text-[12px] font-medium text-muted">
             <tr>
-              <th className="px-3 py-2.5">
+              <th className="px-2 py-1.5">
                 <SelectBox
                   checked={allSelected}
+                  label={t('layout.selectAll')}
+                  className="size-7"
                   onToggle={() => {
                     if (allSelected) for (const b of p.items) p.onToggleSelect(b.id);
                     else for (const b of p.items) if (!p.selection.has(b.id)) p.onToggleSelect(b.id);
@@ -262,34 +357,42 @@ export function TableLayout(p: LayoutProps) {
             {range.start > 0 ? <tr style={{ height: range.start * ROW }} aria-hidden /> : null}
             {rows.map((b) => {
               const selected = p.selection.has(b.id);
+              const category = p.categoryMap.get(b.category);
               return (
                 <tr
                   key={b.id}
                   data-id={b.id}
+                  tabIndex={tabStop === b.id ? 0 : -1}
                   style={{ height: ROW }}
-                  onClick={(e) => (p.selectMode || e.metaKey || e.ctrlKey || e.shiftKey ? p.onToggleSelect(b.id) : p.onOpen(b.id))}
-                  className={cn('cursor-pointer border-t border-line transition-colors', selected ? 'bg-accent-soft' : p.focusId === b.id ? 'bg-panel-2' : 'hover:bg-panel-2/60')}
+                  onClick={(e) => cardClick(e, b.id, p.selectMode, p.onOpen, p.onToggleSelect)}
+                  className={cn(
+                    'cursor-pointer border-t border-line transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
+                    selected ? 'bg-accent-soft forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid' : p.focusId === b.id ? 'bg-panel-2' : 'hover:bg-hover',
+                  )}
                 >
-                  <td className="px-3">
-                    <SelectBox checked={selected} onToggle={() => p.onToggleSelect(b.id)} />
+                  <td className="px-2">
+                    <SelectBox checked={selected} label={t('card.selectPost', { name: b.author.name || b.author.handle })} className="size-7" onToggle={(e) => p.onToggleSelect(b.id, e.shiftKey)} />
                   </td>
                   <td className="max-w-0 px-2">
-                    <div className="flex items-center gap-2">
-                      {!b.read ? <span className="size-1.5 shrink-0 rounded-full bg-accent" /> : null}
-                      {b.starred ? <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" /> : null}
-                      <span className="truncate text-fg">
+                    <div className="flex items-center gap-1.5">
+                      {/* Fixed 20px leading slot: star, else the unread dot. */}
+                      <span className="grid w-5 shrink-0 place-items-center">
+                        {b.starred ? <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" /> : !b.read ? <span aria-hidden className="size-1.5 rounded-full bg-accent forced-colors:bg-[CanvasText]" /> : null}
+                      </span>
+                      <span className="sr-only">{[b.starred ? t('nav.starred') : '', !b.read ? t('card.unread') : ''].filter(Boolean).join(', ')}</span>
+                      <span lang={b.text ? postLang(b.lang) : undefined} dir="auto" className={cn('truncate', b.read ? 'text-fg-2' : 'font-medium text-fg')}>
                         <Highlight text={(b.text || b.card?.title || b.article?.title || t('common.mediaPost')).replace(/\s+/g, ' ')} re={re} />
                       </span>
                     </div>
                   </td>
                   <td className="px-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={22} />
+                      <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
                       <span className="truncate text-fg-2">@{b.author.handle}</span>
                     </div>
                   </td>
                   <td className="px-2">
-                    <CategoryChip category={p.categoryMap.get(b.category)} className="h-5 text-[11px]" />
+                    <CategoryChip category={category} className="h-5 text-[13px] text-fg-2" />
                   </td>
                   <td className="tabular px-2 text-right text-muted">{fmtCompact(b.metrics.likes)}</td>
                   <td className="tabular px-2 text-right text-muted">{b.metrics.views ? fmtCompact(b.metrics.views) : '—'}</td>
@@ -309,6 +412,8 @@ interface Tile {
   b: Bookmark;
   m: Media;
   key: string;
+  /** The post's first tile: the one keyboard focus lands on. */
+  first: boolean;
 }
 
 const tileKey = (t: Tile) => t.key;
@@ -316,31 +421,46 @@ const tileEstimate = () => 200;
 
 export function GalleryLayout(p: LayoutProps) {
   const t = useT();
-  const tiles = useMemo(() => p.items.flatMap((b) => b.media.map((m, i): Tile => ({ b, m, key: `${b.id}:${i}` }))), [p.items]);
+  const tiles = useMemo(() => p.items.flatMap((b) => b.media.map((m, i): Tile => ({ b, m, key: `${b.id}:${i}`, first: i === 0 }))), [p.items]);
+  const withMedia = useMemo(() => p.items.filter((b) => b.media.length), [p.items]);
+  const tabStop = useTabStop(withMedia, p.focusId);
   const render = useCallback(
-    ({ b, m }: Tile) => (
+    ({ b, m, first }: Tile) => (
       <button
         type="button"
-        onClick={() => p.onOpen(b.id)}
-        className={cn('group relative block aspect-square w-full overflow-hidden rounded-xl border bg-panel-2', p.selection.has(b.id) ? 'border-accent' : 'border-line')}
+        // One Tab stop for the whole gallery; j / k move between posts (a post's first tile takes focus).
+        data-id={first ? b.id : undefined}
+        tabIndex={first && tabStop === b.id ? 0 : -1}
+        aria-pressed={p.selectMode ? p.selection.has(b.id) : undefined}
+        onClick={(e) => cardClick(e, b.id, p.selectMode, p.onOpen, p.onToggleSelect)}
+        aria-label={t('layout.galleryTile', { name: b.author.name || `@${b.author.handle}` })}
+        className={cn(
+          'group relative block aspect-square w-full overflow-hidden rounded-xl border bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
+          p.selection.has(b.id) ? 'border-accent outline-2 -outline-offset-2 outline-accent outline-solid forced-colors:outline-[Highlight]' : 'border-line',
+        )}
       >
-        <img src={mediaUrl(m.url, 'small')} alt={m.alt ?? ''} loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <img src={mediaUrl(m.url, 'small')} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none" />
         {m.type !== 'photo' ? (
           <span className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-black/55 text-white">
-            <Play className="size-3.5 fill-white" />
+            <Play aria-hidden className="size-3.5 fill-white" />
           </span>
         ) : null}
-        <span className="absolute inset-x-0 bottom-0 translate-y-2 bg-black/65 p-2.5 text-left opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+        <span aria-hidden className="absolute inset-x-0 bottom-0 translate-y-2 bg-black/65 p-2.5 text-left opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
           <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} />
             <span className="truncate">@{b.author.handle}</span>
           </span>
-          {b.text ? <span className="mt-1 line-clamp-2 block text-[11.5px] leading-snug text-white/85">{b.text}</span> : null}
+          {b.text ? <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-white/85">{b.text}</span> : null}
         </span>
       </button>
     ),
-    [p.onOpen, p.selection],
+    [p.onOpen, p.onToggleSelect, p.selection, p.selectMode, tabStop, t],
   );
-  if (!tiles.length) return <div className="py-20 text-center text-sm text-muted">{t('layout.noMedia')}</div>;
-  return <VirtualMasonry items={tiles} getKey={tileKey} estimate={tileEstimate} render={render} minColWidth={190} maxCols={12} gap={10} squareRatio={1} />;
+  if (!tiles.length)
+    return (
+      <EmptyState icon={<ImageOff />} title={t('layout.noMediaTitle')}>
+        {t('layout.noMediaBody')}
+      </EmptyState>
+    );
+  return <VirtualMasonry items={tiles} getKey={tileKey} estimate={tileEstimate} render={render} minColWidth={190} maxCols={12} gap={10} squareRatio={1} keepKey={p.focusId ? `${p.focusId}:0` : null} label={t('layout.gallery')} />;
 }

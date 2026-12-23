@@ -5,6 +5,7 @@ import { searchIndex } from '@/lib/scan-search';
 import type { Bookmark, Category, Collection, Facet } from '@/lib/types';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
+import { catName, useLocale } from '@/i18n';
 import { useCategories, useCollections } from './data';
 
 export interface AuthorStat {
@@ -64,12 +65,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const { raw, partial } = useRawBookmarks();
   const categories = useCategories();
   const collections = useCollections();
+  const locale = useLocale();
+
+  // Search also matches each post's category and collection names, in English and the UI language.
+  const labels = useMemo(() => {
+    const cat = new Map(categories.map((c) => [c.id, c.name === catName(c) ? c.name : `${c.name} ${catName(c)}`]));
+    const col = new Map(collections.map((c) => [c.id, c.name]));
+    const key = `${locale}|${[...cat.values()].join('|')}|${[...col.entries()].join('|')}`;
+    return { key, of: (b: Bookmark) => [cat.get(b.category) ?? '', ...b.collections.map((id) => col.get(id) ?? '')].join(' ') };
+  }, [categories, collections, locale]);
 
   const value = useMemo<LibraryData>(() => {
     if (raw !== undefined) mark('data:ready');
     const t0 = performance.now();
     const bookmarks = raw ?? [];
-    searchIndex.sync(bookmarks);
+    searchIndex.sync(bookmarks, labels);
     const byId = new Map<string, Bookmark>();
     const catCounts = new Map<string, number>();
     const colCounts = new Map<string, number>();
@@ -123,7 +133,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     };
     if (raw !== undefined) perfStat('derive', performance.now() - t0);
     return result;
-  }, [raw, partial, categories, collections]);
+  }, [raw, partial, categories, collections, labels]);
 
   // Build search haystacks in idle time once the library is on screen.
   useEffect(() => {

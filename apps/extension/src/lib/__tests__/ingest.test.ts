@@ -51,10 +51,68 @@ describe('ingestTweets', () => {
   it('removes posts un-bookmarked on X when mirroring is on', async () => {
     const t = normalizeTweet(cardTweet)!;
     await ingestTweets([{ tweet: t }], { source: 'bookmark' });
-    await removeSource(t.id, 'bookmark', false);
-    expect(await db.bookmarks.get(t.id)).toBeDefined();
-    await removeSource(t.id, 'bookmark', true);
+    expect(await removeSource(t.id, 'bookmark', true)).toBe('removed');
     expect(await db.bookmarks.get(t.id)).toBeUndefined();
+  });
+
+  it('keeps un-bookmarked posts when mirroring is off, marked as removed from X', async () => {
+    const t = normalizeTweet(cardTweet)!;
+    await ingestTweets([{ tweet: t }], { source: 'bookmark' });
+    expect(await removeSource(t.id, 'bookmark', false)).toBe('unchanged');
+    const b = await db.bookmarks.get(t.id);
+    expect(b!.sources).toEqual([]);
+    expect(b!.removedFromX).toBeGreaterThan(0);
+  });
+
+  it('never deletes a post the user curated (note, tags, star or own collection)', async () => {
+    const page = parseTimeline(bookmarksPage);
+    await ingestTweets(page.tweets, { source: 'bookmark' });
+    const [a, b, c, d] = page.tweets.map((x) => x.tweet.id) as [string, string, string, string];
+    await db.collections.bulkAdd([
+      { id: 'col_mine', name: 'Read later', emoji: '', color: '#64748B', createdAt: 1, order: 0 },
+      { id: 'col_xfolder', name: 'X folder', emoji: '', color: '#64748B', xFolderId: '99', createdAt: 1, order: 1 },
+    ]);
+    await db.bookmarks.update(a, { note: 'cite this in the talk' });
+    await db.bookmarks.update(b, { tags: ['talk'] });
+    await db.bookmarks.update(c, { starred: 1 });
+    await db.bookmarks.update(d, { collections: ['col_mine'] });
+    for (const id of [a, b, c, d]) {
+      expect(await removeSource(id, 'bookmark', true)).toBe('kept');
+      const kept = await db.bookmarks.get(id);
+      expect(kept, id).toBeDefined();
+      expect(kept!.sources).toEqual([]);
+      expect(kept!.removedFromX).toBeGreaterThan(0);
+    }
+    // An X bookmark folder is not the user's own organization.
+    await db.collections.clear();
+    await db.collections.add({ id: 'col_xfolder', name: 'X folder', emoji: '', color: '#64748B', xFolderId: '99', createdAt: 1, order: 0 });
+    const t = normalizeTweet(cardTweet)!;
+    await ingestTweets([{ tweet: t }], { source: 'bookmark', collectionId: 'col_xfolder' });
+    expect(await removeSource(t.id, 'bookmark', true)).toBe('removed');
+    await db.collections.clear();
+  });
+
+  it('only drops the one source when a post is both bookmarked and liked', async () => {
+    const t = normalizeTweet(cardTweet)!;
+    await ingestTweets([{ tweet: t }], { source: 'bookmark' });
+    await ingestTweets([{ tweet: t }], { source: 'like' });
+    expect(await removeSource(t.id, 'bookmark', true)).toBe('unchanged');
+    expect((await db.bookmarks.get(t.id))!.sources).toEqual(['like']);
+    // Removing a source the post doesn't have changes nothing.
+    expect(await removeSource(t.id, 'bookmark', true)).toBe('unchanged');
+  });
+
+  it('bookmarking a kept post again clears "removed from X"', async () => {
+    const t = normalizeTweet(cardTweet)!;
+    await ingestTweets([{ tweet: t }], { source: 'bookmark' });
+    await db.bookmarks.update(t.id, { note: 'keep' });
+    await removeSource(t.id, 'bookmark', true);
+    expect((await db.bookmarks.get(t.id))!.removedFromX).toBeGreaterThan(0);
+    await ingestTweets([{ tweet: t }], { source: 'bookmark', savedNow: true });
+    const b = await db.bookmarks.get(t.id);
+    expect(b!.sources).toEqual(['bookmark']);
+    expect(b!.removedFromX).toBeUndefined();
+    expect(b!.note).toBe('keep');
   });
 
   it('re-sorts the library but keeps manual choices', async () => {

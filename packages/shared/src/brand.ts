@@ -11,7 +11,6 @@ export const BRAND = {
   repoUrl: 'https://github.com/ayushman46/twt',
   colors: {
     accent: '#8B6DFF',
-    gradient: ['#7B61FF', '#B14CF2', '#FF5C9D'],
     ink: '#08080C',
     paper: '#F6F6F9',
   },
@@ -23,3 +22,21 @@ export const PRICING = {
   /** Pro in Indian rupees, shown to visitors from India. */
   inr: { monthly: 99, yearly: 799 },
 } as const;
+
+export type PriceCurrency = 'inr' | 'usd';
+
+/** Pro prices by display currency (ISO code for Intl.NumberFormat). */
+export const PRO_PRICES: Record<PriceCurrency, { monthly: number; yearly: number; code: 'INR' | 'USD' }> = {
+  inr: { ...PRICING.inr, code: 'INR' },
+  usd: { ...PRICING.pro, code: 'USD' },
+};
+
+/**
+ * Latest released extension version, checked by the extension once a day
+ * (users install the zip by hand, so there is no store auto-update).
+ * GET → { version, released, notes, downloads: { chrome, firefox } }, CORS open.
+ */
+export const VERSION_URL = `${BRAND.website}/api/version`;
+
+/** Step-by-step update instructions on the website. */
+export const UPDATE_HELP_URL = `${BRAND.website}/install#update`;

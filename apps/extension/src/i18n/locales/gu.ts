@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'કેટેગરી',
   'common.collection': 'કલેક્શન',
   'common.tag': 'ટેગ',
-  'common.select': 'પસંદ કરો',
   'common.importFailed': 'ઇમ્પોર્ટ નિષ્ફળ ગયું',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'સ્પ્રેડશીટ (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'સ્માર્ટ વ્યૂ',
   'sidebar.showMore': 'વધુ બતાવો',
   'sidebar.aiOrganizing': 'AI ગોઠવી રહ્યું છે…',
-  'sidebar.unlockPro': 'twtdash Pro અનલૉક કરો',
   'sidebar.toggleTheme': 'થીમ બદલો',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'કમાન્ડ પેલેટ',
   'palette.placeholder': 'બુકમાર્ક શોધો, કેટેગરી પર જાઓ, અથવા કમાન્ડ ચલાવો…',
-  'palette.empty': 'કંઈ મળ્યું નથી. બધા બુકમાર્કમાં શોધવા Enter દબાવો.',
   'palette.search': 'શોધો',
   'palette.bookmarks': 'બુકમાર્ક',
   'palette.goTo': 'પર જાઓ',
   'palette.actions': 'ક્રિયાઓ',
 
   /* Post detail panel */
-  'detail.label': 'પોસ્ટની વિગતો',
   'detail.addTag': 'ટેગ ઉમેરો',
   'detail.addTags': 'ટેગ ઉમેરો…',
   'detail.notePlaceholder': 'આ કેમ સાચવ્યું? ખાનગી નોંધ લખો…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} પસંદ કરેલ',
   'bulk.selectAll': 'બધા {count} પસંદ કરો',
   'bulk.clear': 'પસંદગી સાફ કરો',
-  'bulk.aiCategorize': 'AI વડે કેટેગરી કરો',
   'bulk.removeFromTwtdash': 'twtdash માંથી દૂર કરો',
 
   /* Post menu */
   'menu.removed': 'twtdash માંથી {count} પોસ્ટ દૂર કરી',
   'menu.movedTo': '{name} માં ખસેડ્યું',
-  'menu.addedTo': '{name} માં ઉમેર્યું',
 
   /* Collection dialog */
   'collection.new': 'નવું કલેક્શન',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'લાઇક્સ',
   'layout.views': 'વ્યૂઝ',
   'layout.saved': 'સાચવેલું',
-  'layout.noMedia': 'આ વ્યૂમાં કોઈ ફોટો કે વીડિયો નથી.',
   'view.grid': 'ગ્રિડ',
   'view.list': 'યાદી',
   'view.table': 'ટેબલ',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'સામાન્ય',
   'settings.categories': 'કેટેગરી',
-  'settings.ai': 'AI વડે ગોઠવણી',
   'settings.sync': 'સિંક અને કેપ્ચર',
   'settings.data': 'ડેટા અને એક્સપોર્ટ',
   'settings.plan': 'પ્લાન',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Pro પર અપગ્રેડ કરો',
   'settings.activate': 'સક્રિય કરો',
   'settings.saveKey': 'Key સેવ કરો',
-  'settings.aiOff': 'બંધ',
   'settings.aiByok': 'મફત NVIDIA key',
   'settings.organizeNow': 'હમણાં ગોઠવો',
 

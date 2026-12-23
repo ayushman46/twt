@@ -58,6 +58,11 @@ describe('rule-based categorizer', () => {
     expect(cat(post('She said the pain was gone after the trail run'))).not.toBe('ai');
   });
 
+  it('files food talk under culture and small-merchant growth under marketing, not crypto', () => {
+    expect(cat(post('Lucknow mein best chaat kahan milti hai?'))).toBe('culture');
+    expect(cat(post('We onboarded 400 kirana owners via WhatsApp: a shared ledger of credit, no app download. Repeat customers doubled.'))).not.toBe('crypto');
+  });
+
   it('uses linked domains', () => {
     expect(cat(post('look at this', { links: [{ url: 'https://github.com/x/y', display: 'github.com/x/y', domain: 'github.com' }] }))).toBe('dev');
   });

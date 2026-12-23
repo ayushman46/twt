@@ -1,5 +1,5 @@
 import { ArrowRight, Search, Shuffle } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { catName, rich, useT } from '@/i18n';
 import { fmtCompact, fmtNumber, fmtRelative, fmtShortDate } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
@@ -15,7 +15,7 @@ import { MediaGrid } from '@/components/Media';
 import { RecallWidget } from '@/components/RecallWidget';
 import { ShelfWidget } from '@/components/ShelfWidget';
 import { LastSynced, SyncButton } from '@/components/SyncControl';
-import { Button, Kbd } from '@/components/ui/primitives';
+import { Button, Kbd, Page, PageHeader, Stat, StatStrip } from '@/components/ui/primitives';
 import { WelcomeView } from './WelcomeView';
 
 const DAY = 86_400_000;
@@ -28,56 +28,43 @@ function seeded(seed: number) {
   };
 }
 
-const SECTION_TITLE = 'text-[15px] font-semibold tracking-[-0.01em]';
-
-/** One cell of the stats strip: muted label, tabular value, one note line. */
-function StatCell({ label, value, note, loading, onClick }: { label: string; value: ReactNode; note?: ReactNode; loading?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="flex min-w-0 flex-col bg-panel p-4 text-left transition-colors hover:bg-panel-2">
-      <span className="text-[12px] text-muted">{label}</span>
-      <span className="mt-2 flex min-w-0 items-center gap-2 text-[26px] leading-tight font-semibold tracking-[-0.02em] tabular-nums">
-        {loading ? <span className="skeleton h-[26px] w-14 rounded-md" aria-hidden /> : value}
-      </span>
-      {note ? <span className="mt-1.5 truncate text-[12px] text-muted">{note}</span> : null}
-    </button>
-  );
-}
+/* Section titles: 16/600 from the type scale. */
+const SECTION_TITLE = 'text-section';
+/** A ghost text button at the right end of a section header: its label, not its hover fill, ends on the content edge. */
+const EDGE_ACTION = '-mr-3';
 
 function ResurfaceCard({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
   const t = useT();
   const lib = useLibrary();
   const cat = lib.categoryMap.get(b.category);
   return (
-    <div className="group flex h-full flex-col rounded-xl border border-line bg-panel transition-colors hover:bg-panel-2">
-      <button type="button" data-resurface onClick={() => onOpen(b.id)} className="flex flex-1 flex-col rounded-t-xl p-4 text-left">
-      <div className="flex items-center gap-2.5">
-        <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold">{b.author.name}</div>
-          <div className="truncate text-[12px] text-muted">@{b.author.handle}</div>
+    <div className="group flex flex-col rounded-xl border border-line bg-panel transition-colors hover:border-line-strong hover:bg-panel-2">
+      <button type="button" data-resurface onClick={() => onOpen(b.id)} className="flex flex-col rounded-t-xl p-4 text-left">
+        <div className="flex items-center gap-2.5">
+          <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-semibold">{b.author.name}</div>
+            <div className="truncate text-[12px] text-muted">@{b.author.handle}</div>
+          </div>
         </div>
-      </div>
-      {b.summary ? <p className="mt-3 text-[13px] font-medium text-fg">{b.summary}</p> : null}
-      <p className={`${b.summary ? 'mt-1.5' : 'mt-3'} line-clamp-4 flex-1 text-[13.5px] leading-[1.6] text-fg-2`}>{b.text || b.card?.title || b.article?.title}</p>
+        {b.summary ? <p className="mt-3 text-[13px] font-medium text-fg">{b.summary}</p> : null}
+        <p className={`${b.summary ? 'mt-1.5' : 'mt-3'} line-clamp-4 text-[13px] leading-[1.6] text-fg-2`}>{b.text || b.card?.title || b.article?.title}</p>
       </button>
       {b.media[0] ? (
         <div className="mt-3 px-4">
           <MediaGrid media={b.media.slice(0, 1)} compact className="max-h-40" />
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-4 text-[12px] text-muted">
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-4 text-[12px] text-muted">
         {cat ? (
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <CategoryGlyph category={cat} className="text-muted" />
+            <CategoryGlyph category={cat} className="size-3.5 text-muted" />
             <span className="truncate">{catName(cat)}</span>
           </span>
         ) : (
           <span />
         )}
-        <span className="flex shrink-0 items-center gap-3">
-          <span>{t('home.savedWhen', { when: fmtRelative(b.savedAt) })}</span>
-          <span className="text-faint opacity-0 transition-opacity group-hover:opacity-100">{t('home.open')}</span>
-        </span>
+        <span className="shrink-0">{t('home.savedWhen', { when: fmtRelative(b.savedAt) })}</span>
       </div>
     </div>
   );
@@ -148,67 +135,64 @@ export function HomeView({ settings }: { settings: Settings }) {
   const lastWeek = weekly[8] ?? 0;
   const topCat = catCards[0];
 
+  const weekDelta = thisWeek - lastWeek;
+
   return (
     <div className="relative">
-      <div className="mx-auto w-full max-w-[1240px] px-5 pt-8 pb-16 sm:px-8">
-        <header>
-          <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em]">{t('nav.home')}</h1>
-          <p className="mt-1 text-[13px] text-muted">
-            {lib.partial ? t('home.loadingStash') : t('home.summary', { posts: lib.counts.all, cats: catCards.length })}
-            {' · '}
-            <LastSynced />
-          </p>
-        </header>
+      <Page>
+        <PageHeader
+          title={t('nav.home')}
+          subtitle={
+            <>
+              {lib.partial ? t('home.loadingStash') : t('home.summary', { posts: lib.counts.all, cats: catCards.length })}
+              {' · '}
+              <LastSynced className="text-[14px]" />
+            </>
+          }
+        />
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        {/* Below lg the sidebar (with its search and Sync) sits behind the menu button, so Home offers both. */}
+        <div className="mt-6 flex items-center gap-2 lg:hidden">
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="flex h-9 min-w-0 flex-1 basis-full items-center gap-2.5 rounded-lg border border-line bg-panel px-3 text-left text-[14px] text-faint transition-colors hover:bg-panel-2 sm:basis-auto sm:max-w-[560px]"
+            className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-line bg-panel px-3 text-left text-[14px] text-muted transition-colors hover:border-line-strong hover:text-fg"
           >
-            <Search className="size-4 shrink-0 text-muted" aria-hidden />
+            <Search className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t('home.searchPlaceholder')}</span>
             <Kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}</Kbd>
             <Kbd>K</Kbd>
           </button>
-          <SyncButton hasData size="lg" />
+          <SyncButton hasData size="md" />
         </div>
 
-        <div className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-4">
-          <StatCell
+        <StatStrip className="mt-6">
+          <Stat
             label={t('home.inStash')}
             value={fmtNumber(lib.counts.all)}
             loading={lib.partial}
             onClick={() => navigate('#/library/all')}
-            note={t('home.archivedCount', { count: fmtNumber(lib.counts.archived) })}
+            meta={t('home.archivedCount', { count: fmtNumber(lib.counts.archived) })}
           />
-          <StatCell
+          <Stat
             label={t('home.savedThisWeek')}
             value={fmtNumber(thisWeek)}
             loading={lib.partial}
             onClick={() => navigate('#/insights')}
-            note={thisWeek === lastWeek ? t('home.sameAsLastWeek') : t('home.vsLastWeek', { delta: `${thisWeek > lastWeek ? '+' : '−'}${fmtNumber(Math.abs(thisWeek - lastWeek))}` })}
+            delta={{ value: weekDelta, display: fmtNumber(Math.abs(weekDelta)), vs: t('insights.vsLastWeek'), same: t('home.sameAsLastWeek') }}
           />
-          <StatCell label={t('nav.unread')} value={fmtNumber(lib.counts.unread)} loading={lib.partial} onClick={() => navigate('#/library/unread')} note={t('home.waiting')} />
-          <StatCell
+          <Stat label={t('nav.unread')} value={fmtNumber(lib.counts.unread)} loading={lib.partial} onClick={() => navigate('#/library/unread')} meta={t('home.waiting')} />
+          <Stat
             label={t('home.topCategory')}
             loading={lib.partial}
-            value={
-              topCat ? (
-                <>
-                  <CategoryGlyph category={topCat.c} className="size-5 shrink-0 text-muted" />
-                  <span className="min-w-0 truncate tracking-[-0.02em]" title={catName(topCat.c)}>
-                    {catName(topCat.c)}
-                  </span>
-                </>
-              ) : (
-                '—'
-              )
-            }
-            onClick={() => topCat && navigate(scopeHash({ kind: 'category', value: topCat.c.id }))}
-            note={topCat ? t('common.posts', { count: topCat.count }) : undefined}
+            text={!!topCat}
+            icon={topCat ? <CategoryGlyph category={topCat.c} /> : undefined}
+            value={topCat ? catName(topCat.c) : '—'}
+            title={topCat ? catName(topCat.c) : undefined}
+            onClick={topCat ? () => navigate(scopeHash({ kind: 'category', value: topCat.c.id })) : undefined}
+            meta={topCat ? t('common.posts', { count: topCat.count }) : undefined}
           />
-        </div>
+        </StatStrip>
 
         <div className="mt-8 grid grid-cols-1 gap-8">
           <RecallWidget />
@@ -224,11 +208,11 @@ export function HomeView({ settings }: { settings: Settings }) {
                 </h2>
                 <p className="mt-0.5 text-[13px] text-muted">{t('home.rediscoverDesc')}</p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => setShuffle((x) => x + 1)}>
+              <Button size="sm" variant="secondary" onClick={() => setShuffle((x) => x + 1)}>
                 <Shuffle /> {t('home.shuffle')}
               </Button>
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-3">
               {resurface.map((b) => (
                 <ResurfaceCard key={`${b.id}-${shuffle}`} b={b} onOpen={openDetail} />
               ))}
@@ -240,7 +224,7 @@ export function HomeView({ settings }: { settings: Settings }) {
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className={SECTION_TITLE}>{t('home.yourCategories')}</h2>
-              <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/categories')}>
+              <Button size="sm" variant="ghost" className={EDGE_ACTION} onClick={() => navigate('#/settings/categories')}>
                 {t('home.manage')}
               </Button>
             </div>
@@ -250,19 +234,19 @@ export function HomeView({ settings }: { settings: Settings }) {
                   key={c.id}
                   type="button"
                   onClick={() => navigate(scopeHash({ kind: 'category', value: c.id }))}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-panel-2"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover active:bg-active"
                 >
                   <CategoryGlyph category={c} className="size-4 text-muted" />
-                  <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-fg">{catName(c)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{catName(c)}</span>
                   <span className="hidden h-[3px] w-28 overflow-hidden rounded-full bg-panel-2 sm:block" aria-hidden>
-                    <span className="block h-full rounded-full bg-fg/25" style={{ width: `${(count / maxCat) * 100}%` }} />
+                    <span className="block h-full rounded-full bg-fg/25 forced-colors:bg-[CanvasText]" style={{ width: `${(count / maxCat) * 100}%` }} />
                   </span>
-                  <span className="w-10 text-right text-[12.5px] text-muted tabular-nums">{fmtNumber(count)}</span>
+                  <span className="w-10 text-right text-[12px] text-muted tabular-nums">{fmtNumber(count)}</span>
                 </button>
               ))}
             </div>
             {catCards.length > 8 ? (
-              <button type="button" onClick={() => setAllCats((x) => !x)} className="mt-2 rounded-md px-1 text-[12.5px] text-muted transition-colors hover:text-fg">
+              <button type="button" onClick={() => setAllCats((x) => !x)} className="mt-2 ml-2 h-7 rounded-md px-2 text-[12px] text-muted transition-colors hover:bg-hover hover:text-fg active:bg-active">
                 {allCats ? t('card.showLess') : t('sidebar.showMore')}
               </button>
             ) : null}
@@ -272,7 +256,7 @@ export function HomeView({ settings }: { settings: Settings }) {
             <section>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className={SECTION_TITLE}>{t('home.recent')}</h2>
-                <Button size="sm" variant="ghost" onClick={() => navigate('#/library/all')}>
+                <Button size="sm" variant="ghost" className={EDGE_ACTION} onClick={() => navigate('#/library/all')}>
                   {t('home.viewAll')} <ArrowRight />
                 </Button>
               </div>
@@ -284,16 +268,16 @@ export function HomeView({ settings }: { settings: Settings }) {
                       key={b.id}
                       type="button"
                       onClick={() => openDetail(b.id)}
-                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-panel-2"
+                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-hover active:bg-active"
                     >
                       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[12.5px]">
+                        <div className="flex items-center gap-1.5 text-[12px]">
                           {!b.read ? <span aria-hidden className="bg-accent size-1.5 shrink-0 rounded-full" /> : null}
                           <span className="truncate font-semibold">{b.author.name}</span>
                           <span className="shrink-0 text-muted">· {fmtShortDate(b.savedAt)}</span>
                         </div>
-                        <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2">{b.text || b.card?.title || t('common.mediaPost')}</p>
+                        <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg-2">{b.text || b.card?.title || t('common.mediaPost')}</p>
                       </div>
                       {cat ? (
                         <span role="img" aria-label={catName(cat)} title={catName(cat)} className="mt-0.5 shrink-0 text-muted">
@@ -315,7 +299,7 @@ export function HomeView({ settings }: { settings: Settings }) {
                       key={a.handle}
                       type="button"
                       onClick={() => navigate(scopeHash({ kind: 'author', value: a.handle }))}
-                      className="inline-flex h-8 items-center gap-2 rounded-full border border-line bg-panel pr-3 pl-1 text-[13px] transition-colors hover:bg-panel-2"
+                      className="inline-flex h-8 items-center gap-2 rounded-full border border-line bg-panel pr-3 pl-1 text-[13px] transition-colors hover:border-line-strong hover:bg-panel-2"
                     >
                       <Avatar src={a.avatar} name={a.name} handle={a.handle} size={24} />
                       <span className="max-w-[120px] truncate font-medium">{a.name || a.handle}</span>
@@ -326,18 +310,19 @@ export function HomeView({ settings }: { settings: Settings }) {
               </section>
             ) : null}
 
-            <section className="rounded-xl border border-line bg-panel p-4">
+            {/* Keyboard-first tips: hidden on touch screens. */}
+            <section className="kbd-hint rounded-xl border border-line bg-panel p-4">
               <h2 className={SECTION_TITLE}>{t('home.powerSearch')}</h2>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {rich(t('home.powerSearchBody'), {
                   c: (s) => <code className="rounded bg-panel-2 px-1 py-px text-[12px] text-fg-2">{s}</code>,
-                  k: (s) => <Kbd>{s}</Kbd>,
+                  k: (s) => <Kbd spoken>{s}</Kbd>,
                 })}
               </p>
             </section>
           </div>
         </div>
-      </div>
+      </Page>
 
       <DetailPanel items={recent} onSearch={(q) => (useUi.getState().setQuery(q), navigate('#/library/all'))} />
     </div>

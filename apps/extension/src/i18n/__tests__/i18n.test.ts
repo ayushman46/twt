@@ -60,8 +60,8 @@ describe('runtime', () => {
     expect(getLocale()).toBe('hi');
     expect(getFormatLocale()).toBe('hi-IN-u-nu-latn');
     expect(t('nav.home')).toBe('होम');
-    expect(t('bulk.archived', { count: 1 })).toBe('1 पोस्ट आर्काइव की गई');
-    expect(t('bulk.archived', { count: 5 })).toBe('5 पोस्ट आर्काइव की गईं');
+    expect(t('ops.archived', { count: 1 })).toBe('आर्काइव की गई');
+    expect(t('ops.archived', { count: 5 })).toBe('5 पोस्ट आर्काइव की गईं');
     expect(t('common.posts', { count: 123456 })).toBe('1,23,456 पोस्ट');
     expect(tMaybe('cat.sports')).toBe('खेल');
     expect(fmtNumber(1234567)).toBe('12,34,567');

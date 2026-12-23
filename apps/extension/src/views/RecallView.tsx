@@ -1,24 +1,24 @@
-import { format, formatDistanceStrict } from 'date-fns';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Brain, Check, CircleCheck, ExternalLink, FlaskConical, Pencil, RotateCcw, SkipForward, SlidersHorizontal, Star, StickyNote, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { setNote, setStarred } from '@/lib/actions';
 import { db } from '@/lib/db';
 import { loadDemoLibrary } from '@/lib/demo';
-import { fmtLongDate, fmtNumber, fmtShortDate, mediaUrl, plural } from '@/lib/format';
+import { fmtDate, fmtLongDate, fmtNumber, fmtShortDate, fmtWeekdayDate, mediaUrl } from '@/lib/format';
 import {
   CARDS_PER_DAY_OPTIONS,
   EMPTY_STATS,
   addDays,
+  againRequeues,
   completeSession,
   computeStreak,
+  countdownParts,
   dayKey,
   dayStart,
   ensureTodaySession,
   extendSession,
   filterKey,
-  fmtCountdown,
   isNewerSession,
   isPlayable,
   nextDayStart,
@@ -37,6 +37,7 @@ import {
   updateRecallPrefs,
   useClock,
   useStoredItem,
+  type RatingHint,
   type RecallRating,
   type RecallSession,
   type RecallStats,
@@ -44,7 +45,7 @@ import {
   type StreakInfo,
 } from '@/lib/recall';
 import type { Bookmark, Category, RecallCard } from '@/lib/types';
-import { catName } from '@/i18n';
+import { catName, getLocale, rich, t, useT, type MessageKey } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
 import { useUi } from '@/store/ui';
@@ -56,7 +57,8 @@ import { CategoryChip, Metrics } from '@/components/TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from '@/components/TweetParts';
 import { TweetText } from '@/components/TweetText';
 import { Dialog, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
-import { Button, Kbd, Textarea, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Kbd, Page, PageHeader, Stat, StatStrip, Textarea, cn } from '@/components/ui/primitives';
+import { Segmented } from '@/components/ui/segmented';
 
 /* ───────────────────────── Motion ───────────────────────── */
 
@@ -95,6 +97,28 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/**
+ * Height from the element's top edge to the bottom of the window, so the card
+ * scrolls inside its own frame and the rating bar always sits at the same place.
+ * Re-measured on every render (the banner or header above can change height).
+ */
+function useFillHeight<T extends HTMLElement>(min: number, bottom: number) {
+  const ref = useRef<T>(null);
+  const [h, setH] = useState<number | null>(null);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    setH(Math.max(min, Math.round(window.innerHeight - top - bottom)));
+  }, [min, bottom]);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+  return [ref, h] as const;
+}
+
 /** Session state that ignores storage events older than what we already applied locally. */
 function useSessionState(): [RecallSession | null | undefined, (s: RecallSession | null) => void] {
   const [value, setValue] = useState<RecallSession | null | undefined>(undefined);
@@ -115,54 +139,56 @@ function isTyping(e: KeyboardEvent) {
   return !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
 }
 
+/** Whole days, then 30-day months and 365-day years (like date-fns' strict distance, floored). */
 function savedAgo(savedAt: number, now: number): string {
   const days = Math.floor((now - savedAt) / 86_400_000);
-  if (days < 1) return 'You saved this today';
-  if (days < 2) return 'You saved this yesterday';
-  return `You saved this ${formatDistanceStrict(savedAt, now, { roundingMethod: 'floor' })} ago`;
+  if (days < 1) return t('recall.savedToday');
+  if (days < 2) return t('recall.savedYesterday');
+  if (days < 30) return t('recall.savedDaysAgo', { count: days });
+  const months = Math.floor(days / 30);
+  if (days < 365 && months < 12) return t('recall.savedMonthsAgo', { count: months });
+  return t('recall.savedYearsAgo', { count: Math.max(1, Math.floor(days / 365)) });
+}
+
+/** "6h 12m" until the next session, in the UI language. */
+function countdown(ms: number): string {
+  const { h, m } = countdownParts(ms);
+  if (h) return t('recall.countdownHm', { h, m });
+  return m ? t('recall.countdownM', { m }) : t('recall.countdownSoon');
 }
 
 /* ───────────────────────── Ratings ───────────────────────── */
 
-interface RatingDef {
-  id: RecallRating;
-  label: string;
-  /** Label for narrow (phone) rating bars. */
-  short: string;
-  key: string;
-}
-
-const RATINGS: RatingDef[] = [
-  { id: 'again', label: 'Again soon', short: 'Again', key: '1' },
-  { id: 'good', label: 'Good', short: 'Good', key: '2' },
-  { id: 'mastered', label: 'Mastered', short: 'Mastered', key: '3' },
-  { id: 'notUseful', label: 'Not useful', short: 'Not useful', key: '4' },
+const RATINGS: Array<{ id: RecallRating; key: string }> = [
+  { id: 'again', key: '1' },
+  { id: 'good', key: '2' },
+  { id: 'mastered', key: '3' },
+  { id: 'notUseful', key: '4' },
 ];
 
-const RATING_LABEL: Record<RecallRating, string> = { again: 'Again soon', good: 'Good', mastered: 'Mastered', notUseful: 'Not useful' };
+const ratingLabel = (r: RecallRating) => t(`recall.rating.${r}` as MessageKey);
+/** "later today", "in 3 days", "don’t show again"… */
+const hintText = (h: RatingHint) => t(`recall.when.${h.unit}` as MessageKey, { count: h.count });
 
 /* ───────────────────────── Header pieces ───────────────────────── */
 
 function StreakLabel({ streak }: { streak: StreakInfo }) {
-  const lit = streak.todayCounts;
-  const label = streak.current
-    ? lit
-      ? `${streak.current}-day streak — today is done. Longest: ${streak.longest} days.`
-      : `${streak.current}-day streak — finish today’s Recall to keep it going.`
-    : 'Finish a session to start a streak.';
+  const t = useT();
+  // No streak yet: say nothing rather than "0 day streak".
+  if (!streak.current) return null;
+  const label = streak.todayCounts ? t('recall.streakDone', { count: streak.current, longest: streak.longest }) : t('recall.streakPending', { count: streak.current });
   return (
     <Tip label={label}>
-      <span tabIndex={0} aria-label={label} className="inline-flex h-8 items-center gap-2 rounded-lg px-2 text-[13px] text-muted outline-none">
+      <span tabIndex={0} aria-label={label} className="inline-flex h-8 items-center gap-2 rounded-lg px-2 text-[13px] text-muted">
         {streak.atRisk ? <span aria-hidden className="size-1.5 rounded-full bg-accent" /> : null}
-        <span>
-          <span className="font-medium text-fg tabular-nums">{fmtNumber(streak.current)}</span> {streak.current === 1 ? 'day streak' : 'day streak'}
-        </span>
+        <span className="whitespace-nowrap">{rich(t('recall.streakDays', { count: streak.current }), { b: (s) => <span className="font-medium text-fg tabular-nums">{s}</span> })}</span>
       </span>
     </Tip>
   );
 }
 
 function SettingsPopover({ prefs, categories, counts, onReset }: { prefs: ReturnType<typeof normalizePrefs>; categories: Category[]; counts: Map<string, number>; onReset: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const shown = categories.filter((c) => (counts.get(c.id) ?? 0) > 0 || prefs.categories.includes(c.id));
   const all = !prefs.categories.length;
@@ -170,46 +196,36 @@ function SettingsPopover({ prefs, categories, counts, onReset }: { prefs: Return
   const toggle = (id: string) => {
     const current = all ? shown.map((c) => c.id) : prefs.categories;
     const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
-    if (!next.length) return toast('Keep at least one category', { description: 'Recall needs somewhere to draw from.' });
+    if (!next.length) return toast(t('recall.keepOne'), { description: t('recall.keepOneDesc') });
     void updateRecallPrefs({ categories: shown.every((c) => next.includes(c.id)) ? [] : next });
   };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tip label="Recall settings">
+      <Tip label={t('recall.settings')}>
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted hover:text-fg" aria-label="Recall settings">
+          <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted hover:text-fg" aria-label={t('recall.settings')}>
             <SlidersHorizontal strokeWidth={1.75} />
           </Button>
         </PopoverTrigger>
       </Tip>
       <PopoverContent align="end" className="w-[min(320px,calc(100vw-24px))] p-0">
         <div className="p-4 pb-3">
-          <div className="text-[13.5px] font-semibold text-fg">Cards per day</div>
-          <p className="mt-0.5 text-[12px] text-muted">Reviews that are due come first, then fresh picks.</p>
-          <div role="radiogroup" aria-label="Cards per day" className="mt-3 grid grid-cols-4 gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
-            {CARDS_PER_DAY_OPTIONS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={prefs.cardsPerDay === n}
-                onClick={() => void updateRecallPrefs({ cardsPerDay: n })}
-                className={cn(
-                  'h-7 rounded-md text-[13px] font-medium tabular-nums transition-colors duration-150',
-                  prefs.cardsPerDay === n ? 'bg-accent-soft text-accent' : 'text-fg-2 hover:bg-panel-2 hover:text-fg',
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
+          <div className="text-[13px] font-semibold text-fg">{t('recall.cardsPerDay')}</div>
+          <p className="mt-0.5 text-[12px] text-muted">{t('recall.cardsPerDayDesc')}</p>
+          <Segmented
+            label={t('recall.cardsPerDay')}
+            value={String(prefs.cardsPerDay)}
+            onChange={(v) => void updateRecallPrefs({ cardsPerDay: Number(v) as (typeof CARDS_PER_DAY_OPTIONS)[number] })}
+            options={CARDS_PER_DAY_OPTIONS.map((n) => ({ value: String(n), label: fmtNumber(n) }))}
+            className="mt-3 flex w-full tabular-nums [&>button]:flex-1"
+          />
         </div>
         <div className="border-t border-line px-4 pt-3 pb-2">
           <div className="flex items-center justify-between">
-            <div className="text-[13.5px] font-semibold text-fg">Categories</div>
-            <button type="button" disabled={all} onClick={() => void updateRecallPrefs({ categories: [] })} className="text-[12px] font-medium text-accent hover:underline disabled:text-muted disabled:no-underline">
-              {all ? 'All included' : 'Include all'}
+            <div className="text-[13px] font-semibold text-fg">{t('recall.categories')}</div>
+            <button type="button" disabled={all} onClick={() => void updateRecallPrefs({ categories: [] })} className="rounded text-[12px] font-medium text-fg-2 underline-offset-2 hover:text-fg hover:underline disabled:text-muted disabled:no-underline">
+              {all ? t('recall.allIncluded') : t('recall.includeAll')}
             </button>
           </div>
           <div className="scroll-area -mx-2 mt-2 max-h-56 px-0.5 pb-1">
@@ -222,9 +238,9 @@ function SettingsPopover({ prefs, categories, counts, onReset }: { prefs: Return
                   role="checkbox"
                   aria-checked={on}
                   onClick={() => toggle(c.id)}
-                  className="flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors duration-150 hover:bg-panel-2"
+                  className="flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors duration-150 hover:bg-hover"
                 >
-                  <span className={cn('grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors', on ? 'border-accent bg-accent text-accent-fg' : 'border-line-strong bg-panel')}>
+                  <span className={cn('grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors', on ? 'border-transparent bg-accent-fill text-accent-fill-fg' : 'border-line-strong bg-panel')}>
                     {on ? <Check className="size-3" strokeWidth={2.5} /> : null}
                   </span>
                   <CategoryGlyph category={c} className="text-[14px] text-muted" />
@@ -242,9 +258,9 @@ function SettingsPopover({ prefs, categories, counts, onReset }: { prefs: Return
               setOpen(false);
               onReset();
             }}
-            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-bad"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-bad"
           >
-            <RotateCcw className="size-3.5" strokeWidth={1.75} /> Reset Recall data…
+            <RotateCcw className="size-3.5" strokeWidth={1.75} /> {t('recall.resetData')}
           </button>
         </div>
       </PopoverContent>
@@ -255,11 +271,17 @@ function SettingsPopover({ prefs, categories, counts, onReset }: { prefs: Return
 /* ───────────────────────── The card ───────────────────────── */
 
 function NoteInline({ b, editing, setEditing }: { b: Bookmark; editing: boolean; setEditing: (v: boolean) => void }) {
+  const t = useT();
   const [value, setValue] = useState(b.note);
   const timer = useRef<number | undefined>(undefined);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!editing) setValue(b.note);
   }, [b.note, editing]);
+  // The note field opens below the post: bring all of it (and its hint) into view.
+  useEffect(() => {
+    if (editing) box.current?.scrollIntoView({ block: 'nearest' });
+  }, [editing]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const close = () => {
@@ -270,13 +292,13 @@ function NoteInline({ b, editing, setEditing }: { b: Bookmark; editing: boolean;
 
   if (editing) {
     return (
-      <div className="mt-5">
+      <div ref={box} className="mt-5 scroll-mb-5">
         <Textarea
           autoFocus
           rows={3}
           value={value}
-          aria-label="Your note"
-          placeholder="What’s worth remembering here? Add a private note…"
+          aria-label={t('recall.noteLabel')}
+          placeholder={t('recall.notePlaceholder')}
           onChange={(e) => {
             const v = e.target.value;
             setValue(v);
@@ -293,7 +315,7 @@ function NoteInline({ b, editing, setEditing }: { b: Bookmark; editing: boolean;
           }}
           className="rounded-lg border-line-strong text-[14px] focus:border-accent focus:ring-0 focus:shadow-[inset_0_0_0_1px_var(--accent)]"
         />
-        <div className="mt-1.5 text-right text-[12px] text-muted">Saves as you type · Esc to close</div>
+        <div className="mt-1.5 text-right text-[12px] text-muted">{t('recall.noteHint')}</div>
       </div>
     );
   }
@@ -306,7 +328,7 @@ function NoteInline({ b, editing, setEditing }: { b: Bookmark; editing: boolean;
           type="button"
           onClick={() => setEditing(true)}
           className="-my-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-panel-3 hover:text-fg [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/note:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
-          aria-label="Edit note"
+          aria-label={t('recall.editNote')}
         >
           <Pencil className="size-3.5" strokeWidth={1.75} />
         </button>
@@ -315,7 +337,7 @@ function NoteInline({ b, editing, setEditing }: { b: Bookmark; editing: boolean;
   }
   return (
     <Button size="sm" variant="ghost" onClick={() => setEditing(true)} className="mt-4 -ml-3 text-muted hover:text-fg [&_svg]:stroke-[1.75]">
-      <StickyNote /> Add a note
+      <StickyNote /> {t('recall.addNote')}
       <Kbd className="ml-0.5 hidden sm:inline-flex">N</Kbd>
     </Button>
   );
@@ -340,11 +362,12 @@ function PostCard({
   setNoteOpen: (v: boolean) => void;
   onOpen: () => void;
 }) {
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
   const reasons = useMemo(() => recallReasons(b, card, now), [b, card, now]);
   const long = b.text.length > CLAMP_AT;
   const fallbackText = !b.text && !b.media.length && !b.card && !b.article && !b.quoted && !b.poll;
-  const iconBtn = 'grid size-8 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:bg-panel-3';
+  const iconBtn = 'grid size-8 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
 
   return (
     <div className="p-5 sm:px-8 sm:pt-6 sm:pb-6">
@@ -352,40 +375,40 @@ function PostCard({
         <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={40} />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="flex min-w-0 items-center gap-1">
-            <span className="truncate text-[14.5px] font-semibold text-fg">{b.author.name || b.author.handle}</span>
+            <span className="truncate text-[14px] font-semibold text-fg">{b.author.name || b.author.handle}</span>
             {b.author.verified ? <Verified /> : null}
           </div>
           <div className="truncate text-[13px] text-muted">
-            @{b.author.handle} · <time title={fmtLongDate(b.createdAt)}>{fmtShortDate(b.createdAt)}</time>
+            @{b.author.handle} · <time dateTime={new Date(b.createdAt).toISOString()} title={fmtLongDate(b.createdAt)}>{fmtShortDate(b.createdAt)}</time>
           </div>
         </div>
         <div className="-mt-1 -mr-2 flex shrink-0 items-center gap-0.5">
-          <Tip label={b.starred ? 'Unstar' : 'Star'}>
-            <button type="button" onClick={() => void setStarred([b.id], !b.starred)} className={iconBtn} aria-label={b.starred ? 'Unstar' : 'Star'} aria-pressed={!!b.starred}>
+          <Tip label={b.starred ? t('common.unstar') : t('common.star')}>
+            <button type="button" onClick={() => void setStarred([b.id], !b.starred)} className={iconBtn} aria-label={b.starred ? t('common.unstar') : t('common.star')} aria-pressed={!!b.starred}>
               <Star key={b.starred} strokeWidth={1.75} className={cn('size-4', b.starred && 'fill-amber-400 text-amber-400')} />
             </button>
           </Tip>
-          <Tip label="Open on X" shortcut="O">
-            <button type="button" onClick={onOpen} className={iconBtn} aria-label="Open on X">
+          <Tip label={t('common.openOnX')} shortcut="O">
+            <button type="button" onClick={onOpen} className={iconBtn} aria-label={t('common.openOnX')}>
               <ExternalLink className="size-4" strokeWidth={1.75} />
             </button>
           </Tip>
         </div>
       </header>
 
-      {b.summary ? <p className="mt-4 rounded-lg bg-panel-2 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-fg-2">{b.summary}</p> : null}
+      {b.summary ? <p className="mt-4 rounded-lg bg-panel-2 px-3.5 py-2.5 text-[14px] leading-relaxed text-fg-2">{b.summary}</p> : null}
 
       {b.text ? (
         <div className="mt-4">
           <TweetText text={b.text} className={cn('text-[16px] leading-[1.65] text-fg', long && !expanded && 'line-clamp-[12]')} />
           {long ? (
-            <button type="button" onClick={() => setExpanded((x) => !x)} className="mt-1.5 text-[13.5px] font-medium text-accent hover:underline">
-              {expanded ? 'Show less' : 'Read more'}
+            <button type="button" onClick={() => setExpanded((x) => !x)} className="mt-1.5 text-[13px] font-medium text-accent hover:underline">
+              {expanded ? t('card.showLess') : t('recall.readMore')}
             </button>
           ) : null}
         </div>
       ) : fallbackText ? (
-        <p className="mt-4 text-[15px] text-muted">This post has no text we could capture. Open it on X to see it.</p>
+        <p className="mt-4 text-[14px] text-muted">{t('recall.noText')}</p>
       ) : null}
 
       {b.article ? (
@@ -393,30 +416,31 @@ function PostCard({
           <ArticleCard article={b.article} url={b.url} />
         </div>
       ) : null}
-      {b.media.length ? <MediaGrid media={b.media} className="mt-4" /> : null}
+      {/* Media and link previews stay at a glanceable size: the card is for re-reading the post, and must fit above the rating bar. */}
+      {b.media.length ? <MediaGrid media={b.media} className="mt-4 max-w-[560px]" /> : null}
       {b.poll ? (
         <div className="mt-4">
           <PollView poll={b.poll} />
         </div>
       ) : null}
-      {!b.media.length && b.card ? <LinkPreview card={b.card} className="mt-4" /> : null}
-      {b.quoted ? <QuotedPost q={b.quoted} className="mt-4" /> : null}
+      {!b.media.length && b.card ? <LinkPreview card={b.card} className="mt-4 max-w-[560px]" /> : null}
+      {b.quoted ? <QuotedPost q={b.quoted} className="mt-4 max-w-[560px]" /> : null}
 
       <NoteInline b={b} editing={noteOpen} setEditing={setNoteOpen} />
 
-      <footer className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-4 text-[12.5px] text-muted">
+      <footer className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-4 text-[12px] text-muted">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span title={`Saved ${fmtLongDate(b.savedAt)}`}>{savedAgo(b.savedAt, now)}</span>
+          <span title={t('recall.savedOn', { date: fmtLongDate(b.savedAt) })}>{savedAgo(b.savedAt, now)}</span>
           {reasons.map((r) => (
             <span key={r} className="inline-flex items-center gap-2">
               <span aria-hidden className="text-faint">·</span>
-              {r}
+              {t(`recall.reason.${r}`)}
             </span>
           ))}
           {card?.reviews ? (
             <span className="inline-flex items-center gap-2">
               <span aria-hidden className="text-faint">·</span>
-              seen {plural(card.reviews, 'time')}
+              {t('recall.seen', { count: card.reviews })}
             </span>
           ) : null}
           {category ? (
@@ -438,11 +462,12 @@ interface Row {
   card?: RecallCard;
 }
 
-function RatingBar({ card, onRate, disabled }: { card?: RecallCard; onRate: (r: RecallRating) => void; disabled: boolean }) {
+function RatingBar({ card, alone, now, onRate, disabled }: { card?: RecallCard; alone: boolean; now: number; onRate: (r: RecallRating) => void; disabled: boolean }) {
+  useT();
   return (
-    // Sized by its own width: compact centred labels when narrow, label + interval + key hint when wide.
+    // Sized by its own width: two rows of two on a phone, one row of four with key hints when wide.
     <div className="@container">
-      <div role="group" aria-label="Rate this post" className="grid grid-cols-4 gap-2">
+      <div role="group" aria-label={t('recall.rate')} className="grid grid-cols-2 gap-2 @md:grid-cols-4">
         {RATINGS.map((r) => {
           const primary = r.id === 'good';
           return (
@@ -453,18 +478,15 @@ function RatingBar({ card, onRate, disabled }: { card?: RecallCard; onRate: (r: 
               onClick={() => onRate(r.id)}
               aria-keyshortcuts={r.key}
               className={cn(
-                'group relative flex min-h-[52px] min-w-0 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-center transition-[background-color,border-color,transform] duration-150 ease-out select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 @lg:justify-between @lg:px-3.5 @lg:text-left',
-                primary ? 'btn-brand border-transparent' : 'border-line bg-panel text-fg hover:border-line-strong hover:bg-panel-2 active:bg-panel-3',
+                'group relative flex h-[52px] min-w-0 items-center justify-between gap-2 rounded-lg border px-3.5 text-left transition-[background-color,border-color,transform] duration-150 ease-out select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+                primary ? 'btn-brand border-transparent' : 'border-line bg-panel text-fg hover:border-line-strong hover:bg-hover active:bg-active',
               )}
             >
               <span className="min-w-0">
-                <span className="block truncate text-[13px] leading-tight font-medium @lg:text-[13.5px]">
-                  <span className="@md:hidden">{r.short}</span>
-                  <span className="hidden @md:inline">{r.label}</span>
-                </span>
-                <span className={cn('mt-0.5 block truncate text-[11.5px] leading-tight tabular-nums', primary ? 'text-accent-fg' : 'text-muted')}>{ratingHint(card, r.id)}</span>
+                <span className="block truncate text-[13px] leading-[18px] font-medium">{ratingLabel(r.id)}</span>
+                <span className={cn('block truncate text-[12px] leading-4 tabular-nums', primary ? 'text-accent-fill-fg' : 'text-muted')}>{hintText(ratingHint(card, r.id, now, undefined, alone))}</span>
               </span>
-              <Kbd className={cn('hidden shrink-0 @lg:inline-flex', primary && 'border-accent-fg/25 bg-accent-fg/15 text-accent-fg shadow-none')}>{r.key}</Kbd>
+              <Kbd className={cn('hidden shrink-0 @2xl:inline-flex', primary && 'border-white/25 bg-white/15 text-accent-fill-fg shadow-none')}>{r.key}</Kbd>
             </button>
           );
         })}
@@ -496,45 +518,42 @@ function SessionComplete({
   extending: boolean;
   onExtend: () => void;
 }) {
+  const t = useT();
   const ctaRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (celebrate) ctaRef.current?.focus({ preventScroll: true });
   }, [celebrate]);
   const best = streak.current > 1 && streak.current >= streak.longest;
   const stats: Array<{ label: string; value: string; hint?: string }> = [
-    { label: 'Reviewed today', value: fmtNumber(reviewed) },
-    { label: 'Day streak', value: fmtNumber(streak.current), hint: `Best ${fmtNumber(streak.longest)}` },
-    { label: 'Due tomorrow', value: dueTomorrow === undefined ? '—' : fmtNumber(dueTomorrow), hint: 'plus fresh picks' },
+    { label: t('recall.reviewedToday'), value: fmtNumber(reviewed) },
+    { label: t('recall.dayStreak'), value: fmtNumber(streak.current), hint: t('recall.best', { count: streak.longest }) },
+    { label: t('recall.dueTomorrow'), value: dueTomorrow === undefined ? '—' : fmtNumber(dueTomorrow), hint: t('recall.freshPicks') },
   ];
   return (
-    <section aria-labelledby="recall-done-title" className={cn('mx-auto w-full max-w-[680px] rounded-xl border border-line bg-panel px-5 py-10 sm:px-10 sm:py-12', celebrate && !reduced && 'recall-fade')}>
+    <section aria-labelledby="recall-done-title" className={cn('w-full pt-2', celebrate && !reduced && 'recall-fade')}>
       <CircleCheck className="size-6 text-muted" strokeWidth={1.75} aria-hidden />
-      <h2 id="recall-done-title" className="mt-4 text-[22px] leading-tight font-semibold tracking-[-0.02em] text-fg">
-        {celebrate ? 'Session complete' : 'Today’s Recall is done'}
+      <h2 id="recall-done-title" tabIndex={-1} className="mt-4 text-section text-fg outline-none">
+        {celebrate ? t('recall.sessionComplete') : t('recall.todayDone')}
       </h2>
-      <p className="mt-2 max-w-md text-[14px] leading-relaxed text-muted">
-        You revisited {plural(reviewed, 'post')} today.{' '}
-        {best ? 'That’s your longest streak yet.' : streak.current === 1 ? 'Day one of a new streak.' : streak.current > 1 ? `${streak.current} days in a row.` : ''}
+      <p className="mt-1.5 max-w-md text-[14px] leading-relaxed text-muted">
+        {t('recall.revisited', { count: reviewed })}{' '}
+        {best ? t('recall.longestYet') : streak.current === 1 ? t('recall.dayOne') : streak.current > 1 ? t('recall.inARow', { count: streak.current }) : ''}
       </p>
 
-      <dl className="mt-8 grid grid-cols-3 divide-x divide-line border-y border-line">
+      <StatStrip className="mt-6 grid-cols-3 md:grid-cols-3">
         {stats.map((s) => (
-          <div key={s.label} className="min-w-0 px-3 py-4 first:pl-0 sm:px-5">
-            <dt className="text-[12px] leading-snug text-muted">{s.label}</dt>
-            <dd className="mt-1.5 text-[24px] leading-none font-semibold tracking-[-0.02em] text-fg tabular-nums">{s.value}</dd>
-            {s.hint ? <dd className="mt-1.5 text-[12px] leading-snug text-muted">{s.hint}</dd> : null}
-          </div>
+          <Stat key={s.label} label={s.label} value={s.value} meta={s.hint} />
         ))}
-      </dl>
+      </StatStrip>
 
-      <div className="mt-8 flex flex-wrap items-center gap-2 [&_svg]:stroke-[1.75]">
+      <div className="mt-6 flex flex-wrap items-center gap-2 [&_svg]:stroke-[1.75]">
         <Button ref={ctaRef} variant="primary" onClick={() => navigate('#/library/all')}>
-          Back to library
+          {t('recall.backToLibrary')}
         </Button>
         <Button variant="ghost" disabled={!canExtend} loading={extending} onClick={onExtend}>
-          Review 5 more
+          {t('recall.reviewMore', { count: 5 })}
         </Button>
-        <span className="ml-auto text-[12.5px] text-muted tabular-nums">Next session in {fmtCountdown(nextDayStart(now) - now)}</span>
+        <span className="ml-auto text-[12px] text-muted tabular-nums">{t('recall.nextSession', { time: countdown(nextDayStart(now) - now) })}</span>
       </div>
     </section>
   );
@@ -542,24 +561,14 @@ function SessionComplete({
 
 /* ───────────────────────── Empty states ───────────────────────── */
 
-function Hero({ icon, title, children, actions }: { icon: ReactNode; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
-  return (
-    <section className="mx-auto flex w-full max-w-[680px] animate-fade-in flex-col items-center rounded-xl border border-line bg-panel px-6 py-14 text-center sm:px-12">
-      <div className="text-muted [&_svg]:size-6 [&_svg]:stroke-[1.75]">{icon}</div>
-      <h2 className="mt-4 text-[17px] font-semibold tracking-[-0.01em] text-balance text-fg">{title}</h2>
-      <div className="mt-1.5 max-w-sm text-[14px] leading-relaxed text-muted">{children}</div>
-      {actions ? <div className="mt-6 flex flex-wrap justify-center gap-2 [&_svg]:stroke-[1.75]">{actions}</div> : null}
-    </section>
-  );
-}
-
 function NoLibrary() {
+  const t = useT();
   const [loading, setLoading] = useState(false);
   return (
-    <Hero
+    <EmptyState
       icon={<Brain />}
-      title="Recall starts with your bookmarks"
-      actions={
+      title={t('recall.emptyTitle')}
+      action={
         <>
           <SyncButton hasData={false} />
           <Button
@@ -569,62 +578,65 @@ function NoLibrary() {
               setLoading(true);
               try {
                 const n = await loadDemoLibrary();
-                toast.success(`Loaded ${n} sample posts`, { description: 'Your first Recall session is ready.' });
+                toast.success(t('welcome.demoLoaded', { count: n }), { description: t('recall.demoReady') });
               } finally {
                 setLoading(false);
               }
             }}
           >
-            <FlaskConical /> Try with sample data
+            <FlaskConical /> {t('recall.tryDemo')}
           </Button>
         </>
       }
     >
-      Sync your X bookmarks and twtdash will bring back a few of them every day, right before you’d forget them.
-    </Hero>
+      {t('recall.emptyBody')}
+    </EmptyState>
   );
 }
 
-function CaughtUp({ now, filtered, onIncludeAll }: { now: number; filtered: boolean; onIncludeAll: () => void }) {
+function CaughtUp({ now, filtered, streak, onIncludeAll }: { now: number; filtered: boolean; streak: number; onIncludeAll: () => void }) {
+  const t = useT();
   return (
-    <Hero
+    <EmptyState
       icon={<Check />}
-      title="All caught up"
-      actions={
+      title={t('recall.caughtUp')}
+      action={
         filtered ? (
           <Button variant="outline" onClick={onIncludeAll}>
-            Include all categories
+            {t('recall.includeAllCategories')}
           </Button>
         ) : (
           <Button variant="outline" onClick={() => void startSync('bookmark', 'quick')}>
-            Sync new bookmarks
+            {t('popup.syncNew')}
           </Button>
         )
       }
     >
-      <p>
-        Nothing to review right now. Next session in <span className="font-medium text-fg tabular-nums">{fmtCountdown(nextDayStart(now) - now)}</span>.
-      </p>
-      {filtered ? <p className="mt-1">You’re only drawing from some categories. Widen the filter for more.</p> : <p className="mt-1">Your streak is safe today.</p>}
-    </Hero>
+      <p>{rich(t('recall.nothingDue', { time: countdown(nextDayStart(now) - now) }), { b: (s) => <span className="font-medium text-fg tabular-nums">{s}</span> })}</p>
+      {filtered ? <p className="mt-1">{t('recall.filteredHint')}</p> : streak ? <p className="mt-1">{t('recall.streakSafe')}</p> : null}
+    </EmptyState>
   );
 }
 
 /* ───────────────────────── Side rail ───────────────────────── */
 
 function WeekStrip({ stats, today }: { stats: RecallStats; today: string }) {
+  const t = useT();
   const active = new Set(stats.activeDays);
   const rest = new Set(stats.restDays);
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  // "Mo Tu We" in English; other scripts use their narrow weekday names (cutting them would split letters).
+  const short = (ms: number) => (getLocale() === 'en' ? fmtDate(ms, { weekday: 'short' }).slice(0, 2) : fmtDate(ms, { weekday: 'narrow' }));
   return (
-    <ol className="grid grid-cols-7 gap-1" aria-label="Last 7 days">
+    <ol className="grid grid-cols-7 gap-1" aria-label={t('recall.last7')}>
       {days.map((d) => {
         const isToday = d === today;
         const on = active.has(d);
-        const label = format(dayStart(d), 'EEE');
+        const start = dayStart(d);
+        const day = fmtDate(start, { weekday: 'long' });
         return (
-          <li key={d} className="flex flex-col items-center gap-1.5" aria-label={`${format(dayStart(d), 'EEEE')}: ${on ? 'done' : rest.has(d) ? 'nothing due' : isToday ? 'not yet' : 'missed'}`}>
-            <span className={cn('text-[11px]', isToday ? 'font-medium text-fg' : 'text-muted')}>{label.slice(0, 2)}</span>
+          <li key={d} className="flex flex-col items-center gap-1.5" aria-label={on ? t('recall.dayDone', { day }) : rest.has(d) ? t('recall.dayRest', { day }) : isToday ? t('recall.dayPending', { day }) : t('recall.dayMissed', { day })}>
+            <span className={cn('text-[11px]', isToday ? 'font-medium text-fg' : 'text-muted')}>{short(start)}</span>
             <span
               className={cn(
                 'grid size-6 place-items-center rounded-full text-[11px]',
@@ -641,56 +653,61 @@ function WeekStrip({ stats, today }: { stats: RecallStats; today: string }) {
   );
 }
 
-function RailSection({ title, children }: { title: string; children: ReactNode }) {
+function RailSection({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className="px-4 py-4 [&+&]:border-t [&+&]:border-line">
+    <section className={cn('px-4 py-4 [&+&]:border-t [&+&]:border-line', className)}>
       <h2 className="mb-3 text-[13px] font-semibold text-fg">{title}</h2>
       {children}
     </section>
   );
 }
 
-const SHORTCUTS: Array<[string[], string]> = [
-  [['1'], 'Again soon'],
-  [['2'], 'Good'],
-  [['3'], 'Mastered'],
-  [['4'], 'Not useful'],
-  [['←', '→'], 'Again soon / Good'],
-  [['S'], 'Skip for now'],
-  [['O'], 'Open on X'],
-  [['N'], 'Add a note'],
-  [['Z'], 'Undo'],
+const SHORTCUTS: Array<[string[], MessageKey]> = [
+  [['1'], 'recall.rating.again'],
+  [['2'], 'recall.rating.good'],
+  [['3'], 'recall.rating.mastered'],
+  [['4'], 'recall.rating.notUseful'],
+  [['←', '→'], 'recall.keyAgainGood'],
+  [['S'], 'recall.keySkip'],
+  [['O'], 'common.openOnX'],
+  [['N'], 'recall.addNote'],
+  [['Z'], 'common.undo'],
 ];
 
 function Rail({ stats, streak, today, outlook }: { stats: RecallStats; streak: StreakInfo; today: string; outlook?: Outlook }) {
-  const rows: Array<[string, number | undefined]> = [
-    ['Due tomorrow', outlook?.tomorrow],
-    ['Due this week', outlook?.week],
-    ['In rotation', outlook?.inRotation],
-    ['Mastered', outlook?.mastered],
-    ['Longest streak', streak.longest],
-    ['Reviews, all time', stats.totalReviews],
+  const t = useT();
+  const rows: Array<[MessageKey, number | undefined | null]> = [
+    ['recall.dueTomorrow', outlook?.tomorrow],
+    ['recall.dueWeek', outlook?.week],
+    ['recall.inRotation', outlook?.inRotation],
+    ['recall.mastered', outlook?.mastered],
+    // A streak of 0 is not worth a row.
+    ['recall.longestStreak', streak.longest || null],
+    ['recall.reviewsAllTime', stats.totalReviews],
   ];
   return (
-    <aside className="hidden self-start rounded-xl border border-line bg-panel xl:block" aria-label="Recall overview">
-      <RailSection title="This week">
+    <aside className="hidden self-start rounded-xl border border-line bg-panel xl:block" aria-label={t('recall.overview')}>
+      <RailSection title={t('recall.thisWeek')}>
         <WeekStrip stats={stats} today={today} />
       </RailSection>
-      <RailSection title="Coming up">
+      <RailSection title={t('recall.comingUp')}>
         <dl className="space-y-2 text-[13px]">
-          {rows.map(([label, v]) => (
+          {rows.map(([label, v]) =>
+            v === null ? null : (
             <div key={label} className="flex items-center justify-between gap-3">
-              <dt className="text-muted">{label}</dt>
+              <dt className="text-muted">{t(label)}</dt>
               <dd className="font-medium text-fg tabular-nums">{v === undefined ? '—' : fmtNumber(v)}</dd>
             </div>
-          ))}
+            ),
+          )}
         </dl>
       </RailSection>
-      <RailSection title="Keyboard">
+      {/* On a short laptop screen the list would push the page into scrolling; the keys are on the buttons too. */}
+      <RailSection title={t('recall.keyboard')} className="[@media(max-height:859px)]:hidden">
         <ul className="space-y-0.5">
           {SHORTCUTS.map(([keys, label]) => (
-            <li key={label} className="flex min-h-7 items-center justify-between gap-3 text-[12.5px]">
-              <span className="text-fg-2">{label}</span>
+            <li key={label} className="flex min-h-7 items-center justify-between gap-3 text-[12px]">
+              <span className="text-fg-2">{t(label)}</span>
               <span className="flex gap-1">
                 {keys.map((k) => (
                   <Kbd key={k}>{k}</Kbd>
@@ -719,11 +736,13 @@ interface Exiting {
   dx: number;
 }
 
-type Op = { kind: 'done' | 'skip'; id: string; seq: number };
+/** `again`: rated "Again" and sent to the back of today's session (still pending). */
+type Op = { kind: 'done' | 'skip' | 'again'; id: string; seq: number };
 
 const NO_IDS: string[] = [];
 
 export function RecallView() {
+  useT();
   const lib = useLibrary();
   const reduced = useReducedMotion();
   const [prefsRaw] = useStoredItem(recallPrefsItem);
@@ -749,7 +768,7 @@ export function RecallView() {
       .then(acceptSession)
       .catch((err) => {
         console.error('[twtdash] recall planning failed', err);
-        toast.error('Couldn’t prepare today’s Recall');
+        toast.error(t('recall.planFailed'));
       });
   }, [prefs, session, fresh, libReady, today, lib.counts.total, lib.bookmarks, lib.byId, acceptSession]);
 
@@ -772,7 +791,7 @@ export function RecallView() {
     let list = pendingIds(session);
     for (const op of ops) {
       list = list.filter((x) => x !== op.id);
-      if (op.kind === 'skip') list.push(op.id);
+      if (op.kind !== 'done') list.push(op.id);
     }
     return list;
   }, [fresh, session, ops]);
@@ -811,7 +830,7 @@ export function RecallView() {
   // Screen-reader progress.
   useEffect(() => {
     if (!current) return;
-    const msg = `${lastAction.current}Card ${reviewedCount + 1} of ${total}: post by ${current.b.author.name || current.b.author.handle}.`;
+    const msg = `${lastAction.current}${t('recall.srCard', { n: reviewedCount + 1, total, name: current.b.author.name || current.b.author.handle })}`;
     lastAction.current = '';
     setAnnounce(msg);
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -845,10 +864,11 @@ export function RecallView() {
         const res = await undoReview(target);
         acceptSession(res.session);
         setStats(res.stats);
-        lastAction.current = `Undid “${RATING_LABEL[target.rating]}”. `;
-        setAnnounce(`Undid “${RATING_LABEL[target.rating]}”.`);
+        const undid = t('recall.srUndid', { rating: ratingLabel(target.rating) });
+        lastAction.current = `${undid} `;
+        setAnnounce(undid);
       } catch {
-        toast.error('Couldn’t undo that');
+        toast.error(t('recall.undoFailed'));
       }
     },
     [lastReview, acceptSession, setStats],
@@ -859,26 +879,33 @@ export function RecallView() {
       const row = queue[0];
       if (!row || exiting) return;
       const n = ++seq.current;
-      setOps((o) => [...o, { kind: 'done', id: row.id, seq: n }]);
+      const alone = queue.length === 1;
+      // "Again" keeps the card in today's session (at the back) unless it is the last one left.
+      const requeue = rating === 'again' && againRequeues(row.card, Date.now(), undefined, alone);
+      setOps((o) => [...o, { kind: requeue ? 'again' : 'done', id: row.id, seq: n }]);
       startExit(row, EXIT_FOR[rating], fromDx);
-      if (queue.length === 1) setCelebrate(true);
-      const hint = ratingHint(row.card, rating);
-      lastAction.current = `Marked “${RATING_LABEL[rating]}”${rating === 'good' ? ` — back ${hint}` : rating === 'again' ? ' — back tomorrow' : ''}. `;
-      if (queue.length === 1) setAnnounce(`${lastAction.current}Session complete.`);
+      if (alone) setCelebrate(true);
+      const label = ratingLabel(rating);
+      const marked =
+        rating === 'good' || rating === 'again' ? t('recall.srMarkedBack', { rating: label, when: hintText(ratingHint(row.card, rating, Date.now(), undefined, alone)) }) : t('recall.srMarked', { rating: label });
+      lastAction.current = `${marked} `;
+      if (queue.length === 1) setAnnounce(`${lastAction.current}${t('recall.srComplete')}`);
       review(row.id, rating)
         .then((r) => {
           acceptSession(r.session);
           setStats(r.stats);
           setLastReview(r);
           if (rating === 'notUseful')
-            toast('Archived', {
-              description: 'It’s out of your library and won’t come back in Recall.',
-              action: { label: 'Undo', onClick: () => void undo(r) },
+            toast(t('recall.archived'), {
+              description: t('recall.archivedDesc'),
+              action: { label: t('common.undo'), onClick: () => void undo(r) },
+              // On a phone the default (bottom) spot is where the rating buttons are.
+              position: window.innerWidth < 640 ? 'top-center' : undefined,
             });
         })
         .catch((err) => {
           console.error('[twtdash] recall review failed', err);
-          toast.error('Couldn’t save that rating');
+          toast.error(t('recall.rateFailed'));
           setCelebrate(false);
         })
         .finally(() => setOps((o) => o.filter((x) => x.seq !== n)));
@@ -892,7 +919,7 @@ export function RecallView() {
     const n = ++seq.current;
     setOps((o) => [...o, { kind: 'skip', id: row.id, seq: n }]);
     startExit(row, 'skip');
-    lastAction.current = 'Skipped for now. ';
+    lastAction.current = `${t('recall.srSkipped')} `;
     skipCard(row.id)
       .then((s) => acceptSession(s))
       .finally(() => setOps((o) => o.filter((x) => x.seq !== n)));
@@ -909,7 +936,7 @@ export function RecallView() {
       const s = await extendSession({ bookmarks: lib.bookmarks, byId: lib.byId }, 5);
       acceptSession(s);
       setCelebrate(false);
-      if (s && !pendingIds(s).length) toast('That’s everything for now', { description: 'Your whole library is scheduled — new saves will join tomorrow.' });
+      if (s && !pendingIds(s).length) toast(t('recall.allScheduled'), { description: t('recall.allScheduledDesc') });
     } finally {
       setExtending(false);
     }
@@ -1005,11 +1032,14 @@ export function RecallView() {
 
   const loading = lib.loading || !prefs || session === undefined;
   const filtered = !!prefs?.categories.length;
+  // Leave 16px (24px from sm) under the rating bar; never squeeze the card below a readable height.
+  const [stageRef, stageH] = useFillHeight<HTMLDivElement>(440, typeof window !== 'undefined' && window.innerWidth >= 640 ? 24 : 16);
+  let inSession = false;
   let body: ReactNode;
 
   if (loading) body = <CardSkeleton />;
   else if (!lib.counts.total) body = <NoLibrary />;
-  else if (!fresh || (!rowsReady && !queue.length)) body = <CardSkeleton label={libReady ? 'Picking today’s cards…' : 'Loading your library…'} />;
+  else if (!fresh || (!rowsReady && !queue.length)) body = <CardSkeleton label={libReady ? t('recall.picking') : t('sidebar.loading')} />;
   else if (!queue.length && !exiting) {
     body =
       reviewedCount > 0 ? (
@@ -1025,18 +1055,20 @@ export function RecallView() {
           onExtend={() => void keepGoing()}
         />
       ) : (
-        <CaughtUp now={now} filtered={filtered} onIncludeAll={() => void updateRecallPrefs({ categories: [] })} />
+        <CaughtUp now={now} filtered={filtered} streak={streak.current} onIncludeAll={() => void updateRecallPrefs({ categories: [] })} />
       );
   } else {
+    inSession = true;
     const shown = current ?? null;
     const position = Math.min(reviewedCount + 1, total);
     const swipeStyle: CSSProperties | undefined = dx ? { transform: `translateX(${dx}px)`, transition: 'none' } : undefined;
     body = (
-      <div className="mx-auto w-full max-w-[680px]">
-        <div className="flex items-center gap-3">
+      // One screen: the progress line, the card (it scrolls inside its own frame) and the rating bar, which never moves.
+      <div ref={stageRef} className="flex flex-col" style={{ height: stageH ?? 'calc(100dvh - 220px)' }}>
+        <div className="flex shrink-0 items-center gap-3">
           <div
             role="progressbar"
-            aria-label="Today’s progress"
+            aria-label={t('recall.progress')}
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={reviewedCount}
@@ -1044,35 +1076,33 @@ export function RecallView() {
           >
             <div className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out" style={{ width: `${total ? (reviewedCount / total) * 100 : 0}%` }} />
           </div>
-          <span className="shrink-0 text-[12.5px] text-muted tabular-nums">
-            {position} of {total}
-          </span>
+          <span className="shrink-0 text-[12px] text-muted tabular-nums">{t('recall.position', { n: position, total })}</span>
         </div>
 
-        <div className="relative mt-4">
+        <div className="relative mt-4 min-h-0 flex-1">
           {shown ? (
             <article
               key={shown.id}
-              aria-roledescription="Recall card"
-              aria-label={`Post by ${shown.b.author.name || shown.b.author.handle}`}
+              aria-roledescription={t('recall.card')}
+              aria-label={t('recall.postBy', { name: shown.b.author.name || shown.b.author.handle })}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerEnd}
               onPointerCancel={onPointerEnd}
               style={swipeStyle}
-              className={cn('relative overflow-hidden rounded-xl border border-line bg-panel [touch-action:pan-y] transition-transform duration-200 ease-out', !reduced && 'recall-in')}
+              className={cn('relative flex max-h-full flex-col overflow-hidden rounded-xl border border-line bg-panel [touch-action:pan-y] transition-transform duration-200 ease-out', !reduced && 'recall-in')}
             >
               {dx ? <SwipeLabels dx={dx} /> : null}
-              <PostCard b={shown.b} card={shown.card} category={lib.categoryMap.get(shown.b.category)} now={now} noteOpen={noteOpen} setNoteOpen={setNoteOpen} onOpen={openOnX} />
+              <div className="scroll-area min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <PostCard b={shown.b} card={shown.card} category={lib.categoryMap.get(shown.b.category)} now={now} noteOpen={noteOpen} setNoteOpen={setNoteOpen} onOpen={openOnX} />
+              </div>
             </article>
-          ) : (
-            <div className="h-[360px]" />
-          )}
+          ) : null}
 
           {exiting ? (
             <article
               aria-hidden
-              className={cn('pointer-events-none absolute inset-x-0 top-0 z-20 overflow-hidden rounded-xl border border-line bg-panel', `recall-out-${exiting.dir}`)}
+              className={cn('pointer-events-none absolute inset-x-0 top-0 z-20 max-h-full overflow-hidden rounded-xl border border-line bg-panel', `recall-out-${exiting.dir}`)}
               style={{ '--dx': `${exiting.dx}px` } as CSSProperties}
             >
               <PostCard b={exiting.row.b} card={exiting.row.card} category={lib.categoryMap.get(exiting.row.b.category)} now={now} noteOpen={false} setNoteOpen={() => undefined} onOpen={() => undefined} />
@@ -1080,23 +1110,23 @@ export function RecallView() {
           ) : null}
         </div>
 
-        <div className="sticky bottom-0 z-30 -mx-4 mt-3 bg-bg px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0 lg:pb-6 [&_svg]:stroke-[1.75]">
-          <RatingBar card={shown?.card} onRate={(r) => rate(r)} disabled={!shown || !!exiting} />
+        <div className="shrink-0 pt-4 pb-[env(safe-area-inset-bottom)]">
+          <RatingBar card={shown?.card} alone={queue.length < 2} now={now} onRate={(r) => rate(r)} disabled={!shown || !!exiting} />
           <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
-            <div className="-ml-3 flex items-center gap-0.5">
-              <Button size="sm" variant="ghost" className="text-muted hover:text-fg" onClick={skip} disabled={!shown || queue.length < 2 || !!exiting} title={queue.length < 2 ? 'This is the last card' : undefined}>
-                <SkipForward /> Skip <Kbd className="ml-0.5 hidden sm:inline-flex">S</Kbd>
+            <div className="-ml-2.5 flex items-center gap-0.5">
+              <Button size="sm" variant="ghost" className="text-muted hover:text-fg" onClick={skip} disabled={!shown || queue.length < 2 || !!exiting} title={queue.length < 2 ? t('recall.lastCard') : undefined}>
+                <SkipForward /> {t('recall.skip')} <Kbd className="ml-0.5 hidden sm:inline-flex">S</Kbd>
               </Button>
               <Button size="sm" variant="ghost" onClick={openOnX} disabled={!shown} className="hidden text-muted hover:text-fg sm:inline-flex">
-                <ExternalLink /> Open on X <Kbd className="ml-0.5">O</Kbd>
+                <ExternalLink /> {t('common.openOnX')} <Kbd className="ml-0.5">O</Kbd>
               </Button>
             </div>
             {lastReview ? (
-              <Button size="sm" variant="ghost" className="-mr-3 animate-fade-in text-muted hover:text-fg" onClick={() => void undo()}>
-                <Undo2 /> Undo “{RATING_LABEL[lastReview.rating]}” <Kbd className="ml-0.5 hidden sm:inline-flex">Z</Kbd>
+              <Button size="sm" variant="ghost" className="-mr-2.5 min-w-0 animate-fade-in text-muted hover:text-fg" onClick={() => void undo()}>
+                <Undo2 /> {t('recall.undoRating', { rating: ratingLabel(lastReview.rating) })} <Kbd className="ml-0.5 hidden sm:inline-flex">Z</Kbd>
               </Button>
             ) : (
-              <span className="truncate text-[12px] text-muted sm:hidden">Swipe right for Good, left for Again</span>
+              <span className="truncate text-[12px] text-muted [@media(hover:hover)]:hidden">{t('recall.swipeHint')}</span>
             )}
           </div>
         </div>
@@ -1109,31 +1139,34 @@ export function RecallView() {
   const wide = showRail || (loading && lib.counts.total !== 0);
 
   return (
-    <div className="relative">
+    <div className="relative [&_svg.lucide]:stroke-[1.75]">
       <style>{RECALL_CSS}</style>
 
-      <div className={cn('mx-auto w-full max-w-[744px] px-4 pt-8 pb-16 sm:px-8', wide && 'xl:max-w-[1032px]')}>
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-fg">Recall</h1>
-            <p className="mt-1.5 text-[14px] text-muted">
-              <span className="text-fg-2">{format(now, 'EEEE, MMMM d')}</span>
-              <span className="hidden sm:inline"> · A few saved posts a day, brought back before you forget them.</span>
-            </p>
-          </div>
-          {showRail && prefs ? (
-            <div className="-mr-2 flex items-center gap-1">
-              <StreakLabel streak={streak} />
-              <SettingsPopover prefs={prefs} categories={lib.categories} counts={lib.counts.categories} onReset={() => setResetOpen(true)} />
-            </div>
-          ) : null}
-        </header>
+      <Page className={inSession ? 'pb-4 sm:pb-6' : undefined}>
+        <PageHeader
+          title={t('nav.recall')}
+          subtitle={
+            <>
+              {fmtWeekdayDate(now)}
+              <span className="hidden md:inline"> · {t('recall.subtitle')}</span>
+            </>
+          }
+          actions={
+            showRail && prefs ? (
+              <>
+                <StreakLabel streak={streak} />
+                <SettingsPopover prefs={prefs} categories={lib.categories} counts={lib.counts.categories} onReset={() => setResetOpen(true)} />
+              </>
+            ) : undefined
+          }
+        />
 
-        <div className={cn('mt-8 grid gap-8', wide && 'xl:grid-cols-[minmax(0,680px)_256px] xl:gap-8')}>
-          <div className="min-w-0">{body}</div>
+        {/* The card column takes the page width (capped for reading) and the rail ends on the page's right edge, under the header actions. */}
+        <div className={cn('mt-6 grid gap-8', wide && 'xl:grid-cols-[minmax(0,1fr)_272px]')}>
+          <div className={cn('min-w-0', (loading || lib.counts.total > 0) && 'xl:max-w-[800px]')}>{body}</div>
           {showRail ? <Rail stats={stats} streak={streak} today={today} outlook={outlook} /> : wide ? <RailSkeleton /> : null}
         </div>
-      </div>
+      </Page>
 
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announce}
@@ -1142,12 +1175,12 @@ export function RecallView() {
       <Dialog
         open={resetOpen}
         onOpenChange={setResetOpen}
-        title="Reset Recall?"
-        description="This clears your review schedule, history and streaks. Your bookmarks, notes and archive stay exactly as they are."
+        title={t('recall.resetTitle')}
+        description={t('recall.resetDesc')}
       >
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setResetOpen(false)}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -1161,10 +1194,10 @@ export function RecallView() {
               credited.current = '';
               acceptSession(null);
               setStats(EMPTY_STATS);
-              toast('Recall reset', { description: 'A fresh start. Today’s cards are being picked.' });
+              toast(t('recall.resetDone'), { description: t('recall.resetDoneDesc') });
             }}
           >
-            <RotateCcw strokeWidth={1.75} /> Reset Recall
+            <RotateCcw strokeWidth={1.75} /> {t('recall.reset')}
           </Button>
         </div>
       </Dialog>
@@ -1178,10 +1211,10 @@ function SwipeLabels({ dx }: { dx: number }) {
   return (
     <>
       <span aria-hidden className={cn(pill, 'right-4 text-accent')} style={{ opacity: dx > 0 ? o : 0 }}>
-        Good
+        {ratingLabel('good')}
       </span>
       <span aria-hidden className={cn(pill, 'left-4 text-fg-2')} style={{ opacity: dx < 0 ? o : 0 }}>
-        Again soon
+        {ratingLabel('again')}
       </span>
     </>
   );
@@ -1205,9 +1238,10 @@ function RailSkeleton() {
   );
 }
 
-function CardSkeleton({ label = 'Loading…' }: { label?: string }) {
+function CardSkeleton({ label }: { label?: string }) {
+  const t = useT();
   return (
-    <div className="mx-auto w-full max-w-[680px]" aria-busy="true">
+    <div className="w-full" aria-busy="true">
       <div className="flex items-center gap-3">
         <div className="skeleton h-[3px] flex-1 rounded-full" />
         <div className="skeleton h-3 w-12 rounded" />
@@ -1231,12 +1265,12 @@ function CardSkeleton({ label = 'Loading…' }: { label?: string }) {
           <div className="skeleton h-3 w-24 rounded" />
         </div>
       </div>
-      <div className="mt-6 grid grid-cols-4 gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="skeleton h-[52px] rounded-lg" />
         ))}
       </div>
-      <p className="mt-4 text-center text-[12.5px] text-muted">{label}</p>
+      <p className="mt-4 text-center text-[13px] text-muted">{label ?? t('recall.loading')}</p>
     </div>
   );
 }

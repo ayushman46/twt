@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'ವರ್ಗ',
   'common.collection': 'ಕಲೆಕ್ಷನ್',
   'common.tag': 'ಟ್ಯಾಗ್',
-  'common.select': 'ಆಯ್ಕೆ ಮಾಡಿ',
   'common.importFailed': 'ಆಮದು ವಿಫಲವಾಗಿದೆ',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'ಸ್ಪ್ರೆಡ್‌ಶೀಟ್ (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'ಸ್ಮಾರ್ಟ್ ವೀಕ್ಷಣೆಗಳು',
   'sidebar.showMore': 'ಇನ್ನಷ್ಟು ತೋರಿಸಿ',
   'sidebar.aiOrganizing': 'AI ಸಂಘಟಿಸುತ್ತಿದೆ…',
-  'sidebar.unlockPro': 'twtdash Pro ಅನ್‌ಲಾಕ್ ಮಾಡಿ',
   'sidebar.toggleTheme': 'ಥೀಮ್ ಬದಲಿಸಿ',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'ಕಮಾಂಡ್ ಪ್ಯಾಲೆಟ್',
   'palette.placeholder': 'ಬುಕ್‌ಮಾರ್ಕ್ ಹುಡುಕಿ, ವರ್ಗಕ್ಕೆ ಹೋಗಿ ಅಥವಾ ಕಮಾಂಡ್ ರನ್ ಮಾಡಿ…',
-  'palette.empty': 'ಯಾವುದೂ ಹೊಂದಿಕೆಯಾಗಲಿಲ್ಲ. ಎಲ್ಲಾ ಬುಕ್‌ಮಾರ್ಕ್‌ಗಳಲ್ಲಿ ಹುಡುಕಲು Enter ಒತ್ತಿ.',
   'palette.search': 'ಹುಡುಕಿ',
   'palette.bookmarks': 'ಬುಕ್‌ಮಾರ್ಕ್‌ಗಳು',
   'palette.goTo': 'ಹೋಗಿ',
   'palette.actions': 'ಕ್ರಿಯೆಗಳು',
 
   /* Post detail panel */
-  'detail.label': 'ಪೋಸ್ಟ್ ವಿವರಗಳು',
   'detail.addTag': 'ಟ್ಯಾಗ್ ಸೇರಿಸಿ',
   'detail.addTags': 'ಟ್ಯಾಗ್‌ಗಳನ್ನು ಸೇರಿಸಿ…',
   'detail.notePlaceholder': 'ಇದನ್ನು ಏಕೆ ಉಳಿಸಿದಿರಿ? ಖಾಸಗಿ ಟಿಪ್ಪಣಿ ಬರೆಯಿರಿ…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} ಆಯ್ಕೆಯಾಗಿದೆ',
   'bulk.selectAll': 'ಎಲ್ಲಾ {count} ಆಯ್ಕೆ ಮಾಡಿ',
   'bulk.clear': 'ಆಯ್ಕೆ ತೆರವುಗೊಳಿಸಿ',
-  'bulk.aiCategorize': 'AI ಮೂಲಕ ವರ್ಗೀಕರಿಸಿ',
   'bulk.removeFromTwtdash': 'twtdash ನಿಂದ ತೆಗೆದುಹಾಕಿ',
 
   /* Post menu */
   'menu.removed': 'twtdash ನಿಂದ {count} ಪೋಸ್ಟ್ ತೆಗೆದುಹಾಕಲಾಗಿದೆ',
   'menu.movedTo': '{name} ಗೆ ಸರಿಸಲಾಗಿದೆ',
-  'menu.addedTo': '{name} ಗೆ ಸೇರಿಸಲಾಗಿದೆ',
 
   /* Collection dialog */
   'collection.new': 'ಹೊಸ ಕಲೆಕ್ಷನ್',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'ಲೈಕ್‌ಗಳು',
   'layout.views': 'ವೀಕ್ಷಣೆಗಳು',
   'layout.saved': 'ಉಳಿಸಿದ್ದು',
-  'layout.noMedia': 'ಈ ವೀಕ್ಷಣೆಯಲ್ಲಿ ಚಿತ್ರಗಳು ಅಥವಾ ವೀಡಿಯೊಗಳಿಲ್ಲ.',
   'view.grid': 'ಗ್ರಿಡ್',
   'view.list': 'ಪಟ್ಟಿ',
   'view.table': 'ಟೇಬಲ್',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'ಸಾಮಾನ್ಯ',
   'settings.categories': 'ವರ್ಗಗಳು',
-  'settings.ai': 'AI ಮೂಲಕ ಸಂಘಟನೆ',
   'settings.sync': 'ಸಿಂಕ್ ಮತ್ತು ಕ್ಯಾಪ್ಚರ್',
   'settings.data': 'ಡೇಟಾ ಮತ್ತು ರಫ್ತು',
   'settings.plan': 'ಯೋಜನೆ',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Pro ಗೆ ಅಪ್‌ಗ್ರೇಡ್ ಮಾಡಿ',
   'settings.activate': 'ಸಕ್ರಿಯಗೊಳಿಸಿ',
   'settings.saveKey': 'Key ಉಳಿಸಿ',
-  'settings.aiOff': 'ಆಫ್',
   'settings.aiByok': 'ಉಚಿತ NVIDIA key',
   'settings.organizeNow': 'ಈಗಲೇ ಸಂಘಟಿಸಿ',
 

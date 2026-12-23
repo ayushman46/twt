@@ -6,6 +6,9 @@ import { demoPage, search, stableCount } from './shared.mjs';
 
 export const name = 'library';
 
+/** The layout switcher: the one segmented control (radiogroup) that holds four icon options. */
+const LAYOUTS = 'main [role="radiogroup"]:has(svg.lucide-layout-grid)';
+
 const DAY = 86_400_000;
 
 export async function run({ base, suite }) {
@@ -33,23 +36,23 @@ export async function run({ base, suite }) {
             if (l === 'table') return !!m.querySelector('tr[data-id]');
             if (l === 'grid') return !!m.querySelector('article[data-id]');
             if (l === 'list') return !!m.querySelector('div[data-id]') && !m.querySelector('article[data-id]');
-            return !m.querySelector('[data-id]') && m.querySelectorAll('[data-vkey] img').length > 0;
+            return !m.querySelector('article[data-id], div[data-id], tr[data-id]') && m.querySelectorAll('[data-vkey] img').length > 0;
           },
           { timeout: 5000 },
           layout,
         );
         assertEq(await currentLayout(page), layout, 'layout');
-        const pressed = await page.$$eval('main button[data-layout][aria-pressed="true"]', (l) => l.length);
-        assertEq(pressed, 1, 'exactly one layout toggle pressed');
+        const pressed = await page.$$eval(`${LAYOUTS} [role="radio"][aria-checked="true"]`, (l) => l.length);
+        assertEq(pressed, 1, 'exactly one layout option checked');
       });
     }
 
     await suite.check('layout toggle buttons switch layouts (click)', async () => {
-      const toggles = await page.$$('main button[data-layout]');
+      const toggles = await page.$$(`${LAYOUTS} [role="radio"]`);
       assertEq(toggles.length, 4, 'layout toggle count');
       for (const [i, layout] of ['grid', 'list', 'table', 'gallery'].entries()) {
         await toggles[i].click();
-        await page.waitForFunction((n) => document.querySelectorAll('main button[data-layout]')[n]?.getAttribute('aria-pressed') === 'true', { timeout: 3000 }, i);
+        await page.waitForFunction((sel, n) => document.querySelectorAll(sel)[n]?.getAttribute('aria-checked') === 'true', { timeout: 3000 }, `${LAYOUTS} [role="radio"]`, i);
         await settle(page, { quiet: 50 });
         assertEq(await currentLayout(page), layout, `toggle ${i + 1}`);
       }
@@ -149,6 +152,57 @@ export async function run({ base, suite }) {
       assertEq(await page.$$eval('main [data-id]', (l) => l.length), 0, 'items');
       const hasClear = await page.evaluate(() => [...document.querySelectorAll('main button')].some((b) => b.offsetParent && /clear/i.test(b.textContent)));
       assert(hasClear, 'no clear-search button in the empty state');
+    });
+
+    await suite.check('saved: filters by the date a post was saved (7d, 30d, 1y, a date), not the date it was posted', async () => {
+      const now = Date.now();
+      for (const [value, days] of [['7d', 7], ['30d', 30], ['3m', 90], ['1y', 365]]) {
+        const n = await search(page, `saved:${value}`);
+        const want = live.filter((b) => b.savedAt >= now - days * DAY).length;
+        // The cut-off moves with the clock: allow a post saved exactly on the boundary.
+        assert(Math.abs(n - want) <= 1, `saved:${value} shows ${n}, the data has ${want}`);
+      }
+      const since = new Date(now - 45 * DAY).toISOString().slice(0, 10);
+      const byDate = await search(page, `saved:${since}`);
+      assertEq(byDate, live.filter((b) => b.savedAt >= Date.parse(since)).length, `saved:${since}`);
+      const all = await search(page, '');
+      assert((await search(page, 'saved:7d')) < all, 'saved:7d did not narrow the library');
+      await search(page, '');
+    });
+
+    await suite.check('the Filters "Saved" picker writes the saved: operator into the search box and removes it again', async () => {
+      const all = await search(page, '');
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      const box = () => page.$eval('main input[type="search"]', (e) => e.value);
+      // The Filters button sits inside the search field.
+      await page.$eval('main [role="search"] button:has(svg.lucide-sliders-horizontal)', (b) => b.click());
+      await page.waitForSelector('[data-radix-popper-content-wrapper] select', { timeout: 3000 });
+      const saved = await page.evaluateHandle(() => [...document.querySelectorAll('[data-radix-popper-content-wrapper] select')].find((sel) => [...sel.options].some((o) => o.value === '7d')));
+      assert(await saved.evaluate((el) => !!el), 'no "Saved" picker in the Filters popover');
+      assertEq(await saved.evaluate((el) => el.value), '', 'picker value before choosing');
+      await saved.select('30d');
+      await page.waitForFunction(() => /(^|\s)saved:30d(\s|$)/.test(document.querySelector('main input[type="search"]')?.value ?? ''), { timeout: 3000 });
+      const month = await stableCount(page);
+      assert(month <= all, `Last 30 days shows ${month} of ${all}`);
+      assertEq(month, live.filter((b) => b.savedAt >= Date.now() - 30 * DAY).length, 'posts saved in the last 30 days');
+      assertEq(await saved.evaluate((el) => el.value), '30d', 'picker value after choosing');
+      // Choosing another period replaces the operator, never stacks a second one.
+      await saved.select('7d');
+      await page.waitForFunction(() => /saved:7d/.test(document.querySelector('main input[type="search"]')?.value ?? ''), { timeout: 3000 });
+      assertEq((await box()).match(/saved:/g)?.length, 1, `one saved: operator in "${await box()}"`);
+      // A typed value the picker does not list is still shown as the current choice.
+      await page.keyboard.press('Escape');
+      await search(page, 'saved:2w');
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.$eval('main [role="search"] button:has(svg.lucide-sliders-horizontal)', (b) => b.click());
+      await page.waitForSelector('[data-radix-popper-content-wrapper] select', { timeout: 3000 });
+      const again = await page.evaluateHandle(() => [...document.querySelectorAll('[data-radix-popper-content-wrapper] select')].find((sel) => [...sel.options].some((o) => o.value === '7d')));
+      assertEq(await again.evaluate((el) => el.value), '2w', 'picker value for a typed saved:2w');
+      await again.select('');
+      await page.waitForFunction(() => !/saved:/.test(document.querySelector('main input[type="search"]')?.value ?? ''), { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      assertEq(await stableCount(page), all, 'count after choosing "Any time"');
+      await search(page, '');
     });
 
     await suite.check('Escape clears the search and restores the full list', async () => {

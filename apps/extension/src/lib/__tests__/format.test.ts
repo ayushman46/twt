@@ -1,0 +1,67 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { getFormatLocale, setLocale } from '@/i18n/core';
+import { fmtDate, fmtHour, fmtLongDate, fmtMonthDay, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
+
+const DAY = 86_400_000;
+/** 29 Oct 2026, 17:35 in the test machine's zone. */
+const EVENING = new Date(2026, 9, 29, 17, 35).getTime();
+
+describe('English stays as it was', () => {
+  afterAll(() => setLocale('en'));
+
+  it('formats dates, times and hours with plain Intl (en-US or the browser’s English)', async () => {
+    await setLocale('en');
+    const intl = (o: Intl.DateTimeFormatOptions, at: number | Date = EVENING) => new Intl.DateTimeFormat(getFormatLocale(), o).format(at);
+    expect(fmtLongDate(EVENING)).toBe(intl({ dateStyle: 'medium', timeStyle: 'short' }));
+    expect(fmtTime(EVENING)).toBe(intl({ hour: 'numeric', minute: '2-digit' }));
+    expect(fmtMonthDay(EVENING)).toBe(intl({ month: 'short', day: 'numeric' }));
+    expect([0, 1, 12, 18].map(fmtHour)).toEqual([0, 1, 12, 18].map((h) => intl({ hour: 'numeric' }, new Date(2020, 0, 1, h))));
+    if (getFormatLocale() === 'en-US') {
+      expect(fmtLongDate(EVENING)).toBe('Oct 29, 2026, 5:35 PM');
+      expect([0, 1, 12, 18].map(fmtHour)).toEqual(['12 AM', '1 AM', '12 PM', '6 PM']);
+    }
+    expect(fmtRelative(Date.now() - 150 * DAY)).toBe('5 months ago');
+    expect(fmtShortDate(Date.now() - 23 * 3_600_000)).toBe('23h');
+  });
+});
+
+describe('Hindi dates and times', () => {
+  afterAll(() => setLocale('en'));
+
+  it('uses time-of-day words', async () => {
+    await setLocale('hi');
+    expect([0, 3, 4, 11, 12, 15, 16, 19, 20, 23].map(hindiDayPeriod)).toEqual(['रात', 'रात', 'सुबह', 'सुबह', 'दोपहर', 'दोपहर', 'शाम', 'शाम', 'रात', 'रात']);
+    // The heatmap axis: रात 12 · सुबह 6 · दोपहर 12 · शाम 6
+    expect([0, 6, 12, 18].map(fmtHour)).toEqual(['रात 12', 'सुबह 6', 'दोपहर 12', 'शाम 6']);
+    expect(fmtTime(EVENING)).toBe('शाम 5:35');
+    expect(fmtTime(new Date(2026, 9, 29, 0, 5))).toBe('रात 12:05');
+  });
+
+  it('writes months in full in long dates and without the ॰ sign when short', async () => {
+    await setLocale('hi');
+    expect(fmtLongDate(EVENING)).toBe('29 अक्टूबर 2026, शाम 5:35');
+    expect(fmtDate(EVENING, { dateStyle: 'medium' })).toBe('29 अक्टूबर 2026');
+    expect(fmtDate(EVENING, { month: 'long', year: 'numeric' })).toBe('अक्टूबर 2026');
+    // With a day the month is always written out; only a month on its own (chart axes) is clipped.
+    expect(fmtMonthDay(EVENING)).toBe('29 अक्टूबर');
+    expect(fmtDate(EVENING, { month: 'short', day: 'numeric', year: 'numeric' })).toBe('29 अक्टूबर 2026');
+    const shortMonths = Array.from({ length: 12 }, (_, m) => fmtDate(new Date(2026, m, 1), { month: 'short' }));
+    expect(shortMonths).toEqual(['जन', 'फ़र', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुल', 'अग', 'सित', 'अक्टू', 'नव', 'दिस']);
+    expect(shortMonths.join('')).not.toContain('॰');
+    expect(fmtDate(EVENING, { weekday: 'long', month: 'long', day: 'numeric' })).toBe('गुरुवार, 29 अक्टूबर');
+    // Explicit zones are respected (17:35 IST is 12:05 UTC).
+    expect(fmtDate(Date.UTC(2026, 9, 29, 12, 5), { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })).toBe('शाम 5:35');
+  });
+
+  it('says महीने, साल and घंटे', async () => {
+    await setLocale('hi');
+    expect(fmtRelative(Date.now() - 150 * DAY)).toBe('5 महीने पहले');
+    expect(fmtRelative(Date.now() - 400 * DAY)).toBe('1 साल पहले');
+    expect(fmtRelative(Date.now() - 3 * 365 * DAY)).toBe('3 साल पहले');
+    expect(fmtRelative(Date.now() - 4 * DAY)).toBe('4 दिन पहले');
+    expect(fmtShortDate(Date.now() - 23 * 3_600_000)).toBe('23 घंटे');
+    expect(fmtShortDate(Date.now() - 1 * 3_600_000 - 60_000)).toBe('1 घंटा');
+    expect(fmtShortDate(Date.now() - 5 * 60_000)).toBe('5 मिनट');
+    expect(fmtShortDate(Date.now() - 3 * DAY)).toBe('3 दिन');
+  });
+});

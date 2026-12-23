@@ -1,10 +1,11 @@
-import { ArrowRight, Check, KeyRound } from "lucide-react";
+import { ArrowRight, Check, Clock, KeyRound } from "lucide-react";
 import { PRICING } from "@twtdash/shared";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Reveal } from "@/components/ui/reveal";
 import { Section, SectionHeading } from "@/components/ui/section-heading";
 import type { Dictionary } from "@/lib/i18n/types";
-import { CHECKOUT_URL, CHECKOUT_URL_INR, installHref } from "@/lib/site";
+import { installLabels } from "@/lib/install-cta";
+import { CHECKOUT_LIVE, CHECKOUT_URL, CHECKOUT_URL_INR, installHref } from "@/lib/site";
 import { PricingShell } from "./pricing-shell";
 
 type Currency = "usd" | "inr";
@@ -65,9 +66,39 @@ function FeatureList({ items, accent = false }: { items: string[]; accent?: bool
   );
 }
 
+/**
+ * Pro's call to action. With no checkout configured (NEXT_PUBLIC_CHECKOUT_URL
+ * unset) there is nothing to buy yet: say so plainly instead of a button that
+ * links back to this section.
+ */
+function ProCheckout({ t }: { t: Dictionary["pricing"]["pro"] }) {
+  if (!CHECKOUT_LIVE) {
+    return (
+      <div className="mt-6" data-pro-checkout="soon">
+        <p className="flex h-11 w-full select-none items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-inset px-5 text-[15px] font-medium text-muted">
+          <Clock className="size-4 shrink-0" aria-hidden="true" />
+          {t.soon}
+        </p>
+        <p className="mt-2.5 text-[13px] leading-relaxed text-muted">{t.soonNote}</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <ButtonLink href={PLANS.inr.checkout} size="lg" className="cur-inr mt-6 w-full" data-pro-checkout="inr">
+        {t.cta}
+      </ButtonLink>
+      <ButtonLink href={PLANS.usd.checkout} size="lg" className="cur-usd mt-6 w-full" data-pro-checkout="usd">
+        {t.cta}
+      </ButtonLink>
+    </>
+  );
+}
+
 export function Pricing({ dict }: { dict: Dictionary }) {
   const t = dict.pricing;
   const locale = dict.numberLocale;
+  const cta = installLabels(dict);
   return (
     <Section id="pricing" labelledBy="pricing-title">
       <PricingShell
@@ -83,7 +114,7 @@ export function Pricing({ dict }: { dict: Dictionary }) {
       >
         <Reveal className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Free */}
-          <div className="flex flex-col rounded-xl border border-line bg-panel p-6 sm:p-8">
+          <div className="flex flex-col rounded-lg border border-line bg-panel p-6 sm:p-8">
             <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-fg">{t.free.name}</h3>
             <p className="mt-1 text-[14px] text-muted">{t.free.tagline}</p>
             <p className="mt-6 flex items-baseline gap-2">
@@ -105,28 +136,24 @@ export function Pricing({ dict }: { dict: Dictionary }) {
               <ArrowRight className="mt-0.5 size-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
             </a>
             <ButtonLink href={installHref("chrome", dict.locale)} variant="secondary" size="lg" className="mt-6 w-full">
-              {t.free.cta}
+              {cta.chrome}
             </ButtonLink>
+            {cta.note ? <p className="mt-2.5 text-center text-[13px] text-muted">{cta.note}</p> : null}
             <FeatureList items={t.free.features} />
           </div>
 
           {/* Pro */}
-          <div className="flex flex-col rounded-xl border border-accent/40 bg-panel p-6 sm:p-8">
+          <div className="flex flex-col rounded-lg border border-accent/40 bg-panel p-6 sm:p-8">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-fg">{t.pro.name}</h3>
-              <span className="rounded-full bg-accent-soft px-2.5 text-xs font-medium leading-6 text-accent">{t.pro.badge}</span>
+              <span className="rounded-md bg-accent-soft px-2 text-xs font-medium leading-6 text-accent">{t.pro.badge}</span>
             </div>
             <p className="mt-1 text-[14px] text-muted">{t.pro.tagline}</p>
             <p className="mt-6">
               <ProPrice c="inr" t={t} locale={locale} />
               <ProPrice c="usd" t={t} locale={locale} />
             </p>
-            <ButtonLink href={PLANS.inr.checkout} size="lg" className="cur-inr mt-6 w-full">
-              {t.pro.cta}
-            </ButtonLink>
-            <ButtonLink href={PLANS.usd.checkout} size="lg" className="cur-usd mt-6 w-full">
-              {t.pro.cta}
-            </ButtonLink>
+            <ProCheckout t={t.pro} />
             <FeatureList items={t.pro.features} accent />
             <p className="mt-auto pt-6 text-[12.5px] leading-relaxed text-muted">{t.pro.fine}</p>
           </div>

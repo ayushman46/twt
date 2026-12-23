@@ -201,3 +201,41 @@ curl -s http://localhost:3000/api/categorize \
 
 Put the built extension archives in `public/downloads/` — the install page links to
 `/downloads/twtdash-chrome.zip` and `/downloads/twtdash-firefox.zip`.
+
+`npm run release` (repo root) does this for you: it runs `scripts/publish-downloads.mjs`, which copies the zips and
+writes `public/downloads/version.json` (version, date, notes, SHA-256 of each zip). The install page shows those
+checksums and `GET /api/version` serves the same file to the extension's daily update check.
+
+## Product images
+
+Every picture of the product on the site is a capture of the real dashboard, never a drawn mock-up:
+
+```
+node scripts/capture-product.mjs            # builds the extension preview, captures every screen
+node scripts/capture-product.mjs --only=library,library-hi --skip-build
+```
+
+It writes `public/media/product/<shot>-<wide|narrow>-<dark|light>-<1x|2x>.webp`, `lib/product-shots.json` (sizes)
+and `assets/og-product.png` (the screenshot inside the Open Graph card). Run it again whenever the dashboard's look
+changes, then rebuild the site. `components/landing/product-shot.tsx` picks the right file with `<picture>`.
+
+## Launch video
+
+Drop these into `public/media/` and rebuild; the block under the hero appears on its own and is left out while the
+video is missing:
+
+| File | |
+| --- | --- |
+| `twtdash-launch.mp4` | 16:9, with sound. Export with the index at the front (`-movflags +faststart`) so it starts quickly. |
+| `twtdash-launch-poster.webp` | optional poster frame |
+| `twtdash-launch.vtt` | optional captions; add them if the video has speech |
+
+Nothing from the video is fetched until it scrolls into view or is played, and it always starts muted.
+
+## Checks
+
+```
+npx next build && npx next start -p 3410
+node tests/site-check.mjs http://localhost:3410     # pages, a11y, SEO, landing, video, trust, API
+node tests/lighthouse.mjs http://localhost:3410     # mobile Lighthouse, median of 3
+```

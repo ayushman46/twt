@@ -271,6 +271,11 @@ describe('helpers', () => {
       cleanCardTitle('Amazon.com: Atomic Habits: An Easy & Proven Way to Build Good Habits & Break Bad Ones: Clear, James: 9780735211292: Books', { subtype: 'amazon', domain: 'amazon.com' }).title,
     ).toBe('Atomic Habits: An Easy & Proven Way to Build Good Habits & Break Bad Ones');
     expect(cleanCardTitle('Notes on scaling | by Jane Doe | Medium', { subtype: 'medium', domain: 'medium.com' }).title).toBe('Notes on scaling');
+    // Titles a person would say out loud: no site section, no "owner/repo: tagline" run-on.
+    expect(cleanCardTitle('View Transition API - Web APIs | MDN', { subtype: 'mdn', domain: 'developer.mozilla.org' }).title).toBe('View Transition API');
+    expect(cleanCardTitle('grid-template-columns - CSS: Cascading Style Sheets | MDN', { subtype: 'mdn', domain: 'developer.mozilla.org' }).title).toBe('grid-template-columns');
+    expect(cleanCardTitle('example/pg-schema-diff: Diff two Postgres schemas', { subtype: 'github', domain: 'github.com' })).toEqual({ title: 'example/pg-schema-diff', description: 'Diff two Postgres schemas' });
+    expect(classifyUrl('https://www.amazon.in/dp/1492180742')?.title).toBe('Amazon link');
   });
 });
 
@@ -410,9 +415,11 @@ describe('sort, filter, export, library query', () => {
   });
 
   it('exports Markdown grouped by type', () => {
-    const md = shelfToMarkdown(sortResources(shelf.resources, 'shared'), { now: Date.UTC(2026, 9, 24) });
+    // Dates are the reader's own calendar day, written out.
+    const md = shelfToMarkdown(sortResources(shelf.resources, 'shared'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
     expect(md).toContain('# Shelf');
-    expect(md).toContain('2026-10-24');
+    expect(md).toContain('exported from twtdash on 24 Oct 2026');
+    expect(md).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(md).toContain('## Repos (1)');
     expect(md).toContain('- [rust-lang/rust](https://github.com/rust-lang/rust)');
     expect(md).toContain('Shared by @ben, @ana · saved in 2 posts');

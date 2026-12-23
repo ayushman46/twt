@@ -77,7 +77,7 @@ export async function run({ base, suite }) {
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === (b0.starred ? 0 : 1));
       await pick('star');
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === b0.starred);
-      await pick('circle');
+      await pick('circle-dot, svg.lucide-circle-check');
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.read === (b0.read ? 0 : 1));
       await pick('archive');
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.archived === 1);
@@ -96,7 +96,7 @@ export async function run({ base, suite }) {
       if (now.read !== b0.read) {
         await page.click(ariaIn(`main article[data-id="${id}"]`, 'moreActions', 'button'));
         await page.waitForSelector('[role="menu"]', { timeout: 3000 });
-        await page.$eval(`[role="menu"] [role="menuitem"]:has(${icon('circle')})`, (e) => e.click());
+        await page.$eval(`[role="menu"] [role="menuitem"]:has(${icon('circle-dot, svg.lucide-circle-check')})`, (e) => e.click());
         await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.read === b0.read);
       }
     });
@@ -140,7 +140,7 @@ export async function run({ base, suite }) {
       const id = await page.$eval('main article[data-id]', (e) => e.getAttribute('data-id'));
       assertEq(rows.find((b) => b.id === id).read, 0, 'precondition: unread');
       await page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
-      await page.waitForSelector('aside[role="dialog"]', { timeout: 3000 });
+      await page.waitForSelector('[data-detail]', { timeout: 3000 });
       await sleep(1100);
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.read === 1, { timeout: 3000 });
       await page.keyboard.press('Escape');

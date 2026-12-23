@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from 'vitest';
+import { MessageError } from '../messages';
+import { IDLE_SYNC, type SyncState } from '../storage';
+import { sendErrorText, syncActionLabel, syncFixText, syncResult, syncStatusText } from '../sync-text';
+
+const run = (patch: Partial<SyncState>): SyncState => ({ ...IDLE_SYNC, runId: 'run_1', mode: 'full', startedAt: 1000, ...patch });
+
+describe('status line', () => {
+  it('says exactly what happened', () => {
+    expect(syncStatusText({ kind: 'never' }, 0)).toBe('Not synced yet');
+    expect(syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 58, added: 58 }, 58)).toBe('Paused — keep the X tab in front');
+    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark', reason: 'tabClosed' }, 58)).toBe('58 imported · import was interrupted');
+    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark' }, 0)).toBe('Import was interrupted');
+    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' }, 10)).toBe('Last sync failed — you’re logged out of X');
+    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full' }, 10)).toBe('Last sync failed — it didn’t finish');
+    expect(syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'quick', reason: 'userStopped', found: 1 }, 10)).toBe('Stopped at 1 post — you stopped it');
+    expect(syncStatusText({ kind: 'synced', at: Date.now() - 2 * 3_600_000 }, 10)).toMatch(/^Synced /);
+  });
+
+  it('says how long ago a sync from earlier today was, not its clock time', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 9, 29, 15, 46));
+      const at = (h: number, m = 0) => new Date(2026, 9, 29, h, m).getTime();
+      expect(syncStatusText({ kind: 'synced', at: at(13, 46) }, 10)).toBe('Synced 2 hours ago');
+      expect(syncStatusText({ kind: 'synced', at: at(14, 40) }, 10)).toBe('Synced 1 hour ago');
+      expect(syncStatusText({ kind: 'synced', at: at(15, 41) }, 10)).toBe('Synced 5 minutes ago');
+      expect(syncStatusText({ kind: 'synced', at: at(15, 45, ) + 40_000 }, 10)).toBe('Synced just now');
+      expect(syncStatusText({ kind: 'synced', at: at(0, 30) }, 10)).toBe('Synced 15 hours ago');
+      // Before today: the day and time (yesterday), then days.
+      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 28, 17, 40).getTime() }, 10)).toMatch(/^Synced yesterday at 5:40/);
+      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 25, 17, 40).getTime() }, 10)).toBe('Synced 4 days ago');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('only "synced" ever says Synced', () => {
+    const others = [
+      syncStatusText({ kind: 'never' }, 5),
+      syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 5, added: 5 }, 5),
+      syncStatusText({ kind: 'interrupted', source: 'bookmark' }, 5),
+      syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'rateLimited' }, 5),
+      syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'full', found: 5 }, 5),
+    ];
+    for (const s of others) expect(s).not.toMatch(/^Synced|up to date/i);
+  });
+
+  it('every problem comes with a fix, and the button names it', () => {
+    expect(syncFixText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' })).toMatch(/Log in to X/);
+    expect(syncFixText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'rateLimited' })).toMatch(/few minutes/);
+    expect(syncFixText({ kind: 'failed', source: 'bookmark', mode: 'full' })).toMatch(/Try again/);
+    expect(syncFixText({ kind: 'interrupted', source: 'bookmark' })).toMatch(/Resume import/);
+    expect(syncFixText({ kind: 'synced', at: 1 })).toBeUndefined();
+    expect(syncActionLabel('resumeImport', { kind: 'interrupted', source: 'bookmark' })).toBe('Resume import');
+    expect(syncActionLabel('retry', { kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' })).toBe('Open X');
+    expect(syncActionLabel('retry', { kind: 'failed', source: 'bookmark', mode: 'full', reason: 'rateLimited' })).toBe('Try again');
+    expect(syncActionLabel('firstSync', { kind: 'never' })).toBe('Sync bookmarks');
+    expect(syncActionLabel('sync', { kind: 'synced', at: 1 })).toBe('Sync');
+  });
+});
+
+describe('result of a run', () => {
+  it('a finished import reports what it added', () => {
+    expect(syncResult(run({ status: 'done', ended: true, found: 86, added: 86 }))).toEqual({ kind: 'success', title: '86 bookmarks added' });
+    expect(syncResult(run({ status: 'done', mode: 'quick', found: 40, added: 0 }), true)).toEqual({ kind: 'success', title: 'No new bookmarks — you’re up to date' });
+    expect(syncResult(run({ status: 'done', source: 'like', ended: true, found: 3, added: 1 }))).toEqual({ kind: 'success', title: '1 like added' });
+  });
+
+  it('a first import that ended early is not a success and offers Resume import', () => {
+    const r = syncResult(run({ status: 'done', ended: false, found: 58, added: 58 }), false)!;
+    expect(r.kind).toBe('info');
+    expect(`${r.title} ${r.description}`).not.toMatch(/up to date/i);
+    expect(r.retry).toEqual({ label: 'Resume import', mode: 'full' });
+    // A later full pass cut short loses nothing, and says so without "Resume import".
+    const later = syncResult(run({ status: 'done', ended: false, found: 58, added: 2 }), true)!;
+    expect(later).toMatchObject({ kind: 'info', title: '2 bookmarks added' });
+    expect(later.retry).toBeUndefined();
+  });
+
+  it('stopped and failed runs carry the reason and a way forward', () => {
+    expect(syncResult(run({ status: 'stopped', reason: 'tabClosed', found: 58 }))).toEqual({
+      kind: 'info',
+      title: 'Stopped at 58 posts — the X tab was closed',
+      retry: { label: 'Resume', mode: 'full' },
+    });
+    expect(syncResult(run({ status: 'error', reason: 'loggedOut' }))).toEqual({
+      kind: 'error',
+      title: 'Last sync failed — you’re logged out of X',
+      retry: { label: 'Try again', mode: 'full' },
+    });
+    expect(syncResult(run({ status: 'running' }))).toBeNull();
+  });
+});
+
+describe('messages that got no answer', () => {
+  it('never surface the raw error', () => {
+    const gone = sendErrorText(new MessageError('unavailable', 'sync/start', 'Extension context invalidated.'));
+    expect(gone).toMatch(/Reload this page/);
+    expect(gone).not.toMatch(/context invalidated/);
+    expect(sendErrorText(new MessageError('no-response', 'sync/start'))).toMatch(/Try again/);
+    expect(sendErrorText(new TypeError('x is not a function'))).not.toMatch(/not a function/);
+  });
+});
+
+describe('sync history', () => {
+  it('says how a run ended, in words and not only by colour', async () => {
+    const { syncRunText } = await import('../sync-text');
+    expect(syncRunText({ status: 'error', reason: 'loggedOut', mode: 'quick' })).toBe('Failed — you’re logged out of X');
+    expect(syncRunText({ status: 'stopped', reason: 'tabClosed', mode: 'full' })).toBe('Stopped — the X tab was closed');
+    expect(syncRunText({ status: 'done', mode: 'full', ended: false })).toMatch(/Ended early/);
+    expect(syncRunText({ status: 'done', mode: 'full', ended: true })).toBeUndefined();
+    expect(syncRunText({ status: 'done', mode: 'quick', ended: false })).toBeUndefined();
+    expect(syncRunText({ status: 'done', mode: 'full' })).toBeUndefined();
+  });
+});

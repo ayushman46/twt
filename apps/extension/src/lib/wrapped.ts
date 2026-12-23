@@ -226,6 +226,7 @@ export type PersonaId =
   | 'market'
   | 'learner'
   | 'optimizer'
+  | 'sports'
   | 'culture'
   | 'news'
   | 'polymath';
@@ -241,6 +242,15 @@ export interface PersonaDef {
 export interface Persona extends PersonaDef {
   /** Why this persona, in plain words ("62% of your saves were…"). */
   reason: string;
+  /** The same reason as a message id and values, for the dashboard's language. */
+  why: PersonaWhy;
+}
+
+export type PersonaWhyKey = 'fewSaves' | 'firstSave' | `group.${Group}` | 'hoarder' | 'nightOwl' | 'earlyBird' | 'completionist' | 'weekend' | 'polymath' | 'polymathAll';
+
+export interface PersonaWhy {
+  key: PersonaWhyKey;
+  vars: Record<string, number | string>;
 }
 
 /** Order doubles as the tie-breaker: earlier wins on equal strength. */
@@ -257,6 +267,7 @@ export const PERSONAS: Record<PersonaId, PersonaDef> = {
   market: { id: 'market', name: 'The Market Mind', emoji: '📈', line: 'Charts, cap tables and conviction. You read the market before it reads you.' },
   learner: { id: 'learner', name: 'The Lifelong Learner', emoji: '📚', line: 'Your bookmarks are a university with no fees and no exams.' },
   optimizer: { id: 'optimizer', name: 'The Optimizer', emoji: '⚡', line: 'Zone 2, deep work, eight hours of sleep — min-maxing being human.' },
+  sports: { id: 'sports', name: 'The Superfan', emoji: '🏏', line: 'Every match, every stat, every hot take — saved before the final whistle.' },
   culture: { id: 'culture', name: 'The Culture Curator', emoji: '🎬', line: 'Memes, movies and moments — you save what the group chat talks about tomorrow.' },
   news: { id: 'news', name: 'The News Hound', emoji: '📰', line: 'First to know, last to log off.' },
   polymath: { id: 'polymath', name: 'The Polymath', emoji: '🧭', line: 'Interested in everything, bored by nothing.' },
@@ -264,7 +275,7 @@ export const PERSONAS: Record<PersonaId, PersonaDef> = {
 
 const PERSONA_ORDER = Object.keys(PERSONAS) as PersonaId[];
 
-type Group = 'builder' | 'prompt' | 'aesthete' | 'market' | 'learner' | 'optimizer' | 'culture' | 'news';
+export type Group = 'builder' | 'prompt' | 'aesthete' | 'market' | 'learner' | 'optimizer' | 'sports' | 'culture' | 'news';
 
 const GROUP_IDS: Record<Group, string[]> = {
   builder: ['dev', 'ai', 'tools'],
@@ -273,6 +284,7 @@ const GROUP_IDS: Record<Group, string[]> = {
   market: ['finance', 'crypto', 'startups', 'marketing'],
   learner: ['learning', 'science', 'career'],
   optimizer: ['health', 'productivity'],
+  sports: ['sports'],
   culture: ['culture', 'humor'],
   news: ['news'],
 };
@@ -285,6 +297,7 @@ const GROUP_THRESHOLD: Record<Group, number> = {
   market: 0.35,
   learner: 0.3,
   optimizer: 0.3,
+  sports: 0.25,
   culture: 0.3,
   news: 0.25,
 };
@@ -296,13 +309,15 @@ const GROUP_REASON: Record<Group, string> = {
   market: 'money, markets and startups',
   learner: 'learning, science and careers',
   optimizer: 'health and productivity',
+  sports: 'sport',
   culture: 'culture and memes',
   news: 'news',
 };
 
 /** Custom (user-made) categories join a group by name. */
 const CUSTOM_GROUP_RE: Array<[Group, RegExp]> = [
-  ['culture', /sport|cricket|\bipl\b|football|soccer|\bnba\b|\bf1\b|gaming|games?\b|anime|music|film|movie|cinema|bollywood|meme|comedy|art\b/i],
+  ['sports', /sport|cricket|\bipl\b|football|soccer|kabaddi|hockey|tennis|badminton|chess|\bnba\b|\bf1\b/i],
+  ['culture', /gaming|games?\b|anime|music|film|movie|cinema|bollywood|meme|comedy|art\b/i],
   ['market', /financ|invest|stock|trading|crypto|money|startup|business|market/i],
   ['builder', /code|coding|program|dev\b|engineer|software|\bai\b|\bml\b|tool/i],
   ['learner', /learn|study|science|book|research|career|job|course|edu/i],
@@ -343,46 +358,52 @@ const pct = (x: number) => Math.round(x * 100);
 
 /** Deterministic archetype from category mix and saving habits. */
 export function pickPersona(f: PersonaFeatures): Persona {
-  const make = (id: PersonaId, reason: string): Persona => ({ ...PERSONAS[id], reason });
-  if (f.total < WRAPPED_MIN_POSTS) return make('fresh', f.total ? `Only ${f.total} ${f.total === 1 ? 'save' : 'saves'} so far — plenty of room to grow` : 'Your story starts with your first save');
+  const make = (id: PersonaId, reason: string, why: PersonaWhy): Persona => ({ ...PERSONAS[id], reason, why });
+  if (f.total < WRAPPED_MIN_POSTS) {
+    return f.total
+      ? make('fresh', `Only ${f.total} ${f.total === 1 ? 'save' : 'saves'} so far — plenty of room to grow`, { key: 'fewSaves', vars: { count: f.total } })
+      : make('fresh', 'Your story starts with your first save', { key: 'firstSave', vars: {} });
+  }
 
-  const groupShare: Record<Group, number> = { builder: 0, prompt: 0, aesthete: 0, market: 0, learner: 0, optimizer: 0, culture: 0, news: 0 };
+  const groupShare: Record<Group, number> = { builder: 0, prompt: 0, aesthete: 0, market: 0, learner: 0, optimizer: 0, sports: 0, culture: 0, news: 0 };
   const shares = Object.entries(f.categoryShares).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   for (const [id, s] of shares) for (const g of groupsFor(id, f.categoryNames?.[id] ?? id)) groupShare[g] += s;
   const maxShare = shares[0]?.[1] ?? 0;
   const diverse = shares.filter(([, s]) => s >= 0.06).length;
 
-  const candidates: Array<{ id: PersonaId; strength: number; reason: string; category: boolean }> = [];
+  const candidates: Array<{ id: PersonaId; strength: number; reason: string; why: PersonaWhy; category: boolean }> = [];
   for (const g of Object.keys(groupShare) as Group[]) {
     const s = groupShare[g];
-    if (s > 0) candidates.push({ id: g, strength: (s / GROUP_THRESHOLD[g]) * (g === 'prompt' ? 1.02 : 1), reason: `${pct(s)}% of your saves were ${GROUP_REASON[g]}`, category: true });
+    if (s > 0) candidates.push({ id: g, strength: (s / GROUP_THRESHOLD[g]) * (g === 'prompt' ? 1.02 : 1), reason: `${pct(s)}% of your saves were ${GROUP_REASON[g]}`, why: { key: `group.${g}`, vars: { pct: pct(s) } }, category: true });
   }
   if (f.total >= 500 && f.perDay >= 3 && f.readShare < 0.1) {
-    candidates.push({ id: 'hoarder', strength: 1.25 + Math.min(0.5, (f.perDay - 3) / 10), reason: `${f.perDay >= 10 ? Math.round(f.perDay) : f.perDay.toFixed(1)} saves a day — and only ${pct(f.readShare)}% opened`, category: false });
+    const perDay = f.perDay >= 10 ? String(Math.round(f.perDay)) : f.perDay.toFixed(1);
+    candidates.push({ id: 'hoarder', strength: 1.25 + Math.min(0.5, (f.perDay - 3) / 10), reason: `${perDay} saves a day — and only ${pct(f.readShare)}% opened`, why: { key: 'hoarder', vars: { perDay, pct: pct(f.readShare) } }, category: false });
   }
   if (f.total >= 10 && f.nightShare >= 0.3) {
-    candidates.push({ id: 'night-owl', strength: (f.nightShare / 0.3) * 1.1, reason: `${pct(f.nightShare)}% of your saves happened between 11 PM and 5 AM`, category: false });
+    candidates.push({ id: 'night-owl', strength: (f.nightShare / 0.3) * 1.1, reason: `${pct(f.nightShare)}% of your saves happened between 11 PM and 5 AM`, why: { key: 'nightOwl', vars: { pct: pct(f.nightShare) } }, category: false });
   }
   if (f.total >= 10 && f.morningShare >= 0.3) {
-    candidates.push({ id: 'early-bird', strength: (f.morningShare / 0.3) * 1.05, reason: `${pct(f.morningShare)}% of your saves happened before 9 AM`, category: false });
+    candidates.push({ id: 'early-bird', strength: (f.morningShare / 0.3) * 1.05, reason: `${pct(f.morningShare)}% of your saves happened before 9 AM`, why: { key: 'earlyBird', vars: { pct: pct(f.morningShare) } }, category: false });
   }
   if (f.total >= 15 && f.readShare >= 0.7) {
-    candidates.push({ id: 'completionist', strength: (f.readShare / 0.7) * 1.05, reason: `You opened ${pct(f.readShare)}% of what you saved`, category: false });
+    candidates.push({ id: 'completionist', strength: (f.readShare / 0.7) * 1.05, reason: `You opened ${pct(f.readShare)}% of what you saved`, why: { key: 'completionist', vars: { pct: pct(f.readShare) } }, category: false });
   }
   if (f.total >= 14 && f.weekendShare >= 0.5) {
-    candidates.push({ id: 'weekend', strength: f.weekendShare / 0.5, reason: `${pct(f.weekendShare)}% of your saves happened on weekends`, category: false });
+    candidates.push({ id: 'weekend', strength: f.weekendShare / 0.5, reason: `${pct(f.weekendShare)}% of your saves happened on weekends`, why: { key: 'weekend', vars: { pct: pct(f.weekendShare) } }, category: false });
   }
   if (maxShare < 0.25 && diverse >= 5) {
-    candidates.push({ id: 'polymath', strength: 1.05, reason: `${diverse} different interests, none above ${pct(maxShare)}%`, category: false });
+    candidates.push({ id: 'polymath', strength: 1.05, reason: `${diverse} different interests, none above ${pct(maxShare)}%`, why: { key: 'polymath', vars: { count: diverse, pct: pct(maxShare) } }, category: false });
   }
 
   const rank = (a: (typeof candidates)[number], b: (typeof candidates)[number]) => b.strength - a.strength || PERSONA_ORDER.indexOf(a.id) - PERSONA_ORDER.indexOf(b.id);
   candidates.sort(rank);
   const best = candidates[0];
-  if (best && best.strength >= 1) return make(best.id, best.reason);
+  if (best && best.strength >= 1) return make(best.id, best.reason, best.why);
   const lean = candidates.find((c) => c.category && c.strength >= 0.75);
-  if (lean) return make(lean.id, lean.reason);
-  return make('polymath', `${Math.max(diverse, shares.length)} different interests and no single obsession`);
+  if (lean) return make(lean.id, lean.reason, lean.why);
+  const interests = Math.max(diverse, shares.length);
+  return make('polymath', `${interests} different interests and no single obsession`, { key: 'polymathAll', vars: { count: interests } });
 }
 
 /* ------------------------------------------------------------------------ */
@@ -433,6 +454,8 @@ export interface WrappedPost {
 export interface WrappedBucket {
   key: string;
   label: string;
+  /** Local day number (days since 1970-01-01) of the bucket's first day, for localized labels. */
+  day: number;
   count: number;
 }
 
@@ -445,10 +468,31 @@ export interface WrappedMix {
   text: number;
 }
 
+export type FunFactKey =
+  | 'weekdayRatio'
+  | 'weekdayPower'
+  | 'author'
+  | 'growthTimes'
+  | 'growthMore'
+  | 'growthLess'
+  | 'bigDay'
+  | 'mostLiked'
+  | 'reading'
+  | 'readingMovies'
+  | 'threads'
+  | 'readRespect'
+  | 'readLater'
+  | 'night'
+  | 'first';
+
 export interface FunFact {
   id: string;
   emoji: string;
+  /** English text. */
   text: string;
+  /** The same fact as a message id and raw values (`day`/`quiet` are weekdays, 0 = Sunday; `date` is a local day number). */
+  key: FunFactKey;
+  vars: Record<string, number | string>;
   score: number;
   /** Names an author — hidden when the share card is in private mode. */
   mentionsAuthor?: boolean;
@@ -496,7 +540,10 @@ export interface WrappedStats {
   readingMinutes: number;
   timeline: { unit: 'day' | 'month' | 'year'; buckets: WrappedBucket[] };
   persona: Persona;
+  /** The three strongest facts (share image, share text). */
   funFacts: FunFact[];
+  /** Every fact that applies, strongest first; the story picks the ones it has not already shown (see storyFacts). */
+  allFacts: FunFact[];
 }
 
 function toPost(b: Bookmark): WrappedPost {
@@ -529,6 +576,10 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   const catInfo = new Map<string, CategoryLike>();
   for (const c of DEFAULT_CATEGORIES) catInfo.set(c.id, { id: c.id, name: c.name, emoji: c.emoji, color: c.color });
   if (opts.categories) for (const c of opts.categories) catInfo.set(c.id, { id: c.id, name: c.name, emoji: c.emoji, color: c.color });
+  // Equal counts rank in the reader's own category order (the sidebar's), like Home and Insights, then by id.
+  const catOrder = new Map<string, number>();
+  for (const c of opts.categories ?? DEFAULT_CATEGORIES) if (!catOrder.has(c.id)) catOrder.set(c.id, catOrder.size);
+  const catRank = (id: string) => catOrder.get(id) ?? Number.MAX_SAFE_INTEGER;
 
   const hours = new Array<number>(24).fill(0);
   const weekdays = new Array<number>(7).fill(0);
@@ -654,7 +705,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   const bh = argmax(hours);
   const bw = argmax(weekdays);
 
-  const categoriesAll = [...catCounts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const categoriesAll = [...catCounts.entries()].sort((a, b) => b[1] - a[1] || catRank(a[0]) - catRank(b[0]) || (a[0] < b[0] ? -1 : 1));
   const categories: WrappedCategory[] = categoriesAll.slice(0, 5).map(([id, count]) => {
     const c = catInfo.get(id) ?? { id, name: id, emoji: '📁', color: '#A1A1AA' };
     return { ...c, count, share: share(count) };
@@ -734,8 +785,10 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     timeline,
     persona: pickPersona({ total, perDay, readShare, nightShare, morningShare, weekendShare, categoryShares, categoryNames }),
     funFacts: [],
+    allFacts: [],
   };
-  stats.funFacts = buildFunFacts(stats, firstInB);
+  stats.allFacts = buildFunFacts(stats, firstInB, Number.isFinite(firstIn) ? localDay(firstIn, offset) : 0);
+  stats.funFacts = stats.allFacts.slice(0, 3);
   return stats;
 }
 
@@ -751,7 +804,7 @@ function buildTimeline(
   const today = localDay(now, offset);
   if (period === '30d') {
     const buckets: WrappedBucket[] = [];
-    for (let d = today - 29; d <= today; d++) buckets.push({ key: String(d), label: dayLabel(d), count: dayCounts.get(d) ?? 0 });
+    for (let d = today - 29; d <= today; d++) buckets.push({ key: String(d), label: dayLabel(d), day: d, count: dayCounts.get(d) ?? 0 });
     return { unit: 'day', buckets };
   }
   const { y: ny, m: nm } = civilFromDays(today);
@@ -770,14 +823,14 @@ function buildTimeline(
     const years = new Map<number, number>();
     for (const [mk, c] of monthCounts) years.set(Math.floor(mk / 12), (years.get(Math.floor(mk / 12)) ?? 0) + c);
     const buckets: WrappedBucket[] = [];
-    for (let y = Math.floor(fromKey / 12); y <= Math.floor(toKey / 12); y++) buckets.push({ key: String(y), label: String(y), count: years.get(y) ?? 0 });
+    for (let y = Math.floor(fromKey / 12); y <= Math.floor(toKey / 12); y++) buckets.push({ key: String(y), label: String(y), day: daysFromCivil(y, 1, 1), count: years.get(y) ?? 0 });
     return { unit: 'year', buckets };
   }
   const buckets: WrappedBucket[] = [];
   for (let k = fromKey; k <= toKey; k++) {
     const y = Math.floor(k / 12);
     const m = k - y * 12;
-    buckets.push({ key: `${y}-${m + 1}`, label: MONTHS_SHORT[m]!, count: monthCounts.get(k) ?? 0 });
+    buckets.push({ key: `${y}-${m + 1}`, label: MONTHS_SHORT[m]!, day: daysFromCivil(y, m + 1, 1), count: monthCounts.get(k) ?? 0 });
   }
   return { unit: 'month', buckets };
 }
@@ -786,7 +839,7 @@ function ratioText(r: number): string {
   return r >= 3 ? `${Math.round(r)}×` : `${(Math.round(r * 10) / 10).toFixed(1).replace(/\.0$/, '')}×`;
 }
 
-function buildFunFacts(s: WrappedStats, firstB: Bookmark | null): FunFact[] {
+function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: number): FunFact[] {
   const facts: FunFact[] = [];
   const n = s.total;
   if (n < WRAPPED_MIN_POSTS) return facts;
@@ -797,52 +850,81 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null): FunFact[] {
     for (let d = 0; d < 7; d++) if (s.weekdays[d]! < s.weekdays[quiet]!) quiet = d;
     const lo = s.weekdays[quiet]!;
     const hi = s.busiestWeekday.count;
+    const day = s.busiestWeekday.day;
     if (lo > 0 && hi / lo >= 1.5) {
-      facts.push({ id: 'weekday', emoji: '📅', text: `You save ${ratioText(hi / lo)} more on ${s.busiestWeekday.label}s than on ${WEEKDAYS[quiet]}s.`, score: 0.6 + Math.min(hi / lo, 5) / 25 });
+      const ratio = ratioText(hi / lo);
+      facts.push({ id: 'weekday', emoji: '📅', text: `You save ${ratio} more on ${s.busiestWeekday.label}s than on ${WEEKDAYS[quiet]}s.`, key: 'weekdayRatio', vars: { ratio, day, quiet }, score: 0.6 + Math.min(hi / lo, 5) / 25 });
     } else if (hi / (n / 7) >= 1.25) {
-      facts.push({ id: 'weekday', emoji: '📅', text: `${s.busiestWeekday.label}s are your power day — ${ratioText(hi / (n / 7))} your daily average.`, score: 0.55 });
+      const ratio = ratioText(hi / (n / 7));
+      facts.push({ id: 'weekday', emoji: '📅', text: `${s.busiestWeekday.label}s are your power day — ${ratio} your daily average.`, key: 'weekdayPower', vars: { ratio, day }, score: 0.55 });
     }
   }
 
   const top = s.authors[0];
   if (top && top.count >= 3) {
     const every = Math.max(2, Math.round(n / top.count));
-    facts.push({ id: 'author', emoji: '⭐', text: `@${top.handle} got ${fmtNumber(top.count)} of your saves — 1 in every ${every}.`, score: 0.62 + Math.min(top.share, 0.3), mentionsAuthor: true });
+    facts.push({ id: 'author', emoji: '⭐', text: `@${top.handle} got ${fmtNumber(top.count)} of your saves — 1 in every ${every}.`, key: 'author', vars: { handle: top.handle, count: top.count, every }, score: 0.62 + Math.min(top.share, 0.3), mentionsAuthor: true });
   }
 
   if (s.previous && s.previous.change !== null && s.previous.total >= WRAPPED_MIN_POSTS) {
     const c = s.previous.change;
-    if (c >= 0.25) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${c >= 2 ? `${ratioText(c + 1)} as much` : `${pct(c)}% more`} than ${s.previous.label}.`, score: 0.66 });
-    else if (c <= -0.25) facts.push({ id: 'growth', emoji: '🧘', text: `You saved ${pct(-c)}% less than ${s.previous.label}. Quality over quantity.`, score: 0.45 });
+    if (c >= 2) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${ratioText(c + 1)} as much as ${s.previous.label}.`, key: 'growthTimes', vars: { ratio: ratioText(c + 1) }, score: 0.66 });
+    else if (c >= 0.25) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${pct(c)}% more than ${s.previous.label}.`, key: 'growthMore', vars: { pct: pct(c) }, score: 0.66 });
+    else if (c <= -0.25) facts.push({ id: 'growth', emoji: '🧘', text: `You saved ${pct(-c)}% less than ${s.previous.label}. Quality over quantity.`, key: 'growthLess', vars: { pct: pct(-c) }, score: 0.45 });
   }
 
   if (s.busiestDay && s.busiestDay.count >= 5) {
-    facts.push({ id: 'big-day', emoji: '💥', text: `Your biggest day was ${s.busiestDay.label}: ${fmtNumber(s.busiestDay.count)} saves in 24 hours.`, score: 0.5 + Math.min(s.busiestDay.count / 100, 0.15) });
+    const { day, count } = s.busiestDay;
+    facts.push({ id: 'big-day', emoji: '💥', text: `Your biggest day was ${s.busiestDay.label}: ${fmtNumber(count)} saves in 24 hours.`, key: 'bigDay', vars: { date: day, count }, score: 0.5 + Math.min(count / 100, 0.15) });
   }
 
   if (s.mostLiked && s.mostLiked.likes >= 1000) {
-    facts.push({ id: 'most-liked', emoji: '❤️', text: `The most-liked post you saved had ${fmtCompact(s.mostLiked.likes)} likes.`, score: 0.48 + (s.mostLiked.likes >= 100_000 ? 0.12 : 0) });
+    const likes = s.mostLiked.likes;
+    facts.push({ id: 'most-liked', emoji: '❤️', text: `The most-liked post you saved had ${fmtCompact(likes)} likes.`, key: 'mostLiked', vars: { likes }, score: 0.48 + (likes >= 100_000 ? 0.12 : 0) });
   }
 
   if (s.readingMinutes >= 90) {
-    const hrs = Math.round(s.readingMinutes / 60);
+    const hours = Math.round(s.readingMinutes / 60);
     const movies = Math.round(s.readingMinutes / 150);
-    facts.push({ id: 'reading', emoji: '⏳', text: `That’s about ${fmtNumber(hrs)} hours of reading${movies >= 2 ? ` — ${fmtNumber(movies)} movies’ worth` : ''}.`, score: 0.52 });
+    facts.push(
+      movies >= 2
+        ? { id: 'reading', emoji: '⏳', text: `That’s about ${fmtNumber(hours)} hours of reading — ${fmtNumber(movies)} movies’ worth.`, key: 'readingMovies', vars: { hours, movies }, score: 0.52 }
+        : { id: 'reading', emoji: '⏳', text: `That’s about ${fmtNumber(hours)} hours of reading.`, key: 'reading', vars: { hours }, score: 0.52 },
+    );
   }
 
   const threadShare = s.mix.thread / n;
-  if (threadShare >= 0.15) facts.push({ id: 'threads', emoji: '🧵', text: `1 in ${Math.max(2, Math.round(1 / threadShare))} of your saves was a thread.`, score: 0.5 });
-
-  if (s.readShare >= 0.5) facts.push({ id: 'read', emoji: '👀', text: `You actually opened ${pct(s.readShare)}% of what you saved. Respect.`, score: 0.5 });
-  else if (n >= 50 && s.readShare < 0.1) facts.push({ id: 'read', emoji: '👀', text: `You opened ${pct(s.readShare)}% of your saves. The rest are “for later”.`, score: 0.58 });
-
-  if (s.nightShare >= 0.2) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, score: 0.5 + s.nightShare / 5 });
-
-  if (firstB && s.firstSaveLabel && s.period === 'year') {
-    facts.push({ id: 'first', emoji: '🌱', text: `Your first save of ${s.label} was on ${s.firstSaveLabel.replace(/, \d{4}$/, '')}, from @${firstB.author.handle}.`, score: 0.35, mentionsAuthor: true });
+  if (threadShare >= 0.15) {
+    const every = Math.max(2, Math.round(1 / threadShare));
+    facts.push({ id: 'threads', emoji: '🧵', text: `1 in ${every} of your saves was a thread.`, key: 'threads', vars: { every }, score: 0.5 });
   }
 
-  return facts.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, 3);
+  const read = pct(s.readShare);
+  if (s.readShare >= 0.5) facts.push({ id: 'read', emoji: '👀', text: `You actually opened ${read}% of what you saved. Respect.`, key: 'readRespect', vars: { pct: read }, score: 0.5 });
+  else if (n >= 50 && s.readShare < 0.1) facts.push({ id: 'read', emoji: '👀', text: `You opened ${read}% of your saves. The rest are “for later”.`, key: 'readLater', vars: { pct: read }, score: 0.58 });
+
+  if (s.nightShare >= 0.2) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, key: 'night', vars: { pct: pct(s.nightShare) }, score: 0.5 + s.nightShare / 5 });
+
+  if (firstB && s.firstSaveLabel && s.period === 'year') {
+    const handle = firstB.author.handle;
+    facts.push({ id: 'first', emoji: '🌱', text: `Your first save of ${s.label} was on ${s.firstSaveLabel.replace(/, \d{4}$/, '')}, from @${handle}.`, key: 'first', vars: { year: s.label, date: firstDay, handle }, score: 0.35, mentionsAuthor: true });
+  }
+
+  return facts.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+}
+
+/**
+ * Facts for the story's last slide: only what the earlier slides have not said.
+ * The accounts slide already gives the top account's share, the total slide the
+ * change from the period before (and the biggest day, when it charts days), the
+ * "when" slide the busiest weekday, the streak slide the opened share and the
+ * most-liked post; the persona's own reason covers late-night saving.
+ */
+export function storyFacts(s: WrappedStats, max = 3): FunFact[] {
+  const told = new Set(['author', 'growth', 'weekday', 'read', 'most-liked']);
+  if (s.timeline.unit === 'day') told.add('big-day');
+  if (s.persona.id === 'night-owl') told.add('night');
+  return s.allFacts.filter((f) => !told.has(f.id)).slice(0, max);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -859,21 +941,30 @@ export function periodHeadline(s: Pick<WrappedStats, 'period' | 'label'>, who: '
   return `${who} X bookmarks, all time`;
 }
 
-/** Prefilled post for the X intent (≤ 250 characters). */
-export function buildShareText(s: WrappedStats): string {
+/** The share post at three lengths, longest first. English; the dashboard passes drafts in its own language. */
+export function shareDrafts(s: WrappedStats): string[] {
   const cat = s.categories[0];
-  const head = `${periodHeadline(s, 'My')}, wrapped 🎁`;
-  const who = `I’m ${s.persona.name} ${s.persona.emoji}`;
+  const head = `${periodHeadline(s, 'My')}, wrapped`;
+  const who = `I’m ${s.persona.name}`;
   const saves = `${fmtNumber(s.total)} ${s.total === 1 ? 'save' : 'saves'}`;
   const tail = `Made with twtdash ${WRAPPED_SITE}`;
-  const options = [
-    `${head}\n${who} — ${saves}${cat ? `, mostly ${cat.emoji} ${cat.name}` : ''}.\nWhat’s yours? ${tail}`,
+  return [
+    `${head}\n${who} — ${saves}${cat ? `, mostly ${cat.name}` : ''}.\nWhat’s yours? ${tail}`,
     `${head}\n${who} — ${saves}${cat ? `, mostly ${cat.name}` : ''}.\n${tail}`,
     `${head}\n${who}.\n${tail}`,
   ];
-  return options.find((t) => t.length <= 250) ?? options[options.length - 1]!.slice(0, 250);
 }
 
-export function shareIntentUrl(s: WrappedStats): string {
-  return `https://x.com/intent/post?text=${encodeURIComponent(buildShareText(s))}`;
+/** Prefilled post for the X intent (≤ 250 characters): the longest draft that fits. */
+export function buildShareText(s: WrappedStats, drafts: string[] = shareDrafts(s)): string {
+  return drafts.find((t) => t.length <= 250) ?? drafts[drafts.length - 1]!.slice(0, 250);
+}
+
+export function shareIntentUrl(s: WrappedStats, drafts?: string[]): string {
+  return `https://x.com/intent/post?text=${encodeURIComponent(buildShareText(s, drafts))}`;
+}
+
+/** WhatsApp chat picker with the post prefilled (no length limit there, so the longest draft). */
+export function whatsappShareUrl(s: WrappedStats, drafts: string[] = shareDrafts(s)): string {
+  return `https://wa.me/?text=${encodeURIComponent(drafts[0] ?? '')}`;
 }

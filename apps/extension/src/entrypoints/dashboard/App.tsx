@@ -1,25 +1,29 @@
+import { Dialog as D } from 'radix-ui';
 import { Menu as MenuIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { browser } from 'wxt/browser';
-import { t, useT } from '@/i18n';
+import { t, useT, type MessageKey } from '@/i18n';
 import { AiError, aiReady, pendingAiCount } from '@/lib/ai-config';
 import { ensureCategories } from '@/lib/db';
+import { undoLast } from '@/lib/library-ops';
+import { FLASH_KEY } from '@/lib/wipe';
+import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
 import { unseenItem, type ViewMode } from '@/lib/storage';
 import { useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
-import { navigate, useRoute } from '@/hooks/route';
-import { useUi } from '@/store/ui';
+import { navigate, useRoute, type Route } from '@/hooks/route';
+import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Logo, Wordmark } from '@/components/Brand';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
-import { CollectionDialog, ShortcutsDialog } from '@/components/Dialogs';
+import { CollectionDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
 import { TooltipProvider } from '@/components/ui/overlays';
 import { HomeView } from '@/views/HomeView';
-import { LibraryView } from '@/views/LibraryView';
+import { LibraryView, scopeTitle } from '@/views/LibraryView';
 import { WelcomeView } from '@/views/WelcomeView';
 
 import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped, warmLaterScreens } from '@/lazy-screens';
@@ -43,8 +47,43 @@ function ScreenFallback() {
 
 const VIEW_KEYS: Record<string, ViewMode> = { '1': 'grid', '2': 'list', '3': 'table', '4': 'gallery' };
 
-function isTyping(e: KeyboardEvent) {
-  return !!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable]');
+/** g-chords: every screen is two keys away. */
+const GO_TO: Record<string, string> = {
+  h: '#/home',
+  a: '#/library/all',
+  u: '#/library/unread',
+  s: '#/library/starred',
+  e: '#/library/archived',
+  i: '#/insights',
+  c: '#/settings/categories',
+  r: '#/recall',
+  l: '#/shelf',
+  q: '#/ask',
+  w: '#/wrapped',
+  ',': '#/settings/general',
+};
+
+const PAGE_TITLES: Record<Exclude<Route['page'], 'library'>, MessageKey> = {
+  home: 'nav.home',
+  insights: 'nav.insights',
+  recall: 'nav.recall',
+  shelf: 'nav.shelf',
+  ask: 'nav.ask',
+  wrapped: 'nav.wrapped',
+  settings: 'nav.settings',
+  welcome: 'app.welcomeTitle',
+};
+
+/** Put keyboard focus on the page heading (or the main region when a screen has none yet). */
+function focusHeading(): boolean {
+  const h1 = document.querySelector<HTMLElement>('main h1');
+  const target = h1 ?? document.getElementById('main');
+  if (!target) return false;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  // Focus is moved for screen readers and so Tab continues from here; a title is not a control, so it gets no ring.
+  target.style.outline = 'none';
+  target.focus({ preventScroll: true });
+  return !!h1;
 }
 
 function Shell() {
@@ -53,16 +92,45 @@ function Shell() {
   const [settings, update, loaded] = useSettings();
   const lib = useLibrary();
   const [drawer, setDrawer] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  /** The drawer closed because a link in it was followed: focus goes to the new page, not back to the menu button. */
+  const drawerNavigated = useRef(false);
+  const liveMessage = useUi((s) => s.liveMessage);
+  const singleKeys = settings.singleKeyShortcuts;
   const setQuery = useUi((s) => s.setQuery);
   const setAi = useUi((s) => s.setAi);
   const aiRunning = useUi((s) => s.ai.running);
   const abortRef = useRef<AbortController | null>(null);
   useThemeClass(settings.theme);
 
-  // Deep link: #/library/all?q=…
+  // Deep link: #/library/all?q=…&sort=saved. `again` re-applies it when the same link is opened twice
+  // ("See 12 new bookmarks" while the library is already showing): typed filters must not survive that.
+  const [again, setAgain] = useState(0);
   useEffect(() => {
-    if (route.q !== undefined) setQuery(route.q);
-  }, [route.q, setQuery]);
+    const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+    if (!params.has('q') && !params.has('sort')) return;
+    const ui = useUi.getState();
+    if (params.has('q')) ui.setQuery(params.get('q') ?? '');
+    if (params.get('sort') === 'saved') ui.setSort('saved');
+  }, [route.q, route.page, again, setQuery]);
+
+  // A message left for after a reload ("Library deleted" once the settings were reset too).
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      const key = sessionStorage.getItem(FLASH_KEY);
+      if (!key) return;
+      sessionStorage.removeItem(FLASH_KEY);
+      if (key === 'settings.libraryDeleted') toast(t(key));
+    } catch {
+      /* storage blocked */
+    }
+  }, [loaded]);
+
+  // Daily "is there a newer version?" check (Settings → About shows the result).
+  useEffect(() => {
+    if (loaded && settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
+  }, [loaded, settings.updateCheck]);
 
   useEffect(() => {
     void ensureCategories();
@@ -74,7 +142,10 @@ function Shell() {
       const m = msg as { type?: string; hash?: string };
       if (m?.type !== 'dashboard/focus') return false;
       void browser.tabs.getCurrent().then((tab) => {
-        if (m.hash) navigate(m.hash);
+        if (m.hash) {
+          navigate(m.hash);
+          setAgain((n) => n + 1);
+        }
         sendResponse({ tabId: tab?.id, windowId: tab?.windowId });
       });
       return true;
@@ -128,40 +199,97 @@ function Shell() {
     let g = false;
     let gTimer: number | undefined;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       const ui = useUi.getState();
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (mod && !e.altKey && key === 'k') {
         e.preventDefault();
         ui.setPaletteOpen(!ui.paletteOpen);
         return;
       }
-      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || ui.paletteOpen) return;
+      if (isTypingTarget(e.target) || ui.paletteOpen || inOverlay(e.target)) return;
+      // Undo works with the modifier even when single-key shortcuts are off.
+      if (mod && !e.altKey && !e.shiftKey && key === 'z') {
+        e.preventDefault();
+        void undoLast();
+        return;
+      }
+      if (mod || e.altKey || !singleKeys) return;
       if (e.key === '?') {
         ui.setShortcutsOpen(true);
         return;
       }
       if (g) {
         g = false;
-        const dest = { h: '#/home', a: '#/library/all', u: '#/library/unread', s: '#/library/starred', i: '#/insights', c: '#/settings/categories', r: '#/recall', l: '#/shelf', q: '#/ask', w: '#/wrapped' }[e.key];
+        const dest = GO_TO[key];
         if (dest) {
           e.preventDefault();
+          e.stopImmediatePropagation();
           navigate(dest);
         }
         return;
       }
-      if (e.key === 'g') {
+      if (key === 'g' && !e.shiftKey) {
         g = true;
         window.clearTimeout(gTimer);
         gTimer = window.setTimeout(() => (g = false), 900);
         return;
       }
+      if (key === 'z' && !e.shiftKey) {
+        void undoLast();
+        return;
+      }
       const view = VIEW_KEYS[e.key];
       if (view && route.page === 'library') ui.setView(view);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [route.page]);
+    // Capture phase: a g-chord's second key (g s, g e, g r …) must not also run the library's s / e / r.
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.clearTimeout(gTimer);
+    };
+  }, [route.page, singleKeys]);
 
-  useEffect(() => setDrawer(false), [route.page, route.scope.kind, route.scope.value]);
+  const routeKey = `${route.page}|${route.scope.kind}|${route.scope.value ?? ''}`;
+  useEffect(() => setDrawer(false), [routeKey]);
+
+  // The drawer only exists below the lg breakpoint; widening the window closes it.
+  useEffect(() => {
+    if (!drawer) return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => mq.matches && setDrawer(false);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [drawer]);
+
+  // Each screen names the browser tab ("Unread · twtdash"), in the UI language.
+  const pageTitle = route.page === 'library' ? scopeTitle(route, lib, t) : t(PAGE_TITLES[route.page]);
+  useEffect(() => {
+    document.title = `${pageTitle} · twtdash`;
+  }, [pageTitle]);
+
+  // Changing screen moves focus to the new page's heading, so keyboard and screen-reader users land on the content.
+  const firstRoute = useRef(true);
+  useEffect(() => {
+    if (firstRoute.current) {
+      firstRoute.current = false;
+      return;
+    }
+    let raf = 0;
+    let tries = 0;
+    const run = () => {
+      // An open dialog keeps focus, and so does a field the navigation focused on purpose (the search box).
+      const active = document.activeElement;
+      const typing = !!active && active !== document.body && !!active.closest('main') && isTypingTarget(active);
+      if (typing) return;
+      const busy = !!document.querySelector('[role="dialog"]');
+      // Lazy screens mount their heading a little later: retry for about a second.
+      if ((busy || !focusHeading()) && tries++ < 60) raf = requestAnimationFrame(run);
+    };
+    raf = requestAnimationFrame(() => (raf = requestAnimationFrame(run)));
+    return () => cancelAnimationFrame(raf);
+  }, [routeKey]);
 
   // A post opened on one screen does not follow you to another.
   useEffect(() => useUi.getState().openDetail(null), [route.page]);
@@ -196,6 +324,17 @@ function Shell() {
 
   return (
     <TooltipProvider>
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          focusHeading();
+          document.getElementById('main')?.scrollIntoView({ block: 'start' });
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[90] focus:rounded-lg focus:border focus:border-line-strong focus:bg-panel focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-fg focus:shadow-pop"
+      >
+        {t('app.skipToContent')}
+      </a>
       <div className="flex min-h-screen bg-bg text-fg">
         {!fullBleedWelcome ? (
           <div className="sticky top-0 hidden h-screen lg:block">
@@ -203,23 +342,57 @@ function Shell() {
           </div>
         ) : null}
 
-        {drawer ? (
-          <div className="fixed inset-0 z-50 lg:hidden">
-            <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={() => setDrawer(false)} />
-            <div className="relative h-full w-fit animate-rise shadow-pop">
-              <Sidebar route={route} onNavigate={() => setDrawer(false)} />
-            </div>
-          </div>
-        ) : null}
+        {/* Phones, small windows and 200% zoom: the sidebar is a modal drawer (focus moves in, Esc closes, focus returns). */}
+        <D.Root
+          open={drawer}
+          onOpenChange={(o) => {
+            if (o) drawerNavigated.current = false;
+            setDrawer(o);
+          }}
+        >
+          <D.Portal>
+            <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-black/40 lg:hidden" />
+            <D.Content
+              id="app-drawer"
+              aria-describedby={undefined}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                if (!drawerNavigated.current) menuButton.current?.focus();
+              }}
+              className="fixed inset-y-0 left-0 z-50 flex h-dvh w-fit max-w-[calc(100vw-40px)] animate-fade-in shadow-pop outline-none lg:hidden"
+            >
+              <D.Title className="sr-only">{t('app.menu')}</D.Title>
+              <Sidebar
+                route={route}
+                onNavigate={() => {
+                  drawerNavigated.current = true;
+                  setDrawer(false);
+                }}
+              />
+            </D.Content>
+          </D.Portal>
+        </D.Root>
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
           {!fullBleedWelcome ? (
             <div className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-bg px-4 lg:hidden">
-              <button type="button" onClick={() => setDrawer(true)} className="grid size-8 place-items-center rounded-lg hover:bg-panel-2" aria-label={t('nav.openMenu')}>
+              <button
+                ref={menuButton}
+                type="button"
+                onClick={() => {
+                  drawerNavigated.current = false;
+                  setDrawer(true);
+                }}
+                className="grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
+                aria-label={t('nav.openMenu')}
+                aria-haspopup="dialog"
+                aria-expanded={drawer}
+                aria-controls={drawer ? 'app-drawer' : undefined}
+              >
                 <MenuIcon className="size-5" />
               </button>
               <Logo className="size-6" />
-              <Wordmark className="text-[15px]" />
+              <Wordmark className="text-[16px]" />
             </div>
           ) : null}
           <DemoBanner />
@@ -230,13 +403,20 @@ function Shell() {
           </div>
         </main>
       </div>
+      {/* The one polite status region: search results, selection counts, "Tag added", "Note saved" … */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {liveMessage}
+      </div>
       <CommandPalette />
       <CollectionDialog />
+      <RenameTagDialog />
       <ShortcutsDialog />
       <Toaster
         position="bottom-right"
         theme={settings.theme === 'system' ? 'system' : settings.theme}
-        toastOptions={{ className: '!rounded-2xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
+        containerAriaLabel={t('app.notifications')}
+        // Toasts stay clickable while a modal (the post panel, a dialog) is open.
+        toastOptions={{ className: '!pointer-events-auto !rounded-2xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
       />
     </TooltipProvider>
   );

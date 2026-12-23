@@ -5,6 +5,7 @@ import { db } from '../db';
 import {
   DAY_MS,
   EMPTY_STATS,
+  AGAIN_DELAY_MS,
   NEVER,
   STREAK_MIN_REVIEWS,
   addDays,
@@ -23,6 +24,7 @@ import {
   markRestDay,
   nextDayStart,
   pendingIds,
+  ratingHint,
   recallSessionItem,
   recallStatsItem,
   recordReviews,
@@ -123,7 +125,7 @@ describe('local-day maths', () => {
 });
 
 describe('schedule', () => {
-  it('climbs 1 → 3 → 7 → 16 → 35 → 77 days on repeated "Good"', () => {
+  it('climbs 3 → 7 → 14 → 31 → 68 → 150 days on repeated "Good"', () => {
     let c: RecallCard | undefined;
     const seen: number[] = [];
     let t = NOW;
@@ -132,30 +134,50 @@ describe('schedule', () => {
       seen.push(c.interval);
       t = c.due + 10 * 3_600_000;
     }
-    expect(seen).toEqual([1, 3, 7, 16, 35, 77]);
+    expect(seen).toEqual([3, 7, 14, 31, 68, 150]);
     expect(c!.state).toBe('review');
     expect(c!.reviews).toBe(6);
   });
 
   it('schedules at local midnight, N days later', () => {
     const c = schedule(undefined, 'a', 'good', NOW, IST);
-    expect(c.due).toBe(dayStart('2026-10-25', IST));
+    expect(c.due).toBe(dayStart('2026-10-27', IST));
     expect(c.state).toBe('learning');
     expect(c.firstReviewedAt).toBe(NOW);
     const c2 = schedule(c, 'a', 'good', c.due + 3_600_000, IST);
-    expect(dayKey(c2.due, IST)).toBe('2026-10-28');
+    expect(dayKey(c2.due, IST)).toBe('2026-11-03');
+    expect(c2.state).toBe('review');
   });
 
-  it('"Again soon" brings a card back tomorrow and counts a lapse only once it was learned', () => {
+  it('"Again" brings a card back later today, then tomorrow, and counts a lapse only once it was learned', () => {
     const fresh = schedule(undefined, 'a', 'again', NOW, IST);
-    expect(fresh).toMatchObject({ state: 'learning', interval: 1, lapses: 0, reps: 0, ease: 2.2 });
-    expect(dayKey(fresh.due, IST)).toBe('2026-10-25');
+    expect(fresh).toMatchObject({ state: 'learning', interval: 0, lapses: 0, reps: 0, ease: 2.2 });
+    expect(fresh.due).toBe(NOW + AGAIN_DELAY_MS);
+    // A second "Again" on the same day means tomorrow.
+    const twice = schedule(fresh, 'a', 'again', NOW + 5 * 60_000, IST);
+    expect(twice).toMatchObject({ interval: 1, lapses: 0 });
+    expect(twice.due).toBe(dayStart('2026-10-25', IST));
+    // So does "Again" on the only card left: showing it straight back teaches nothing.
+    expect(schedule(undefined, 'a', 'again', NOW, IST, { alone: true }).due).toBe(dayStart('2026-10-25', IST));
+    // The next day it can come back the same day again.
+    expect(schedule(twice, 'a', 'again', NOW + DAY_MS, IST).due).toBe(NOW + DAY_MS + AGAIN_DELAY_MS);
 
-    const learned = card('a', { state: 'review', interval: 16, reps: 4, ease: 2.2 });
+    const learned = card('a', { state: 'review', interval: 14, reps: 3, ease: 2.2 });
     const lapsed = schedule(learned, 'a', 'again', NOW, IST);
-    expect(lapsed).toMatchObject({ state: 'learning', interval: 1, lapses: 1, reps: 0, ease: 2 });
+    expect(lapsed).toMatchObject({ state: 'learning', interval: 0, lapses: 1, reps: 0, ease: 2 });
     // The ladder restarts after a lapse.
-    expect(schedule(lapsed, 'a', 'good', NOW + DAY_MS, IST).interval).toBe(2);
+    expect(schedule(lapsed, 'a', 'good', NOW + DAY_MS, IST).interval).toBe(3);
+  });
+
+  it('tells each button exactly what it will do', () => {
+    expect(ratingHint(undefined, 'again', NOW, IST)).toEqual({ unit: 'later', count: 0 });
+    expect(ratingHint(undefined, 'again', NOW, IST, true)).toEqual({ unit: 'tomorrow', count: 1 });
+    expect(ratingHint(schedule(undefined, 'a', 'again', NOW, IST), 'again', NOW + 60_000, IST)).toEqual({ unit: 'tomorrow', count: 1 });
+    expect(ratingHint(undefined, 'good', NOW, IST)).toEqual({ unit: 'days', count: 3 });
+    expect(ratingHint(card('a', { reps: 1, interval: 3 }), 'good', NOW, IST)).toEqual({ unit: 'days', count: 7 });
+    expect(ratingHint(card('a', { reps: 2, interval: 7 }), 'good', NOW, IST)).toEqual({ unit: 'weeks', count: 2 });
+    expect(ratingHint(undefined, 'mastered', NOW, IST)).toEqual({ unit: 'never', count: 0 });
+    expect(ratingHint(undefined, 'notUseful', NOW, IST)).toEqual({ unit: 'archive', count: 0 });
   });
 
   it('never lets ease fall below the floor or intervals exceed a year', () => {
@@ -341,6 +363,14 @@ describe('sessions (IndexedDB + storage)', () => {
     const ratings = ['good', 'again', 'mastered', 'good', 'good', 'good', 'again', 'good', 'good', 'good'] as const;
     let last;
     for (const [i, id] of s.ids.entries()) last = await review(id, ratings[i]!, { now: NOW + i * 60_000, tz: IST });
+    // The two "Again" cards went to the back of today's session instead of ending it.
+    expect(last!.completed).toBe(false);
+    expect(pendingIds(last!.session)).toEqual([s.ids[1], s.ids[6]]);
+    expect((await review(s.ids[1]!, 'good', { now: NOW + 11 * 60_000, tz: IST })).requeued).toBe(false);
+    // "Again" on the very last card: nothing else is waiting, so it comes back tomorrow and the session ends.
+    last = await review(s.ids[6]!, 'again', { now: NOW + 12 * 60_000, tz: IST });
+    expect(last.requeued).toBe(false);
+    expect(dayKey(last.card.due, IST)).toBe('2026-10-25');
     expect(last!.completed).toBe(true);
     expect(pendingIds(last!.session)).toEqual([]);
     expect(await db.recall.count()).toBe(10);
@@ -350,21 +380,20 @@ describe('sessions (IndexedDB + storage)', () => {
 
     const stats = await recallStatsItem.getValue();
     expect(computeStreak(stats, '2026-10-24')).toMatchObject({ current: 1, todayCounts: true });
-    expect(stats.totalReviews).toBe(10);
+    expect(stats.totalReviews).toBe(12);
 
     // Reloading today: nothing new sneaks in.
     const again = await ensureTodaySession(source, { now: NOW + 5 * 3_600_000, tz: IST });
     expect(pendingIds(again)).toEqual([]);
     expect(await getRecallSummary(NOW + 5 * 3_600_000)).toMatchObject({ dueToday: 0, doneToday: true, streak: 1 });
 
-    // Tomorrow (IST): the "again" and first-step "good" cards are due first, then fresh picks.
+    // Tomorrow (IST): only the card that got "Again" twice is due ("Good" now waits 3 days), then fresh picks.
     const tomorrow = Date.parse('2026-10-25T03:00:00Z');
     const t = await ensureTodaySession(source, { now: tomorrow, tz: IST });
     expect(t.day).toBe('2026-10-25');
     expect(t.ids).toHaveLength(10);
-    const dueTomorrow = new Set(s.ids.filter((_, i) => ratings[i] !== 'mastered'));
-    expect(t.ids.slice(0, 9).every((id) => dueTomorrow.has(id))).toBe(true);
-    expect(t.ids).not.toContain(s.ids[2]);
+    expect(t.ids[0]).toBe(s.ids[6]);
+    expect(t.ids.slice(1).some((id) => s.ids.includes(id))).toBe(false);
   });
 
   it('archives "Not useful" posts and undo restores everything', async () => {

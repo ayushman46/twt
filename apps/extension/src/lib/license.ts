@@ -1,4 +1,5 @@
 import { API_PATHS, type LicenseActivateRequest, type LicenseResponse, type LicenseValidateRequest } from '@twtdash/shared';
+import { t } from '@/i18n/core';
 import { API_BASE } from './ai-config';
 import type { LicenseInfo, Settings } from './storage';
 
@@ -14,10 +15,10 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   try {
     res = await fetch(API_BASE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
-    throw new Error('Could not reach the twtdash server. Check your connection and try again.');
+    throw new Error(t('settings.licenseOffline'));
   }
   const data = (await res.json().catch(() => null)) as T | { error?: { message?: string } } | null;
-  if (!data) throw new Error(`License server error (${res.status}).`);
+  if (!data) throw new Error(t('settings.licenseServer'));
   return data as T;
 }
 
@@ -37,7 +38,8 @@ function toInfo(key: string, r: LicenseResponse, prev?: LicenseInfo | null): Lic
 export async function activateLicense(key: string): Promise<LicenseInfo> {
   const body: LicenseActivateRequest = { licenseKey: key.trim(), instanceName: deviceName() };
   const r = await post<LicenseResponse>(API_PATHS.licenseActivate, body);
-  if (!r.valid) throw new Error(r.error || 'That license key is not valid.');
+  // The server's own wording is English and technical; people get ours.
+  if (!r.valid) throw new Error(t('settings.licenseInvalid'));
   return toInfo(body.licenseKey, r);
 }
 

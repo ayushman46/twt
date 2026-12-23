@@ -8,7 +8,7 @@ import { db } from './db';
 import { computeFacets } from './facets';
 import { bookmarkTimeFromSortIndex, type TimelineTweet } from './parse';
 import type { Bookmark, Category, Source, TweetData } from './types';
-import type { IngestSummary } from './messages';
+import type { IngestSummary, RemoveResult } from './messages';
 
 /**
  * Timeline pages arrive newest → oldest. When X doesn't expose a bookmark
@@ -153,6 +153,8 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
         savedAt,
         partial: opts.partial ? prev.partial : undefined,
         collections: opts.collectionId && !prev.collections.includes(opts.collectionId) ? [...prev.collections, opts.collectionId] : prev.collections,
+        // Saved on X again: no longer "removed from X".
+        removedFromX: undefined,
         updatedAt: now,
       };
       if ((prev.categorySource === 'rule' || prev.categorySource === 'author' || prev.partial) && !opts.partial) {
@@ -218,16 +220,37 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
   return { count: unique.length, added: addedIds.length, updated, addedIds };
 }
 
-/** Remove a source from a post (un-bookmark / un-like on X). */
-export async function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean): Promise<void> {
+/**
+ * Posts the user has organized here: a note, tags, a star, or one of their own
+ * collections (X bookmark folders don't count — they mirror X).
+ */
+export async function isCurated(b: Bookmark): Promise<boolean> {
+  if (b.note?.trim() || b.tags.length || b.starred === 1) return true;
+  if (!b.collections.length) return false;
+  const cols = await db.collections.bulkGet(b.collections);
+  return cols.some((c) => !!c && !c.xFolderId);
+}
+
+/**
+ * Remove a source from a post (un-bookmark / un-like on X, or Undo on the
+ * save toast). With `mirrorDeletions`, a post left without sources is deleted —
+ * unless the user curated it: then it stays, marked as removed from X.
+ */
+export async function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean): Promise<RemoveResult> {
   const b = await db.bookmarks.get(tweetId);
-  if (!b) return;
+  if (!b || !b.sources.includes(source)) return 'unchanged';
+  const now = Date.now();
   const sources = b.sources.filter((s) => s !== source);
-  if (!sources.length && mirrorDeletions) {
-    await db.bookmarks.delete(tweetId);
-    return;
+  if (sources.length) {
+    await db.bookmarks.update(tweetId, { sources, updatedAt: now });
+    return 'unchanged';
   }
-  if (sources.length !== b.sources.length) await db.bookmarks.update(tweetId, { sources, updatedAt: Date.now() });
+  if (mirrorDeletions && !(await isCurated(b))) {
+    await db.bookmarks.delete(tweetId);
+    return 'removed';
+  }
+  await db.bookmarks.update(tweetId, { sources, removedFromX: now, updatedAt: now });
+  return mirrorDeletions ? 'kept' : 'unchanged';
 }
 
 /** Re-run the rule engine over the library (after editing categories). */

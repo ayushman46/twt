@@ -1,6 +1,6 @@
 import { FileText, Link2 } from 'lucide-react';
 import { useT } from '@/i18n';
-import { fmtCompact, fmtShortDate, mediaUrl } from '@/lib/format';
+import { fmtCompact, fmtLongDate, fmtShortDate, mediaUrl } from '@/lib/format';
 import type { Article, LinkCard, Poll, QuotedTweet } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
 import { MediaGrid } from './Media';
@@ -19,12 +19,20 @@ export function QuotedPost({ q, highlight, className }: { q: QuotedTweet; highli
       <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
         <Avatar src={q.author.avatar} name={q.author.name} handle={q.author.handle} size={18} />
         <span className="truncate font-semibold text-fg">{q.author.name}</span>
-        {q.author.verified ? <Verified className="size-3.5 fill-accent text-accent-fg" /> : null}
+        {q.author.verified ? <Verified className="size-3.5" /> : null}
         <span className="truncate text-[12px] text-muted">
-          @{q.author.handle} · {fmtShortDate(q.createdAt)}
+          @{q.author.handle}
+          {q.createdAt ? (
+            <>
+              {' · '}
+              <time dateTime={new Date(q.createdAt).toISOString()} title={fmtLongDate(q.createdAt)}>
+                {fmtShortDate(q.createdAt)}
+              </time>
+            </>
+          ) : null}
         </span>
       </div>
-      {q.text ? <TweetText text={q.text} highlight={highlight} className="mt-1.5 line-clamp-5 text-[13.5px] leading-[1.5] text-fg-2" /> : null}
+      {q.text ? <TweetText text={q.text} highlight={highlight} className="mt-1.5 line-clamp-5 text-[13px] leading-[1.5] text-fg-2" /> : null}
       {q.media.length ? <MediaGrid media={q.media} compact className="mt-2" /> : null}
     </a>
   );
@@ -53,8 +61,8 @@ export function LinkPreview({ card, className }: { card: LinkCard; className?: s
         ) : null}
         <div className="min-w-0">
           <div className="truncate text-[12px] text-muted">{card.domain}</div>
-          {card.title ? <div className="line-clamp-2 text-[13.5px] leading-snug font-medium text-fg">{card.title}</div> : null}
-          {card.description && !large ? <div className="mt-0.5 line-clamp-1 text-[12.5px] text-muted">{card.description}</div> : null}
+          {card.title ? <div className="line-clamp-2 text-[13px] leading-snug font-medium text-fg">{card.title}</div> : null}
+          {card.description && !large ? <div className="mt-0.5 line-clamp-1 text-[12px] text-muted">{card.description}</div> : null}
         </div>
       </div>
     </a>
@@ -94,7 +102,7 @@ export function ArticleCard({ article, url }: { article: Article; url: string })
           <FileText className="size-3.5" /> {t('parts.article')}
         </div>
         <div className="mt-0.5 line-clamp-2 text-[14px] leading-snug font-semibold text-fg">{article.title}</div>
-        {article.preview ? <div className="mt-1 line-clamp-2 text-[12.5px] leading-[1.5] text-muted">{article.preview}</div> : null}
+        {article.preview ? <div className="mt-1 line-clamp-2 text-[12px] leading-[1.5] text-muted">{article.preview}</div> : null}
       </div>
     </a>
   );

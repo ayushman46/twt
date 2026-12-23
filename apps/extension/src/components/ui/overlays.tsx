@@ -1,8 +1,63 @@
 import { Dialog as D, DropdownMenu as M, Popover as P, Switch as S, Tooltip as T } from 'radix-ui';
 import { Check, ChevronRight, X } from 'lucide-react';
-import { cloneElement, createContext, useContext, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
+import {
+  cloneElement,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type ComponentPropsWithoutRef,
+  type FocusEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { t } from '@/i18n/core';
 import { cn } from './primitives';
+
+/* Focus return */
+
+/** Recently focused elements, newest last. Lets an overlay hand focus back even when its opener is gone. */
+const focusHistory: HTMLElement[] = [];
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement) || el === document.body) return;
+      const i = focusHistory.indexOf(el);
+      if (i >= 0) focusHistory.splice(i, 1);
+      focusHistory.push(el);
+      if (focusHistory.length > 24) focusHistory.shift();
+    },
+    true,
+  );
+}
+
+const usable = (el: Element | null | undefined): el is HTMLElement => el instanceof HTMLElement && el.isConnected && el !== document.body && !el.closest('[inert], [aria-hidden="true"]') && el.getClientRects().length > 0;
+
+/** Where focus should go back to when an overlay that opens now is closed. */
+export function focusOrigin(): HTMLElement | null {
+  if (usable(document.activeElement)) return document.activeElement;
+  for (let i = focusHistory.length - 1; i >= 0; i--) if (usable(focusHistory[i])) return focusHistory[i]!;
+  return null;
+}
+
+/** Put focus back on `el`, or the most recent element still on screen, or the page heading. */
+export function returnFocus(el?: HTMLElement | null) {
+  const target = usable(el) ? el : (focusOrigin() ?? document.querySelector<HTMLElement>('main h1') ?? document.getElementById('main'));
+  if (!target) return;
+  if (target.tagName === 'H1') {
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    target.style.outline = 'none';
+  }
+  target.focus();
+}
 
 /* Tooltip */
 
@@ -14,48 +69,129 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const tipCls = 'z-[80] flex items-center gap-2 rounded-lg border border-line bg-panel px-2 py-1 text-xs font-medium text-fg shadow-pop';
+
+function TipShortcut({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden className="rounded bg-panel-2 px-1 text-[11px] text-muted">
+      {children}
+    </span>
+  );
+}
+
 export function Tip({ label, children, side = 'top', shortcut }: { label: ReactNode; children: ReactNode; side?: 'top' | 'bottom' | 'left' | 'right'; shortcut?: string }) {
   return (
     <T.Root>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
-        <T.Content
-          side={side}
-          sideOffset={6}
-          className="z-[80] flex animate-fade-in items-center gap-2 rounded-lg border border-line bg-panel px-2 py-1 text-xs font-medium text-fg shadow-pop"
-        >
+        {/* No animation once closed: Radix then unmounts it at once, so a closed tooltip can never linger and swallow Escape. */}
+        <T.Content side={side} sideOffset={6} className={cn(tipCls, 'animate-fade-in data-[state=closed]:animate-none')}>
           {label}
-          {shortcut ? <span className="rounded bg-panel-2 px-1 text-[10px] text-muted">{shortcut}</span> : null}
+          {shortcut ? <TipShortcut>{shortcut}</TipShortcut> : null}
         </T.Content>
       </T.Portal>
     </T.Root>
   );
 }
 
-type Handler = (e: SyntheticEvent) => void;
+type TipChildProps = {
+  ref?: Ref<HTMLElement>;
+  onPointerEnter?: (e: PointerEvent<HTMLElement>) => void;
+  onPointerLeave?: (e: PointerEvent<HTMLElement>) => void;
+  onPointerDown?: (e: PointerEvent<HTMLElement>) => void;
+  onFocus?: (e: FocusEvent<HTMLElement>) => void;
+  onBlur?: (e: FocusEvent<HTMLElement>) => void;
+};
+
+/** The floating label for LazyTip: fixed above (or below) the anchor, kept inside the viewport. */
+function TipBubble({ anchor, side, children }: { anchor: DOMRect; side: 'top' | 'bottom'; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState(anchor.left + anchor.width / 2);
+  const below = side === 'bottom' || anchor.top < 44;
+  useLayoutEffect(() => {
+    const w = ref.current?.offsetWidth ?? 0;
+    const centre = anchor.left + anchor.width / 2;
+    setX(Math.min(Math.max(centre, w / 2 + 8), window.innerWidth - w / 2 - 8));
+  }, [anchor]);
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      className={cn(tipCls, 'pointer-events-none fixed animate-fade-in')}
+      style={{ left: x, top: below ? anchor.bottom + 6 : anchor.top - 6, transform: below ? 'translateX(-50%)' : 'translate(-50%, -100%)' }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
 
 /**
- * Tooltip that mounts Radix only after the trigger is first hovered/focused.
- * Cards render several tooltips each; deferring them keeps card mounts cheap.
+ * Lightweight tooltip for controls rendered many times (card actions). It never wraps or remounts
+ * the trigger, so focus stays on the button when the tooltip appears.
  */
-export function LazyTip({ label, children, side, shortcut }: { label: ReactNode; children: ReactElement<{ onPointerEnter?: Handler; onFocus?: Handler }>; side?: 'top' | 'bottom' | 'left' | 'right'; shortcut?: string }) {
-  const [armed, setArmed] = useState(false);
-  if (armed)
-    return (
-      <Tip label={label} side={side} shortcut={shortcut}>
-        {children}
-      </Tip>
-    );
-  return cloneElement(children, {
-    onPointerEnter: (e: SyntheticEvent) => {
-      children.props.onPointerEnter?.(e);
-      setArmed(true);
+export function LazyTip({ label, children, side = 'top', shortcut }: { label: ReactNode; children: ReactElement<TipChildProps>; side?: 'top' | 'bottom' | 'left' | 'right'; shortcut?: string }) {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const el = useRef<HTMLElement | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const show = (delay: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (el.current?.isConnected) setAnchor(el.current.getBoundingClientRect());
+    }, delay);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    setAnchor(null);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!anchor) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && hide();
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', hide, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', hide, true);
+    };
+  }, [anchor]);
+  const p = children.props;
+  const child = cloneElement(children, {
+    ref: (node: HTMLElement | null) => {
+      el.current = node;
     },
-    onFocus: (e: SyntheticEvent) => {
-      children.props.onFocus?.(e);
-      setArmed(true);
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      p.onPointerEnter?.(e);
+      if (e.pointerType === 'mouse') show(350);
+    },
+    onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      p.onPointerLeave?.(e);
+      hide();
+    },
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      p.onPointerDown?.(e);
+      hide();
+    },
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      p.onFocus?.(e);
+      if (e.currentTarget.matches(':focus-visible')) show(0);
+    },
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      p.onBlur?.(e);
+      hide();
     },
   });
+  return (
+    <>
+      {child}
+      {anchor ? (
+        <TipBubble anchor={anchor} side={side === 'bottom' ? 'bottom' : 'top'}>
+          {label}
+          {shortcut ? <TipShortcut>{shortcut}</TipShortcut> : null}
+        </TipBubble>
+      ) : null}
+    </>
+  );
 }
 
 /* Dropdown menu */
@@ -68,7 +204,7 @@ export const MenuGroup = M.Group;
 const menuPanel =
   'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-sm text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto';
 
-export function MenuContent({ className, align = 'end', ...props }: ComponentPropsWithoutRef<typeof M.Content>) {
+export function MenuContent({ className, align = 'end', ...props }: ComponentPropsWithRef<typeof M.Content>) {
   return (
     <M.Portal>
       <M.Content align={align} sideOffset={6} collisionPadding={10} className={cn(menuPanel, className)} {...props} />
@@ -76,14 +212,39 @@ export function MenuContent({ className, align = 'end', ...props }: ComponentPro
   );
 }
 
-const itemCls =
-  'relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-panel-2 data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted';
+/**
+ * The highlighted item takes the accent tint plus a 2px accent bar on its leading edge, so the
+ * keyboard position reads at a glance (a grey tint alone was 1.06:1). Forced colours get an outline.
+ */
+export const highlightCls =
+  'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent before:opacity-0 forced-colors:before:hidden';
+
+const itemCls = cn(
+  'relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted',
+  highlightCls,
+  'data-[highlighted]:bg-accent-soft data-[highlighted]:text-fg data-[highlighted]:before:opacity-100 forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:outline-offset-[-2px] forced-colors:data-[highlighted]:outline-solid',
+);
+
+/** A shortcut hint shown at the end of a menu item. Hidden from screen readers; the item carries aria-keyshortcuts. */
+function ItemShortcut({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden className="ml-auto pl-4 text-[11px] text-muted">
+      {children}
+    </span>
+  );
+}
+
+/** "Ctrl+Z" / "S" → the aria-keyshortcuts form. */
+export function keyshortcut(shortcut: string | undefined): string | undefined {
+  if (!shortcut || /[↵↑↓]|\s/.test(shortcut)) return shortcut === '↵' ? 'Enter' : undefined;
+  return shortcut.replace(/⌘/g, 'Meta').replace(/⇧/g, 'Shift');
+}
 
 export function MenuItem({ className, danger, shortcut, children, ...props }: ComponentPropsWithoutRef<typeof M.Item> & { danger?: boolean; shortcut?: string }) {
   return (
-    <M.Item className={cn(itemCls, danger && 'text-bad [&_svg]:text-bad', className)} {...props}>
+    <M.Item aria-keyshortcuts={keyshortcut(shortcut)} className={cn(itemCls, danger && 'text-bad [&_svg]:text-bad', className)} {...props}>
       {children}
-      {shortcut ? <span className="ml-auto pl-4 text-[11px] text-faint">{shortcut}</span> : null}
+      {shortcut ? <ItemShortcut>{shortcut}</ItemShortcut> : null}
     </M.Item>
   );
 }
@@ -116,7 +277,7 @@ export function MenuRadioItem({ className, children, ...props }: ComponentPropsW
 
 export function MenuSubTrigger({ className, children, ...props }: ComponentPropsWithoutRef<typeof M.SubTrigger>) {
   return (
-    <M.SubTrigger className={cn(itemCls, 'data-[state=open]:bg-panel-2', className)} {...props}>
+    <M.SubTrigger className={cn(itemCls, 'data-[state=open]:bg-accent-soft', className)} {...props}>
       {children}
       <ChevronRight className="ml-auto !size-3.5" />
     </M.SubTrigger>
@@ -161,42 +322,70 @@ export function PopoverContent({ className, align = 'start', ...props }: Compone
 
 /* Dialog */
 
+/**
+ * Modal dialog. It always fits the screen (at 200% zoom too): the body scrolls and the `footer`
+ * (the dialog's actions) stays pinned at the bottom. Focus goes back where it came from on close.
+ */
 export function Dialog({
   open,
   onOpenChange,
   title,
   description,
   children,
+  footer,
   className,
   hideClose,
+  scrollLabel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
+  footer?: ReactNode;
   className?: string;
   hideClose?: boolean;
+  /** For a dialog whose body is only text (no fields or buttons): names the body and makes it a Tab stop, so the keyboard can scroll it. */
+  scrollLabel?: string;
 }) {
+  const origin = useRef<HTMLElement | null>(null);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-[60] bg-black/40 data-[state=open]:animate-fade-in" />
         <D.Content
-          aria-describedby={description ? undefined : undefined}
+          {...(description ? {} : { 'aria-describedby': undefined })}
+          onOpenAutoFocus={() => {
+            origin.current = focusOrigin();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            returnFocus(origin.current);
+          }}
           className={cn(
-            'fixed top-[12vh] left-1/2 z-[61] w-[calc(100vw-32px)] max-w-lg -translate-x-1/2 animate-rise rounded-2xl border border-line bg-panel p-5 text-fg shadow-pop outline-none',
+            'fixed top-[max(1rem,8vh)] left-1/2 z-[61] flex max-h-[calc(100dvh-max(1rem,8vh)-1rem)] w-[calc(100vw-32px)] max-w-lg -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-2xl border border-line bg-panel text-fg shadow-pop outline-none',
             className,
           )}
         >
-          {title ? <D.Title className="pr-8 text-[16px] font-semibold tracking-tight">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
-          {description ? <D.Description className="mt-1 text-sm text-muted">{description}</D.Description> : <D.Description className="sr-only">{t('common.dialog')}</D.Description>}
-          <div className={cn(title || description ? 'mt-4' : '')}>{children}</div>
-          {!hideClose ? (
-            <D.Close className="absolute top-4 right-4 grid size-7 place-items-center rounded-lg text-muted hover:bg-panel-2 hover:text-fg" aria-label={t('common.close')}>
-              <X className="size-4" />
-            </D.Close>
-          ) : null}
+          {/* The title and Close stay put; only the body scrolls, so Close never sits on top of a field. */}
+          <div className={cn('flex shrink-0 items-start gap-3 px-5 pt-4', title ? 'pb-1' : 'absolute top-0 right-0 z-10 pb-0')}>
+            {title ? <D.Title className="min-w-0 flex-1 pt-1 text-[16px] leading-6 font-semibold tracking-tight">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
+            {!hideClose ? (
+              <D.Close className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" aria-label={t('common.close')}>
+                <X className="size-4" />
+              </D.Close>
+            ) : null}
+          </div>
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 focus-visible:-outline-offset-2"
+            {...(scrollLabel ? { tabIndex: 0, role: 'group', 'aria-label': scrollLabel } : {})}
+            // The focus trap wraps around without scrolling; keep whatever gets focus on screen.
+            onFocus={(e) => e.target.scrollIntoView({ block: 'nearest' })}
+          >
+            {description ? <D.Description className="text-sm text-muted">{description}</D.Description> : null}
+            <div className={cn(description ? 'mt-4' : title ? 'mt-3' : 'mt-5')}>{children}</div>
+          </div>
+          {footer ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-5 py-3.5">{footer}</div> : null}
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -218,7 +407,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, label }: { chec
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full bg-panel-3 transition-colors data-[state=checked]:bg-accent disabled:opacity-50"
+      className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full bg-panel-3 shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors data-[state=checked]:bg-accent-fill data-[state=checked]:shadow-none disabled:opacity-50"
     >
       <S.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-[18px]" />
     </S.Root>

@@ -4,17 +4,21 @@ import { BRAND } from "@twtdash/shared";
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || BRAND.website).replace(/\/+$/, "");
 
-export const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "#pricing";
+/**
+ * Pro checkout (LemonSqueezy). Empty until NEXT_PUBLIC_CHECKOUT_URL is set:
+ * the pricing card then shows "Pro checkout opens soon" instead of a button
+ * that links nowhere.
+ */
+export const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
 
 /** Checkout for Indian visitors paying in rupees (falls back to the default checkout). */
 export const CHECKOUT_URL_INR = process.env.NEXT_PUBLIC_CHECKOUT_URL_INR?.trim() || CHECKOUT_URL;
 
+/** True when Pro can actually be bought from the site. */
+export const CHECKOUT_LIVE = Boolean(CHECKOUT_URL || CHECKOUT_URL_INR);
+
 export const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL?.trim() || "";
 export const FIREFOX_ADDON_URL = process.env.NEXT_PUBLIC_FIREFOX_ADDON_URL?.trim() || "";
-
-/** Where "Add to Chrome" / "Add to Firefox" CTAs go from anywhere on the site. */
-export const CHROME_INSTALL_HREF = CHROME_STORE_URL || "/install#chrome";
-export const FIREFOX_INSTALL_HREF = FIREFOX_ADDON_URL || "/install#firefox";
 
 export const DOWNLOADS = {
   chrome: "/downloads/twtdash-chrome.zip",
@@ -24,11 +28,43 @@ export const DOWNLOADS = {
 export const SUPPORT_URL = BRAND.supportUrl;
 export const SUPPORT_LABEL = BRAND.supportUrl.replace(/^https?:\/\//, "");
 
+/* -------------------------------------------------------------------------- */
+/* Publisher and support details: PLACEHOLDERS FOR THE OWNER TO FILL IN        */
+/* -------------------------------------------------------------------------- */
+/*
+ * Leave a value as "" until it is real. Nothing on the site invents these:
+ * each one is rendered only when it is set, and the pages fall back to the
+ * public GitHub Issues channel when it is empty.
+ */
+
+/** Legal name of the person or business that publishes twtdash, e.g. as on an invoice. */
+export const PUBLISHER_NAME = "";
+
+/** A private inbox for support and privacy requests (people shouldn't have to post personal details on GitHub). */
+export const SUPPORT_EMAIL = "";
+
+/** Grievance contact for India's DPDP Act 2023: the person who answers privacy complaints. */
+export const GRIEVANCE_OFFICER: { name: string; email: string } = { name: "", email: "" };
+
+/** Where to send a private request: the support email when set, else the public issue tracker. */
+export const CONTACT = SUPPORT_EMAIL
+  ? ({ kind: "email", href: `mailto:${SUPPORT_EMAIL}`, label: SUPPORT_EMAIL } as const)
+  : ({ kind: "issues", href: SUPPORT_URL, label: BRAND.supportLabel } as const);
+
+/* -------------------------------------------------------------------------- */
+
 export const LEGAL_EFFECTIVE_DATE = "October 23, 2026";
+/** ISO date the privacy policy and terms were last changed (for <time dateTime>). */
+export const LEGAL_EFFECTIVE_ISO = "2026-10-23";
 
 export const BROWSERS = ["Chrome", "Edge", "Brave", "Arc", "Opera", "Firefox"] as const;
 
-export const OG_IMAGE_ALT = "twtdash — Your X bookmarks, finally organized.";
+export const OG_IMAGE_ALT = "twtdash: find anything you saved on X. A screenshot of the twtdash library, with saved posts sorted into categories.";
+
+/** Store listings are live: install CTAs say "Add to Chrome"; otherwise they are honest manual downloads. */
+export function storeLive(browser: "chrome" | "firefox"): boolean {
+  return Boolean(browser === "chrome" ? CHROME_STORE_URL : FIREFOX_ADDON_URL);
+}
 
 /** Install CTA target for a locale: the store listing when live, else that language's install guide. */
 export function installHref(browser: "chrome" | "firefox", locale: "en" | "hi" = "en"): string {

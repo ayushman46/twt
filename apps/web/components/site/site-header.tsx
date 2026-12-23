@@ -59,6 +59,8 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
 export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: HeaderCopy; chromeHref: string }) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
+  // One filled button per screen: the page's own install button is in view at the top, so the header's stays quiet until it scrolls away.
+  const [pastFold, setPastFold] = useState(false);
   const [open, setOpen] = useState(false);
   const [lastPathname, setLastPathname] = useState(pathname);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -71,7 +73,10 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
   }
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 4);
+      setPastFold(window.scrollY > 560);
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -88,11 +93,21 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
     const onResize = () => {
       if (window.matchMedia("(min-width: 768px)").matches) setOpen(false);
     };
+    // Tabbing past the last menu item would move focus to page content hidden under the
+    // open menu (it covers most of the screen at 200% zoom): close the menu instead.
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (!target || target === document.body) return;
+      if (document.getElementById("mobile-nav")?.contains(target) || toggleRef.current?.contains(target)) return;
+      setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [open]);
 
@@ -144,7 +159,7 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
           </div>
           {/* Phones can't install extensions: the header CTA starts at sm. */}
           <div className="hidden sm:block">
-            <ButtonLink href={chromeHref} size="sm">
+            <ButtonLink href={chromeHref} size="sm" variant={pastFold ? "primary" : "secondary"}>
               {t.cta}
             </ButtonLink>
           </div>
@@ -162,7 +177,7 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
         </div>
       </div>
 
-      <div id="mobile-nav" hidden={!open} className="border-t border-line bg-bg md:hidden">
+      <div id="mobile-nav" hidden={!open} className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto overscroll-contain border-t border-line bg-bg md:hidden">
         <nav aria-label={t.mobileNav} className="container-page py-3">
           <ul className="flex flex-col">
             {[...t.nav, t.installGuide].map((link) => (

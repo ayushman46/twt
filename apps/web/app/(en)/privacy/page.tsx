@@ -2,17 +2,32 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BRAND } from "@twtdash/shared";
 import { LegalPage } from "@/components/legal/legal-page";
+import { PermissionsList } from "@/components/legal/permissions";
 import { pageMetadata } from "@/lib/metadata";
-import { LEGAL_EFFECTIVE_DATE, SITE_URL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
+import { CONTACT, GRIEVANCE_OFFICER, LEGAL_EFFECTIVE_DATE, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy",
   description:
     "How twtdash handles your data: your library stays in your browser, the extension only runs on x.com and twitter.com, and AI features are strictly opt-in.",
   path: "/privacy",
+  translated: "/privacy",
 });
 
-const mail = <a href={SUPPORT_URL}>{SUPPORT_LABEL}</a>;
+/** Where privacy requests go: the support email once lib/site.ts has one, else GitHub Issues. */
+const mail = <a href={CONTACT.href}>{CONTACT.label}</a>;
+
+/** GitHub Issues is public: say so wherever we point people at it for something personal. */
+const publicChannelNote =
+  CONTACT.kind === "issues" ? (
+    <>
+      {" "}
+      GitHub Issues is public, so don&apos;t post personal details there: open an issue saying you have a privacy request,
+      and we&apos;ll reply with a private way to send it.
+    </>
+  ) : null;
+
+const grievance = GRIEVANCE_OFFICER.name && GRIEVANCE_OFFICER.email ? GRIEVANCE_OFFICER : null;
 
 export default function PrivacyPage() {
   return (
@@ -34,8 +49,9 @@ export default function PrivacyPage() {
           It is not uploaded to us.
         </li>
         <li>
-          <strong>The extension runs only on x.com and twitter.com</strong>, to read the bookmark and like data that X loads
-          for you while you&apos;re signed in.
+          <strong>The extension runs only on x.com and twitter.com.</strong> On x.com, twtdash reads the posts X loads for
+          you in memory; only the ones you bookmark (or like, if you turn that on) are saved, on your device.{" "}
+          <a href="#permissions">Every permission in plain words</a>.
         </li>
         <li>
           <strong>No analytics, no ads, no tracking, no selling or sharing of your data.</strong>
@@ -52,9 +68,10 @@ export default function PrivacyPage() {
 
       <h2 id="who-we-are">Who we are</h2>
       <p>
-        &ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo; and &ldquo;us&rdquo; refer to the makers of the twtdash browser
-        extension and the twtdash Pro service at <a href={SITE_URL}>{SITE_URL.replace(/^https?:\/\//, "")}</a>. You can
-        reach us about anything in this policy at {mail}.
+        &ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo; and &ldquo;us&rdquo; refer to{" "}
+        {PUBLISHER_NAME ? <>{PUBLISHER_NAME}, the publisher of</> : "the makers of"} the twtdash browser extension and the
+        twtdash Pro service at <a href={SITE_URL}>{SITE_URL.replace(/^https?:\/\//, "")}</a>. You can reach us about anything
+        in this policy at {mail}.{publicChannelNote}
       </p>
 
       <h2 id="data-the-extension-handles">Data the extension handles</h2>
@@ -92,13 +109,21 @@ export default function PrivacyPage() {
         deletes its local data from your browser, so export a backup first if you want to keep it.
       </p>
 
-      <h2 id="website-access">Website access and permissions</h2>
+      <h2 id="permissions">Permissions in plain words</h2>
+      <p>
+        These are all the permissions the extension asks your browser for, and what each one is used for. They&apos;re
+        listed in the extension&apos;s manifest, and your browser shows them on twtdash&apos;s details page.
+      </p>
+      <PermissionsList locale="en" />
+
+      <h2 id="website-access">What happens on x.com</h2>
       <p>
         The extension&apos;s content scripts run only on <code>x.com</code> and <code>twitter.com</code>. There, twtdash
-        reads the bookmark and like data that X&apos;s own pages load for you — for example when you click &ldquo;Sync
-        bookmarks&rdquo; and twtdash scrolls through your bookmarks page, or when you bookmark a post and twtdash captures
-        it in real time. It uses this data only to build your local library. twtdash does not use the X API, and it does
-        not need an X API key or a paid X plan.
+        reads the posts that X&apos;s own pages load for you, in memory, so it has full details the moment you bookmark one.
+        Only the posts you bookmark (or like, if you turn that on) are saved, on your device — for example when you click
+        &ldquo;Sync bookmarks&rdquo; and twtdash scrolls through your bookmarks page, or when you bookmark a post and
+        twtdash captures it in real time. Posts you only scroll past stay in memory while the X tab is open and are never
+        saved or sent anywhere. twtdash does not use the X API, and it does not need an X API key or a paid X plan.
       </p>
 
       <h2 id="ai-features">Optional AI features</h2>
@@ -131,6 +156,23 @@ export default function PrivacyPage() {
       <p>
         Like most web services, our hosting provider may record standard technical request metadata — such as IP address,
         time, URL path and response status — for security and reliability. These logs never contain post contents.
+      </p>
+
+      <h2 id="voice-search">Voice search</h2>
+      <p>
+        Voice search is optional and uses your browser&apos;s built-in speech recognition. Your browser asks for microphone
+        access the first time you tap the mic. While you speak, the browser&apos;s speech service turns your voice into text;
+        in Chrome and Edge that service is run by the browser maker (Google or Microsoft) under its own privacy terms, and it
+        needs an internet connection. twtdash only receives the resulting text, uses it as your search, and doesn&apos;t
+        store or send your audio.
+      </p>
+
+      <h2 id="update-check">Update check</h2>
+      <p>
+        Until twtdash is in the browser stores, your browser can&apos;t update it for you. So once a day, while the dashboard
+        is open, the extension asks this website for the latest version number (<code>GET /api/version</code>) and tells you
+        in Settings when a newer one is out. The request carries no identifier and nothing from your library. Like any web
+        request it reaches our hosting provider with your IP address, as described above.
       </p>
 
       <h2 id="licensing-and-payments">Licensing and payments</h2>
@@ -200,8 +242,56 @@ export default function PrivacyPage() {
         or export personal data, and to object to or restrict its processing. Because your library is stored only on your
         device, you can exercise most of these rights directly in twtdash — export or delete anything at any time. For
         anything we or LemonSqueezy hold about you, such as purchase records, contact {mail} and we&apos;ll respond within 30
-        days. You may also lodge a complaint with your local data-protection authority.
+        days. You may also lodge a complaint with your local data-protection authority. If you&apos;re in India, see{" "}
+        <a href="#dpdp">your rights under the DPDP Act</a> below.
       </p>
+
+      <h2 id="dpdp">Your rights in India (DPDP Act, 2023)</h2>
+      <p>
+        If you&apos;re in India, the Digital Personal Data Protection Act, 2023 gives you these rights over personal data we
+        process about you:
+      </p>
+      <ul>
+        <li>
+          <strong>Access:</strong> ask for a summary of the personal data we process about you, what we do with it, and who
+          we&apos;ve shared it with.
+        </li>
+        <li>
+          <strong>Correction and erasure:</strong> ask us to correct, complete or update it, or to delete it.
+        </li>
+        <li>
+          <strong>Withdraw consent:</strong> stop optional processing at any time — for example, turn AI features off in
+          Settings → AI organization, or remove your license key. This doesn&apos;t undo what was done before you withdrew.
+        </li>
+        <li>
+          <strong>Grievance redressal:</strong> complain to us about how we handle your data and get an answer.
+        </li>
+        <li>
+          <strong>Nominate someone:</strong> name a person who can use these rights for you if you die or can&apos;t act
+          yourself.
+        </li>
+      </ul>
+      <h3>How to make a request</h3>
+      <p>
+        Most of your data never reaches us: it&apos;s on your device, and you can see, export or delete it yourself in
+        twtdash (Settings → Data &amp; export). For anything we or our payment provider hold, such as purchase records or
+        support messages, write to {mail} and say what you&apos;d like us to do. We may ask you to confirm you&apos;re the
+        person the data is about, for example by writing from the email address on your purchase. We&apos;ll respond within
+        30 days.{publicChannelNote}
+      </p>
+      <h3>Grievance contact</h3>
+      {grievance ? (
+        <p>
+          Our grievance contact for privacy complaints is {grievance.name}, at{" "}
+          <a href={`mailto:${grievance.email}`}>{grievance.email}</a>. If we don&apos;t resolve your complaint, you can take it
+          to the Data Protection Board of India.
+        </p>
+      ) : (
+        <p>
+          Send complaints about how we handle your personal data to {mail}. If we don&apos;t resolve your complaint, you can
+          take it to the Data Protection Board of India.
+        </p>
+      )}
 
       <h2 id="security">Security</h2>
       <p>
@@ -225,7 +315,8 @@ export default function PrivacyPage() {
 
       <h2 id="contact">Contact</h2>
       <p>
-        Questions or requests about privacy: {mail}. See also our <Link href="/terms">Terms of Service</Link>.
+        Questions or requests about privacy: {mail}.{publicChannelNote} See also our <Link href="/terms">Terms of Service</Link>.
+        A <a href="/hi/privacy" hrefLang="hi">plain-language summary in <span lang="hi">हिन्दी</span></a> is also available.
       </p>
       <p>
         <em>twtdash is not affiliated with or endorsed by X Corp.</em>

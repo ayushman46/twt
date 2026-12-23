@@ -74,3 +74,72 @@ describe('scan search', () => {
     expect(tokenize('  "Design", #react @maya!  ')).toEqual(['design', '#react', '@maya']);
   });
 });
+
+describe('ranking and query words', () => {
+  const chef = { id: '9', name: 'Chai Kitchen', handle: 'demo_chai_kitchen', avatar: '', verified: false };
+  const posts = [
+    bm('chai', 'Masala chai break, trained my palate', { author: chef }),
+    bm('onchain', 'Stablecoin rails are moving onchain'),
+    bm('ai1', 'Open weights AI models are catching up'),
+    bm('ai2', 'Notes on AI agents and RAG pipelines'),
+    bm('aid', 'First aid kits for hikers'),
+    bm('llm', 'Fine-tuning tips', { tags: ['llm'] }),
+    bm('rag', 'RAG done right'),
+    bm('both', 'LLM plus RAG: a field guide'),
+  ];
+  const idx = new SearchIndex();
+  idx.sync(posts);
+  const ids = (q: string) => [...idx.search(q).keys()];
+  const ranked = (q: string) => [...idx.search(q).entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+
+  it('matches short words only at a word start ("ai" is not "chai" or "onchain")', () => {
+    expect(ids('ai').sort()).toEqual(['ai1', 'ai2', 'aid']);
+    // Whole words rank above prefixes.
+    expect(ranked('ai').slice(0, 2).sort()).toEqual(['ai1', 'ai2']);
+    expect(ranked('ai')[2]).toBe('aid');
+  });
+
+  it('lets longer words match inside words', () => {
+    expect(ids('chain').sort()).toEqual(['onchain']);
+  });
+
+  it('finds tags written with or without #', () => {
+    expect(ids('#llm')).toEqual(['llm']);
+    expect(ids('llm').sort()).toEqual(['both', 'llm']);
+  });
+
+  it('treats "and" / "or" as joiners, and OR as match-any', () => {
+    expect(ids('llm and rag')).toEqual(['both']);
+    expect(ids('llm or rag')).toEqual(['both']);
+    expect(ids('llm OR rag').sort()).toEqual(['ai2', 'both', 'llm', 'rag']);
+    expect(idx.search('llm OR rag').partial).toBe(false);
+    expect(ids('and')).toEqual(['ai2']);
+  });
+
+  it('finds the same word written in the other script, below exact matches', () => {
+    const cross = new SearchIndex();
+    cross.sync([
+      bm('hi', 'विराट कोहली का 50वां वनडे शतक, क्रिकेट का जश्न'),
+      bm('en', 'Cricket season is back'),
+      bm('hing', 'Kohli ki century dekhi?'),
+      bm('sip', 'SIP kitne ka shuru karein'),
+      bm('mkt', 'मार्केटिंग के 5 नियम'),
+    ]);
+    const ranked = (q: string) => [...cross.search(q).entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+    expect(ranked('cricket')).toEqual(['en', 'hi']);
+    expect(ranked('क्रिकेट')).toEqual(['hi', 'en']);
+    expect(ranked('kohli').sort()).toEqual(['hi', 'hing']);
+    expect(ranked('विराट')).toEqual(['hi']);
+    expect(ranked('virat')).toEqual(['hi']);
+    expect(ranked('एसआईपी')).toEqual(['sip']);
+    // Loanwords match by consonant skeleton even without a dictionary entry.
+    expect(ranked('marketing')).toEqual(['mkt']);
+  });
+
+  it('flags results that only match some of the words', () => {
+    const r = idx.search('hikers weights');
+    expect([...r.keys()].sort()).toEqual(['ai1', 'aid']);
+    expect(r.partial).toBe(true);
+    expect(idx.search('weights').partial).toBe(false);
+  });
+});

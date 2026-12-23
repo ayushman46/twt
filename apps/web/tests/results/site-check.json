@@ -1,14 +1,14 @@
 {
   "baseUrl": "http://localhost:3302",
-  "finishedAt": "2026-10-27T22:17:13.590Z",
-  "durationMs": 109632,
-  "browser": "Chrome/156.0.8078.48",
-  "devLicenseChecks": true,
+  "finishedAt": "2026-12-23T14:01:27.720Z",
+  "durationMs": 269582,
+  "browser": "Chrome/159.0.8154.113",
+  "devLicenseChecks": false,
   "summary": {
-    "total": 723,
-    "passed": 723,
+    "total": 931,
+    "passed": 930,
     "failed": 0,
-    "warnings": 0
+    "warnings": 1
   },
   "checks": [
     {
@@ -17,24 +17,6 @@
       "status": "pass",
       "details": "",
       "page": "/",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/",
       "scheme": "dark",
       "viewport": "phone"
     },
@@ -49,7 +31,7 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
+      "name": "HTTP 200",
       "status": "pass",
       "details": "",
       "page": "/",
@@ -58,11 +40,29 @@
     },
     {
       "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
       "name": "no horizontal overflow",
       "status": "pass",
       "details": "",
       "page": "/",
       "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
       "viewport": "desktop"
     },
     {
@@ -89,7 +89,70 @@
       "status": "pass",
       "details": "",
       "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/",
       "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
       "viewport": "desktop"
     },
     {
@@ -152,7 +215,25 @@
       "status": "pass",
       "details": "",
       "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/",
       "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
       "viewport": "desktop"
     },
     {
@@ -170,6 +251,15 @@
       "status": "pass",
       "details": "",
       "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/",
       "scheme": "light",
       "viewport": "desktop"
     },
@@ -179,7 +269,25 @@
       "status": "pass",
       "details": "",
       "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/",
       "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
       "viewport": "desktop"
     },
     {
@@ -198,7 +306,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -207,7 +315,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -216,7 +324,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -225,7 +333,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -234,7 +342,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -243,7 +351,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -252,7 +360,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -261,7 +369,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -270,7 +378,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -279,11 +387,47 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
       "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
       "status": "pass",
       "details": "",
       "page": "/",
@@ -333,7 +477,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -342,7 +486,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -351,7 +495,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -360,7 +504,7 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -369,15 +513,6 @@
       "details": "",
       "page": "/",
       "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "axe WCAG 2.1 AA (critical/serious)",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -386,7 +521,7 @@
       "status": "pass",
       "details": "",
       "page": "/",
-      "scheme": "dark",
+      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -468,96 +603,6 @@
       "details": "",
       "page": "/",
       "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: exactly one <h1>",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: <title>",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: meta description",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: canonical",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: html lang",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: indexable",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: hreflang alternates",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: og:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: twitter:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "images have alt text",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
       "viewport": "phone"
     },
     {
@@ -575,52 +620,7 @@
       "status": "pass",
       "details": "",
       "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "links/buttons/images have accessible names",
-      "status": "pass",
-      "details": "",
-      "page": "/",
       "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/",
-      "scheme": "dark",
       "viewport": "phone"
     },
     {
@@ -688,15 +688,6 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
       "name": "HTTP 200",
       "status": "pass",
       "details": "",
@@ -711,6 +702,33 @@
       "details": "",
       "page": "/install",
       "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -814,165 +832,12 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
       "name": "links/buttons/images have accessible names",
       "status": "pass",
       "details": "",
       "page": "/install",
       "scheme": "dark",
       "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "axe WCAG 2.1 AA (critical/serious)",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: exactly one <h1>",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: <title>",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: meta description",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: canonical",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: html lang",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: indexable",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: hreflang alternates",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: og:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: twitter:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "images have alt text",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "dark",
-      "viewport": "phone"
     },
     {
       "group": "page",
@@ -1079,6 +944,177 @@
       "status": "pass",
       "details": "",
       "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/install",
       "scheme": "dark",
       "viewport": "phone"
     },
@@ -1088,8 +1124,8 @@
       "status": "pass",
       "details": "",
       "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
+      "scheme": "dark",
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -1126,42 +1162,6 @@
       "page": "/install",
       "scheme": "dark",
       "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/install",
-      "scheme": "light",
-      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -1322,8 +1322,8 @@
       "status": "pass",
       "details": "",
       "page": "/privacy",
-      "scheme": "light",
-      "viewport": "desktop"
+      "scheme": "dark",
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -1331,16 +1331,7 @@
       "status": "pass",
       "details": "",
       "page": "/privacy",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "dark",
+      "scheme": "light",
       "viewport": "desktop"
     },
     {
@@ -1354,6 +1345,33 @@
     },
     {
       "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "axe WCAG 2.1 AA (critical/serious)",
       "status": "pass",
       "details": "",
@@ -1409,6 +1427,15 @@
     {
       "group": "page",
       "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
       "status": "pass",
       "details": "",
       "page": "/privacy",
@@ -1453,24 +1480,6 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
       "name": "axe WCAG 2.1 AA (critical/serious)",
       "status": "pass",
       "details": "",
@@ -1534,6 +1543,15 @@
     },
     {
       "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "SEO: og:image returns 200",
       "status": "pass",
       "details": "",
@@ -1553,15 +1571,6 @@
     {
       "group": "page",
       "name": "images have alt text",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "links/buttons/images have accessible names",
       "status": "pass",
       "details": "",
       "page": "/privacy",
@@ -1606,12 +1615,12 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
+      "name": "links/buttons/images have accessible names",
       "status": "pass",
       "details": "",
       "page": "/privacy",
       "scheme": "light",
-      "viewport": "phone"
+      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -1670,6 +1679,15 @@
     {
       "group": "page",
       "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
       "status": "pass",
       "details": "",
       "page": "/privacy",
@@ -1714,6 +1732,15 @@
     },
     {
       "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
       "name": "no unused preloads",
       "status": "pass",
       "details": "",
@@ -1782,96 +1809,6 @@
       "details": "",
       "page": "/privacy",
       "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "axe WCAG 2.1 AA (critical/serious)",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: exactly one <h1>",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: <title>",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: meta description",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: canonical",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: html lang",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: indexable",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: og:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "SEO: twitter:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "images have alt text",
-      "status": "pass",
-      "details": "",
-      "page": "/privacy",
-      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -1885,11 +1822,119 @@
     },
     {
       "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
       "name": "links/buttons/images have accessible names",
       "status": "pass",
       "details": "",
       "page": "/privacy",
       "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
       "viewport": "phone"
     },
     {
@@ -1934,8 +1979,8 @@
       "status": "pass",
       "details": "",
       "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
+      "scheme": "light",
+      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -1944,15 +1989,6 @@
       "details": "",
       "page": "/terms",
       "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
-      "scheme": "light",
       "viewport": "desktop"
     },
     {
@@ -2056,6 +2092,15 @@
     },
     {
       "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
       "name": "HTTP 200",
       "status": "pass",
       "details": "",
@@ -2074,15 +2119,6 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
       "name": "no unused preloads",
       "status": "pass",
       "details": "",
@@ -2317,6 +2353,42 @@
     },
     {
       "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/terms",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
       "name": "no horizontal overflow",
       "status": "pass",
       "details": "",
@@ -2330,42 +2402,6 @@
       "status": "pass",
       "details": "",
       "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/terms",
       "scheme": "light",
       "viewport": "desktop"
     },
@@ -2394,6 +2430,15 @@
       "details": "",
       "page": "/terms",
       "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
       "viewport": "desktop"
     },
     {
@@ -2538,34 +2583,7 @@
       "details": "",
       "page": "/hi",
       "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "dark",
       "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "HTTP 200",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -2578,11 +2596,20 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
+      "name": "HTTP 200",
       "status": "pass",
       "details": "",
       "page": "/hi",
-      "scheme": "dark",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -2695,15 +2722,6 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
       "name": "no unused preloads",
       "status": "pass",
       "details": "",
@@ -2744,8 +2762,17 @@
       "status": "pass",
       "details": "",
       "page": "/hi",
-      "scheme": "light",
+      "scheme": "dark",
       "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -2844,6 +2871,15 @@
       "details": "",
       "page": "/hi",
       "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
       "viewport": "phone"
     },
     {
@@ -2854,141 +2890,6 @@
       "page": "/hi",
       "scheme": "dark",
       "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "axe WCAG 2.1 AA (critical/serious)",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: exactly one <h1>",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: <title>",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: meta description",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: canonical",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: html lang",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: indexable",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: hreflang alternates",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: og:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "SEO: twitter:image returns 200",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "images have alt text",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -3001,7 +2902,178 @@
     },
     {
       "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
       "status": "pass",
       "details": "",
       "page": "/hi",
@@ -3109,38 +3181,11 @@
     },
     {
       "group": "page",
-      "name": "no unused preloads",
+      "name": "no horizontal overflow",
       "status": "pass",
       "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/hi",
-      "scheme": "light",
+      "page": "/hi/install",
+      "scheme": "dark",
       "viewport": "desktop"
     },
     {
@@ -3187,15 +3232,6 @@
       "page": "/hi",
       "scheme": "light",
       "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no horizontal overflow",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -3316,6 +3352,42 @@
     },
     {
       "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "HTTP 200",
       "status": "pass",
       "details": "",
@@ -3334,37 +3406,19 @@
     },
     {
       "group": "page",
-      "name": "no unused preloads",
+      "name": "no horizontal overflow",
       "status": "pass",
       "details": "",
       "page": "/hi/install",
       "scheme": "dark",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
-      "name": "no console errors",
+      "name": "HTTP 200",
       "status": "pass",
       "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "desktop"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
+      "page": "/hi/privacy",
       "scheme": "dark",
       "viewport": "desktop"
     },
@@ -3374,8 +3428,8 @@
       "status": "pass",
       "details": "",
       "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "phone"
+      "scheme": "light",
+      "viewport": "desktop"
     },
     {
       "group": "page",
@@ -3487,12 +3541,39 @@
     },
     {
       "group": "page",
-      "name": "no horizontal overflow",
+      "name": "no unused preloads",
       "status": "pass",
       "details": "",
       "page": "/hi/install",
-      "scheme": "light",
-      "viewport": "desktop"
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "dark",
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -3604,7 +3685,52 @@
     },
     {
       "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
       "status": "pass",
       "details": "",
       "page": "/hi/install",
@@ -3712,42 +3838,6 @@
     },
     {
       "group": "page",
-      "name": "no unused preloads",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no console errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no page errors",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
-      "name": "no failed same-origin requests",
-      "status": "pass",
-      "details": "",
-      "page": "/hi/install",
-      "scheme": "dark",
-      "viewport": "phone"
-    },
-    {
-      "group": "page",
       "name": "links/buttons/images have accessible names",
       "status": "pass",
       "details": "",
@@ -3757,12 +3847,120 @@
     },
     {
       "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
       "name": "no unused preloads",
       "status": "pass",
       "details": "",
       "page": "/hi/install",
       "scheme": "light",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -3771,7 +3969,7 @@
       "details": "",
       "page": "/hi/install",
       "scheme": "light",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -3780,7 +3978,7 @@
       "details": "",
       "page": "/hi/install",
       "scheme": "light",
-      "viewport": "desktop"
+      "viewport": "phone"
     },
     {
       "group": "page",
@@ -3788,6 +3986,195 @@
       "status": "pass",
       "details": "",
       "page": "/hi/install",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "HTTP 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
       "scheme": "light",
       "viewport": "desktop"
     },
@@ -3796,7 +4183,304 @@
       "name": "no unused preloads",
       "status": "pass",
       "details": "",
-      "page": "/hi/install",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no horizontal overflow",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no console errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no page errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "no failed same-origin requests",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "page",
+      "name": "axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: exactly one <h1>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: <title>",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: meta description",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: canonical",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: html lang",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: indexable",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: hreflang alternates",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: og:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "SEO: twitter:image returns 200",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "images have alt text",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "links/buttons/images have accessible names",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "page",
+      "name": "no unused preloads",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy",
       "scheme": "light",
       "viewport": "phone"
     },
@@ -3805,7 +4489,7 @@
       "name": "no console errors",
       "status": "pass",
       "details": "",
-      "page": "/hi/install",
+      "page": "/hi/privacy",
       "scheme": "light",
       "viewport": "phone"
     },
@@ -3814,7 +4498,7 @@
       "name": "no page errors",
       "status": "pass",
       "details": "",
-      "page": "/hi/install",
+      "page": "/hi/privacy",
       "scheme": "light",
       "viewport": "phone"
     },
@@ -3823,7 +4507,7 @@
       "name": "no failed same-origin requests",
       "status": "pass",
       "details": "",
-      "page": "/hi/install",
+      "page": "/hi/privacy",
       "scheme": "light",
       "viewport": "phone"
     },
@@ -3832,7 +4516,7 @@
       "name": "internal link resolves: /",
       "status": "pass",
       "details": "",
-      "page": "/, /install, /privacy, /terms, /hi, /hi/install"
+      "page": "/, /install, /privacy, /terms, /hi, /hi/install, /hi/privacy"
     },
     {
       "group": "links",
@@ -3846,28 +4530,28 @@
       "name": "internal link resolves: /hi",
       "status": "pass",
       "details": "",
-      "page": "/, /install, /privacy, /terms, /hi, /hi/install"
+      "page": "/, /install, /privacy, /terms, /hi, /hi/install, /hi/privacy"
     },
     {
       "group": "links",
       "name": "internal link resolves: /privacy",
       "status": "pass",
       "details": "",
-      "page": "/, /install, /privacy, /terms, /hi, /hi/install"
+      "page": "/, /install, /privacy, /terms, /hi/privacy"
     },
     {
       "group": "links",
       "name": "internal link resolves: /terms",
       "status": "pass",
       "details": "",
-      "page": "/, /install, /privacy, /terms, /hi, /hi/install"
+      "page": "/, /install, /privacy, /terms, /hi, /hi/install, /hi/privacy"
     },
     {
       "group": "links",
       "name": "internal link resolves: /hi/install",
       "status": "pass",
       "details": "",
-      "page": "/install, /hi, /hi/install"
+      "page": "/install, /hi, /hi/install, /hi/privacy"
     },
     {
       "group": "links",
@@ -3885,6 +4569,13 @@
     },
     {
       "group": "links",
+      "name": "internal link resolves: /hi/privacy",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy, /hi, /hi/install, /hi/privacy"
+    },
+    {
+      "group": "links",
       "name": "anchor exists: /#main",
       "status": "pass",
       "details": "",
@@ -3899,7 +4590,7 @@
     },
     {
       "group": "links",
-      "name": "anchor exists: /#new",
+      "name": "anchor exists: /#privacy",
       "status": "pass",
       "details": "",
       "page": "/"
@@ -3934,7 +4625,35 @@
     },
     {
       "group": "links",
+      "name": "anchor exists: /privacy#permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /install#verify",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "links",
       "name": "anchor exists: /#nvidia-key",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /install#update",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /#india",
       "status": "pass",
       "details": "",
       "page": "/"
@@ -3955,7 +4674,21 @@
     },
     {
       "group": "links",
+      "name": "anchor exists: /install#permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/install"
+    },
+    {
+      "group": "links",
       "name": "anchor exists: /privacy#main",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /privacy#dpdp",
       "status": "pass",
       "details": "",
       "page": "/privacy"
@@ -3983,7 +4716,7 @@
     },
     {
       "group": "links",
-      "name": "anchor exists: /hi#new",
+      "name": "anchor exists: /hi#privacy",
       "status": "pass",
       "details": "",
       "page": "/hi"
@@ -4018,7 +4751,35 @@
     },
     {
       "group": "links",
+      "name": "anchor exists: /hi/privacy#permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /hi/install#verify",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "links",
       "name": "anchor exists: /hi#nvidia-key",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /hi/install#update",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /hi#india",
       "status": "pass",
       "details": "",
       "page": "/hi"
@@ -4039,9 +4800,30 @@
     },
     {
       "group": "links",
+      "name": "anchor exists: /hi/install#permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /hi/privacy#main",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy"
+    },
+    {
+      "group": "links",
+      "name": "anchor exists: /privacy#your-rights",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy"
+    },
+    {
+      "group": "links",
       "name": "external links (not fetched)",
       "status": "pass",
-      "details": "https://build.nvidia.com/ https://developer.chrome.com/docs/webstore/program-policies/policies https://github.com/ayushman46/twt/issues https://wa.me/?text=twtdash%3A%20%E0%A4%85%E0%A4%AA%E0%A4%A8%E0%A5%87%20%E0%A4%B8%E0%A4%BE%E0%A4%B0%E0%A5%87%20X%20bookmarks%20sync%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82%2C%20%E0%A4%B8%E0%A4%B2%E0%A5%80%E0%A4%95%E0%A5%87%20%E0%A4%B8%E0%A5%87%20%E0%A4%B0%E0%A4%96%E0%A5%87%E0%A4%82%20%E0%A4%94%E0%A4%B0%20%E0%A4%A4%E0%A5%81%E0%A4%B0%E0%A4%82%E0%A4%A4%20%E0%A4%96%E0%A5%8B%E0%A4%9C%E0%A5%87%E0%A4%82%E0%A5%A4%20Laptop%20%E0%A4%AA%E0%A4%B0%20install%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82%3A%20https%3A%2F%2Ftwtdash.vercel.app%2Fhi https://wa.me/?text=twtdash%3A%20sync%2C%20sort%20and%20search%20all%20your%20X%20bookmarks.%20Install%20it%20on%20your%20laptop%3A%20https%3A%2F%2Ftwtdash.vercel.app https://www.lemonsqueezy.com/ https://www.nvidia.com/en-us/about-nvidia/privacy-policy/"
+      "details": "https://build.nvidia.com/ https://developer.chrome.com/docs/webstore/program-policies/policies https://github.com/ayushman46/twt/issues https://wa.me/?text=twtdash%3A%20%E0%A4%85%E0%A4%AA%E0%A4%A8%E0%A5%87%20%E0%A4%B8%E0%A4%BE%E0%A4%B0%E0%A5%87%20X%20%E0%A4%AC%E0%A5%81%E0%A4%95%E0%A4%AE%E0%A4%BE%E0%A4%B0%E0%A5%8D%E0%A4%95%20%E0%A4%9B%E0%A4%BE%E0%A4%82%E0%A4%9F%E0%A5%87%E0%A4%82%20%E0%A4%94%E0%A4%B0%20%E0%A4%A4%E0%A5%81%E0%A4%B0%E0%A4%82%E0%A4%A4%20%E0%A4%96%E0%A5%8B%E0%A4%9C%E0%A5%87%E0%A4%82%E0%A5%A4%20%E0%A4%B2%E0%A5%88%E0%A4%AA%E0%A4%9F%E0%A5%89%E0%A4%AA%20%E0%A4%AA%E0%A4%B0%20%E0%A4%87%E0%A4%82%E0%A4%B8%E0%A5%8D%E0%A4%9F%E0%A5%89%E0%A4%B2%20%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82%3A%20https%3A%2F%2Ftwtdash.vercel.app%2Fhi https://wa.me/?text=twtdash%3A%20sort%20and%20search%20all%20your%20X%20bookmarks.%20Install%20it%20on%20your%20laptop%3A%20https%3A%2F%2Ftwtdash.vercel.app https://www.lemonsqueezy.com/ https://www.nvidia.com/en-us/about-nvidia/privacy-policy/"
     },
     {
       "group": "site",
@@ -4700,6 +5482,1380 @@
       "details": ""
     },
     {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: the product is visible without scrolling",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: the product is visible without scrolling",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: the product is visible without scrolling",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "dark",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "hero: the product is visible without scrolling",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "first screen: exactly one filled button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: real capture for this theme and screen size",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "hero: capture is eager, high priority and described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nothing from the video is fetched on load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "captures below the fold are lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "sections: promise → problem → benefits → India → trust → pricing → FAQ → install",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "six real captures, right theme and size, all described",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no corner larger than 8px",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "design: no gradients, shadows or blur",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no layout shift while images load",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "no invented social proof",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "landing: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "scheme": "light",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nav links land on their section (direct visit and in-page jump)",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nav links land on their section (direct visit and in-page jump)",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "nav links land on their section (direct visit and in-page jump)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "landing",
+      "name": "nav links land on their section (direct visit and in-page jump)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "landing",
+      "name": "every capture variant exists (6 screens × 2 sizes × 2 themes × 2 densities)",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD parses",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: SoftwareApplication with real offers, version and screenshot",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: no invented ratings or reviews",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: FAQPage has every question on the page, with its answer",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "landing",
+      "name": "every capture variant exists (6 screens × 2 sizes × 2 themes × 2 densities)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD parses",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: SoftwareApplication with real offers, version and screenshot",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: no invented ratings or reviews",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "landing",
+      "name": "JSON-LD: FAQPage has every question on the page, with its answer",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "landing",
+      "name": "/opengraph-image: 1200×630 PNG under 1 MB",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "landing",
+      "name": "/twitter-image: 1200×630 PNG under 1 MB",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "video",
+      "name": "video block sits right under the hero",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: preload=none, muted, inline, labelled, with a named play button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: poster is lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: not fetched before it is played or scrolled to",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: the play button starts it muted, with the browser's controls",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video playing: axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video block sits right under the hero",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: preload=none, muted, inline, labelled, with a named play button",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: poster is lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: not fetched before it is played or scrolled to",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: the play button starts it muted, with the browser's controls",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video playing: axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video block sits right under the hero",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: preload=none, muted, inline, labelled, with a named play button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: poster is lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: not fetched before it is played or scrolled to",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: the play button starts it muted, with the browser's controls",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video playing: axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "desktop"
+    },
+    {
+      "group": "video",
+      "name": "video block sits right under the hero",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: preload=none, muted, inline, labelled, with a named play button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: poster is lazy",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: not fetched before it is played or scrolled to",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: the play button starts it muted, with the browser's controls",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video playing: axe WCAG 2.1 AA (critical/serious)",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "video",
+      "name": "video: no errors",
+      "status": "pass",
+      "details": "",
+      "page": "/hi",
+      "viewport": "phone"
+    },
+    {
+      "group": "trust",
+      "name": "GET /api/version → 200 JSON with version, date, notes, downloads and checksums",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "trust",
+      "name": "GET /api/version sends CORS headers",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "trust",
+      "name": "/api/version: the chrome link is absolute and its SHA-256 is the file's",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "trust",
+      "name": "/api/version: the firefox link is absolute and its SHA-256 is the file's",
+      "status": "pass",
+      "details": ""
+    },
+    {
+      "group": "trust",
+      "name": "buttons that lead to a manual download never say “Add to Chrome”",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "trust",
+      "name": "manual install is said plainly next to the button",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "trust",
+      "name": "Pro: nothing in pricing links back to pricing",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "trust",
+      "name": "Pro: a real checkout link, or a plain “opens soon” note",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "trust",
+      "name": "landing says what leaves the device and how to check the download",
+      "status": "pass",
+      "details": "",
+      "page": "/"
+    },
+    {
+      "group": "trust",
+      "name": "buttons that lead to a manual download never say “Add to Chrome”",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "trust",
+      "name": "manual install is said plainly next to the button",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "trust",
+      "name": "Pro: nothing in pricing links back to pricing",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "trust",
+      "name": "Pro: a real checkout link, or a plain “opens soon” note",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "trust",
+      "name": "landing says what leaves the device and how to check the download",
+      "status": "pass",
+      "details": "",
+      "page": "/hi"
+    },
+    {
+      "group": "trust",
+      "name": "install page shows the version and both SHA-256 checksums",
+      "status": "pass",
+      "details": "",
+      "page": "/install"
+    },
+    {
+      "group": "trust",
+      "name": "install page has #chrome #firefox #first-sync #update #verify #permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/install"
+    },
+    {
+      "group": "trust",
+      "name": "install page shows the version and both SHA-256 checksums",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install"
+    },
+    {
+      "group": "trust",
+      "name": "install page has #chrome #firefox #first-sync #update #verify #permissions",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/install"
+    },
+    {
+      "group": "trust",
+      "name": "privacy page explains permissions and the update check",
+      "status": "pass",
+      "details": "",
+      "page": "/privacy"
+    },
+    {
+      "group": "trust",
+      "name": "privacy page explains permissions and the update check",
+      "status": "pass",
+      "details": "",
+      "page": "/hi/privacy"
+    },
+    {
       "group": "api",
       "name": "GET /api/health → {ok:true, ai:boolean, licensing:boolean}",
       "status": "pass",
@@ -4833,132 +6989,6 @@
     },
     {
       "group": "api",
-      "name": "POST /api/categorize malformed JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize malformed JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize truncated JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize truncated JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize empty body (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize empty body (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON array (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON array (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON string (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON string (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON null (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize JSON null (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize wrong field types (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize wrong field types (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize deeply nested JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize deeply nested JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize invalid UTF-8 (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize invalid UTF-8 (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize oversized body (authorized) → 400/413",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize oversized chunked body (authorized) → 400/413",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize oversized chunked body (authorized) is cut off early",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
       "name": "POST /api/categorize malformed JSON (unauthenticated) → clean 4xx",
       "status": "pass",
       "details": ""
@@ -5080,132 +7110,6 @@
     {
       "group": "api",
       "name": "POST /api/categorize oversized chunked body (unauthenticated) is cut off early",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask malformed JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask malformed JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask truncated JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask truncated JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask empty body (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask empty body (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON array (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON array (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON string (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON string (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON null (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask JSON null (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask wrong field types (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask wrong field types (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask deeply nested JSON (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask deeply nested JSON (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask invalid UTF-8 (authorized) → clean 4xx",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask invalid UTF-8 (authorized) → error body",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask oversized body (authorized) → 400/413",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask oversized chunked body (authorized) → 400/413",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask oversized chunked body (authorized) is cut off early",
       "status": "pass",
       "details": ""
     },
@@ -5589,33 +7493,9 @@
     },
     {
       "group": "api",
-      "name": "POST /api/categorize invalid payload (authorized) → 400",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/categorize invalid payload (authorized) → 400",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask invalid payload (authorized) → 400",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask invalid payload (authorized) → 400",
-      "status": "pass",
-      "details": ""
-    },
-    {
-      "group": "api",
-      "name": "POST /api/ask invalid payload (authorized) → 400",
-      "status": "pass",
-      "details": ""
+      "name": "authorized body validation (/api/categorize, /api/ask)",
+      "status": "warn",
+      "details": "skipped: set SITE_CHECK_DEV_LICENSE to the server's TWTDASH_DEV_LICENSE"
     },
     {
       "group": "api",

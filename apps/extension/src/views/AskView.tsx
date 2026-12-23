@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 import { AiError, aiReady, type AiErrorCode } from '@/lib/ai-config';
 import {
+  AskError,
   answerToClipboard,
   askAi,
   clearAskHistory,
@@ -23,7 +24,8 @@ import {
   type SavedAnswer,
   type Suggestion,
 } from '@/lib/ask';
-import { fmtNumber, fmtRelative, fmtShortDate, plural } from '@/lib/format';
+import { fmtRelative, fmtShortDate } from '@/lib/format';
+import { proPrice } from '@/lib/pricing';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
 import type { Settings } from '@/lib/storage';
@@ -31,14 +33,15 @@ import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { navigate, type Route } from '@/hooks/route';
 import { useUi } from '@/store/ui';
-import { catName } from '@/i18n';
+import { catName, getLocale, rich, t, useLocale, useT, type MessageKey, type Vars } from '@/i18n';
 import { Avatar } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
+import { SyncButton } from '@/components/SyncControl';
 import { CategoryChip } from '@/components/TweetCard';
 import { VoiceSearchButton } from '@/components/VoiceSearchButton';
 import { Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Kbd, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 
 /* ------------------------------------------------------------------ State */
 
@@ -60,6 +63,9 @@ interface Turn {
   matchTotal?: number;
   matchQuery?: string;
   error?: string;
+  /** Message id for `error` (shown in the UI language when set). */
+  errorKey?: MessageKey;
+  errorVars?: Vars;
   errorCode?: AiErrorCode;
   model?: string;
   truncated?: boolean;
@@ -114,10 +120,11 @@ const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? c
 /* ------------------------------------------------------------ Rendering */
 
 function postText(b: Bookmark): string {
-  return b.text || b.article?.title || b.card?.title || 'Media post';
+  return b.text || b.article?.title || b.card?.title || t('common.mediaPost');
 }
 
 function PostPreview({ b }: { b: Bookmark }) {
+  const t = useT();
   const lib = useLibrary();
   return (
     <div className="text-left">
@@ -126,7 +133,7 @@ function PostPreview({ b }: { b: Bookmark }) {
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-fg">{b.author.name}</div>
           <div className="truncate text-[12px] text-muted">
-            @{b.author.handle} · saved {fmtShortDate(b.savedAt)}
+            @{b.author.handle} · {t('ask.savedWhen', { when: fmtShortDate(b.savedAt) })}
           </div>
         </div>
       </div>
@@ -135,7 +142,7 @@ function PostPreview({ b }: { b: Bookmark }) {
       </p>
       <div className="mt-3 flex items-center justify-between gap-2">
         <CategoryChip category={lib.categoryMap.get(b.category)} />
-        <span className="text-[11.5px] text-faint">Click to open</span>
+        <span className="text-[12px] text-muted">{t('ask.clickToOpen')}</span>
       </div>
     </div>
   );
@@ -143,10 +150,10 @@ function PostPreview({ b }: { b: Bookmark }) {
 
 function CitationChip({ n, b, onOpen }: { n: number; b?: Bookmark; onOpen: (id: string) => void }) {
   const chip =
-    'mx-[2px] inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[5px] px-1 align-[1.5px] text-[10.5px] leading-none font-medium tabular-nums transition-colors duration-150';
+    'mx-[2px] inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[5px] px-1 align-[1.5px] text-[11px] leading-none font-medium tabular-nums transition-colors duration-150';
   if (!b) {
     return (
-      <span className={cn(chip, 'bg-panel-2 text-faint')} title="This post is no longer in your library">
+      <span className={cn(chip, 'bg-panel-2 text-faint')} title={t('ask.sourceGone')}>
         {n}
       </span>
     );
@@ -157,7 +164,7 @@ function CitationChip({ n, b, onOpen }: { n: number; b?: Bookmark; onOpen: (id: 
         <button
           type="button"
           onClick={() => onOpen(b.id)}
-          aria-label={`Source ${n}: post by @${b.author.handle}`}
+          aria-label={t('ask.sourceLabel', { n, handle: b.author.handle })}
           className={cn(chip, 'bg-panel-3 text-fg-2 hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent')}
         >
           {n}
@@ -208,7 +215,7 @@ function Inline({ nodes, ctx }: { nodes: MdInline[]; ctx: RenderCtx }) {
                 <Inline nodes={node.c} ctx={ctx} />
               </a>
             ) : (
-              <span key={i} title="This link isn’t in your saved posts">
+              <span key={i} title={t('ask.linkNotSaved')}>
                 <Inline nodes={node.c} ctx={ctx} />
               </span>
             );
@@ -221,6 +228,7 @@ function Inline({ nodes, ctx }: { nodes: MdInline[]; ctx: RenderCtx }) {
 }
 
 const caret = <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[3px] animate-pulse rounded-full bg-fg-2" />;
+const kbd = (s: string) => <Kbd spoken>{s}</Kbd>;
 
 function Markdown({ blocks, ctx, streaming }: { blocks: MdBlock[]; ctx: RenderCtx; streaming?: boolean }) {
   if (!blocks.length) return streaming ? <p>{caret}</p> : null;
@@ -252,7 +260,7 @@ function Markdown({ blocks, ctx, streaming }: { blocks: MdBlock[]; ctx: RenderCt
             );
           case 'pre':
             return (
-              <pre key={i} className="overflow-x-auto rounded-lg border border-line bg-panel-2 p-3 font-mono text-[12.5px] leading-relaxed text-fg">
+              <pre key={i} className="overflow-x-auto rounded-lg border border-line bg-panel-2 p-3 font-mono text-[12px] leading-relaxed text-fg">
                 <code>{block.v}</code>
                 {tail}
               </pre>
@@ -294,46 +302,48 @@ function linkHosts(posts: Bookmark[]): Set<string> {
 /* -------------------------------------------------------------- Pieces */
 
 function ProviderPill({ settings }: { settings: Settings }) {
+  const t = useT();
   if (!aiReady(settings)) {
     return (
       <button
         type="button"
         onClick={() => navigate('#/settings/ai')}
-        className="inline-flex min-h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg"
+        className="inline-flex min-h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
       >
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-faint" />
-        Matching only · <span className="font-medium text-accent">Turn on AI</span>
+        {t('ask.matchingOnly')} · <span className="font-medium text-fg-2 underline decoration-line-strong underline-offset-[3px]">{t('ask.turnOnAi')}</span>
       </button>
     );
   }
   const label = settings.ai.provider === 'pro' ? 'twtdash Pro' : `NVIDIA · ${AI_MODELS.find((m) => m.id === settings.ai.model)?.label ?? settings.ai.model}`;
   return (
-    <Tip label={settings.ai.provider === 'pro' ? 'Answers by the hosted twtdash AI' : 'Answers by NVIDIA with your free key. Change the model in Settings → AI.'}>
+    <Tip label={settings.ai.provider === 'pro' ? t('ask.byPro') : t('ask.byNvidia')}>
       <span tabIndex={0} className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted outline-none">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-good" />
         <span className="truncate">{label}</span>
       </span>
     </Tip>
   );
 }
 
+/**
+ * Shown under matching posts when AI is off: the easy way first (Pro, with its
+ * price in the reader's currency), then the free one (their own NVIDIA key).
+ */
 function KeyCta({ settings }: { settings: Settings }) {
+  const t = useT();
+  // Chose Pro but the licence is missing or lapsed: fix the plan, not the price pitch again.
   const proInactive = settings.ai.provider === 'pro';
-  const Icon = proInactive ? Crown : KeyRound;
   return (
-    <div className="mt-4 flex flex-wrap items-start gap-x-4 gap-y-3 rounded-xl border border-line bg-panel p-4">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted" strokeWidth={1.75} />
-      <div className="min-w-[200px] flex-1">
-        <div className="text-[14px] font-semibold text-fg">{proInactive ? 'Your Pro license isn’t active' : 'Get written answers with a free NVIDIA key'}</div>
-        <p className="mt-1 text-[13px] leading-relaxed text-muted">
-          {proInactive
-            ? 'Reactivate Pro, or switch to a free NVIDIA key, to get written answers with sources.'
-            : 'twtdash reads the matching posts and writes a short answer with sources, in English, हिन्दी or Hinglish. Free, no card, and the key stays in this browser.'}
-        </p>
+    <div className="mt-4 rounded-xl border border-line bg-panel p-4">
+      <div className="text-[14px] font-semibold text-fg">{proInactive ? t('ask.proTitle') : t('ask.aiTitle')}</div>
+      <p className="mt-1 max-w-[560px] text-[13px] leading-relaxed text-muted">{proInactive ? t('ask.proBody') : t('ask.aiBody')}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" onClick={() => navigate('#/settings/plan')}>
+          {proInactive ? t('settings.goToPlan') : t('ask.tryPro', { price: proPrice().monthly })}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => navigate('#/settings/ai?setup=nvidia')}>
+          {t('ask.useFreeKey')}
+        </Button>
       </div>
-      <Button variant="primary" size="sm" className="ml-8 sm:ml-0" onClick={() => navigate(proInactive ? '#/settings/plan' : '#/settings/ai')}>
-        {proInactive ? 'Go to Plan' : 'Add a free key'}
-      </Button>
     </div>
   );
 }
@@ -344,9 +354,9 @@ function SourceRow({ n, b, onOpen }: { n: number; b: Bookmark; onOpen: (id: stri
       <button
         type="button"
         onClick={() => onOpen(b.id)}
-        className="group flex min-h-11 w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left transition-colors duration-150 hover:bg-panel-2 active:bg-panel-3"
+        className="group flex min-h-11 w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active"
       >
-        <span className="mt-px grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-[5px] bg-panel-3 px-1 text-[10.5px] font-medium text-fg-2 tabular-nums group-hover:bg-accent-soft group-hover:text-accent">{n}</span>
+        <span className="mt-px grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-[5px] bg-panel-3 px-1 text-[11px] font-medium text-fg-2 tabular-nums group-hover:bg-accent-soft group-hover:text-accent">{n}</span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={16} />
@@ -366,14 +376,14 @@ function MatchRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) 
   const lib = useLibrary();
   const c = lib.categoryMap.get(b.category);
   return (
-    <button type="button" onClick={() => onOpen(b.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-panel-2 active:bg-panel-3">
+    <button type="button" onClick={() => onOpen(b.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px]">
           <span className="truncate font-medium text-fg">{b.author.name || b.author.handle}</span>
           <span className="shrink-0 text-muted tabular-nums">· {fmtShortDate(b.savedAt)}</span>
         </div>
-        <p dir="auto" className="mt-0.5 line-clamp-2 text-[13.5px] leading-snug text-fg-2">
+        <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2">
           {postText(b)}
         </p>
       </div>
@@ -407,7 +417,7 @@ function Thinking({ turn, byId }: { turn: Turn; byId: Map<string, Bookmark> }) {
       <div className="flex min-h-5 items-center gap-2 text-[13px] text-muted">
         {turn.status === 'searching' ? (
           <>
-            <Search className="size-3.5 animate-pulse" strokeWidth={1.75} /> Searching {plural(lib.counts.total, 'saved post')}…
+            <Search className="size-3.5 animate-pulse" strokeWidth={1.75} /> {t('ask.searching', { count: lib.counts.total })}
           </>
         ) : (
           <>
@@ -416,7 +426,7 @@ function Thinking({ turn, byId }: { turn: Turn; byId: Map<string, Bookmark> }) {
                 <Avatar key={b.id} src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} className="ring-2 ring-bg" />
               ))}
             </span>
-            Reading {plural(turn.contextIds.length, 'matching post')}…
+            {t('ask.reading', { count: turn.contextIds.length })}
           </>
         )}
       </div>
@@ -430,23 +440,24 @@ function Thinking({ turn, byId }: { turn: Turn; byId: Map<string, Bookmark> }) {
 }
 
 function ErrorCard({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
+  const t = useT();
   const code = turn.errorCode;
   return (
     <div role="alert" className="flex gap-3 rounded-xl border border-line bg-panel p-4">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-bad" strokeWidth={1.75} />
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] leading-relaxed text-fg">{turn.error}</div>
+        <div className="text-[14px] leading-relaxed text-fg">{turn.errorKey ? t(turn.errorKey, turn.errorVars) : turn.error}</div>
         <div className="mt-3 flex flex-wrap gap-2 [&_svg]:stroke-[1.75]">
           <Button size="sm" variant="outline" onClick={onRetry}>
-            <RotateCcw /> Try again
+            <RotateCcw /> {t('ask.tryAgain')}
           </Button>
           {code === 'auth' || code === 'config' ? (
             <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/ai')}>
-              <KeyRound /> Open AI settings
+              <KeyRound /> {t('ask.openAiSettings')}
             </Button>
           ) : code === 'license' ? (
             <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/plan')}>
-              <Crown /> Check your plan
+              <Crown /> {t('ask.checkPlan')}
             </Button>
           ) : null}
         </div>
@@ -456,6 +467,7 @@ function ErrorCard({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -468,16 +480,17 @@ function CopyButton({ text }: { text: string }) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1600);
         } catch {
-          toast.error('Couldn’t copy to the clipboard');
+          toast.error(t('ask.copyFailed'));
         }
       }}
     >
-      {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy'}
+      {copied ? <Check /> : <Copy />} {copied ? t('ask.copied') : t('ask.copy')}
     </Button>
   );
 }
 
 function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmark>; onOpen: (id: string) => void }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   const [others, setOthers] = useState(false);
   const cited = turn.citedIds.map((id) => ({ n: turn.contextIds.indexOf(id) + 1, b: byId.get(id) })).filter((x): x is { n: number; b: Bookmark } => !!x.b && x.n > 0);
@@ -489,7 +502,7 @@ function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmar
       {cited.length ? (
         <>
           <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-fg-2">
-            Sources <span className="text-muted tabular-nums">{cited.length}</span>
+            {t('ask.sources')} <span className="text-muted tabular-nums">{cited.length}</span>
           </h3>
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
             {shown.map(({ n, b }) => (
@@ -498,7 +511,7 @@ function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmar
           </ul>
           {cited.length > 4 ? (
             <Button size="xs" variant="ghost" className="mt-1.5 text-muted" onClick={() => setAll((v) => !v)}>
-              {all ? 'Show fewer' : `Show all ${cited.length} sources`}
+              {all ? t('sidebar.showFewer') : t('ask.showAllSources', { count: cited.length })}
             </Button>
           ) : null}
         </>
@@ -508,11 +521,11 @@ function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmar
           <button
             type="button"
             onClick={() => setOthers((v) => !v)}
-            className="inline-flex min-h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg"
+            className="inline-flex min-h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
             aria-expanded={others}
           >
             <ChevronDown className={cn('size-3.5 transition-transform duration-200', others && 'rotate-180')} strokeWidth={1.75} />
-            {cited.length ? `Also read ${plural(uncited.length, 'post')} that weren’t cited` : `Read ${plural(uncited.length, 'post')}`}
+            {cited.length ? t('ask.alsoRead', { count: uncited.length }) : t('ask.read', { count: uncited.length })}
           </button>
           {others ? (
             <ul className="mt-2 animate-fade-in divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
@@ -528,6 +541,7 @@ function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmar
 }
 
 function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
+  const t = useT();
   const lib = useLibrary();
   const byId = lib.byId;
   const streaming = turn.status === 'streaming';
@@ -545,18 +559,18 @@ function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; setti
   const matches = turn.matchIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
 
   return (
-    <article id={`turn-${turn.id}`} className={cn('scroll-mt-16 animate-fade-in lg:scroll-mt-6', last && 'min-h-[calc(100dvh-230px)]')}>
-      <h2 dir="auto" className="text-[19px] leading-snug font-semibold tracking-[-0.015em] whitespace-pre-wrap text-fg">
+    <article id={`turn-${turn.id}`} className={cn('scroll-mt-16 animate-fade-in lg:scroll-mt-5', last && 'min-h-[calc(100dvh-230px)]')}>
+      <h2 dir="auto" className="text-section whitespace-pre-wrap text-fg">
         {turn.question}
       </h2>
 
       <div className="mt-4">
         {turn.restoredAt ? (
           <div className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted">
-            <Clock className="size-3.5" strokeWidth={1.75} /> Saved answer from {fmtRelative(turn.restoredAt)}
+            <Clock className="size-3.5" strokeWidth={1.75} /> {t('ask.savedAnswer', { when: fmtRelative(turn.restoredAt) })}
           </div>
         ) : null}
-        {turn.windowEmpty && turn.status !== 'searching' ? <div className="mb-3 text-[12.5px] text-muted">Nothing was saved in that period, so this searched your whole library.</div> : null}
+        {turn.windowEmpty && turn.status !== 'searching' ? <div className="mb-3 text-[13px] text-muted">{t('ask.windowEmpty')}</div> : null}
 
         {turn.status === 'searching' || turn.status === 'thinking' ? (
           <Thinking turn={turn} byId={byId} />
@@ -566,9 +580,9 @@ function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; setti
           <div>
             {matches.length ? (
               <>
-                <p className="text-[15px] leading-relaxed text-fg-2">
-                  Here are the posts that match
-                  {turn.matchTotal && turn.matchTotal > matches.length ? <span className="text-muted tabular-nums"> · {fmtNumber(turn.matchTotal)} found</span> : null}
+                <p className="text-[14px] leading-relaxed text-fg-2">
+                  {t('ask.matchesIntro')}
+                  {turn.matchTotal && turn.matchTotal > matches.length ? <span className="text-muted tabular-nums"> · {t('ask.found', { count: turn.matchTotal })}</span> : null}
                 </p>
                 <div className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
                   {matches.map((b) => (
@@ -577,37 +591,38 @@ function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; setti
                 </div>
                 {turn.matchTotal && turn.matchTotal > matches.length && turn.matchQuery ? (
                   <Button size="sm" variant="ghost" className="mt-2 [&_svg]:stroke-[1.75]" onClick={() => (useUi.getState().setQuery(turn.matchQuery!), navigate('#/library/all'))}>
-                    See all {fmtNumber(turn.matchTotal)} in your library <ArrowRight />
+                    {t('ask.seeAll', { count: turn.matchTotal })} <ArrowRight />
                   </Button>
                 ) : null}
               </>
             ) : (
-              <p dir="auto" className="text-[15px] leading-relaxed text-fg-2">
-                {noMatchMessage(detectQuestionLanguage(turn.question))}
+              <p dir="auto" className="text-[14px] leading-relaxed text-fg-2">
+                {/* No AI is answering here, so this is the app speaking: in the reader's UI language (English UI still mirrors a Hindi or Hinglish question). */}
+                {getLocale() === 'en' ? noMatchMessage(detectQuestionLanguage(turn.question)) : t('ask.noMatch')}
               </p>
             )}
             <KeyCta settings={settings} />
           </div>
         ) : (
-          <div className="text-[15px] leading-[1.75] text-fg-2">
+          <div className="text-[14px] leading-[1.75] text-fg-2">
             <Markdown blocks={blocks} ctx={ctx} streaming={streaming} />
             {turn.status === 'stopped' ? (
               <div className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-muted">
-                <Square className="size-2.5 fill-current" strokeWidth={1.75} /> Stopped
+                <Square className="size-2.5 fill-current" strokeWidth={1.75} /> {t('ask.stopped')}
               </div>
             ) : null}
-            {turn.truncated ? <div className="mt-3 text-[12.5px] text-muted">The answer was cut short. Ask a narrower question for the rest.</div> : null}
+            {turn.truncated ? <div className="mt-3 text-[13px] text-muted">{t('ask.truncated')}</div> : null}
           </div>
         )}
 
         {(turn.status === 'done' || turn.status === 'stopped') && turn.mode === 'ai' ? (
           <>
             <div className="mt-3 -ml-2.5 flex flex-wrap items-center gap-0.5 [&_svg]:stroke-[1.75]">
-              {turn.answer ? <CopyButton text={answerToClipboard(turn.answer, sources)} /> : null}
+              {turn.answer ? <CopyButton text={answerToClipboard(turn.answer, sources, t('ask.sources'))} /> : null}
               <Button size="xs" variant="ghost" className="text-muted" onClick={() => onRetry(turn)}>
-                <RotateCcw /> {turn.restoredAt ? 'Ask again' : 'Retry'}
+                <RotateCcw /> {turn.restoredAt ? t('ask.askAgain') : t('ask.retry')}
               </Button>
-              {turn.model ? <span className="ml-auto truncate pl-2 text-[11.5px] text-faint">{AI_MODELS.find((m) => m.id === turn.model)?.label ?? turn.model}</span> : null}
+              {turn.model ? <span className="ml-auto truncate pl-2 text-[12px] text-muted">{AI_MODELS.find((m) => m.id === turn.model)?.label ?? turn.model}</span> : null}
             </div>
             <Sources turn={turn} byId={byId} onOpen={onOpen} />
           </>
@@ -634,6 +649,7 @@ function Composer({
   hero?: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
+  const t = useT();
   const valueRef = useRef(value);
   valueRef.current = value;
   const baseRef = useRef('');
@@ -659,7 +675,7 @@ function Composer({
       )}
     >
       <label htmlFor="ask-input" className="sr-only">
-        Ask a question about your saved posts
+        {t('ask.inputLabel')}
       </label>
       <textarea
         id="ask-input"
@@ -676,15 +692,15 @@ function Composer({
             if (canSend) onSubmit();
           }
         }}
-        placeholder={listening ? 'Listening… speak your question' : 'Ask anything about what you saved'}
+        placeholder={listening ? t('ask.listening') : t('ask.placeholder')}
         className={cn(
           'block w-full resize-none bg-transparent px-3.5 pt-3 text-fg outline-none placeholder:text-faint',
-          hero ? 'min-h-[56px] text-[15.5px] leading-relaxed' : 'min-h-[44px] text-[15px] leading-relaxed',
+          hero ? 'min-h-[56px] text-[14px] leading-relaxed' : 'min-h-[44px] text-[14px] leading-relaxed',
         )}
       />
       <div className="flex items-center gap-2 px-2 pb-2">
         <VoiceSearchButton
-          purpose="Speak your question"
+          purpose={t('ask.speak')}
           disabled={busy}
           onListeningChange={(on) => {
             setListening(on);
@@ -697,34 +713,33 @@ function Composer({
         />
         <div className="ml-auto flex items-center gap-2.5">
           {value.length > ASK_LIMITS.questionChars * 0.8 ? (
-            <span className="text-[11.5px] text-faint tabular-nums">
+            <span className="text-[12px] text-muted tabular-nums">
               {value.length}/{ASK_LIMITS.questionChars}
             </span>
           ) : (
-            <span className="hidden items-center gap-1 text-[11.5px] text-faint sm:inline-flex">
-              <Kbd>↵</Kbd> to ask
+            <span className="hidden items-center gap-1 text-[12px] text-muted sm:inline-flex">
+              {rich(t('ask.enterToAsk'), { k: kbd })}
               <span className="mx-1 text-line-strong">·</span>
-              <Kbd>Shift</Kbd>
-              <Kbd>↵</Kbd> new line
+              {rich(t('ask.shiftEnter'), { k: kbd })}
             </span>
           )}
           {busy ? (
-            <Tip label="Stop">
+            <Tip label={t('popup.stop')}>
               <button
                 type="button"
                 onClick={onStop}
-                aria-label="Stop generating"
+                aria-label={t('ask.stopGenerating')}
                 className="grid size-8 place-items-center rounded-lg bg-fg text-bg transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.96]"
               >
                 <Square className="size-3 fill-current" strokeWidth={1.75} />
               </button>
             </Tip>
           ) : (
-            <Tip label="Ask" shortcut="↵">
+            <Tip label={t('ask.ask')} shortcut="↵">
               <button
                 type="submit"
                 disabled={!canSend}
-                aria-label="Ask"
+                aria-label={t('ask.ask')}
                 className={cn(
                   'grid size-8 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-[0.96] disabled:pointer-events-none',
                   canSend ? 'btn-brand' : 'bg-panel-2 text-faint',
@@ -748,9 +763,9 @@ function SuggestionGrid({ items, onPick }: { items: Suggestion[]; onPick: (q: st
           <button
             type="button"
             onClick={() => onPick(s.text)}
-            className="group -mx-2 flex min-h-11 w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150 hover:bg-panel-2 active:bg-panel-3"
+            className="group -mx-2 flex min-h-11 w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active"
           >
-            <span dir="auto" lang={s.lang === 'hi' ? 'hi' : s.lang === 'hinglish' ? 'hi-Latn' : 'en'} className="min-w-0 flex-1 text-[13.5px] leading-snug text-fg-2 group-hover:text-fg">
+            <span dir="auto" lang={s.lang === 'hi' ? 'hi' : s.lang === 'hinglish' ? 'hi-Latn' : 'en'} className="min-w-0 flex-1 text-[14px] leading-snug text-fg-2 group-hover:text-fg">
               {s.text}
             </span>
             <ArrowRight className="size-3.5 shrink-0 text-faint transition-colors group-hover:text-fg" strokeWidth={1.75} />
@@ -762,22 +777,23 @@ function SuggestionGrid({ items, onPick }: { items: Suggestion[]; onPick: (q: st
 }
 
 function RecentQuestions({ items, onOpen, onClear }: { items: SavedAnswer[]; onOpen: (s: SavedAnswer) => void; onClear: () => void }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   if (!items.length) return null;
   const shown = all ? items : items.slice(0, 5);
   return (
     <section className="mt-10">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[13px] font-medium text-muted">Recent questions</h2>
+        <h2 className="text-[13px] font-medium text-muted">{t('ask.recent')}</h2>
         <Button size="xs" variant="ghost" className="text-muted [&_svg]:stroke-[1.75]" onClick={onClear}>
-          <Trash /> Clear
+          <Trash /> {t('ask.clear')}
         </Button>
       </div>
       <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
         {shown.map((s) => (
-          <button key={s.id} type="button" onClick={() => onOpen(s)} className="group flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors duration-150 hover:bg-panel-2 active:bg-panel-3">
+          <button key={s.id} type="button" onClick={() => onOpen(s)} className="group flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
             <Clock className="size-3.5 shrink-0 text-muted group-hover:text-fg" strokeWidth={1.75} />
-            <span dir="auto" className="min-w-0 flex-1 truncate text-[13.5px] text-fg-2 group-hover:text-fg">
+            <span dir="auto" className="min-w-0 flex-1 truncate text-[14px] text-fg-2 group-hover:text-fg">
               {s.question}
             </span>
             <span className="shrink-0 text-[12px] text-muted tabular-nums">{fmtShortDate(s.at)}</span>
@@ -786,7 +802,7 @@ function RecentQuestions({ items, onOpen, onClear }: { items: SavedAnswer[]; onO
       </div>
       {items.length > 5 ? (
         <Button size="xs" variant="ghost" className="mt-1.5 text-muted" onClick={() => setAll((v) => !v)}>
-          {all ? 'Show fewer' : `Show all ${items.length}`}
+          {all ? t('sidebar.showFewer') : t('ask.showAll', { count: items.length })}
         </Button>
       ) : null}
     </section>
@@ -796,6 +812,7 @@ function RecentQuestions({ items, onOpen, onClear }: { items: SavedAnswer[]; onO
 /* ------------------------------------------------------------------ View */
 
 export function AskView({ route, settings }: { route: Route; settings: Settings }) {
+  const t = useT();
   const lib = useLibrary();
   const turns = useAsk((s) => s.turns);
   const openDetail = useUi((s) => s.openDetail);
@@ -830,6 +847,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     return () => cancelAnimationFrame(frame);
   }, [lastId]);
 
+  const locale = useLocale();
   const suggestions = useMemo(
     () =>
       suggestQuestions({
@@ -838,8 +856,9 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         categoryCounts: lib.counts.categories,
         tags: lib.tags,
         authors: lib.authors,
+        locale,
       }),
-    [lib.bookmarks, lib.categories, lib.counts.categories, lib.tags, lib.authors],
+    [lib.bookmarks, lib.categories, lib.counts.categories, lib.tags, lib.authors, locale],
   );
 
   const threadPosts = useMemo(() => {
@@ -921,7 +940,9 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         }
       } catch (err) {
         cancelAnimationFrame(frame);
-        patch({ status: 'error', error: err instanceof Error ? err.message : 'Something went wrong. Try again.', errorCode: err instanceof AiError ? err.code : undefined });
+        // Our own errors carry a message id (shown in the UI language); server text is shown as is.
+        const errorKey: MessageKey | undefined = err instanceof AskError ? err.key : err instanceof Error ? undefined : 'ask.error.generic';
+        patch({ status: 'error', error: err instanceof Error ? err.message : '', errorKey, errorVars: err instanceof AskError ? err.vars : undefined, errorCode: err instanceof AiError ? err.code : undefined });
       } finally {
         controllers.delete(turn.id);
         persistSession();
@@ -956,36 +977,29 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   const clearRecent = () => {
     clearAskHistory();
     setRecent([]);
-    toast.success('Cleared your recent questions');
+    toast.success(t('ask.cleared'));
   };
 
   if (lib.loading) {
     return (
-      <div className="mx-auto w-full max-w-[1200px] px-4 pt-10 sm:px-8 sm:pt-16" aria-busy="true">
-        <div className="mx-auto max-w-[720px]">
-          <div className="skeleton h-7 w-56 rounded-lg" />
-          <div className="skeleton mt-3 h-4 w-full max-w-[460px] rounded" />
-          <div className="skeleton mt-8 h-[104px] rounded-xl" />
+      <Page>
+        <div className="max-w-[720px] pt-8" aria-busy="true">
+          <div className="skeleton h-[30px] w-56 rounded-lg" />
+          <div className="skeleton mt-2 h-4 w-full max-w-[460px] rounded" />
+          <div className="skeleton mt-7 h-[104px] rounded-xl" />
         </div>
-      </div>
+      </Page>
     );
   }
 
   if (!lib.counts.total) {
     return (
-      <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-8">
-        <EmptyState
-          icon={<MessagesSquare strokeWidth={1.75} />}
-          title="Nothing to ask about yet"
-          action={
-            <Button variant="primary" onClick={() => navigate('#/home')}>
-              Sync your bookmarks
-            </Button>
-          }
-        >
-          Once your X bookmarks are synced you can ask questions about them here, in English, हिन्दी or Hinglish.
+      <Page>
+        <PageHeader title={t('nav.ask')} />
+        <EmptyState icon={<MessagesSquare strokeWidth={1.75} />} title={t('ask.emptyTitle')} action={<SyncButton hasData={false} />}>
+          {t('ask.emptyBody')}
         </EmptyState>
-      </div>
+      </Page>
     );
   }
 
@@ -993,68 +1007,62 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
 
   return (
     <div className="relative flex min-h-[calc(100vh-48px)] flex-col lg:min-h-screen">
-      <div className="mx-auto w-full max-w-[1200px] flex-1 px-4 sm:px-8">
-        <div className="mx-auto w-full max-w-[720px]">
+      <Page className={cn('flex-1', turns.length && 'pb-0')}>
+        <PageHeader
+          title={t('nav.ask')}
+          subtitle={turns.length ? undefined : t('ask.intro', { count: lib.counts.total })}
+          actions={
+            turns.length ? (
+              <>
+                <ProviderPill settings={settings} />
+                <Button size="sm" variant="ghost" onClick={newChat} disabled={busy} className="-mr-3 [&_svg]:stroke-[1.75]">
+                  <SquarePen /> {t('ask.newChat')}
+                </Button>
+              </>
+            ) : undefined
+          }
+        />
+        <div className="w-full max-w-[720px]">
           {turns.length ? (
-            <>
-              <header className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-3">
-                <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">Ask your bookmarks</h1>
-                <div className="ml-auto flex min-w-0 items-center gap-1.5">
-                  <ProviderPill settings={settings} />
-                  <Button size="sm" variant="ghost" onClick={newChat} disabled={busy} className="[&_svg]:stroke-[1.75]">
-                    <SquarePen /> New chat
-                  </Button>
-                </div>
-              </header>
-              <div className="space-y-10 pt-8 pb-8 [&>article+article]:border-t [&>article+article]:border-line [&>article+article]:pt-10">
-                {turns.map((t, i) => (
-                  <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
-                ))}
-              </div>
-            </>
+            // The bottom padding is the spacer between the last answer and the docked composer.
+            <div className="space-y-10 pt-8 pb-12 [&>article+article]:border-t [&>article+article]:border-line [&>article+article]:pt-10">
+              {turns.map((t, i) => (
+                <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
+              ))}
+            </div>
           ) : (
-            <div className="pt-10 pb-16 sm:pt-16">
-              <header className="animate-fade-in">
-                <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-fg">Ask your bookmarks</h1>
-                <p className="mt-2 max-w-[560px] text-[14px] leading-relaxed text-muted">
-                  Answers come only from your {plural(lib.counts.total, 'saved post')}, with every claim linked to its source. Ask in English, हिन्दी, Hinglish or any Indian language.
-                </p>
-              </header>
-
-              <div className="mt-7">{composer(true)}</div>
+            <>
+              <div className="mt-6">{composer(true)}</div>
 
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
                 <span className="-ml-2">
                   <ProviderPill settings={settings} />
                 </span>
-                <span className="text-faint">
-                  {ready
-                    ? settings.ai.provider === 'pro'
-                      ? 'Only the most relevant posts are sent with your question.'
-                      : 'Only the most relevant posts are sent to NVIDIA with your question.'
-                    : 'Without AI you’ll get the best-matching posts.'}
-                </span>
+                <span>{ready ? (settings.ai.provider === 'pro' ? t('ask.sentPro') : t('ask.sentNvidia')) : t('ask.noAi')}</span>
               </div>
 
               {suggestions.length ? (
-                <section className="mt-12">
-                  <h2 className="mb-1.5 text-[13px] font-medium text-muted">Try asking</h2>
+                <section className="mt-10">
+                  <h2 className="mb-1.5 text-[13px] font-medium text-muted">{t('ask.tryAsking')}</h2>
                   <SuggestionGrid items={suggestions} onPick={ask} />
                 </section>
               ) : null}
 
               <RecentQuestions items={recent} onOpen={restore} onClear={clearRecent} />
-            </div>
+            </>
           )}
         </div>
-      </div>
+      </Page>
 
       {turns.length ? (
-        <div className="sticky bottom-0 z-20 mt-auto bg-bg px-4 pt-2 pb-4 sm:px-8 sm:pb-6">
-          <div className="mx-auto w-full max-w-[720px]">
-            {composer(false)}
-            <p className="mt-2 text-center text-[11.5px] text-faint">Answers use only your saved posts and can still be wrong. Check the sources.</p>
-          </div>
+        // Docked composer: a hairline on top separates it from the answers scrolling underneath.
+        <div className="sticky bottom-0 z-20 mt-auto border-t border-line bg-bg">
+          <Page className="pt-3 pb-3 sm:pb-4">
+            <div className="w-full max-w-[720px]">
+              {composer(false)}
+              <p className="mt-2 text-[12px] text-muted">{t('ask.disclaimer')}</p>
+            </div>
+          </Page>
         </div>
       ) : null}
 

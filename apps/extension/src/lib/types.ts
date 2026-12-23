@@ -1,5 +1,8 @@
 export type Source = 'bookmark' | 'like';
 
+/** Why a sync stopped or failed (shown to people as words, never as raw text). */
+export type SyncReason = 'userStopped' | 'tabClosed' | 'browserClosed' | 'loggedOut' | 'noProfile' | 'rateLimited' | 'loadFailed' | 'couldNotOpen';
+
 export interface Author {
   id: string;
   name: string;
@@ -121,6 +124,8 @@ export interface Bookmark extends TweetData {
   facets: Facet[];
   /** Captured from the page without full data; refreshed on next sync. */
   partial?: boolean;
+  /** Un-bookmarked on X but kept here because it has the user's notes, tags, star or collections. */
+  removedFromX?: number;
 }
 
 export interface Category {
@@ -139,7 +144,10 @@ export interface Category {
 export interface Collection {
   id: string;
   name: string;
+  /** Legacy: collections made before icons. New ones store `icon` and an empty emoji. */
   emoji: string;
+  /** Icon id from components/CollectionGlyph (e.g. "rocket"). */
+  icon?: string;
   color: string;
   description?: string;
   /** Linked X bookmark folder id, when imported from X Premium folders. */
@@ -179,5 +187,10 @@ export interface SyncRun {
   found: number;
   added: number;
   status: 'done' | 'stopped' | 'error';
+  /** Why it stopped or failed. */
+  reason?: SyncReason;
+  /** Legacy English text from older versions. */
   message?: string;
+  /** The run reached the end of the timeline. */
+  ended?: boolean;
 }

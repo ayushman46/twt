@@ -21,13 +21,15 @@ export type RecallRating = 'again' | 'good' | 'mastered' | 'notUseful';
 export const DAY_MS = 86_400_000;
 export const CARDS_PER_DAY_OPTIONS = [5, 10, 20, 30] as const;
 export const DEFAULT_CARDS_PER_DAY = 10;
-/** SM-2 starting ease; with the fixed ladder below it yields 1 → 3 → 7 → 16 → 35 → 77 days. */
+/** SM-2 starting ease; with the fixed ladder below it yields 3 → 7 → 14 → 31 → 68 → 150 days. */
 export const DEFAULT_EASE = 2.2;
 export const MIN_EASE = 1.3;
 export const MAX_EASE = 3;
 export const MAX_INTERVAL = 365;
 /** Intervals (days) for the first consecutive "Good" ratings; later ones multiply by ease. */
-export const GOOD_STEPS = [1, 3, 7, 16] as const;
+export const GOOD_STEPS = [3, 7, 14] as const;
+/** "Again soon" the first time on a day: the card goes to the back of today's session and is due again this soon. */
+export const AGAIN_DELAY_MS = 10 * 60_000;
 /** A day keeps the streak alive with a finished session or at least this many reviews. */
 export const STREAK_MIN_REVIEWS = 5;
 /** `due` for cards that never come back (largest valid Date). */
@@ -116,12 +118,16 @@ export function nextDayStart(ms: number, tz?: string): number {
   return dayStart(addDays(dayKey(ms, tz), 1), tz);
 }
 
-/** "6h 12m", "12m", "under a minute". */
-export function fmtCountdown(ms: number): string {
+/** Whole hours and minutes left (both 0 when under a minute), for the UI to phrase. */
+export function countdownParts(ms: number): { h: number; m: number } {
   const mins = Math.floor(Math.max(0, ms) / 60_000);
-  if (mins < 1) return 'under a minute';
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
+  return { h: Math.floor(mins / 60), m: mins % 60 };
+}
+
+/** "6h 12m", "12m", "under a minute" (English; the dashboard phrases countdownParts itself). */
+export function fmtCountdown(ms: number): string {
+  const { h, m } = countdownParts(ms);
+  if (!h && !m) return 'under a minute';
   return h ? `${h}h ${m}m` : `${m}m`;
 }
 
@@ -140,13 +146,19 @@ export function goodInterval(card: RecallCard | undefined): number {
   return Math.min(MAX_INTERVAL, Math.max(raw, prev + 1, 1));
 }
 
+/** Was this card already sent back with "Again soon" earlier today? A second "Again" then means tomorrow. */
+export function againToday(card: RecallCard | undefined, now: number, tz?: string): boolean {
+  return !!card && card.lastRating === 'again' && card.lastReviewedAt !== undefined && dayKey(card.lastReviewedAt, tz) === dayKey(now, tz);
+}
+
 /**
  * Apply a rating and return the card's next state (pure).
- * - again:     lapse → back tomorrow, ease −0.2 if it had graduated, ladder restarts
- * - good:      climb the ladder (1, 3, 7, 16 days) then × ease
+ * - again:     lapse → back later today (end of this session), ease −0.2 if it had
+ *              graduated, ladder restarts; a second "Again" on the same day → tomorrow
+ * - good:      climb the ladder (3, 7, 14 days) then × ease
  * - mastered / notUseful: retired, never resurfaces
  */
-export function schedule(card: RecallCard | undefined, id: string, rating: RecallRating, now: number, tz?: string): RecallCard {
+export function schedule(card: RecallCard | undefined, id: string, rating: RecallRating, now: number, tz?: string, opts: { alone?: boolean } = {}): RecallCard {
   const c = card ?? newCard(id, now);
   const base: RecallCard = {
     ...c,
@@ -161,14 +173,16 @@ export function schedule(card: RecallCard | undefined, id: string, rating: Recal
     case 'again': {
       const graduated = c.state === 'review';
       const lapsed = c.state !== 'new' && c.reps > 0;
+      const later = againRequeues(card, now, tz, opts.alone);
       return {
         ...base,
         state: 'learning',
         reps: 0,
-        interval: 1,
+        interval: later ? 0 : 1,
         lapses: c.lapses + (lapsed ? 1 : 0),
         ease: graduated ? Math.max(MIN_EASE, +(c.ease - 0.2).toFixed(2)) : c.ease,
-        due: at(1),
+        // "Later today" never spills past midnight.
+        due: later ? Math.min(now + AGAIN_DELAY_MS, at(1) - 1) : at(1),
       };
     }
     case 'good': {
@@ -188,22 +202,42 @@ export function schedule(card: RecallCard | undefined, id: string, rating: Recal
   }
 }
 
-/** "tomorrow", "in 3 days", "in 2 weeks", "in 5 months". */
-export function fmtInterval(days: number): string {
-  if (days <= 0) return 'today';
-  if (days === 1) return 'tomorrow';
-  if (days < 14) return `in ${days} days`;
-  if (days < 60) return `in ${Math.round(days / 7)} weeks`;
-  if (days < 365) return `in ${Math.round(days / 30)} months`;
-  return 'in a year';
+export type IntervalUnit = 'later' | 'today' | 'tomorrow' | 'days' | 'weeks' | 'months' | 'year';
+
+/** An interval in days as a unit and count, for the UI to phrase ("in 2 weeks" → weeks, 2). */
+export function intervalParts(days: number): { unit: IntervalUnit; count: number } {
+  if (days <= 0) return { unit: 'today', count: 0 };
+  if (days === 1) return { unit: 'tomorrow', count: 1 };
+  if (days < 14) return { unit: 'days', count: days };
+  if (days < 60) return { unit: 'weeks', count: Math.round(days / 7) };
+  if (days < 365) return { unit: 'months', count: Math.round(days / 30) };
+  return { unit: 'year', count: 1 };
 }
 
-/** Short hint shown under each rating button. */
-export function ratingHint(card: RecallCard | undefined, rating: RecallRating): string {
-  if (rating === 'again') return 'tomorrow';
-  if (rating === 'good') return fmtInterval(goodInterval(card));
-  if (rating === 'mastered') return 'never again';
-  return 'archive it';
+/** "tomorrow", "in 3 days", "in 2 weeks", "in 5 months". */
+export function fmtInterval(days: number): string {
+  const { unit, count } = intervalParts(days);
+  if (unit === 'today' || unit === 'tomorrow' || unit === 'later') return unit;
+  return unit === 'year' ? 'in a year' : `in ${count} ${unit}`;
+}
+
+/** What a rating does to the card: when it comes back, or never / archived. */
+export type RatingHint = { unit: IntervalUnit | 'never' | 'archive'; count: number };
+
+/**
+ * Does "Again" put this card back into today's session (rather than tomorrow)?
+ * Not the second time on one day, and not when it is the only card left
+ * (`alone`): showing the same card straight back teaches nothing.
+ */
+export function againRequeues(card: RecallCard | undefined, now: number, tz?: string, alone = false): boolean {
+  return !alone && !againToday(card, now, tz);
+}
+
+/** Short hint shown under each rating button: exactly what the rating will do (the view phrases it). */
+export function ratingHint(card: RecallCard | undefined, rating: RecallRating, now = Date.now(), tz?: string, alone = false): RatingHint {
+  if (rating === 'again') return againRequeues(card, now, tz, alone) ? { unit: 'later', count: 0 } : intervalParts(1);
+  if (rating === 'good') return intervalParts(goodInterval(card));
+  return { unit: rating === 'mastered' ? 'never' : 'archive', count: 0 };
 }
 
 /* ───────────────────────── Daily queue ───────────────────────── */
@@ -236,17 +270,19 @@ export function recallPriority(b: Bookmark, now: number): number {
   return s;
 }
 
-/** Why this post is in today's session — shown as small chips on the card. */
-export function recallReasons(b: Bookmark, card: RecallCard | undefined, now: number): string[] {
-  const out: string[] = [];
-  if (card && card.state !== 'new' && card.reviews) out.push(card.lastRating === 'again' ? 'Again, as you asked' : 'Due for review');
-  else out.push('New to Recall');
-  if (b.starred) out.push('Starred');
-  if (!b.read && now - b.savedAt > TWO_WEEKS) out.push('Never opened');
-  if (b.facets.includes('thread')) out.push('Thread');
-  else if (b.facets.includes('article')) out.push('Article');
-  else if (b.facets.includes('long')) out.push('Long read');
-  if (engagement(b) >= 10_000) out.push('Popular');
+export type RecallReason = 'again' | 'due' | 'new' | 'starred' | 'unopened' | 'thread' | 'article' | 'long' | 'popular';
+
+/** Why this post is in today's session — shown as small chips on the card (the view names them). */
+export function recallReasons(b: Bookmark, card: RecallCard | undefined, now: number): RecallReason[] {
+  const out: RecallReason[] = [];
+  if (card && card.state !== 'new' && card.reviews) out.push(card.lastRating === 'again' ? 'again' : 'due');
+  else out.push('new');
+  if (b.starred) out.push('starred');
+  if (!b.read && now - b.savedAt > TWO_WEEKS) out.push('unopened');
+  if (b.facets.includes('thread')) out.push('thread');
+  else if (b.facets.includes('article')) out.push('article');
+  else if (b.facets.includes('long')) out.push('long');
+  if (engagement(b) >= 10_000) out.push('popular');
   return out.slice(0, 3);
 }
 
@@ -629,6 +665,8 @@ export interface ReviewResult {
   stats: RecallStats;
   /** This rating finished today's session. */
   completed: boolean;
+  /** "Again soon" sent the card to the back of today's session (it is still pending). */
+  requeued: boolean;
   /** State needed to roll this review back. */
   undo: { prevCard?: RecallCard; prevSession: RecallSession | null; prevStats: RecallStats; prevRead?: 0 | 1; prevArchived?: 0 | 1 };
 }
@@ -643,7 +681,10 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
     const today = dayKey(now, opts.tz);
     const [prevCard, bookmark, prevSession, rawStats] = await Promise.all([db.recall.get(id), db.bookmarks.get(id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
     const prevStats = normalizeStats(rawStats);
-    const card = schedule(prevCard, id, rating, now, opts.tz);
+    // "Again" (first time today, with other cards still waiting) keeps the card in today's session, at the back.
+    const alone = !(prevSession && prevSession.day === today && pendingIds(prevSession).some((x) => x !== id));
+    const requeue = rating === 'again' && againRequeues(prevCard, now, opts.tz, alone);
+    const card = schedule(prevCard, id, rating, now, opts.tz, { alone });
     await db.recall.put(card);
     if (rating === 'notUseful') {
       if (bookmark && !bookmark.archived) await setArchived([id], true);
@@ -653,11 +694,12 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
 
     let session = prevSession;
     if (session && session.day === today) {
-      if (!session.reviewed.includes(id)) session = { ...session, reviewed: [...session.reviewed, id], ids: session.ids.includes(id) ? session.ids : [...session.ids, id] };
+      if (requeue) session = { ...session, ids: [...session.ids.filter((x) => x !== id), id], reviewed: session.reviewed.filter((x) => x !== id) };
+      else if (!session.reviewed.includes(id)) session = { ...session, reviewed: [...session.reviewed, id], ids: session.ids.includes(id) ? session.ids : [...session.ids, id] };
     } else {
       // Rated outside today's plan (e.g. a tab left open past midnight): keep the
       // rating and force a re-plan on next load.
-      session = { day: today, ids: [id], reviewed: [id], limit: -1, filter: '', bonus: 0, libSize: 0 };
+      session = { day: today, ids: [id], reviewed: requeue ? [] : [id], limit: -1, filter: '', bonus: 0, libSize: 0 };
     }
     session = { ...session, rev: nextRev(prevSession) };
     let stats = recordReviews(prevStats, today);
@@ -668,7 +710,7 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
       completed = true;
     }
     await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(stats)]);
-    return { id, rating, card, session, stats, completed, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevArchived: bookmark?.archived } };
+    return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevArchived: bookmark?.archived } };
   });
 }
 

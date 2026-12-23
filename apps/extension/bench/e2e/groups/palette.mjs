@@ -104,7 +104,7 @@ export async function run({ base, suite }) {
       const id = await page.$eval('[cmdk-item][data-value^="post:"]', (e) => e.getAttribute('data-value').slice(5));
       await page.click('[cmdk-item][data-value^="post:"]');
       await closed(page);
-      await page.waitForSelector('aside[role="dialog"]', { timeout: 3000 });
+      await page.waitForSelector('[data-detail]', { timeout: 3000 });
       assert(rows.some((b) => b.id === id), 'unknown post id');
       await page.keyboard.press('Escape');
     });

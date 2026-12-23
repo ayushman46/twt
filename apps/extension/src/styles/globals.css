@@ -21,14 +21,24 @@
   --line-strong: rgb(17 17 17 / 0.14);
   --fg: #141414;
   --fg-2: #3b3b39;
-  /* muted and faint both meet WCAG AA (≥4.5:1) on bg, panel and panel-2. */
+  /* muted is the quiet text colour (≥4.5:1 on bg, panel, panel-2 and the hover/active fills). */
   --muted: #5f5f5b;
-  --faint: #6e6e69;
+  /* faint is NOT a text colour: placeholders, disabled states and decorative icons only (≥3:1). */
+  --faint: #8a8a85;
+  /* Interaction fills: translucent, so they read on bg, sidebar and panel alike. */
+  --hover: rgb(17 17 17 / 0.045);
+  --active: rgb(17 17 17 / 0.075);
   --accent: #3d5bd9;
   --accent-hover: #3149bf;
   --accent-soft: rgb(61 91 217 / 0.08);
   --accent-fg: #ffffff;
-  --ring: rgb(61 91 217 / 0.45);
+  /* Solid accent fill for primary buttons (white text ≥4.5:1 in both themes). */
+  --accent-fill: #3d5bd9;
+  --accent-fill-hover: #3149bf;
+  --accent-fill-fg: #ffffff;
+  /* Focus ring: the solid accent (5.3:1 on bg). */
+  --ring: var(--accent);
+  --selection: rgb(61 91 217 / 0.2);
   --mark: rgb(250 204 21 / 0.35);
   --good: #17803d;
   --bad: #b42318;
@@ -52,11 +62,19 @@
   --fg-2: #cfcfcb;
   --muted: #a3a39e;
   --faint: #8a8a85;
+  --hover: rgb(255 255 255 / 0.05);
+  --active: rgb(255 255 255 / 0.08);
   --accent: #7f8fff;
   --accent-hover: #95a2ff;
   --accent-soft: rgb(127 143 255 / 0.12);
   --accent-fg: #0c0c0d;
-  --ring: rgb(127 143 255 / 0.5);
+  /* Lavender is right for text and rings on near-black, wrong as a button fill: use a deeper indigo with white text (4.7:1). */
+  --accent-fill: #5566e8;
+  --accent-fill-hover: #4c5ce0;
+  --accent-fill-fg: #ffffff;
+  /* Focus ring: the solid accent (6.8:1 on bg). */
+  --ring: var(--accent);
+  --selection: rgb(127 143 255 / 0.3);
   --mark: rgb(250 204 21 / 0.26);
   --good: #4ade80;
   --bad: #ff7a70;
@@ -79,10 +97,28 @@
   --color-fg-2: var(--fg-2);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-fill-hover: var(--accent-fill-hover);
+  --color-accent-fill-fg: var(--accent-fill-fg);
+  --color-ring: var(--ring);
+  /*
+   * Type scale: 11 · 12 · 13 · 14 · 16/600 · 24/30 600. Use text-[11px]…text-[14px] for
+   * UI text, text-section for section titles and text-page for page titles.
+   */
+  --text-section: 16px;
+  --text-section--line-height: 22px;
+  --text-section--font-weight: 600;
+  --text-section--letter-spacing: -0.01em;
+  --text-page: 24px;
+  --text-page--line-height: 30px;
+  --text-page--font-weight: 600;
+  --text-page--letter-spacing: -0.02em;
   --color-good: var(--good);
   --color-bad: var(--bad);
   --color-glass: var(--glass);
@@ -177,14 +213,23 @@
     text-rendering: optimizeLegibility;
   }
   ::selection {
-    background: rgb(148 121 255 / 0.28);
+    background: var(--selection);
   }
+  /* One focus ring everywhere: 2px solid accent, 1px off the edge (as on the website). */
   :focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 2px;
+    outline-offset: 1px;
+  }
+  /* Headings and <main> take focus after a route change so screen readers announce the page: that is a position, not a control, so no ring. */
+  :is(h1, h2, main)[tabindex='-1']:focus-visible {
+    outline: none;
   }
   button {
     cursor: pointer;
+  }
+  /* One stroke weight for every lucide icon (explicit strokeWidth props other than the default 2 still win). */
+  svg.lucide[stroke-width='2'] {
+    stroke-width: 1.75px;
   }
   mark {
     background: var(--mark);
@@ -223,14 +268,20 @@
     font-weight: 600;
     letter-spacing: -0.02em;
   }
-  /* Primary action: solid accent, no glow. */
+  /* Primary action: solid accent fill, no glow. One per viewport. */
   .btn-brand {
-    background-color: var(--accent);
-    color: var(--accent-fg);
+    background-color: var(--accent-fill);
+    color: var(--accent-fill-fg);
     transition: background-color 150ms ease;
   }
   .btn-brand:hover {
-    background-color: var(--accent-hover);
+    background-color: var(--accent-fill-hover);
+  }
+  /* Keyboard hints (keycaps, "Ctrl K", "press →") mean nothing on a touch screen. */
+  @media (pointer: coarse) {
+    .kbd-hint {
+      display: none !important;
+    }
   }
   /* Focus/selection ring in the accent, no gradient border. */
   .ring-brand {
@@ -293,4 +344,71 @@
   font-family: var(--font-sans);
   font-style: normal;
   font-weight: 600;
+}
+/*
+ * Indic glyphs are optically smaller than Latin at the same size (the matras eat
+ * the x-height), so the smallest steps of the scale go up one notch.
+ */
+:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) .text-\[11px\] {
+  font-size: 12px;
+}
+:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :is(.text-xs, .text-\[12px\]) {
+  font-size: 13px;
+}
+/* Keep Latin islands (handles, code, numbers marked lang="en") at their designed size. */
+:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :lang(en):is(.text-\[11px\], .text-xs, .text-\[12px\]) {
+  font-size: revert-layer;
+}
+
+/*
+ * Windows High Contrast / forced colours. Backgrounds collapse to Canvas, so state
+ * that was carried by a fill (selected, current, checked, on) must be redrawn with
+ * system colours, and controls get a visible edge.
+ */
+@media (forced-colors: active) {
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  :is(
+      [aria-pressed='true'],
+      [aria-selected='true'],
+      [aria-current]:not([aria-current='false']),
+      [role='radio'][aria-checked='true'],
+      [role='menuitemradio'][aria-checked='true'],
+      [role='menuitemcheckbox'][aria-checked='true'],
+      [data-state='checked']:not([role='switch'], [role='switch'] *)
+    ) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  :is([aria-pressed='true'], [aria-selected='true'], [aria-current]:not([aria-current='false']), [role='radio'][aria-checked='true']) svg {
+    color: HighlightText;
+  }
+  /* Switches: an outlined track with a CanvasText thumb; "on" fills the track with Highlight. */
+  [role='switch'] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  [role='switch'] > span {
+    background: CanvasText;
+  }
+  [role='switch']:is([aria-checked='true'], [data-state='checked']) {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  [role='switch']:is([aria-checked='true'], [data-state='checked']) > span {
+    background: HighlightText;
+  }
+  [role='switch']:disabled {
+    border-color: GrayText;
+  }
+  [role='switch']:disabled > span {
+    background: GrayText;
+  }
 }

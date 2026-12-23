@@ -6,7 +6,7 @@
 2. Turn on **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the folder **`twtdash-extension`** (next to this file).
 4. Click the puzzle icon in the toolbar → pin **twtdash**.
-5. Make sure you're logged in to **x.com** in this browser, then click the twtdash icon → **Sync my bookmarks**.
+5. Make sure you're logged in to **x.com** in this browser, then click the twtdash icon → **Sync bookmarks**.
    Keep the X tab that opens visible while it scrolls (about a minute per 1,000 bookmarks).
 
 Your dashboard opens automatically after install. Shortcut: **Alt + Shift + S** opens it from anywhere.

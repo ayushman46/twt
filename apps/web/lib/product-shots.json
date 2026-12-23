@@ -1,0 +1,112 @@
+{
+  "library": {
+    "wide": {
+      "width": 1280,
+      "height": 800
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "search": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "category": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "recall": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "shelf": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "library-hi": {
+    "wide": {
+      "width": 1280,
+      "height": 800
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "search-hi": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "category-hi": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "recall-hi": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "shelf-hi": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  },
+  "india-hi": {
+    "wide": {
+      "width": 788,
+      "height": 760
+    },
+    "narrow": {
+      "width": 430,
+      "height": 640
+    }
+  }
+}

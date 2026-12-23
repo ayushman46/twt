@@ -7,8 +7,8 @@ export const LOCALES = ["en", "hi"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 /** Pages that exist in Hindi, keyed by their English path. */
-const TRANSLATED_PATHS = ["/", "/install"] as const;
-type TranslatedPath = (typeof TRANSLATED_PATHS)[number];
+const TRANSLATED_PATHS = ["/", "/install", "/privacy"] as const;
+export type TranslatedPath = (typeof TRANSLATED_PATHS)[number];
 
 export const LOCALE_META: Record<Locale, { htmlLang: string; hreflang: string; ogLocale: string; native: string; short: string }> = {
   en: { htmlLang: "en", hreflang: "en-IN", ogLocale: "en_IN", native: "English", short: "EN" },

@@ -7,6 +7,12 @@
  * local simulator (bench/x-sim/server.mjs) and checks the whole pipeline:
  * MAIN-world capture (fetch + XHR) → bridge → service worker → IndexedDB →
  * dashboard and popup. Writes bench/results/x-sim.json; exits 1 on failure.
+ *
+ * It follows a first-time user: Welcome → first import, interrupted (X tab
+ * closed) → Resume import, paused while the X tab is hidden → finished. Then
+ * quick sync, rate limits, live capture, un-bookmarking, being logged out.
+ * At every step the dashboard and popup must say what is true: never
+ * "Synced" or "up to date" for a run that stopped, failed or didn't finish.
  */
 import { execSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -92,6 +98,65 @@ const syncDone = (page, since, timeout = 180_000) =>
     { timeout, what: 'sync to finish' },
   );
 
+/** Text of an extension page, and the sync status it shows (see SyncControl: data-sync-status / data-sync). */
+const pageText = (page) => page.evaluate(() => document.body.innerText);
+const syncUi = (page) =>
+  page.evaluate(() => ({
+    status: [...document.querySelectorAll('[data-sync-status]')].map((e) => `${e.getAttribute('data-sync-status')}: ${e.textContent.trim()}`),
+    button: [...document.querySelectorAll('[data-sync]')].map((e) => `${e.getAttribute('data-sync')}: ${e.querySelector('button')?.textContent.trim()}`),
+    notice: [...document.querySelectorAll('[data-sync-notice]')].map((e) => `${e.getAttribute('data-sync-notice')}: ${e.textContent.trim()}`),
+    // Everything the page says about syncing: status lines, the Sync button, notices and toasts.
+    claims: [...document.querySelectorAll('[data-sync-status], [data-sync], [data-sync-notice], [data-sonner-toast]')].map((e) => e.textContent.trim()).join(' | '),
+    text: document.body.innerText,
+  }));
+/** A claim of success: "Synced 2m ago", "up to date", "All bookmarks synced". */
+const CLAIMS_SUCCESS = /\bsynced\b(?! yet)|up to date/i;
+const claimsSuccess = (text) => CLAIMS_SUCCESS.test(text.replace(/not synced yet/gi, ''));
+/** Click the first visible button whose text matches, inside `scope`. */
+async function clickButton(page, re, scope = 'body') {
+  const ok = await page.evaluate(
+    (src, sel) => {
+      const rx = new RegExp(src, 'i');
+      const b = [...document.querySelectorAll(`${sel} button`)].find((el) => rx.test(el.textContent ?? '') && el.getClientRects().length);
+      b?.click();
+      return !!b;
+    },
+    re.source,
+    scope,
+  );
+  if (!ok) throw new Error(`no button matching ${re} in ${scope}`);
+}
+/** Open x.com tabs, without attaching to them. */
+const xTabs = () => browser.targets().filter((t) => t.type() === 'page' && /^https:\/\/(x|twitter)\.com\//.test(t.url()));
+/**
+ * Text of the on-page twtdash card. It lives in a closed shadow root, which only
+ * the DevTools protocol can read; used after a run has finished.
+ */
+async function overlayText(target) {
+  const session = await target.createCDPSession();
+  try {
+    const { root } = await session.send('DOM.getDocument', { depth: -1, pierce: true });
+    let host = null;
+    const find = (n) => {
+      if (n.localName === 'twtdash-ui') host = n;
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) find(c);
+    };
+    find(root);
+    if (!host) return null;
+    const out = [];
+    const walk = (n) => {
+      if (n.localName === 'style') return;
+      if (n.nodeType === 3 && n.nodeValue.trim()) out.push(n.nodeValue.trim());
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c);
+    };
+    walk(host);
+    const at = (host.attributes ?? []).indexOf('data-sync');
+    return { state: at < 0 ? null : host.attributes[at + 1], text: out.join(' | ') };
+  } finally {
+    await session.detach().catch(() => undefined);
+  }
+}
+
 let extId = '';
 let dash;
 // Don't attach to the sync tabs the extension opens while they run: attaching a debugger
@@ -106,36 +171,207 @@ try {
     return { data: { extId } };
   });
 
-  await suite.check('dashboard opens to the welcome screen with an empty library', async () => {
+  await suite.check('a new install lands on the Welcome screen with an empty library', async () => {
     dash = await browser.newPage();
     watch(dash, 'dashboard');
-    await dash.setViewport({ width: 1280, height: 860 });
-    await dash.goto(`chrome-extension://${extId}/dashboard.html#/home`, { waitUntil: 'domcontentloaded' });
+    await dash.setViewport({ width: 1440, height: 900 });
+    // Where the extension sends a new user (background: onInstalled).
+    await dash.goto(`chrome-extension://${extId}/dashboard.html#/welcome`, { waitUntil: 'domcontentloaded' });
     await dash.waitForFunction(() => document.querySelector('#root')?.children.length > 0, { timeout: 20_000 });
-    await until(async () => (await dash.$('main input[type="file"]')) || (await dash.evaluate(() => /sync/i.test(document.body.innerText))), { what: 'welcome screen' });
+    await until(async () => (await dash.$('main input[type="file"]')) && /Sync bookmarks/.test(await pageText(dash)), { what: 'welcome screen' });
     const rows = await idb(dash, 'bookmarks');
     if (rows.length) throw new Error(`library should start empty, has ${rows.length}`);
+    const text = await pageText(dash);
+    if (!/never asks for your X password/i.test(text)) throw new Error('Welcome does not say that twtdash never asks for the X password');
+    if (!(await dash.$('main a[href$="/privacy#permissions"]'))) throw new Error('"Private by design" does not link to /privacy#permissions');
+    if (claimsSuccess((await syncUi(dash)).claims)) throw new Error('a fresh install already claims to be synced');
   });
 
   let expected = sim.expected();
   let firstSync;
-  await suite.check('full sync imports every bookmark from X (fetch and XHR)', async () => {
+  let imported = 0;
+  await suite.check('first import interrupted (X tab closed): shown as interrupted with "Resume import", never as synced', async () => {
+    sim.state.delay = 1500; // slow X down so there is time to interrupt
+    const since = Date.now();
+    await clickButton(dash, /^\s*Sync bookmarks\s*$/, 'main');
+    const running = await until(
+      async () => {
+        const st = await storageGet(dash, 'syncState');
+        return st && st.status === 'running' && st.found >= 20 && st.found < expected.length ? st : null;
+      },
+      { what: 'the first posts to arrive', timeout: 60_000, every: 150 },
+    );
+    if (running.mode !== 'full') throw new Error(`the first sync must be a full import, was ${running.mode}`);
+    // The user closes the X tab mid-import.
+    await dash.evaluate((id) => chrome.tabs.remove(id), running.tabId);
+    const st = await syncDone(dash, since, 30_000);
+    sim.state.delay = 0;
+    if (st.status !== 'stopped' || st.reason !== 'tabClosed') throw new Error(`expected stopped/tabClosed, got ${st.status}/${st.reason}`);
+    const rows = await idb(dash, 'bookmarks');
+    imported = rows.length;
+    if (!imported || imported >= expected.length) throw new Error(`expected a partial import, stored ${imported} of ${expected.length}`);
+    const last = await storageGet(dash, 'lastSync');
+    if (last?.bookmark) throw new Error('an interrupted import was recorded as a successful sync (lastSync)');
+    const backfill = await storageGet(dash, 'backfill');
+    if (!backfill?.bookmark?.startedAt || backfill.bookmark.completedAt) throw new Error(`first import should be "started, not complete": ${JSON.stringify(backfill)}`);
+
+    await dash.bringToFront();
+    const ui = await until(async () => {
+      const u = await syncUi(dash);
+      return u.notice.some((n) => n.startsWith('interrupted')) ? u : null;
+    }, { what: 'the dashboard to show the interruption', timeout: 10_000 });
+    if (!new RegExp(`${imported} imported · import was interrupted`).test(ui.text)) throw new Error(`dashboard should say "${imported} imported · import was interrupted"; shows: ${ui.notice.join(' / ')}`);
+    if (!/Resume import/.test(ui.text)) throw new Error('no "Resume import" button');
+    if (claimsSuccess(ui.claims)) throw new Error(`dashboard claims success after an interrupted import: ${ui.claims}`);
+    if (/sample data/i.test(await dash.evaluate(() => [...document.querySelectorAll('main button')].map((b) => b.textContent).join('|')))) throw new Error('"Explore sample data" is still offered although real posts exist');
+
+    const popup = await browser.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: 'domcontentloaded' });
+    const pui = await until(async () => {
+      const u = await syncUi(popup);
+      return u.status.length && /Resume import/.test(u.text) ? u : null;
+    }, { what: 'the popup to show the interruption', timeout: 10_000 });
+    await popup.close();
+    if (!pui.status[0].startsWith('interrupted')) throw new Error(`popup status: ${pui.status[0]}`);
+    if (claimsSuccess(pui.text)) throw new Error('popup claims success after an interrupted import');
+    return { data: { imported, of: expected.length, status: ui.notice[0] } };
+  }, { timeout: 120_000 });
+
+  await suite.check('Sync during an unfinished import is forced to a full import', async () => {
+    // Ask for a quick sync, as the on-page Sync button and the popup do: it must not stop at the posts already here.
+    const since = Date.now();
+    const res = await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
+    if (!res?.ok || res.mode !== 'full') throw new Error(`a quick sync was accepted before the first import finished: ${JSON.stringify(res)}`);
+    await until(async () => (await storageGet(dash, 'syncState'))?.status === 'running', { what: 'the run to start', timeout: 30_000, every: 150 });
+    await sendMsg(dash, { type: 'sync/stop' });
+    const st = await syncDone(dash, since, 30_000);
+    if (st.status !== 'stopped' || st.reason !== 'userStopped') throw new Error(`expected stopped/userStopped, got ${st.status}/${st.reason}`);
+    const ui = await syncUi(dash);
+    if (claimsSuccess(ui.claims) || !/Resume import/.test(ui.text)) throw new Error(`after Stop the dashboard should still offer "Resume import": ${ui.notice.join(' / ')}`);
+    return { data: { xTabs: xTabs().length } };
+  }, { timeout: 90_000 });
+
+  let syncTabId;
+  await suite.check('Resume import: paused while the X tab is hidden, then finishes with every bookmark and leaves Welcome', async () => {
+    sim.state.delay = 1500;
     const since = Date.now();
     const before = sim.state.requests.length;
-    const res = await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'full' });
-    if (!res?.ok) throw new Error(`sync/start failed: ${JSON.stringify(res)}`);
+    const tabsBefore = xTabs().length;
+    await dash.bringToFront();
+    await clickButton(dash, /Resume import/, 'main');
+    const running = await until(
+      async () => {
+        const st = await storageGet(dash, 'syncState');
+        return st && (st.startedAt ?? 0) >= since && st.status === 'running' && st.found >= 20 ? st : null;
+      },
+      { what: 'the resumed import to run', timeout: 60_000, every: 150 },
+    );
+    syncTabId = running.tabId;
+    if (running.mode !== 'full') throw new Error(`Resume import ran a ${running.mode} sync`);
+    if (xTabs().length !== tabsBefore) throw new Error(`Resume opened another X tab (${tabsBefore} → ${xTabs().length}) instead of reusing the one twtdash had opened`);
+
+    // The user switches back to the dashboard: X stops loading in a hidden tab.
+    await dash.evaluate(async () => chrome.tabs.update((await chrome.tabs.getCurrent()).id, { active: true }));
+    const paused = await until(async () => {
+      const st = await storageGet(dash, 'syncState');
+      return st.status === 'paused' ? st : null;
+    }, { what: 'the run to be reported as paused', timeout: 20_000, every: 150 });
+    await sleep(4000);
+    const still = await storageGet(dash, 'syncState');
+    if (still.status !== 'paused') throw new Error(`a hidden sync tab should stay paused, is ${still.status}`);
+    if (still.found > paused.found + sim.PAGE) throw new Error(`the run kept scrolling while paused (${paused.found} → ${still.found})`);
+    const ui = await syncUi(dash);
+    if (!/Paused — keep the X tab in front/.test(ui.text)) throw new Error(`dashboard does not say the sync is paused: ${ui.notice.join(' / ')}`);
+    if (claimsSuccess(ui.claims)) throw new Error(`dashboard claims success while the import is paused: ${ui.claims}`);
+    const popup = await browser.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: 'domcontentloaded' });
+    const ptext = await until(async () => {
+      const t = await pageText(popup);
+      return /Show X tab/.test(t) ? t : null;
+    }, { what: 'the popup', timeout: 10_000 });
+    await popup.close();
+    if (!/Paused — keep the X tab in front/.test(ptext) || claimsSuccess(ptext)) throw new Error(`popup does not show the paused state: ${ptext.slice(0, 160)}`);
+
+    // "Go to X tab" brings it back and the import continues.
+    await dash.bringToFront();
+    await until(async () => (await storageGet(dash, 'syncState')).status === 'paused' && (await syncUi(dash)).text.includes('Go to X tab'), { what: 'the paused state', timeout: 20_000, every: 150 });
+    await clickButton(dash, /Go to X tab/, 'main');
+    await until(async () => (await storageGet(dash, 'syncState')).status === 'running', { what: 'the run to continue', timeout: 20_000, every: 150 });
+    sim.state.delay = 0;
     firstSync = await syncDone(dash, since);
-    if (firstSync.status !== 'done') throw new Error(`sync ended ${firstSync.status}: ${firstSync.message ?? ''}`);
+    if (firstSync.status !== 'done') throw new Error(`sync ended ${firstSync.status} (${firstSync.reason ?? 'no reason'})`);
+    if (!firstSync.ended) throw new Error('the import finished without reaching the end of the timeline');
     const rows = await idb(dash, 'bookmarks');
     const ids = new Set(rows.map((b) => b.id));
     const missing = expected.filter((p) => !ids.has(p.id));
     if (missing.length) throw new Error(`${missing.length} bookmarks missing, e.g. ${missing.slice(0, 3).map((p) => p.id).join(', ')}`);
     if (rows.length !== expected.length) throw new Error(`stored ${rows.length}, expected ${expected.length} (tombstones must be skipped)`);
     // The run's own counters must match what was stored (guards the start-of-sync race).
-    if (firstSync.found !== rows.length || firstSync.added !== rows.length) throw new Error(`sync reported found ${firstSync.found} / added ${firstSync.added}, but stored ${rows.length}`);
+    if (firstSync.found !== rows.length || firstSync.added !== rows.length - imported) throw new Error(`sync reported found ${firstSync.found} / added ${firstSync.added}, but stored ${rows.length} (${imported} were there before)`);
+    const backfill = await storageGet(dash, 'backfill');
+    const last = await storageGet(dash, 'lastSync');
+    if (!backfill?.bookmark?.completedAt || !last?.bookmark) throw new Error('a finished import was not recorded as complete');
+
+    // K-08: the Welcome screen gives way to the library, which now says "Synced".
+    await dash.bringToFront();
+    await dash.waitForFunction(() => location.hash === '#/home', { timeout: 15_000 }).catch(() => {
+      throw new Error('still on the Welcome screen after the first successful sync');
+    });
+    const done = await until(async () => {
+      const u = await syncUi(dash);
+      return u.status.some((x) => x.startsWith('synced')) ? u : null;
+    }, { what: 'the dashboard to say Synced', timeout: 15_000 });
+    if (/interrupted|Resume import/.test(done.text)) throw new Error('dashboard still talks about an interrupted import');
+    const card = await overlayText(xTabs()[0]);
+    if (card?.state !== 'done' || !/All bookmarks synced/.test(card.text) || !new RegExp(`See ${firstSync.added} new bookmarks`).test(card.text)) throw new Error(`the card on X should say "All bookmarks synced" and offer "See ${firstSync.added} new bookmarks": ${JSON.stringify(card)}`);
+    if (/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(card.text)) throw new Error(`emoji in the on-page card: ${card.text}`);
     const pages = sim.state.requests.slice(before).filter((r) => r.includes('/Bookmarks')).length;
-    return { data: { stored: rows.length, pages, found: firstSync.found, added: firstSync.added, seconds: Math.round((Date.now() - since) / 1000) } };
-  }, { timeout: 200_000 });
+    return { data: { stored: rows.length, pages, found: firstSync.found, added: firstSync.added, resumedFrom: imported, seconds: Math.round((Date.now() - since) / 1000) } };
+  }, { timeout: 260_000 });
+
+  await suite.check('"See N new bookmarks" opens the whole library with the search cleared', async () => {
+    await dash.evaluate(() => (location.hash = '#/library/all?q=zzzznomatch'));
+    await until(() => dash.evaluate(() => document.querySelectorAll('main [data-id]').length === 0 && !!document.querySelector('main input')), { what: 'a search with no results', timeout: 15_000 });
+    // What the button on X sends.
+    await sendMsg(dash, { type: 'open/dashboard', hash: '#/library/all?q=&sort=saved' });
+    await dash.waitForSelector('main [data-id]', { timeout: 15_000 });
+    const q = await dash.evaluate(() => [...document.querySelectorAll('main input')].map((i) => i.value).join(''));
+    if (q) throw new Error(`the old search is still applied: "${q}"`);
+  });
+
+  await suite.check('opening the same "new bookmarks" link again clears what was typed and sorted since', async () => {
+    // The library is already at #/library/all?q=&sort=saved, so the address does not change: only re-applying the link can clear it.
+    const link = '#/library/all?q=&sort=saved';
+    await dash.bringToFront();
+    const at = await dash.evaluate(() => location.hash);
+    if (at !== link) throw new Error(`expected the library to be at ${link}, it is at ${at}`);
+    const state = () =>
+      dash.evaluate(() => ({
+        q: document.querySelector('main input[type="search"]')?.value ?? null,
+        sort: document.querySelector('main button[aria-label^="Sort by"]')?.getAttribute('aria-label') ?? null,
+        cards: document.querySelectorAll('main [data-id]').length,
+        hash: location.hash,
+      }));
+    // The user picks another order, then types a filter.
+    await dash.focus('main button[aria-label^="Sort by"]');
+    await dash.keyboard.press('Enter');
+    await dash.waitForSelector('[role="menuitemradio"]', { timeout: 5000 });
+    await dash.evaluate(() => [...document.querySelectorAll('[role="menuitemradio"]')].find((e) => /Most liked/.test(e.textContent ?? ''))?.click());
+    await until(async () => /Most liked/.test((await state()).sort ?? ''), { what: 'the sort to change to Most liked', timeout: 5000 });
+    await dash.click('main input[type="search"]');
+    await dash.keyboard.type('zzzznomatch saved:7d');
+    await until(async () => (await state()).cards === 0, { what: 'the typed filter to hide every post', timeout: 15_000 });
+    const before = await state();
+    if (before.hash !== link) throw new Error(`typing a search changed the address to ${before.hash}`);
+
+    await sendMsg(dash, { type: 'open/dashboard', hash: link });
+    const after = await until(async () => {
+      const s = await state();
+      return s.cards > 0 && s.q === '' ? s : null;
+    }, { what: 'the library to show every post again', timeout: 15_000 });
+    if (!/Recently saved/.test(after.sort ?? '')) throw new Error(`the order was not put back to "Recently saved": ${after.sort}`);
+    if (after.hash !== link) throw new Error(`the address changed to ${after.hash}`);
+  });
 
   await suite.check('synced posts keep their content, media, quotes, cards and bookmark order', async () => {
     const rows = await idb(dash, 'bookmarks');
@@ -199,15 +435,23 @@ try {
     expected = sim.expected();
     const since = Date.now();
     const before = sim.state.requests.length;
+    const tabsBefore = xTabs().length;
     await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
     const s = await syncDone(dash, since);
-    if (s.status !== 'done') throw new Error(`quick sync ended ${s.status}: ${s.message ?? ''}`);
+    if (s.status !== 'done') throw new Error(`quick sync ended ${s.status} (${s.reason ?? 'no reason'})`);
     const rows = await idb(dash, 'bookmarks');
     if (rows.length !== expected.length) throw new Error(`stored ${rows.length}, expected ${expected.length}`);
     const pages = sim.state.requests.slice(before).filter((r) => r.includes('/Bookmarks')).length;
     const allPages = Math.ceil(expected.length / sim.PAGE) + 1;
     if (pages >= allPages) throw new Error(`quick sync read ${pages} pages — it should stop early (full = ${allPages})`);
-    return { data: { added: s.added, pages, fullSyncPages: allPages } };
+    if (s.mode !== 'quick') throw new Error(`after a complete import a quick sync must stay quick, ran ${s.mode}`);
+    // K-10: the X tab twtdash opened is reused, not joined by another one.
+    if (s.tabId !== syncTabId || xTabs().length !== tabsBefore) throw new Error(`quick sync did not reuse the X tab (tab ${syncTabId} → ${s.tabId}, ${tabsBefore} → ${xTabs().length} X tabs)`);
+    const ui = await until(async () => {
+      const u = await syncUi(dash);
+      return u.status.some((x) => x.startsWith('synced')) ? u : null;
+    }, { what: 'the dashboard to say Synced', timeout: 15_000 });
+    return { data: { added: s.added, pages, fullSyncPages: allPages, xTabs: xTabs().length, status: ui.status[0] } };
   }, { timeout: 200_000 });
 
   await suite.check('a rate-limited page is retried and the sync still completes', async () => {
@@ -218,9 +462,10 @@ try {
     const s = await syncDone(dash, since, 240_000);
     sim.state.ratelimit = -1;
     if (!sim.state.rateLimited) throw new Error('the simulator never served the 429 (test did not exercise the retry)');
-    if (s.status !== 'done') throw new Error(`sync ended ${s.status}: ${s.message ?? ''}`);
+    if (s.status !== 'done') throw new Error(`sync ended ${s.status} (${s.reason ?? 'no reason'})`);
     const rows = await idb(dash, 'bookmarks');
     if (rows.length !== expected.length) throw new Error(`stored ${rows.length}, expected ${expected.length}`);
+    if (xTabs().length !== 1) throw new Error(`expected one X tab after three more syncs, found ${xTabs().length}`);
   }, { timeout: 260_000 });
 
   const live = sim.homePosts()[0];
@@ -241,21 +486,130 @@ try {
   await suite.check('removing the bookmark on X removes it from twtdash', async () => {
     await home.click(`article[data-id="${live.id}"] [data-testid="removeBookmark"]`);
     await until(async () => !(await idb(dash, 'bookmarks')).some((b) => b.id === live.id), { timeout: 15_000, what: 'removal' });
-    await home.close();
   });
 
-  await suite.check('when logged out of X, sync stops with a clear message', async () => {
+  await suite.check('un-bookmarking on X keeps posts the user tagged, noted, starred or put in a collection', async () => {
+    const posts = sim.homePosts();
+    const curate = [
+      { post: posts[0], patch: { tags: ['keep'] }, what: 'a tag' },
+      { post: posts[1], patch: { note: 'read this again' }, what: 'a note' },
+      { post: posts[2], patch: { starred: 1 }, what: 'a star' },
+    ];
+    for (const c of curate) {
+      await home.click(`article[data-id="${c.post.id}"] [data-testid="bookmark"]`);
+      await until(async () => (await idb(dash, 'bookmarks')).find((b) => b.id === c.post.id), { timeout: 15_000, what: 'captured bookmark' });
+      // Organize it in twtdash (written the way the dashboard writes it).
+      await dash.evaluate(
+        (id, patch) =>
+          new Promise((res, rej) => {
+            const r = indexedDB.open('twtdash');
+            r.onsuccess = () => {
+              const tx = r.result.transaction('bookmarks', 'readwrite');
+              const store = tx.objectStore('bookmarks');
+              const g = store.get(id);
+              g.onsuccess = () => store.put({ ...g.result, ...patch, updatedAt: Date.now() });
+              tx.oncomplete = () => (r.result.close(), res());
+              tx.onerror = () => rej(tx.error);
+            };
+          }),
+        c.post.id,
+        c.patch,
+      );
+    }
+    for (const c of curate) await home.click(`article[data-id="${c.post.id}"] [data-testid="removeBookmark"]`);
+    // Every removal has been handled once each kept post is marked "removed from X".
+    const kept = await until(async () => {
+      const rows = (await idb(dash, 'bookmarks')).filter((b) => curate.some((c) => c.post.id === b.id));
+      return rows.length === curate.length && rows.every((b) => b.removedFromX) ? rows : rows.length < curate.length ? rows : null;
+    }, { timeout: 15_000, what: 'the removals to be handled' });
+    for (const c of curate) {
+      const b = kept.find((x) => x.id === c.post.id);
+      if (!b) throw new Error(`a post with ${c.what} was deleted when it was un-bookmarked on X`);
+      if (b.sources.includes('bookmark')) throw new Error(`a post with ${c.what} still counts as bookmarked on X`);
+    }
+    const tagged = kept.find((b) => b.id === posts[0].id);
+    if (!tagged.tags.includes('keep')) throw new Error('the tag was lost');
+    // Bookmarked again on X: it is a normal bookmark again.
+    await home.click(`article[data-id="${posts[0].id}"] [data-testid="bookmark"]`);
+    await until(async () => {
+      const b = (await idb(dash, 'bookmarks')).find((x) => x.id === posts[0].id);
+      return b && b.sources.includes('bookmark') && !b.removedFromX && b.tags.includes('keep');
+    }, { timeout: 15_000, what: 're-bookmark' });
+    // Tidy up so the library matches X again for the checks below.
+    await dash.evaluate(
+      (ids) =>
+        new Promise((res) => {
+          const r = indexedDB.open('twtdash');
+          r.onsuccess = () => {
+            const tx = r.result.transaction('bookmarks', 'readwrite');
+            for (const id of ids) tx.objectStore('bookmarks').delete(id);
+            tx.oncomplete = () => (r.result.close(), res());
+          };
+        }),
+      posts.map((p) => p.id),
+    );
+    await home.close();
+    return { data: { kept: curate.map((c) => c.what) } };
+  }, { timeout: 90_000 });
+
+  await suite.check('logged out of X: the run is shown as failed with the reason and a fix, never as synced', async () => {
+    const lastBefore = await storageGet(dash, 'lastSync');
     sim.state.loggedout = true;
     const since = Date.now();
     await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
     const s = await syncDone(dash, since, 60_000);
-    sim.state.loggedout = false;
     if (s.status !== 'error') throw new Error(`expected an error state, got ${s.status}`);
-    if (!/log in/i.test(s.message ?? '')) throw new Error(`message should tell the user to log in: "${s.message}"`);
+    if (s.reason !== 'loggedOut') throw new Error(`the reason should be "loggedOut", got "${s.reason}"`);
+    if (s.message) throw new Error(`raw text stored in the sync state: "${s.message}"`);
     const rows = await idb(dash, 'bookmarks');
     if (rows.length !== expected.length) throw new Error('library changed during a failed sync');
-    return { data: { message: s.message } };
-  });
+    const lastAfter = await storageGet(dash, 'lastSync');
+    if (lastAfter.bookmark !== lastBefore.bookmark) throw new Error('a failed sync moved the "last synced" time');
+    if (xTabs().length !== 1) throw new Error(`expected the same single X tab, found ${xTabs().length}`);
+
+    await dash.bringToFront();
+    await dash.evaluate(() => (location.hash = '#/home'));
+    const ui = await until(async () => {
+      const u = await syncUi(dash);
+      return u.status.length && u.status.every((x) => x.startsWith('failed')) ? u : null;
+    }, { what: 'every sync status on the dashboard to show the failure', timeout: 15_000 });
+    if (!ui.status.every((x) => /Last sync failed — you’re logged out of X/.test(x))) throw new Error(`dashboard status: ${ui.status.join(' / ')}`);
+    if (ui.status.some((x) => x.startsWith('synced')) || /Synced \d|Synced just|Synced [a-z]+ ago/i.test(ui.text)) throw new Error('dashboard still says "Synced" after a failed run');
+    if (!ui.button.some((b) => /Open X|Try again/.test(b))) throw new Error(`no way to retry: ${ui.button.join(' / ')}`);
+
+    const popup = await browser.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: 'domcontentloaded' });
+    const pui = await until(async () => {
+      const u = await syncUi(popup);
+      return u.notice.length && u.status.length ? u : null;
+    }, { what: 'the popup to show the failure', timeout: 10_000 });
+    await popup.close();
+    if (!/Last sync failed — you’re logged out of X/.test(pui.text) || !/Log in to X/.test(pui.text)) throw new Error(`popup does not explain the failure: ${pui.notice.join(' / ')}`);
+    if (pui.status.some((x) => x.startsWith('synced'))) throw new Error('popup still says "Synced" after a failed run');
+
+    // K-12: the card on X says what to do.
+    const card = await overlayText(xTabs()[0]);
+    if (card?.state !== 'error' || !/logged out of X/i.test(card.text) || !/Log in to X/.test(card.text) || !/Try again/.test(card.text)) throw new Error(`the card on X should offer "Log in to X" and "Try again": ${JSON.stringify(card)}`);
+    return { data: { reason: s.reason, dashboard: ui.status[0], card: card.text } };
+  }, { timeout: 120_000 });
+
+  await suite.check('after logging back in, the retry syncs and the failure is gone', async () => {
+    sim.state.loggedout = false;
+    const since = Date.now();
+    await dash.bringToFront();
+    await clickButton(dash, /Open X|Try again/, '[data-sync="failed"]');
+    const s = await syncDone(dash, since, 120_000);
+    if (s.status !== 'done') throw new Error(`retry ended ${s.status} (${s.reason ?? 'no reason'})`);
+    if (xTabs().length !== 1) throw new Error(`the retry opened another X tab (${xTabs().length})`);
+    await dash.bringToFront();
+    const ui = await until(async () => {
+      const u = await syncUi(dash);
+      return u.status.some((x) => x.startsWith('synced')) ? u : null;
+    }, { what: 'the dashboard to say Synced', timeout: 15_000 });
+    if (/failed/i.test(ui.status.join(' '))) throw new Error('the old failure is still shown');
+    const rows = await idb(dash, 'bookmarks');
+    if (rows.length !== expected.length) throw new Error(`stored ${rows.length}, expected ${expected.length}`);
+  }, { timeout: 150_000 });
 
   await suite.check('the toolbar popup shows the synced library', async () => {
     const popup = await browser.newPage();
@@ -274,10 +628,9 @@ try {
 
   await suite.check('no errors in the service worker, dashboard, popup or on x.com', async () => {
     // The sync tabs ran unattached; check what their overlay ended with instead.
-    for (const p of await browser.pages()) {
-      if (!p.url().startsWith('https://x.com/i/bookmarks')) continue;
-      const overlay = await p.evaluate(() => [...document.querySelectorAll('*')].map((el) => el.shadowRoot?.textContent ?? '').join(' ')).catch(() => '');
-      if (/needs attention/i.test(overlay) && !/log in/i.test(overlay)) errors.push(`sync overlay reported a problem: ${overlay.slice(0, 200)}`);
+    for (const target of xTabs()) {
+      const card = await overlayText(target).catch(() => null);
+      if (card?.state === 'error') errors.push(`sync overlay reported a problem: ${card.text.slice(0, 200)}`);
     }
     if (errors.length) throw new Error(errors.slice(0, 5).join(' || '));
   });

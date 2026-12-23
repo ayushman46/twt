@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { BRAND, DEFAULT_CATEGORIES } from "@twtdash/shared";
+import { BRAND } from "@twtdash/shared";
 import { OG_IMAGE_ALT, SITE_URL } from "./site";
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
@@ -47,17 +49,29 @@ async function loadGoogleFont(family: string, text: string, axis = ""): Promise<
   }
 }
 
-const HEADLINE = ["Your X bookmarks,", "finally organized."];
-const SUBTITLE = "Sync, sort and search everything you’ve saved on X, privately in your browser.";
-const FOOTER = "Free forever · No account · Local-first";
-const CHIP_IDS = ["ai", "dev", "design"];
+const HEADLINE = ["Find anything", "you saved on X."];
+const SUBTITLE = "Your X bookmarks as a sorted, searchable library. Free, and it stays in your browser.";
+const FOOTER = "Free forever · No account · English and Hindi";
+
+/**
+ * The capture of the real dashboard written by scripts/capture-product.mjs.
+ * Read at build time; the card still renders (text only) if it is missing.
+ */
+function productShot(): string | null {
+  try {
+    return `data:image/png;base64,${readFileSync(join(process.cwd(), "assets", "og-product.png")).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
 
 type FontOptions = NonNullable<NonNullable<ConstructorParameters<typeof ImageResponse>[1]>["fonts"]>;
 
+/** 1200×630 share card: the promise on the left, the real product running off the right edge. */
 export async function renderOgImage(): Promise<ImageResponse> {
-  const chips = CHIP_IDS.map((id) => DEFAULT_CATEGORIES.find((c) => c.id === id)).filter((c) => c !== undefined);
   const host = SITE_URL.replace(/^https?:\/\//, "");
-  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${FOOTER}${host}${chips.map((c) => c.name).join("")}`;
+  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${FOOTER}${host}`;
+  const shot = productShot();
 
   const [geistRegular, geistSemibold] = await Promise.all([
     loadGoogleFont("Geist", text, ":wght@400"),
@@ -72,66 +86,64 @@ export async function renderOgImage(): Promise<ImageResponse> {
     (
       <div
         style={{
+          position: "relative",
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          padding: "64px 72px",
           backgroundColor: C.bg,
           color: C.fg,
           fontFamily: geistRegular ? "Geist" : undefined,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
-            <img src={LOGO_DATA_URI} width={52} height={52} alt="" />
-            <span style={{ fontSize: 38, fontWeight: 600, letterSpacing: -1.2, color: C.fg }}>{BRAND.name}</span>
-          </div>
-          <span
+        {shot ? (
+          // 1280×800 capture, shown at 880px wide and cropped by the card's right and bottom edges.
+          <div
             style={{
+              position: "absolute",
+              left: 604,
+              top: 118,
+              width: 880,
+              height: 550,
               display: "flex",
-              fontSize: 21,
-              color: C.muted,
-              padding: "8px 16px",
-              borderRadius: 10,
+              borderRadius: 12,
               border: `1px solid ${C.line}`,
+              overflow: "hidden",
+              backgroundColor: C.panel,
             }}
           >
-            {host}
-          </span>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", flexDirection: "column", fontSize: 92, fontWeight: 600, letterSpacing: -3.6, lineHeight: 1.02 }}>
-            <span>{HEADLINE[0]}</span>
-            <span>{HEADLINE[1]}</span>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
+            <img src={shot} width={880} height={550} alt="" />
           </div>
-          <div style={{ display: "flex", marginTop: 28, fontSize: 30, lineHeight: 1.4, color: C.muted, maxWidth: 900 }}>{SUBTITLE}</div>
-        </div>
+        ) : null}
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", gap: 10 }}>
-            {chips.map((c) => (
-              <div
-                key={c.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  padding: "8px 16px",
-                  borderRadius: 999,
-                  border: `1px solid ${C.line}`,
-                  backgroundColor: C.panel,
-                  fontSize: 21,
-                  color: C.fg2,
-                }}
-              >
-                {c.name}
-              </div>
-            ))}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            width: shot ? 604 : "100%",
+            height: "100%",
+            padding: shot ? "60px 40px 56px 64px" : "64px 72px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
+            <img src={LOGO_DATA_URI} width={48} height={48} alt="" />
+            <span style={{ fontSize: 34, fontWeight: 600, letterSpacing: -1.1, color: C.fg }}>{BRAND.name}</span>
           </div>
-          <span style={{ fontSize: 21, color: C.muted, whiteSpace: "nowrap" }}>{FOOTER}</span>
+
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", flexDirection: "column", fontSize: shot ? 66 : 92, fontWeight: 600, letterSpacing: shot ? -2.6 : -3.6, lineHeight: 1.04 }}>
+              <span>{HEADLINE[0]}</span>
+              <span>{HEADLINE[1]}</span>
+            </div>
+            <div style={{ display: "flex", marginTop: 24, fontSize: 25, lineHeight: 1.4, color: C.muted }}>{SUBTITLE}</div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 20, color: C.muted }}>
+            <span style={{ color: C.fg2 }}>{FOOTER}</span>
+            <span>{host}</span>
+          </div>
         </div>
       </div>
     ),

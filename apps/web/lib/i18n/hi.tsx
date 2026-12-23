@@ -1,581 +1,470 @@
 import Link from "next/link";
 import { BRAND } from "@twtdash/shared";
-import { BROWSERS, SUPPORT_URL } from "@/lib/site";
+import { BROWSERS, CONTACT, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
 import type { Dictionary } from "./types";
+
+/*
+ * हिन्दी copy for the site. Same style as the extension's Hindi
+ * (apps/extension/src/i18n/locales/hi.ts): everyday tech words written in
+ * Devanagari (बुकमार्क, सिंक, कैटेगरी, इंस्टॉल), polite "…करें" forms, and
+ * पोस्ट is feminine. Only brand names stay in Latin script (twtdash, X,
+ * Chrome, Firefox, NVIDIA…), plus the terms the app itself keeps in Latin
+ * (AI, API key, Pro) and code such as search operators.
+ * "Free" is मुफ़्त on the site; the app's own labels say फ़्री, so labels
+ * quoted from the app keep फ़्री.
+ */
 
 const link = "link-inline";
 const browsersList = `${BROWSERS.slice(0, -1).join(", ")} या ${BROWSERS.at(-1)}`;
+
+/** Support line: GitHub Issues, plus the private email once lib/site.ts has one. */
+const askUs = SUPPORT_EMAIL ? (
+  <>
+    <a href={SUPPORT_URL} className={link}>
+      {BRAND.supportLabel}
+    </a>{" "}
+    पर पूछें या{" "}
+    <a href={CONTACT.href} className={link}>
+      {CONTACT.label}
+    </a>{" "}
+    पर ईमेल करें
+  </>
+) : (
+  <>
+    <a href={BRAND.supportUrl} className={link}>
+      {BRAND.supportLabel}
+    </a>{" "}
+    पर पूछें
+  </>
+);
 
 export const hi: Dictionary = {
   locale: "hi",
   numberLocale: "hi-IN",
   meta: {
-    title: `${BRAND.name} — आपके X bookmarks, अब पूरे सलीके से`,
+    title: `${BRAND.name} — अपने X (Twitter) बुकमार्क खोजें और सँभालें`,
     titleTemplate: `%s · ${BRAND.name}`,
     description:
-      "twtdash आपके X पर save किए हर post को sync करता है, उन्हें अपने-आप smart categories में बाँटता है और एक तेज़, सुंदर library देता है — Hindi, Hinglish और Indian भाषाओं के साथ। सब कुछ आपके browser में, पूरी तरह private। हमेशा मुफ़्त।",
+      "twtdash आपके X (Twitter) बुकमार्क को एक तेज़, छंटी हुई और सर्च करने लायक लाइब्रेरी बना देता है, जो आपके ब्राउज़र में ही रहती है। मुफ़्त, प्राइवेट और पूरी तरह हिन्दी में।",
     keywords: [
-      "X bookmarks",
+      "X बुकमार्क",
       "Twitter bookmarks हिंदी",
-      "bookmark manager हिंदी",
-      "X bookmarks कैसे organize करें",
+      "बुकमार्क मैनेजर",
+      "X बुकमार्क कैसे सँभालें",
       "Twitter bookmarks search",
-      "Hindi browser extension",
-      "Hinglish",
+      "हिंदी ब्राउज़र एक्सटेंशन",
+      "हिंग्लिश",
       "twtdash",
     ],
-    ogAlt: "twtdash — आपके X bookmarks, अब पूरे सलीके से।",
+    ogAlt: "twtdash: X पर सेव की हुई कोई भी पोस्ट तुरंत ढूंढें। twtdash लाइब्रेरी का स्क्रीनशॉट, जिसमें सेव की हुई पोस्ट कैटेगरी में बंटी हैं।",
     install: {
-      title: "Install करें",
+      title: "इंस्टॉल करें",
       description:
-        "twtdash को Chrome, Edge, Brave, Arc, Opera या Firefox में install करें और कुछ ही clicks में अपने X bookmarks की पहली sync चलाएँ।",
+        "twtdash को Chrome, Edge, Brave, Arc, Opera या Firefox में इंस्टॉल करें और कुछ ही क्लिक में अपने X बुकमार्क की पहली सिंक चलाएं।",
     },
   },
-  shell: { skipToContent: "सीधे content पर जाएँ" },
+  shell: { skipToContent: "सीधे मुख्य हिस्से पर जाएं" },
   header: {
     nav: [
-      { href: "/hi#features", label: "Features" },
-      { href: "/hi#new", label: "नया क्या है" },
-      { href: "/hi#pricing", label: "Pricing" },
+      { href: "/hi#features", label: "फ़ीचर" },
+      { href: "/hi#privacy", label: "प्राइवेसी" },
+      { href: "/hi#pricing", label: "कीमत" },
       { href: "/hi#faq", label: "सवाल-जवाब" },
     ],
-    installGuide: { href: "/hi/install", label: "Install guide" },
+    installGuide: { href: "/hi/install", label: "इंस्टॉल गाइड" },
     homeAria: "twtdash होम",
-    cta: "Chrome में जोड़ें",
-    ctaLong: "Chrome में जोड़ें — मुफ़्त",
-    openMenu: "Menu खोलें",
-    closeMenu: "Menu बंद करें",
+    openMenu: "मेन्यू खोलें",
+    closeMenu: "मेन्यू बंद करें",
     mainNav: "मुख्य",
-    mobileNav: "Mobile menu",
+    mobileNav: "मोबाइल मेन्यू",
     language: "भाषा",
   },
+  installCta: {
+    store: { chrome: "Chrome में जोड़ें", chromeLong: "Chrome में जोड़ें — मुफ़्त", firefox: "Firefox में जोड़ें" },
+    manual: {
+      chrome: "Chrome के लिए डाउनलोड करें",
+      chromeShort: "Chrome के लिए डाउनलोड",
+      firefox: "Firefox के लिए डाउनलोड करें",
+      note: "मैन्युअल इंस्टॉल · 2 मिनट",
+    },
+  },
   footer: {
-    tagline: "आपके X bookmarks, अब पूरे सलीके से।",
+    tagline: "X पर जो भी सेव किया, अब तुरंत मिलेगा।",
+    publisher: PUBLISHER_NAME ? `twtdash के प्रकाशक: ${PUBLISHER_NAME}` : undefined,
     columns: [
       {
-        title: "Product",
+        title: "प्रोडक्ट",
         links: [
-          { href: "/hi#features", label: "Features" },
-          { href: "/hi#new", label: "नया क्या है" },
-          { href: "/hi#pricing", label: "Pricing" },
+          { href: "/hi#features", label: "फ़ीचर" },
+          { href: "/hi#india", label: "भारत के लिए" },
+          { href: "/hi#pricing", label: "कीमत" },
           { href: "/hi#faq", label: "सवाल-जवाब" },
         ],
       },
       {
         title: "शुरुआत करें",
         links: [
-          { href: "/hi/install", label: "Install करें" },
-          { href: "/hi/install#first-sync", label: "पहली sync" },
+          { href: "/hi/install", label: "इंस्टॉल करें" },
+          { href: "/hi/install#first-sync", label: "पहली सिंक" },
           { href: "/", label: "View in English", hrefLang: "en" },
           { href: SUPPORT_URL, label: "संपर्क करें" },
         ],
       },
       {
-        title: "Legal",
+        title: "क़ानूनी",
         links: [
-          { href: "/privacy", label: "Privacy (English)", hrefLang: "en" },
-          { href: "/terms", label: "Terms (English)", hrefLang: "en" },
+          { href: "/hi/privacy", label: "प्राइवेसी" },
+          { href: "/terms", label: "शर्तें (अंग्रेज़ी में)", hrefLang: "en" },
         ],
       },
     ],
-    rights: `© 2026 ${BRAND.name}. सर्वाधिकार सुरक्षित।`,
+    rights: `© 2026 ${PUBLISHER_NAME || BRAND.name}. सर्वाधिकार सुरक्षित।`,
     disclaimer: "twtdash का X Corp. से कोई संबंध नहीं है और न ही X इसका समर्थन करता है।",
   },
   hero: {
-    pillBadge: "नया",
-    pillShort: "Recall, Shelf, Ask और Wrapped",
-    pillLong: "Recall, Shelf, Ask your bookmarks और Wrapped",
-    titleLine1: "आपके X bookmarks,",
-    titleAccent: "अब पूरे सलीके से।",
+    titleLine1: "X पर जो भी सेव किया,",
+    titleLine2: "अब तुरंत मिलेगा।",
     description:
-      "twtdash आपके X पर save किए हर post को sync करता है, उन्हें आपके device पर ही categories में बाँटता है, और सब कुछ पल भर में खोजने लायक बना देता है।",
-    ctaChrome: "Chrome में जोड़ें — मुफ़्त",
-    ctaFirefox: "Firefox में जोड़ें",
-    badges: ["हमेशा मुफ़्त", "कोई account नहीं", "डेटा आपके browser में"],
+      "twtdash आपके X बुकमार्क को ऐसी लाइब्रेरी बना देता है जो अपने-आप छंटी रहती है और जिसमें कुछ भी पल भर में मिल जाता है। यह आपके ब्राउज़र में ही रहती है, और मुफ़्त है।",
+    firefox: "Firefox के लिए डाउनलोड करें",
+    badges: ["हमेशा मुफ़्त", "कोई अकाउंट नहीं", "डेटा आपके ब्राउज़र में", "पूरा ऐप हिन्दी में"],
     mobile: {
-      text: "Phone पर हैं? twtdash laptop/PC के browser में चलता है। Link ख़ुद को भेज लें।",
+      text: "फ़ोन पर हैं? twtdash लैपटॉप या कंप्यूटर के ब्राउज़र में चलता है। लिंक ख़ुद को भेज लें।",
       whatsapp: "WhatsApp",
-      copy: "Link copy करें",
-      copied: "Link copy हो गया",
-      shareText: "twtdash: अपने सारे X bookmarks sync करें, सलीके से रखें और तुरंत खोजें। Laptop पर install करें:",
+      copy: "लिंक कॉपी करें",
+      copied: "लिंक कॉपी हो गया",
+      shareText: "twtdash: अपने सारे X बुकमार्क छांटें और तुरंत खोजें। लैपटॉप पर इंस्टॉल करें:",
     },
-    mockup: {
-      caption:
-        "twtdash library की झलक: बाईं ओर sections और categories वाला sidebar, ऊपर search bar जिसमें “after:2025-06-01 min_likes:500 -crypto” query चल रही है, और नीचे save किए गए posts का grid — हर post पर उसकी category।",
-      tab: "twtdash — Library",
-      search: "Search करें या कहीं भी जाएँ…",
-      nav: {
-        home: "होम",
-        all: "सभी bookmarks",
-        unread: "बिना पढ़े",
-        starred: "Starred",
-        archive: "Archive",
-        insights: "Insights",
-        recall: "Recall",
-        shelf: "Shelf",
-        ask: "Bookmarks से पूछें",
-        wrapped: "Wrapped",
-      },
-      discover: "Discover",
-      categories: "Categories",
-      title: "सभी bookmarks",
-      filters: "Filters",
-      sort: "हाल में save किए",
-      all: "सभी",
-      thread: "Thread",
-    },
+    shotAlt:
+      "हिन्दी में twtdash लाइब्रेरी: बाईं ओर साइडबार में सभी बुकमार्क, बिना पढ़े, स्टार किए गए, रिकॉल, शेल्फ़ और कैटेगरी की लिस्ट; ऊपर सर्च बार; और सेव की हुई पोस्ट का ग्रिड, हर पोस्ट पर उसकी कैटेगरी।",
+    shotCaption: "असली twtdash डैशबोर्ड, सैंपल पोस्ट के साथ।",
   },
-  how: {
-    title: "Bookmarks के ढेर से library तक, बस तीन steps में",
-    description: "न कोई script, न API key, न export का झंझट। मेहनत वाला काम twtdash करता है।",
+  video: {
+    title: "देखें, यह कैसे चलता है",
+    description: "असली डैशबोर्ड की एक छोटी-सी झलक। जब तक आप आवाज़ चालू न करें, यह बिना आवाज़ के चलता है।",
+    play: "वीडियो चलाएं",
+    label: "twtdash लॉन्च वीडियो",
+  },
+  problem: {
+    title: "बाद में पढ़ने के लिए सेव किया था। वह “बाद” कभी आया ही नहीं।",
+    body: "वीकेंड पर पढ़ने वाला थ्रेड, आज़माने वाला टूल, अप्लाई करने वाली नौकरी। X पर ये सब एक लंबी लिस्ट में चले जाते हैं, और जो चाहिए वह हमेशा सैकड़ों पोस्ट नीचे दबा मिलता है। twtdash उसी लिस्ट को लाइब्रेरी बना देता है।",
+    stepsLabel: "यह कैसे काम करता है",
     steps: [
       {
-        title: "Extension install करें",
-        body: `twtdash को ${browsersList} में जोड़ें। न account बनाना है, न कुछ setup करना है।`,
+        title: "इंस्टॉल करें",
+        body: `twtdash को ${browsersList} में जोड़ें। कोई अकाउंट नहीं बनाना है।`,
       },
       {
-        title: "एक click में sync",
-        body: "twtdash आपके X bookmarks में आपके लिए scroll करता है और X का अपना page data पढ़ता है। न X API key, न paid X plan।",
+        title: "एक बार सिंक करें",
+        body: "“बुकमार्क सिंक करें” दबाएं। twtdash आपके X बुकमार्क खोलकर उनमें आपके लिए स्क्रॉल करता है। यह आपका X पासवर्ड कभी नहीं मांगता।",
       },
       {
-        title: "कुछ भी, तुरंत ढूँढें",
-        body: "हर post आपके device पर ही सही category में पहुँच जाता है। Operators से search करें, सवाल पूछें, tag और star करें।",
+        title: "जो चाहिए, ढूंढ लें",
+        body: "हर पोस्ट छंटी हुई और सर्च करने लायक मिलती है, और नए बुकमार्क सेव करते ही आ जाते हैं।",
       },
     ],
+    guide: "इंस्टॉल गाइड देखें",
   },
-  whatsNew: {
-    title: "Posts सिर्फ़ save न करें, काम में लाएँ।",
-    description: "ज़्यादातर bookmarks दोबारा कभी नहीं खुलते। ये features आपकी save की हुई सबसे अच्छी चीज़ें वापस आपके सामने लाते हैं।",
-    recall: {
-      title: "Recall",
-      body: "रोज़ 5 मिनट का review, जो save किए posts को सही समय पर दोबारा सामने लाता है — ताकि काम की बातें याद रहें।",
-      today: "आज का Recall",
-      progress: "4 / 10",
-      streak: "12 दिन की streak",
-      savedAgo: "3 महीने पहले save किया",
-      post: "Most React performance problems are just state living too high in the tree. Move it down, memo less, ship faster.",
-      ratings: ["दोबारा", "ठीक है", "याद हो गया"],
-      why: "Review का समय",
-    },
-    ask: {
-      title: "अपने bookmarks से पूछें",
-      body: "Hindi, English या किसी भी Indian भाषा में सवाल पूछें — जवाब आपके अपने save किए posts से बनेगा, sources के साथ।",
-      question: "बिना ads के पहले customers कैसे लाएँ — इस पर मैंने क्या save किया था?",
-      answer: (
-        <>
-          दो posts सबसे काम के हैं: एक cold-email template जिससे 40 demos book हुए<sup>1</sup>, और एक UPI startup का playbook कि
-          उन्होंने शहर-दर-शहर merchants कैसे जोड़े<sup>2</sup>।
-        </>
-      ),
-      sources: "Sources",
-      languages: "हिन्दी, English और कई भाषाएँ",
-      key: "अपनी NVIDIA key से मुफ़्त, या Pro",
-    },
-    shelf: {
-      title: "Shelf",
-      body: "आपके bookmarks में छिपे हर repo, paper, video, article, tool, किताब और course — अपने-आप अलग, आपके device पर ही।",
-      kinds: [
-        { id: "repo", label: "Repos", count: 42 },
-        { id: "paper", label: "Papers", count: 18 },
-        { id: "video", label: "Videos", count: 63 },
-        { id: "article", label: "Articles", count: 120 },
-        { id: "tool", label: "Tools", count: 37 },
-        { id: "book", label: "किताबें", count: 9 },
-        { id: "course", label: "Courses", count: 14 },
-      ],
+  benefits: {
+    title: "लिस्ट नहीं, लाइब्रेरी",
+    description: "चार काम जो आप एक घंटे बाद कर पाएंगे, और जो आज X पर नहीं हो पाते।",
+    items: [
+      {
+        shot: "search-hi",
+        title: "पल भर में ढूंढें",
+        body: () =>
+          "कुछ शब्द लिखें और twtdash आपकी सेव की हुई हर पोस्ट का पूरा टेक्स्ट लिखते-लिखते खोज देता है। बस इतना याद है कि किसने पोस्ट की थी, या उसमें वीडियो था? तब भी मिल जाएगी।",
+        points: ["लेखक, तारीख़, लाइक या भाषा से फ़िल्टर करें", "सिर्फ़ लिंक, तस्वीर, वीडियो या थ्रेड वाली पोस्ट", "Ctrl/⌘ K से सीधे कहीं भी पहुंचें"],
+        alt: "twtdash सर्च: सर्च बार में लिखी क्वेरी, तस्वीरें, वीडियो, लिंक, थ्रेड और लंबी पोस्ट के फ़िल्टर, और नीचे मिलती-जुलती पोस्ट जिनमें खोजे गए शब्द हाइलाइट हैं।",
+      },
+      {
+        shot: "category-hi",
+        title: "बिना कहे छंटी हुई",
+        body: (n) =>
+          `हर पोस्ट आपके डिवाइस पर ही ${n} कैटेगरी में से सही जगह पहुंच जाती है, AI और प्रोग्रामिंग से लेकर फ़ाइनेंस और खेल तक। आपको कुछ सेट नहीं करना।`,
+        points: ["अपने कीवर्ड के साथ अपनी कैटेगरी बनाएं", "X Premium के फ़ोल्डर कलेक्शन बनकर आते हैं", "टैग, स्टार, नोट्स और आर्काइव"],
+        alt: "twtdash में “AI और ML” कैटेगरी: AI से जुड़ी सेव की हुई पोस्ट दो कॉलम में, हर एक के साथ उसके टैग और लाइक की गिनती।",
+      },
+      {
+        shot: "recall-hi",
+        title: "जो सेव किया, उसे सच में पढ़ें",
+        body: () =>
+          "रिकॉल हर दिन कुछ सेव की हुई पोस्ट दोबारा सामने लाता है, सही अंतराल पर, ताकि काम की बातें याद रहें। बस पांच मिनट लगते हैं।",
+        points: ["हर पोस्ट को रेट करें: दोबारा, अच्छा या याद हो गई", "देखें कि इस हफ़्ते क्या आने वाला है", "हर काम के लिए कीबोर्ड शॉर्टकट"],
+        alt: "twtdash रिकॉल: आज की पहली सेव की हुई पोस्ट बड़े आकार में, लेखक, तारीख़ और तस्वीर के साथ, और ऊपर प्रोग्रेस बार जिस पर लिखा है 10 में से 1।",
+      },
+      {
+        shot: "shelf-hi",
+        title: "हर लिंक, पहले से अलग निकला हुआ",
+        body: () =>
+          "आपके बुकमार्क में छिपे रेपो, पेपर, वीडियो, कोर्स, किताबें और टूल, आपके डिवाइस पर ही ढूंढकर एक जगह रखे हुए।",
+        points: ["टाइप के हिसाब से, गिनती के साथ", "देखें कि किस लिंक को किन पोस्ट ने शेयर किया", "पूरी लिस्ट एक्सपोर्ट करें"],
+        alt: "twtdash शेल्फ़: सेव की हुई पोस्ट में मिले लिंक, लिंक और पोस्ट की गिनती के साथ; आर्टिकल, किताबें, ऐप और टूल, कोड, रिसर्च, कोर्स और वीडियो के टैब, सर्च बॉक्स और एक्सपोर्ट का बटन।",
+      },
+    ],
+    more: {
+      title: "यह सब भी शामिल है, और मुफ़्त है",
       items: [
-        { kind: "repo", title: "vercel/next.js", meta: "GitHub · @diegoships से" },
-        { kind: "paper", title: "Attention Is All You Need", meta: "arXiv · @mayabuilds से" },
-        { kind: "video", title: "Distributed systems, lecture 1", meta: "YouTube · @theoreads से" },
-        { kind: "book", title: "Designing Data-Intensive Applications", meta: "किताब · @priyamakes से" },
+        { title: "रियल-टाइम कैप्चर", body: "X पर पोस्ट बुकमार्क करें और वह तुरंत twtdash में आ जाती है।" },
+        { title: "देखने के चार तरीके", body: "कार्ड, लिस्ट, टेबल या मीडिया गैलरी। 10,000+ पोस्ट पर भी तेज़।" },
+        { title: "इनसाइट्स", body: "आप क्या सेव करते हैं, कब करते हैं और सबसे ज़्यादा किसका।" },
+        { title: "एक्सपोर्ट", body: "Obsidian, Notion या स्प्रेडशीट के लिए Markdown, CSV या JSON।" },
+        { title: "बुकमार्क से पूछें", body: "AI, आपकी मर्ज़ी से: सवाल पूछें और अपनी ही सेव की हुई पोस्ट से जवाब पाएं, सोर्स के साथ।" },
+        { title: "रैप्ड", body: "आपका पूरा साल बुकमार्क में, शेयर करने लायक स्टोरी की तरह।" },
       ],
-      onDevice: "आपके device पर ही निकाला गया",
-    },
-    wrapped: {
-      title: "Wrapped",
-      body: "आपका पूरा साल bookmarks में, एक shareable story: top topics, save करने की आदतें और आपकी bookmark persona।",
-      year: "2026 Wrapped",
-      saved: "posts save किए",
-      savedCount: "1,284",
-      personaLabel: "आपकी persona",
-      persona: "The Night Owl Researcher",
-      topCategory: "Top: AI और ML",
-      share: "Share",
-    },
-    voice: {
-      title: "Voice search और translate",
-      body: "Hindi, Tamil, Bengali या दूसरी भाषाओं में बोलकर search करें। किसी भी post को एक tap में अपनी भाषा में पढ़ें।",
-      listening: "सुन रहा है · हिन्दी",
-      transcript: "क्रिकेट वाले posts दिखाओ",
-      result: "23 posts",
-      translate: "English से translate किया",
-      original: "Yesterday’s match was absolutely worth it",
-      translated: "कल का मैच एकदम पैसा वसूल था",
     },
   },
   india: {
-    title: "भारत जैसे bookmark करता है, वैसा ही",
-    description: "आपकी भाषा, आपका number system, आपका laptop और आपका डेटा — twtdash उसी तरह बना है जैसे भारत X चलाता है।",
-    languages: {
-      title: "पूरा app, आपकी भाषा में",
-      body: "twtdash को English या हिन्दी में चलाएँ — साथ में 8 और Indian भाषाएँ beta में।",
-      beta: "beta",
-      names: ["अंग्रेज़ी", "हिन्दी", "बांग्ला", "मराठी", "तेलुगु", "तमिल", "गुजराती", "कन्नड़", "मलयालम", "पंजाबी"],
-    },
-    hinglish: {
-      title: "Hinglish भी समझता है",
-      body: "Device पर होने वाली sorting Hindi, Hinglish और Indian भाषाओं के posts पढ़ लेती है — cricket वाला post सीधे Sports में जाता है, “Other” में नहीं।",
-      post: "Kal ka match ekdum paisa vasool tha, last over mein 18 chahiye the",
-      sortedInto: "यहाँ पहुँचा",
-      author: "@rohanbats",
-    },
-    voice: {
-      title: "बोलकर खोजें",
-      body: "Mic दबाएँ और Hindi, Tamil, Telugu, Bengali या किसी भी supported भाषा में search करें।",
-    },
-    numbers: {
-      title: "लाख और करोड़",
-      body: "गिनती और insights, भारतीय number system में।",
-      ours: "1,28,400",
-      theirs: "128,400",
-      label: "posts save किए",
-    },
-    lowEnd: {
-      title: "पुराने laptop पर भी तेज़",
-      body: "Local library जो budget laptops पर भी smooth चलती है — 10,000+ posts के साथ भी।",
-    },
-    freeAi: {
-      title: "AI, बिल्कुल ₹0 में",
-      body: "Ask, AI sorting और gists आपकी अपनी NVIDIA key से मुफ़्त चलते हैं। न card, न subscription।",
-    },
-    privacy: {
-      title: "डेटा आपके पास",
-      body: "न account, न cloud copy। आपकी पूरी library आपके browser में, आपके device पर रहती है।",
-    },
-  },
-  features: {
-    title: "जो भी save किया, अब काम का",
-    description: "twtdash कभी न ख़त्म होने वाली bookmark list को ऐसी library बना देता है जिसमें आप खोज सकें, छाँट सकें और लौटकर आ सकें।",
-    sync: {
-      title: "एक click में sync",
-      body: "आपके लिए bookmarks में scroll करता है और X का अपना page data पढ़ता है। न API key, न paid X plan।",
-    },
-    capture: {
-      title: "Real-time capture",
-      body: "X पर कोई post bookmark करें और वह तुरंत twtdash में दिखता है। Premium folders collections बन जाते हैं।",
-    },
-    categories: {
-      title: "Smart categories",
-      body: (n) => `हर post आपके device पर ही ${n} categories में बँट जाता है। अपने keywords के साथ अपनी categories भी बनाएँ।`,
-    },
-    ai: {
-      title: "AI gists और auto-tags",
-      body: "AI sorting, tags और एक-लाइन gists, अगर चाहें। अपनी NVIDIA key से मुफ़्त, या Pro के साथ बिना key के।",
-    },
-    search: {
-      title: "Operators के साथ search",
-      body: (
-        <>
-          पूरे text में search, <code className="font-mono text-[0.9em] text-fg-2">from:</code>,{" "}
-          <code className="font-mono text-[0.9em] text-fg-2">has:video</code> और{" "}
-          <code className="font-mono text-[0.9em] text-fg-2">is:thread</code> जैसे operators के साथ। Command palette के लिए{" "}
-          <span className="text-fg-2">⌘K</span> दबाएँ।
-        </>
-      ),
-    },
-    library: {
-      title: "Library, आपके हिसाब से",
-      body: "Masonry, list, table या media gallery में देखें। 10,000+ posts के साथ भी smooth।",
-    },
-    insights: {
-      title: "Insights",
-      body: "समय के साथ bookmarks, categories का mix, top authors और आप कब save करते हैं — उसका heatmap।",
-    },
-    export: {
-      title: "कहीं भी export करें",
-      body: "Obsidian, Notion या spreadsheet के लिए Markdown, CSV या JSON। JSON backup से कभी भी restore करें।",
-    },
-    extras: [
-      "Command palette (Ctrl/⌘ K)",
-      "j / k, s, e, o, / shortcuts",
-      "होम पर पुराने posts दोबारा",
-      "Private notes",
-      "Star, archive और read",
-      "Tags और bulk actions",
-      "X Premium folders, collections के रूप में",
-      "Dark और light theme",
+    title: "भारत जैसे X चलाता है, उसी के लिए बना",
+    description: "आपकी भाषा, आपकी गिनती और आपका बजट।",
+    shotAlt:
+      "हिन्दी इंटरफ़ेस में twtdash, हिन्दी में लिखी सेव की हुई पोस्ट के साथ: IPL वाली पोस्ट “खेल” में और UPSC वाली “पढ़ाई और रिसोर्स” में, और गिनती 8.6 हज़ार और 4.6 लाख जैसी।",
+    points: [
+      { title: "पूरा ऐप हिन्दी में", body: () => "हर स्क्रीन, हर मेन्यू, हर मैसेज। आठ और भारतीय भाषाएं बीटा में हैं।" },
+      {
+        title: "हिंग्लिश भी समझता है",
+        body: () => "छंटाई हिन्दी, हिंग्लिश और अंग्रेज़ी तीनों पढ़ती है, इसलिए क्रिकेट वाली पोस्ट “खेल” में जाती है, “अन्य” में नहीं।",
+      },
+      { title: "लाख और करोड़", body: () => "गिनती वैसे ही दिखती है जैसे आप बोलते हैं: हज़ार, लाख और करोड़ में।" },
+      { title: "बोलकर खोजें", body: () => "माइक दबाएं और जो ढूंढ रहे हैं वह बोल दें, हिन्दी या अंग्रेज़ी में।" },
+      { title: "कीमत रुपये में", body: (price) => `हमेशा मुफ़्त। Pro कभी चाहिए हो, तो ${price} महीना।` },
     ],
+    languagesLabel: "भाषाएं",
+    beta: "बीटा",
   },
-  categories: {
-    title: (n) => `${n} categories, बिना किसी मेहनत के`,
+  trust: {
+    title: "प्राइवेट, क्योंकि आपका डेटा ब्राउज़र से बाहर जाता ही नहीं",
     description:
-      "twtdash हर post का text, links और domains पढ़ता है — English, Hindi या Hinglish — और उसे आपके browser में ही सही जगह रख देता है। और सटीक sorting के लिए AI चालू करें।",
-    listLabel: "Built-in categories",
-    yourOwn: "अपनी categories, अपने keywords के साथ",
-    note: "Keyword sorting आपके device पर चलती है। AI optional है।",
-    names: {
-      ai: "AI और ML",
-      dev: "Programming",
-      design: "Design और UI",
-      startups: "Startups और Business",
-      marketing: "Marketing और Growth",
-      finance: "पैसा और निवेश",
-      crypto: "Crypto और Web3",
-      productivity: "Productivity और Mindset",
-      career: "Career और नौकरी",
-      science: "Science और Tech",
-      health: "सेहत और Fitness",
-      learning: "पढ़ाई और Resources",
-      tools: "Tools और Apps",
-      news: "ख़बरें और राजनीति",
-      culture: "Culture और मनोरंजन",
-      humor: "हँसी-मज़ाक और Memes",
-      sports: "खेल",
-      other: "अन्य",
-    },
-  },
-  search: {
-    title: "Search, जो सच में ढूँढ दे",
-    description:
-      "कुछ शब्द लिखें और twtdash आपकी save की हुई हर चीज़ का पूरा text तुरंत खोज देता है — आपके browser में ही। Operators जोड़कर library को जैसे चाहें छाँटें।",
-    operators: [
-      "किसी एक author के posts",
-      "Video वाले posts",
-      "Link वाले posts",
-      "सिर्फ़ threads",
-      "एक category",
-      "किसी tag वाले posts",
-      "किसी collection के posts",
-      "किसी तारीख़ के बाद",
-      "किसी तारीख़ से पहले",
-      "कम से कम 500 likes",
-      "किसी भाषा के posts",
-      "कोई शब्द या filter हटाएँ",
+      "न अकाउंट, न क्लाउड कॉपी, न बेचने को कुछ। twtdash ठीक-ठीक क्या करता है, यह नीचे लिखा है, ताकि आपको सिर्फ़ हमारी बात पर भरोसा न करना पड़े।",
+    facts: [
+      {
+        title: "आपके डिवाइस पर",
+        body: "आपकी लाइब्रेरी आपके ब्राउज़र के अपने स्टोरेज में रहती है। twtdash के किसी सर्वर पर इसकी कॉपी नहीं है, इसलिए हम इसे न पढ़ सकते हैं, न खो सकते हैं।",
+      },
+      { title: "न अकाउंट, न एनालिटिक्स, न विज्ञापन", body: "न एक्सटेंशन में, न इस वेबसाइट पर।" },
+      {
+        title: "X पासवर्ड कभी नहीं मांगता",
+        body: "यह उसी X टैब के साथ काम करता है जिसमें आप पहले से लॉग इन हैं। X API key भी नहीं चाहिए।",
+      },
+      {
+        title: "सिर्फ़ x.com पर चलता है",
+        body: (
+          <>
+            एक्सटेंशन सिर्फ़ x.com और twitter.com के पेज पढ़ता है, और कहीं नहीं।{" "}
+            <Link href="/hi/privacy#permissions" className={link}>
+              हर अनुमति, आसान शब्दों में
+            </Link>
+            ।
+          </>
+        ),
+      },
+      {
+        title: "डाउनलोड ख़ुद जांच लें",
+        body: (
+          <>
+            हर फ़ाइल का SHA-256 चेकसम{" "}
+            <Link href="/hi/install#verify" className={link}>
+              इंस्टॉल पेज
+            </Link>{" "}
+            पर दिया है, ताकि आप पक्का कर सकें कि फ़ाइल वही है जो हमने डाली थी।
+          </>
+        ),
+      },
+      {
+        title: "जब चाहें, छोड़ दें",
+        body: "सब कुछ Markdown, CSV या JSON में एक्सपोर्ट करें। एक्सटेंशन हटाते ही लाइब्रेरी आपके डिवाइस से मिट जाती है।",
+      },
     ],
-    demo: {
-      label: "Search के उदाहरण",
-      results: "results",
-      examples: [
-        { label: "Author से", caption: "Maya के share किए सारे links जो आपने save किए" },
-        { label: "Popular AI", caption: "Prompting पर ख़ूब पसंद किए गए AI posts" },
-        { label: "Threads", caption: "जनवरी 2025 से अब तक के threads, crypto छोड़कर" },
-        { label: "हिन्दी", caption: "Video वाले हिन्दी posts" },
+    leaves: {
+      title: "आपके डिवाइस से बाहर क्या जाता है",
+      caption: "twtdash इंटरनेट पर जो कुछ भी भेजता है, और कब।",
+      columns: ["कब", "क्या जाता है", "कहां जाता है"],
+      rows: [
+        { when: "आम तौर पर", what: "आपकी लाइब्रेरी से कुछ नहीं", where: "कहीं नहीं" },
+        { when: "दिन में एक बार", what: "नए वर्शन का नंबर पूछने वाली रिक्वेस्ट। इसमें आपके बारे में कुछ नहीं होता।", where: "यह वेबसाइट" },
+        {
+          when: "अगर आप अपनी मुफ़्त NVIDIA key से AI चालू करें",
+          what: "जिन पोस्ट को छांटा या जिनके बारे में पूछा जा रहा है, उनका टेक्स्ट, लेखक और लिंक",
+          where: "सीधे आपके ब्राउज़र से NVIDIA",
+        },
+        {
+          when: "अगर आप Pro इस्तेमाल करें",
+          what: "पोस्ट की वही जानकारी, आपकी लाइसेंस key के साथ",
+          where: "twtdash API से होकर NVIDIA; API इन्हें स्टोर नहीं करता",
+        },
+        { when: "अगर आप बोलकर खोजें", what: "आपकी आवाज़, जब तक आप बोल रहे हों", where: "आपके ब्राउज़र की अपनी स्पीच सर्विस" },
       ],
     },
-  },
-  privacy: {
-    title: "आपकी library आपके browser से बाहर नहीं जाती",
-    description: "twtdash ऐसा बना है कि leak होने के लिए कुछ है ही नहीं: न accounts, न आपका डेटा रखने वाले servers, न बेचने को कुछ।",
-    points: [
-      {
-        title: "आपके device पर",
-        body: "आपकी library आपके browser के IndexedDB में रहती है। twtdash के पास आपके bookmarks की कोई cloud copy नहीं है।",
-      },
-      {
-        title: "न account, न tracking",
-        body: "न sign-up, न analytics, न ads। twtdash सिर्फ़ x.com और twitter.com पर चलता है, ताकि आपके खोले bookmarks पढ़ सके।",
-      },
-      {
-        title: "AI आपकी मर्ज़ी से",
-        body: "अपनी NVIDIA key लगाएँ तो posts सीधे आपके browser से NVIDIA जाते हैं। Pro में वे हमारे API से होकर जाते हैं और कभी store नहीं होते।",
-      },
-      {
-        title: "जहाँ चाहें ले जाएँ",
-        body: "सब कुछ कभी भी Markdown, CSV या JSON में export करें, और JSON backup से restore करें।",
-      },
-    ],
-    link: "Privacy policy पढ़ें (English)",
-    diagram: {
-      caption:
-        "Diagram: आपके browser के अंदर twtdash आपका X bookmarks page पढ़ता है और library को IndexedDB में रखता है। सिर्फ़ AI चालू करने पर ही posts का text NVIDIA के API को जाता है।",
-      browser: "आपका browser",
-      bookmarks: "आपके bookmarks",
-      onDevice: "इसी device पर",
-      nvidia: "NVIDIA API",
-      nvidiaNote: "सिर्फ़ AI चालू करने पर: post का text, author और links",
-    },
+    release: (version, date) => `मौजूदा रिलीज़: twtdash ${version}, ${date} को जारी।`,
+    links: { privacy: "प्राइवेसी पॉलिसी पढ़ें", verify: "अपना डाउनलोड जांचें" },
   },
   pricing: {
-    title: "हमेशा मुफ़्त। AI बिना झंझट चाहिए तो Pro।",
+    title: "हमेशा मुफ़्त। Pro सिर्फ़ तब, जब AI बिना झंझट चाहिए।",
     description:
-      "twtdash में सब कुछ मुफ़्त है — AI भी, आपकी अपनी मुफ़्त NVIDIA key के साथ। Pro में hosted AI मिलता है, ताकि key सँभालने का झंझट न रहे।",
-    periodLabel: "Billing period",
+      "twtdash में सब कुछ मुफ़्त है — AI भी, आपकी अपनी मुफ़्त NVIDIA key के साथ। Pro में होस्टेड AI मिलता है, ताकि key सँभालने का झंझट न रहे।",
+    periodLabel: "बिलिंग अवधि",
     monthly: "महीने का",
     yearly: "साल का",
-    currencyLabel: "Currency",
+    currencyLabel: "करेंसी",
     perMonth: "/ महीना",
     perYear: "/ साल",
-    yearlyNote: (perMonth) => `यानी ${perMonth}/महीना, साल में एक बार billing`,
+    yearlyNote: (perMonth) => `यानी ${perMonth}/महीना, साल में एक बार भुगतान`,
     monthlyNote: (perYear, pct) => `या ${perYear}/साल, ${pct}% की बचत`,
     free: {
-      name: "Free",
-      tagline: "X पर bookmark करने वाले हर किसी के लिए।",
+      name: "मुफ़्त",
+      tagline: "X पर बुकमार्क करने वाले हर किसी के लिए।",
       forever: "हमेशा",
-      cta: "Chrome में जोड़ें — मुफ़्त",
       aiBanner: "AI भी शामिल, आपकी मुफ़्त NVIDIA key से",
-      aiBannerNote: "Ask, AI sorting और gists। Credit card नहीं चाहिए।",
+      aiBannerNote: "पूछें, AI से छंटाई और समरी। क्रेडिट कार्ड नहीं चाहिए।",
       features: [
-        "एक click में sync, real-time capture और likes import",
-        "Hindi और Hinglish समझने वाली smart categories",
-        "Recall, Shelf और Wrapped",
-        "अपने bookmarks से पूछें (आपकी NVIDIA key से)",
-        "Voice search और translate",
-        "Search operators, ⌘K और keyboard shortcuts",
-        "Masonry, list, table और gallery views",
-        "Insights और Markdown / CSV / JSON export",
-        "English, हिन्दी + 8 Indian भाषाएँ (beta)",
+        "जितने चाहें उतने बुकमार्क, एक क्लिक में सिंक",
+        "सर्च, कैटेगरी, टैग और कलेक्शन",
+        "रिकॉल, शेल्फ़, इनसाइट्स और रैप्ड",
+        "Markdown, CSV या JSON में एक्सपोर्ट",
+        "अंग्रेज़ी, हिन्दी और 8 भारतीय भाषाएं (बीटा)",
+        "अपनी NVIDIA key से AI छंटाई, समरी और “पूछें”",
       ],
     },
     pro: {
       name: "Pro",
       badge: "API key की ज़रूरत नहीं",
-      tagline: "Hosted AI, zero setup।",
+      tagline: "होस्टेड AI, कोई सेटअप नहीं।",
       cta: "twtdash Pro लें",
+      soon: "Pro की ख़रीद जल्द शुरू होगी",
+      soonNote: "Pro अभी बिक्री पर नहीं है। मुफ़्त प्लान का सब कुछ आज ही चलता है, आपकी अपनी मुफ़्त NVIDIA key से AI भी।",
       features: [
-        "Free का सब कुछ",
-        "Hosted AI, key बनाने या सँभालने की ज़रूरत नहीं",
-        "AI sorting, auto-tags और एक-लाइन gists",
-        "बिना key के अपने bookmarks से पूछें",
-        "Priority support",
-        "नए features सबसे पहले",
+        "मुफ़्त प्लान का सब कुछ",
+        "होस्टेड AI, key बनाने या सँभालने की ज़रूरत नहीं",
+        "AI से छंटाई, ऑटो-टैग और एक लाइन की समरी",
+        "बिना key के अपने बुकमार्क से पूछें",
+        "प्राथमिकता से सपोर्ट",
+        "नए फ़ीचर सबसे पहले",
       ],
-      fine: "आपकी license key email पर आती है। उसे twtdash में paste करें और Pro चालू। कभी भी cancel करें; 14 दिन के अंदर refund।",
+      fine: "आपकी लाइसेंस key ईमेल पर आती है। उसे twtdash में पेस्ट करें और Pro चालू। कभी भी कैंसल करें; 14 दिन के अंदर रिफ़ंड।",
     },
   },
   faq: {
     title: "आपके सवाल, हमारे जवाब",
-    description: (
-      <>
-        जो ढूँढ रहे हैं वह नहीं मिला?{" "}
-        <a href={BRAND.supportUrl} className="link-inline">
-          {BRAND.supportLabel}
-        </a>{" "}
-        पर पूछें — Hindi में भी।
-      </>
-    ),
+    description: <>जो ढूंढ रहे हैं वह नहीं मिला? {askUs}, हिन्दी में भी।</>,
     items: [
       {
-        q: "क्या twtdash इस्तेमाल करना safe है?",
+        q: "क्या twtdash इस्तेमाल करना सुरक्षित है?",
+        text: "हां। twtdash सिर्फ़ x.com और twitter.com पर चलता है। वहां यह वही पोस्ट पढ़ता है जो X आपके लिए लोड करता है, और सेव सिर्फ़ उन्हें करता है जिन्हें आप बुकमार्क करते हैं (या लाइक करते हैं, अगर आपने यह चालू किया हो), वह भी आपके डिवाइस पर। twtdash का कोई सर्वर आपकी लाइब्रेरी नहीं रखता, न एनालिटिक्स है, न विज्ञापन, और AI फ़ीचर तब तक बंद रहते हैं जब तक आप उन्हें चालू न करें। हर अनुमति प्राइवेसी पेज पर आसान शब्दों में समझाई गई है।",
         a: (
           <>
-            हाँ। twtdash सिर्फ़ x.com और twitter.com पर चलता है, और सिर्फ़ वही bookmark और like data पढ़ता है जो sign-in होने
-            पर आपका browser ख़ुद load करता है। जो भी save होता है, आपके browser में ही रहता है — twtdash का कोई server आपकी
-            library नहीं रखता, न analytics, न ads। AI features तब तक बंद रहते हैं जब तक आप उन्हें चालू न करें।
+            हां। twtdash सिर्फ़ x.com और twitter.com पर चलता है। वहां यह वही पोस्ट पढ़ता है जो X आपके लिए लोड करता है, और सेव
+            सिर्फ़ उन्हें करता है जिन्हें आप बुकमार्क करते हैं (या लाइक करते हैं, अगर आपने यह चालू किया हो), वह भी आपके डिवाइस
+            पर। twtdash का कोई सर्वर आपकी लाइब्रेरी नहीं रखता, न एनालिटिक्स है, न विज्ञापन, और AI फ़ीचर तब तक बंद रहते हैं जब
+            तक आप उन्हें चालू न करें। हर अनुमति{" "}
+            <Link href="/hi/privacy#permissions" className={link}>
+              आसान शब्दों में समझाई गई है
+            </Link>
+            ।
           </>
         ),
       },
       {
-        id: "nvidia-key",
-        q: "मुफ़्त NVIDIA API key कैसे बनाएँ?",
+        q: "क्या इसे मेरा X पासवर्ड चाहिए?",
+        text: "नहीं। twtdash कभी आपका X पासवर्ड, X API key या कोई और लॉगिन नहीं मांगता। यह आपके ब्राउज़र में पहले से चल रहे X सेशन के साथ काम करता है: अगर आप x.com पर अपने बुकमार्क देख सकते हैं, तो twtdash उन्हें सिंक कर सकता है।",
         a: (
           <>
-            बस एक मिनट लगता है, credit card की ज़रूरत नहीं:
-            <span className="mt-3 block">
-              <strong className="font-medium text-fg-2">1.</strong>{" "}
-              <a href="https://build.nvidia.com" className={link} rel="noopener">
-                build.nvidia.com
-              </a>{" "}
-              पर जाएँ और मुफ़्त NVIDIA account से sign in करें।
-            </span>
-            <span className="mt-1.5 block">
-              <strong className="font-medium text-fg-2">2.</strong> कोई भी model खोलें और{" "}
-              <strong className="font-medium text-fg-2">Get API Key</strong> पर click करें। Key copy करें — यह{" "}
-              <code className="font-mono text-fg-2">nvapi-</code> से शुरू होती है।
-            </span>
-            <span className="mt-1.5 block">
-              <strong className="font-medium text-fg-2">3.</strong> twtdash में{" "}
-              <strong className="font-medium text-fg-2">Settings → AI organization</strong> खोलें,{" "}
-              <strong className="font-medium text-fg-2">Free NVIDIA key</strong> चुनें और key paste कर दें।
-            </span>
-            <span className="mt-3 block">
-              इसके बाद requests सीधे आपके browser से NVIDIA जाती हैं। Key का झंझट नहीं चाहिए तो Pro लें।
-            </span>
+            नहीं। twtdash कभी आपका X पासवर्ड, X API key या कोई और लॉगिन नहीं मांगता। यह आपके ब्राउज़र में पहले से चल रहे X
+            सेशन के साथ काम करता है: अगर आप x.com पर अपने बुकमार्क देख सकते हैं, तो twtdash उन्हें सिंक कर सकता है।
           </>
         ),
       },
       {
-        id: "languages",
-        q: "क्या twtdash हिन्दी और दूसरी Indian भाषाओं में चलता है?",
+        q: "मेरा डेटा कहां रहता है?",
+        text: "आपके ब्राउज़र के अपने स्टोरेज (IndexedDB) में, आपके डिवाइस पर। twtdash पर कुछ भी अपलोड नहीं होता। लाइब्रेरी लोकल है, इसलिए एक्सटेंशन हटाने पर वह भी मिट जाती है; रखना चाहें तो पहले बैकअप एक्सपोर्ट कर लें।",
         a: (
           <>
-            हाँ। पूरा extension English और हिन्दी में है, और বাংলা, मराठी, తెలుగు, தமிழ், ગુજરાતી, ಕನ್ನಡ, മലയാളം और ਪੰਜਾਬੀ
-            beta में हैं। Sorting Hindi और Hinglish posts समझती है, आप Indian भाषाओं में बोलकर search कर सकते हैं और सवाल
-            पूछ सकते हैं, और गिनती लाख-करोड़ में दिखती है।
-          </>
-        ),
-      },
-      {
-        q: "क्या इसे मेरा X password चाहिए?",
-        a: (
-          <>
-            नहीं। twtdash कभी आपका X password, X API key या कोई और login नहीं माँगता। यह आपके browser में पहले से चल रहे X
-            session के साथ काम करता है — अगर आप x.com पर अपने bookmarks देख सकते हैं, तो twtdash उन्हें sync कर सकता है।
-          </>
-        ),
-      },
-      {
-        id: "mobile",
-        q: "क्या मैं इसे phone पर इस्तेमाल कर सकता हूँ?",
-        a: (
-          <>
-            अभी नहीं। twtdash desktop browsers का extension है — आपके laptop या PC पर Chrome, Edge, Brave, Arc, Opera और
-            Firefox। Install करने के लिए यह page अपने computer पर खोलें; X app में किए गए bookmarks भी वहाँ आ जाते हैं।
-          </>
-        ),
-      },
-      {
-        q: "क्या यह X Premium bookmark folders के साथ चलता है?",
-        a: (
-          <>
-            हाँ। अगर आप X Premium में bookmarks को folders में रखते हैं, तो twtdash उन folders को collections के रूप में ले
-            आता है — आपकी पहले की मेहनत बेकार नहीं जाती।
-          </>
-        ),
-      },
-      {
-        q: "मेरा डेटा कहाँ store होता है?",
-        a: (
-          <>
-            आपके browser के IndexedDB में, आपके device पर। twtdash पर कुछ भी upload नहीं होता। क्योंकि library local है,
-            extension हटाने पर वह भी मिट जाती है — रखना चाहें तो पहले backup export कर लें। पूरी जानकारी हमारी{" "}
-            <Link href="/privacy" hrefLang="en" className={link}>
-              privacy policy (English)
+            आपके ब्राउज़र के अपने स्टोरेज (IndexedDB) में, आपके डिवाइस पर। twtdash पर कुछ भी अपलोड नहीं होता। लाइब्रेरी लोकल
+            है, इसलिए एक्सटेंशन हटाने पर वह भी मिट जाती है; रखना चाहें तो पहले बैकअप एक्सपोर्ट कर लें। पूरी जानकारी हमारी{" "}
+            <Link href="/hi/privacy" className={link}>
+              प्राइवेसी पॉलिसी
             </Link>{" "}
             में है।
           </>
         ),
       },
       {
-        q: "अगर X अपनी website बदल दे तो?",
+        id: "languages",
+        q: "क्या twtdash हिन्दी और दूसरी भारतीय भाषाओं में चलता है?",
+        text: "हां। पूरा एक्सटेंशन अंग्रेज़ी और हिन्दी में है, और बांग्ला, मराठी, तेलुगु, तमिल, गुजराती, कन्नड़, मलयालम और पंजाबी बीटा में हैं। छंटाई हिन्दी और हिंग्लिश पोस्ट समझती है, आप बोलकर खोज सकते हैं, और गिनती लाख-करोड़ में दिखती है।",
         a: (
           <>
-            X समय-समय पर अपनी site बदलता है। twtdash screen पर दिखने वाली चीज़ों की जगह X का अपना page data पढ़ता है, इसलिए
-            यह मज़बूत रहता है — और कुछ बदलता है तो हम extension update कर देते हैं। जो पहले से sync हो चुका है, वह आपके
-            browser में सुरक्षित रहता है।
+            हां। पूरा एक्सटेंशन अंग्रेज़ी और हिन्दी में है, और বাংলা, मराठी, తెలుగు, தமிழ், ગુજરાતી, ಕನ್ನಡ, മലയാളം और ਪੰਜਾਬੀ
+            बीटा में हैं। छंटाई हिन्दी और हिंग्लिश पोस्ट समझती है, आप बोलकर खोज सकते हैं, और गिनती लाख-करोड़ में दिखती है।
           </>
         ),
       },
       {
-        q: "क्या यह Firefox में चलता है?",
+        id: "mobile",
+        q: "क्या मैं इसे फ़ोन पर इस्तेमाल कर सकता हूं?",
+        text: "अभी नहीं। twtdash डेस्कटॉप ब्राउज़र का एक्सटेंशन है: आपके लैपटॉप या कंप्यूटर पर Chrome, Edge, Brave, Arc, Opera और Firefox। इंस्टॉल करने के लिए यह पेज अपने कंप्यूटर पर खोलें। फ़ोन के X ऐप में किए गए बुकमार्क भी वहां आ जाते हैं।",
         a: (
           <>
-            हाँ — twtdash desktop के Firefox के साथ-साथ Chrome, Edge, Brave, Arc और Opera में भी चलता है।{" "}
-            <Link href="/hi/install" className={link}>
-              Install guide
+            अभी नहीं। twtdash डेस्कटॉप ब्राउज़र का एक्सटेंशन है: आपके लैपटॉप या कंप्यूटर पर Chrome, Edge, Brave, Arc, Opera
+            और Firefox। इंस्टॉल करने के लिए यह पेज अपने कंप्यूटर पर खोलें। फ़ोन के X ऐप में किए गए बुकमार्क भी वहां आ जाते हैं।
+          </>
+        ),
+      },
+      {
+        id: "nvidia-key",
+        q: "क्या AI सच में मुफ़्त है? NVIDIA key कैसे मिलेगी?",
+        text: "हां। twtdash बिना AI के भी पूरा चलता है। अगर AI से छंटाई, समरी और “पूछें” चाहिए, तो ये आपकी अपनी NVIDIA API key से मुफ़्त हैं। Key बनाने में क़रीब एक मिनट लगता है और क्रेडिट कार्ड नहीं चाहिए: build.nvidia.com पर साइन इन करें, कोई भी मॉडल खोलें, Get API Key दबाएं, और key को twtdash की सेटिंग्स में AI फ़ीचर के नीचे पेस्ट कर दें। इसके बाद रिक्वेस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं।",
+        a: (
+          <>
+            हां। twtdash बिना AI के भी पूरा चलता है। अगर AI से छंटाई, समरी और “पूछें” चाहिए, तो ये आपकी अपनी NVIDIA API key
+            से मुफ़्त हैं। बस एक मिनट लगता है, क्रेडिट कार्ड की ज़रूरत नहीं:
+            <span className="mt-3 block">
+              <strong className="font-medium text-fg-2">1.</strong>{" "}
+              <a href="https://build.nvidia.com" className={link} rel="noopener">
+                build.nvidia.com
+              </a>{" "}
+              पर जाएं और मुफ़्त NVIDIA अकाउंट से साइन इन करें।
+            </span>
+            <span className="mt-1.5 block">
+              <strong className="font-medium text-fg-2">2.</strong> कोई भी मॉडल खोलें और{" "}
+              <strong className="font-medium text-fg-2">Get API Key</strong> पर क्लिक करें। Key कॉपी करें। यह{" "}
+              <code className="font-mono text-fg-2">nvapi-</code> से शुरू होती है।
+            </span>
+            <span className="mt-1.5 block">
+              <strong className="font-medium text-fg-2">3.</strong> twtdash में{" "}
+              <strong className="font-medium text-fg-2">सेटिंग्स → AI फ़ीचर</strong> खोलें,{" "}
+              <strong className="font-medium text-fg-2">फ़्री NVIDIA key</strong> चुनें और key पेस्ट कर दें।
+            </span>
+            <span className="mt-3 block">
+              इसके बाद रिक्वेस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं। Key का झंझट नहीं चाहिए तो Pro लें।
+            </span>
+          </>
+        ),
+      },
+      {
+        q: "अगर X अपनी वेबसाइट बदल दे तो?",
+        text: "X समय-समय पर अपनी साइट बदलता है। twtdash स्क्रीन पर दिखने वाली चीज़ों की जगह X का अपना पेज डेटा पढ़ता है, इसलिए यह आसानी से नहीं टूटता। कुछ बदलता है तो हम अपडेट इंस्टॉल पेज पर डालते हैं, और नया अपडेट आने पर एक्सटेंशन आपको बता देता है। जो पहले से सिंक हो चुका है, वह आपके ब्राउज़र में सुरक्षित रहता है।",
+        a: (
+          <>
+            X समय-समय पर अपनी साइट बदलता है। twtdash स्क्रीन पर दिखने वाली चीज़ों की जगह X का अपना पेज डेटा पढ़ता है, इसलिए
+            यह आसानी से नहीं टूटता। कुछ बदलता है तो हम अपडेट{" "}
+            <Link href="/hi/install#update" className={link}>
+              इंस्टॉल पेज
             </Link>{" "}
-            में हर browser के steps हैं।
+            पर डालते हैं, और नया अपडेट आने पर एक्सटेंशन आपको बता देता है। जो पहले से सिंक हो चुका है, वह आपके ब्राउज़र में
+            सुरक्षित रहता है।
           </>
         ),
       },
       {
-        q: "Refund policy क्या है?",
+        q: "Pro की रिफ़ंड पॉलिसी क्या है?",
+        text: "अगर Pro आपके काम का न लगे, तो ख़रीदने के 14 दिन के अंदर हमसे संपर्क करें और पूरा रिफ़ंड पाएं। आप कभी भी कैंसल कर सकते हैं, और जितने समय का भुगतान किया है, तब तक Pro चलता रहेगा।",
         a: (
           <>
-            अगर Pro आपके काम का न लगे, तो खरीदने के 14 दिन के अंदर{" "}
-            <a href={BRAND.supportUrl} className={link}>
-              {BRAND.supportLabel}
+            अगर Pro आपके काम का न लगे, तो ख़रीदने के 14 दिन के अंदर{" "}
+            <a href={CONTACT.href} className={link}>
+              {CONTACT.label}
             </a>{" "}
-            पर हमसे संपर्क करें — पूरा refund मिलेगा। आप कभी भी cancel कर सकते हैं, और जितने समय का भुगतान किया है, तब तक Pro
+            पर हमसे संपर्क करें और पूरा रिफ़ंड पाएं। आप कभी भी कैंसल कर सकते हैं, और जितने समय का भुगतान किया है, तब तक Pro
             चलता रहेगा।
           </>
         ),
@@ -583,10 +472,8 @@ export const hi: Dictionary = {
     ],
   },
   cta: {
-    title: "अच्छे posts को लंबी list में खोने न दें",
-    body: "twtdash install करें, एक बार sync करें — और आपका save किया हर bookmark सलीके से, खोजने लायक और हमेशा आपका।",
-    chrome: "Chrome में जोड़ें",
-    firefox: "Firefox में जोड़ें",
-    footnote: "हमेशा मुफ़्त · कोई account नहीं · डेटा आपके device पर",
+    title: "अच्छी पोस्ट को लंबी लिस्ट में खोने न दें",
+    body: "twtdash इंस्टॉल करें, एक बार सिंक करें, और आपका सेव किया हर बुकमार्क छंटा हुआ, खोजने लायक और हमेशा आपका।",
+    footnote: "हमेशा मुफ़्त · कोई अकाउंट नहीं · डेटा आपके ब्राउज़र में",
   },
 };

@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'ক্যাটেগরি',
   'common.collection': 'কালেকশন',
   'common.tag': 'ট্যাগ',
-  'common.select': 'নির্বাচন করুন',
   'common.importFailed': 'ইমপোর্ট ব্যর্থ হয়েছে',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'স্প্রেডশিট (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'স্মার্ট ভিউ',
   'sidebar.showMore': 'আরও দেখুন',
   'sidebar.aiOrganizing': 'AI গুছিয়ে রাখছে…',
-  'sidebar.unlockPro': 'twtdash Pro আনলক করুন',
   'sidebar.toggleTheme': 'থিম বদলান',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'কমান্ড প্যালেট',
   'palette.placeholder': 'বুকমার্ক খুঁজুন, ক্যাটেগরিতে যান, বা কমান্ড চালান…',
-  'palette.empty': 'কিছু মেলেনি। সব বুকমার্কে খুঁজতে Enter চাপুন।',
   'palette.search': 'খুঁজুন',
   'palette.bookmarks': 'বুকমার্ক',
   'palette.goTo': 'যান',
   'palette.actions': 'অ্যাকশন',
 
   /* Post detail panel */
-  'detail.label': 'পোস্টের বিবরণ',
   'detail.addTag': 'ট্যাগ যোগ করুন',
   'detail.addTags': 'ট্যাগ যোগ করুন…',
   'detail.notePlaceholder': 'কেন সেভ করলেন? একটি ব্যক্তিগত নোট লিখুন…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count}টি নির্বাচিত',
   'bulk.selectAll': 'সবগুলো {count}টি নির্বাচন করুন',
   'bulk.clear': 'নির্বাচন মুছুন',
-  'bulk.aiCategorize': 'AI দিয়ে ক্যাটেগরি করুন',
   'bulk.removeFromTwtdash': 'twtdash থেকে সরান',
 
   /* Post menu */
   'menu.removed': '{count}টি পোস্ট twtdash থেকে সরানো হয়েছে',
   'menu.movedTo': '{name}-এ সরানো হয়েছে',
-  'menu.addedTo': '{name}-এ যোগ করা হয়েছে',
 
   /* Collection dialog */
   'collection.new': 'নতুন কালেকশন',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'লাইক',
   'layout.views': 'ভিউ',
   'layout.saved': 'সেভ করা',
-  'layout.noMedia': 'এই ভিউতে কোনো ছবি বা ভিডিও নেই।',
   'view.grid': 'গ্রিড',
   'view.list': 'লিস্ট',
   'view.table': 'টেবিল',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'সাধারণ',
   'settings.categories': 'ক্যাটেগরি',
-  'settings.ai': 'AI দিয়ে গোছানো',
   'settings.sync': 'সিঙ্ক ও ক্যাপচার',
   'settings.data': 'ডেটা ও এক্সপোর্ট',
   'settings.plan': 'প্ল্যান',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Pro-তে আপগ্রেড করুন',
   'settings.activate': 'সক্রিয় করুন',
   'settings.saveKey': 'Key সেভ করুন',
-  'settings.aiOff': 'বন্ধ',
   'settings.aiByok': 'বিনামূল্যের NVIDIA key',
   'settings.organizeNow': 'এখনই গোছান',
 

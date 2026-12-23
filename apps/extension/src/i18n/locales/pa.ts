@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'ਸ਼੍ਰੇਣੀ',
   'common.collection': 'ਕਲੈਕਸ਼ਨ',
   'common.tag': 'ਟੈਗ',
-  'common.select': 'ਚੁਣੋ',
   'common.importFailed': 'ਇੰਪੋਰਟ ਅਸਫ਼ਲ ਹੋਇਆ',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'ਸਪ੍ਰੈੱਡਸ਼ੀਟ (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'ਸਮਾਰਟ ਵਿਊ',
   'sidebar.showMore': 'ਹੋਰ ਵੇਖਾਓ',
   'sidebar.aiOrganizing': 'AI ਵਿਵਸਥਿਤ ਕਰ ਰਿਹਾ ਹੈ…',
-  'sidebar.unlockPro': 'twtdash Pro ਅਨਲਾਕ ਕਰੋ',
   'sidebar.toggleTheme': 'ਥੀਮ ਬਦਲੋ',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'ਕਮਾਂਡ ਪੈਲੇਟ',
   'palette.placeholder': 'ਬੁੱਕਮਾਰਕ ਖੋਜੋ, ਸ਼੍ਰੇਣੀ ਤੇ ਜਾਓ ਜਾਂ ਕਮਾਂਡ ਚਲਾਓ…',
-  'palette.empty': 'ਕੋਈ ਮੇਲ ਨਹੀਂ ਮਿਲਿਆ। ਸਾਰੇ ਬੁੱਕਮਾਰਕਾਂ ਵਿੱਚ ਖੋਜਣ ਲਈ Enter ਦਬਾਓ।',
   'palette.search': 'ਖੋਜੋ',
   'palette.bookmarks': 'ਬੁੱਕਮਾਰਕ',
   'palette.goTo': 'ਜਾਓ',
   'palette.actions': 'ਕਾਰਵਾਈਆਂ',
 
   /* Post detail panel */
-  'detail.label': 'ਪੋਸਟ ਦਾ ਵੇਰਵਾ',
   'detail.addTag': 'ਟੈਗ ਸ਼ਾਮਲ ਕਰੋ',
   'detail.addTags': 'ਟੈਗ ਸ਼ਾਮਲ ਕਰੋ…',
   'detail.notePlaceholder': 'ਇਹ ਕਿਉਂ ਸੇਵ ਕੀਤਾ? ਇੱਕ ਨਿੱਜੀ ਨੋਟ ਲਿਖੋ…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} ਚੁਣੇ ਗਏ',
   'bulk.selectAll': 'ਸਾਰੇ {count} ਚੁਣੋ',
   'bulk.clear': 'ਚੋਣ ਸਾਫ਼ ਕਰੋ',
-  'bulk.aiCategorize': 'AI ਨਾਲ ਸ਼੍ਰੇਣੀ ਲਗਾਓ',
   'bulk.removeFromTwtdash': 'twtdash ਤੋਂ ਹਟਾਓ',
 
   /* Post menu */
   'menu.removed': 'twtdash ਤੋਂ {count} ਪੋਸਟਾਂ ਹਟਾਈਆਂ',
   'menu.movedTo': '{name} ਵਿੱਚ ਲਿਜਾਇਆ ਗਿਆ',
-  'menu.addedTo': '{name} ਵਿੱਚ ਜੋੜਿਆ ਗਿਆ',
 
   /* Collection dialog */
   'collection.new': 'ਨਵਾਂ ਕਲੈਕਸ਼ਨ',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'ਲਾਈਕ',
   'layout.views': 'ਵਿਊ',
   'layout.saved': 'ਸੇਵ ਕੀਤੇ',
-  'layout.noMedia': 'ਇਸ ਵਿਊ ਵਿੱਚ ਕੋਈ ਤਸਵੀਰ ਜਾਂ ਵੀਡੀਓ ਨਹੀਂ ਹੈ।',
   'view.grid': 'ਗਰਿੱਡ',
   'view.list': 'ਸੂਚੀ',
   'view.table': 'ਟੇਬਲ',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'ਆਮ',
   'settings.categories': 'ਸ਼੍ਰੇਣੀਆਂ',
-  'settings.ai': 'AI ਨਾਲ ਵਿਵਸਥਾ',
   'settings.sync': 'ਸਿੰਕ ਅਤੇ ਕੈਪਚਰ',
   'settings.data': 'ਡਾਟਾ ਅਤੇ ਐਕਸਪੋਰਟ',
   'settings.plan': 'ਪਲਾਨ',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Pro ਲਈ ਅੱਪਗ੍ਰੇਡ ਕਰੋ',
   'settings.activate': 'ਚਾਲੂ ਕਰੋ',
   'settings.saveKey': 'Key ਸੇਵ ਕਰੋ',
-  'settings.aiOff': 'ਬੰਦ',
   'settings.aiByok': 'ਮੁਫ਼ਤ NVIDIA key',
   'settings.organizeNow': 'ਹੁਣੇ ਵਿਵਸਥਿਤ ਕਰੋ',
 

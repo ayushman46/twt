@@ -26,7 +26,7 @@ export async function run({ base, suite }) {
         await page.$eval(`aside nav button:has(${icon('plus')})`, (b) => b.click());
       });
       await fillDialogName(page, 'QA 🧪 Reading — पढ़ना');
-      const submit = await page.$('[role="dialog"] form button[type="submit"]');
+      const submit = await page.$('[role="dialog"] button[type="submit"]');
       assert(!(await submit.evaluate((b) => b.disabled)), 'submit disabled with a name');
       await page.keyboard.press('Enter');
       col = await waitIdb(page, 'collections', (r) => r.find((c) => c.name === 'QA 🧪 Reading — पढ़ना'));
@@ -40,10 +40,10 @@ export async function run({ base, suite }) {
     await suite.check('collection dialog: empty name cannot be submitted', async () => {
       await page.$eval(aria('newCollection', 'button'), (b) => b.click());
       await page.waitForSelector('[role="dialog"] form input');
-      const disabled = await page.$eval('[role="dialog"] form button[type="submit"]', (b) => b.disabled);
+      const disabled = await page.$eval('[role="dialog"] button[type="submit"]', (b) => b.disabled);
       assert(disabled, 'submit enabled with an empty name');
       await page.type('[role="dialog"] form input', '   ');
-      assert(await page.$eval('[role="dialog"] form button[type="submit"]', (b) => b.disabled), 'whitespace-only name accepted');
+      assert(await page.$eval('[role="dialog"] button[type="submit"]', (b) => b.disabled), 'whitespace-only name accepted');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
     });
@@ -67,7 +67,7 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('rename the collection (Edit dialog)', async () => {
-      await page.$eval('main h1 ~ button', (b) => b.click());
+      await page.$eval('main header:has(h1) button', (b) => b.click());
       await fillDialogName(page, 'QA renamed');
       await page.keyboard.press('Enter');
       await waitIdb(page, 'collections', (r) => r.find((c) => c.id === col.id)?.name === 'QA renamed');
@@ -76,9 +76,9 @@ export async function run({ base, suite }) {
 
     await suite.check('delete the collection keeps its posts', async () => {
       const before = (await idbAll(page, 'bookmarks')).length;
-      await page.$eval('main h1 ~ button', (b) => b.click());
+      await page.$eval('main header:has(h1) button', (b) => b.click());
       await page.waitForSelector('[role="dialog"] form');
-      await clickText(page, '[role="dialog"] form button[type="button"]', L.deleteText);
+      await clickText(page, '[role="dialog"] button[type="button"]', L.deleteText);
       await waitIdb(page, 'collections', (r) => !r.some((c) => c.id === col.id));
       await page.waitForFunction(() => location.hash === '#/library/all', { timeout: 3000 });
       const rows = await idbAll(page, 'bookmarks');
@@ -111,33 +111,45 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => [...document.querySelectorAll('main input')].some((i) => i.value === 'QA Climbing'), { timeout: 3000 });
     });
 
-    await suite.check('rename + recolor the category (inline editing)', async () => {
-      const nameInput = await page.evaluateHandle(() => [...document.querySelectorAll('main input')].find((i) => i.value === 'QA Climbing'));
-      await replaceText(page, nameInput.asElement(), 'QA Bouldering');
+    // Settings → Categories: each category is a 44px row that opens for editing (`data-cat-row="<id>"`).
+    const catRow = (id) => `main [data-cat-row="${id}"]`;
+    const openCat = async (id) => {
+      const toggle = `${catRow(id)} button[aria-expanded]`;
+      await page.waitForSelector(toggle);
+      const open = await page.$eval(toggle, (b) => b.getAttribute('aria-expanded') === 'true');
+      if (!open) await page.$eval(toggle, (b) => b.click());
+      await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-expanded') === 'true', { timeout: 3000 }, toggle);
+    };
+
+    await suite.check('rename the category and move it up (inline editing)', async () => {
+      const nameInput = await page.$(`${catRow(cat.id)} [data-cat-name]`);
+      assert(nameInput, 'the new category did not open for editing');
+      await replaceText(page, nameInput, 'QA Bouldering');
       await page.keyboard.press('Tab');
       await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.name === 'QA Bouldering');
-      const row = await nameInput.evaluateHandle((i) => i.closest('.grid'));
-      const swatches = await row.asElement().$$('button[aria-label^="Color"]');
-      assert(swatches.length >= 2, 'color swatches missing');
-      await swatches[1].click();
-      await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.color !== cat.color);
+      assertEq(await page.$$eval(`${catRow(cat.id)} button[aria-label^="Color"]`, (l) => l.length), 0, 'colour swatches');
+      const before = (await idbAll(page, 'categories')).find((c) => c.id === cat.id).order;
+      await page.$eval(`${catRow(cat.id)} [role="group"] button`, (b) => b.click());
+      await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.order === before - 1);
+      const cats = await idbAll(page, 'categories');
+      assertEq(Math.max(...cats.map((c) => c.order)), cats.find((c) => c.id === 'other').order, '"Other" stays last');
+      assertEq(new Set(cats.map((c) => c.order)).size, cats.length, 'unique order values');
     });
 
     await suite.check('disable / enable the category with its switch', async () => {
-      const sw = await page.evaluateHandle(() => [...document.querySelectorAll('main input')].find((i) => i.value === 'QA Bouldering')?.closest('.grid')?.querySelector('button[role="switch"]'));
-      assert(sw.asElement(), 'switch not found');
-      await sw.asElement().click();
+      const sw = await page.$(`${catRow(cat.id)} button[role="switch"]`);
+      assert(sw, 'switch not found');
+      await sw.click();
       await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.enabled === false);
-      await sw.asElement().click();
+      await sw.click();
       await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.enabled === true);
     });
 
     await suite.check('built-in categories cannot be deleted', async () => {
-      const builtinDelete = await page.evaluate((sel) => {
-        const row = [...document.querySelectorAll('main input')].find((i) => i.value === 'AI & ML')?.closest('.grid');
-        return row ? !!row.querySelector(sel) : null;
-      }, aria('deleteCategory', 'button'));
-      assert(builtinDelete === false, `built-in row delete button present (${builtinDelete})`);
+      await openCat('ai');
+      assertEq(await page.$eval(`${catRow('ai')} [data-cat-name]`, (i) => i.value), 'AI & ML', 'built-in name');
+      assert(!(await page.$(`${catRow('ai')} [data-cat-delete]`)), 'built-in row has a delete button');
+      assert(!(await page.$(`${catRow('other')} button[role="switch"]`)), '"Other" can be switched off');
     });
 
     await suite.check('move a post into the category, then deleting it moves posts to Other', async () => {
@@ -153,29 +165,31 @@ export async function run({ base, suite }) {
       await setHash(page, `#/library/category/${cat.id}`);
       assertEq(await stableCount(page), 1, 'category count');
       await setHash(page, '#/settings/categories');
-      page.__qaDialog = 'accept';
-      await page.evaluate((sel) => {
-        const row = [...document.querySelectorAll('main input')].find((i) => i.value === 'QA Bouldering')?.closest('.grid');
-        row?.querySelector(sel)?.click();
-      }, aria('deleteCategory', 'button'));
+      await openCat(cat.id);
+      await page.$eval(`${catRow(cat.id)} [data-cat-delete]`, (b) => b.click());
+      // An in-app dialog asks first (never the browser's confirm box).
+      await page.waitForSelector('[role="dialog"] [data-confirm]', { timeout: 3000 });
+      assert(!ctx.log.dialogs.some((d) => d.type === 'confirm'), 'a native confirm() was used');
+      await page.$eval('[role="dialog"] [data-confirm]', (b) => b.click());
       await waitIdb(page, 'categories', (r) => !r.some((c) => c.id === cat.id));
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.category === 'other');
-      assert(ctx.log.dialogs.some((d) => d.type === 'confirm'), 'no confirmation before deleting');
     });
 
     await suite.check('dismissing the delete confirmation keeps the category', async () => {
+      await page.keyboard.press('Escape').catch(() => undefined);
+      await setHash(page, '#/settings/categories');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      await page.waitForSelector('main form input');
       const inputs = await page.$$('main form input');
       await inputs[0].type('QA Keep', { delay: 5 });
       await page.$eval('main form button[type="submit"]', (b) => b.click());
       const keep = await waitIdb(page, 'categories', (r) => r.find((c) => c.name === 'QA Keep'));
-      page.__qaDialog = 'dismiss';
-      await page.waitForFunction(() => [...document.querySelectorAll('main input')].some((i) => i.value === 'QA Keep'), { timeout: 3000 });
-      await page.evaluate((sel) => {
-        const row = [...document.querySelectorAll('main input')].find((i) => i.value === 'QA Keep')?.closest('.grid');
-        row?.querySelector(sel)?.click();
-      }, aria('deleteCategory', 'button'));
-      await sleep(400);
-      page.__qaDialog = 'accept';
+      await page.waitForSelector(`${catRow(keep.id)} [data-cat-delete]`, { timeout: 3000 });
+      await page.$eval(`${catRow(keep.id)} [data-cat-delete]`, (b) => b.click());
+      await page.waitForSelector('[role="dialog"] [data-confirm]', { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      await sleep(300);
       const still = (await idbAll(page, 'categories')).some((c) => c.id === keep.id);
       assert(still, 'category deleted although the confirmation was dismissed');
     });

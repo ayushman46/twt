@@ -1,4 +1,7 @@
+import { TriangleAlert } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
+import { t } from '@/i18n/core';
+import { Button, EmptyState, Page } from './ui/primitives';
 
 interface Props {
   children: ReactNode;
@@ -28,17 +31,21 @@ export class ScreenErrorBoundary extends Component<Props, { error: Error | null 
   override render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div role="alert" className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-6 pt-24 text-center">
-        <h2 className="text-[18px] font-semibold tracking-tight">This screen hit a problem</h2>
-        <p className="text-[13.5px] text-muted">Your library is safe on this device. Try again to reload this screen.</p>
-        <button
-          type="button"
-          onClick={() => this.setState({ error: null })}
-          className="mt-2 h-9 rounded-full bg-panel-2 px-4 text-[13px] font-medium ring-1 ring-line hover:bg-panel-3"
-        >
-          Try again
-        </button>
-      </div>
+      <Page>
+        <div role="alert">
+          <EmptyState
+            icon={<TriangleAlert />}
+            title={t('app.screenError')}
+            action={
+              <Button variant="secondary" onClick={() => this.setState({ error: null })}>
+                {t('app.screenErrorRetry')}
+              </Button>
+            }
+          >
+            {t('app.screenErrorBody')}
+          </EmptyState>
+        </div>
+      </Page>
     );
   }
 }

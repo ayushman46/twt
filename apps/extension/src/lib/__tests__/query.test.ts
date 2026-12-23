@@ -96,3 +96,46 @@ describe('matchesScope', () => {
     expect(matchesScope(archived, { kind: 'archived' })).toBe(true);
   });
 });
+
+describe('saved: operator (when a post was saved to the library)', () => {
+  const DAY = 86_400_000;
+  const now = Date.now();
+  const list = [
+    bm('today', { savedAt: now - 2 * 3_600_000, createdAt: now - 400 * DAY }),
+    bm('lastWeek', { savedAt: now - 5 * DAY, createdAt: now - 5 * DAY }),
+    bm('lastMonth', { savedAt: now - 20 * DAY, createdAt: now - 1 * DAY }),
+    bm('lastQuarter', { savedAt: now - 80 * DAY, createdAt: now - 80 * DAY }),
+    bm('old', { savedAt: Date.parse('2024-03-10'), createdAt: now - 1 * DAY }),
+  ];
+  const ids = (q: string) => applyOperators(list, parseQuery(q), ctx).map((b) => b.id);
+
+  it('takes the same value forms as after:', () => {
+    const rel = parseQuery('saved:7d');
+    expect(rel.saved).toBeGreaterThan(now - 7 * DAY - 5_000);
+    expect(rel.saved).toBeLessThanOrEqual(Date.now() - 7 * DAY);
+    expect(parseQuery('saved:2w').saved).toBeLessThanOrEqual(Date.now() - 14 * DAY);
+    expect(parseQuery('saved:3m').saved).toBeLessThanOrEqual(Date.now() - 90 * DAY);
+    expect(parseQuery('saved:1y').saved).toBeLessThanOrEqual(Date.now() - 365 * DAY);
+    expect(parseQuery('saved:2025-01-01').saved).toBe(Date.parse('2025-01-01'));
+    expect(parseQuery('SAVED:30D').saved).toBeDefined();
+    expect(parseQuery('saved:whenever').saved).toBeUndefined();
+  });
+
+  it('filters by the saved date, not the posted date', () => {
+    expect(ids('saved:7d')).toEqual(['today', 'lastWeek']);
+    expect(ids('saved:30d')).toEqual(['today', 'lastWeek', 'lastMonth']);
+    expect(ids('saved:90d')).toEqual(['today', 'lastWeek', 'lastMonth', 'lastQuarter']);
+    expect(ids('saved:1y')).toEqual(['today', 'lastWeek', 'lastMonth', 'lastQuarter']);
+    expect(ids('saved:2024-01-01')).toEqual(['today', 'lastWeek', 'lastMonth', 'lastQuarter', 'old']);
+    // after: is about when the post was written.
+    expect(ids('after:7d')).toEqual(['lastWeek', 'lastMonth', 'old']);
+  });
+
+  it('combines with other operators and counts as a filter', () => {
+    expect(ids('saved:30d after:7d')).toEqual(['lastWeek', 'lastMonth']);
+    expect(isEmptyQuery(parseQuery('saved:7d'))).toBe(false);
+    expect(parseQuery('saved:7d react').text).toBe('react');
+    // An unreadable value filters nothing rather than hiding everything.
+    expect(ids('saved:whenever')).toHaveLength(list.length);
+  });
+});

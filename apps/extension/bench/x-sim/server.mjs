@@ -8,7 +8,8 @@
  * wrappers, long "note" posts, link cards, photos, quotes and deleted posts.
  *
  * Scenario switches (GET /__sim/state?...): loggedout=1|0, extra=<n new posts
- * at the top>, ratelimit=<page index that fails once with 429>.
+ * at the top>, ratelimit=<page index that fails once with 429>, delay=<ms each
+ * Bookmarks page takes, to leave time to interrupt or pause a sync>.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -117,7 +118,7 @@ const entry = (p) => ({
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
-  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, requests: [] };
+  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, requests: [] };
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
@@ -162,7 +163,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     const url = new URL(req.url, 'https://x.com');
     state.requests.push(`${req.method} ${url.pathname}`);
     if (url.pathname === '/__sim/state') {
-      for (const k of ['loggedout', 'extra', 'ratelimit']) if (url.searchParams.has(k)) state[k] = k === 'loggedout' ? url.searchParams.get(k) === '1' : Number(url.searchParams.get(k));
+      for (const k of ['loggedout', 'extra', 'ratelimit', 'delay']) if (url.searchParams.has(k)) state[k] = k === 'loggedout' ? url.searchParams.get(k) === '1' : Number(url.searchParams.get(k));
       state.rateLimited = false;
       return json(res, 200, { ...state, requests: state.requests.length });
     }
@@ -176,6 +177,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
           state.rateLimited = true;
           return json(res, 429, { errors: [{ message: 'Rate limit exceeded', code: 88 }] });
         }
+        if (state.delay) return void setTimeout(() => json(res, 200, bookmarksPage(vars.cursor)), state.delay);
         return json(res, 200, bookmarksPage(vars.cursor));
       }
       if (op === 'HomeTimeline') return json(res, 200, homeTimeline());

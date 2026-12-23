@@ -18,6 +18,14 @@
  * Functional: ₹/$ and monthly/yearly toggles (+ persistence), India detection
  *   by time zone, language switcher, FAQ keyboard + expanded state, mobile
  *   menu, install-page downloads.
+ * Landing: section order, one filled button in the first screen, the real
+ *   product captures (right theme and size, every file present, no layout
+ *   shift), 8px radii, structured data (SoftwareApplication + FAQPage, no
+ *   invented ratings), the share image, and the launch video block (absent
+ *   without the file; lazy, muted and labelled with it).
+ * Trust: honest install buttons, Pro never links to itself, /api/version
+ *   matches the published zips (SHA-256), checksums and permissions on the
+ *   pages that promise them.
  * API: /api/health shape, CORS preflight, auth, malformed/oversized bodies,
  *   wrong methods, unknown routes, no 500s, no HTML or stack traces.
  *
@@ -33,7 +41,8 @@
  */
 
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +69,12 @@ const PAGES = [
   { path: "/terms", lang: "en" },
   { path: "/hi", lang: "hi", hreflang: true },
   { path: "/hi/install", lang: "hi" },
+  { path: "/hi/privacy", lang: "hi" },
+];
+/** The two landing pages, which share every section. */
+const LANDINGS = [
+  { path: "/", lang: "en", heroShot: "library" },
+  { path: "/hi", lang: "hi", heroShot: "library-hi" },
 ];
 const SCHEMES = ["dark", "light"];
 const VIEWPORTS = {
@@ -1066,6 +1081,348 @@ function printReport(durationMs) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Landing page: structure, real product captures, structured data, video      */
+/* -------------------------------------------------------------------------- */
+
+const SECTION_ORDER = ["hero-title", "problem-title", "features-title", "india-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
+const VIDEO_FILE = join(here, "../public/media/twtdash-launch.mp4");
+
+const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+async function checkLanding(browser) {
+  const group = "landing";
+  for (const spec of LANDINGS) {
+    for (const scheme of SCHEMES) {
+      for (const viewport of Object.keys(VIEWPORTS)) {
+        const ctx = { page: spec.path, scheme, viewport };
+        const context = await browser.createBrowserContext();
+        try {
+          const page = await newPage(context, { viewport, scheme });
+          const log = watch(page);
+          const requests = [];
+          page.on("request", (r) => requests.push(r.url()));
+          await page.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+
+          // First screen, before any scrolling.
+          const first = await page.evaluate(() => {
+            const vh = window.innerHeight;
+            const inView = (el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && r.top < vh && r.bottom > 0;
+            };
+            const probe = document.createElement("i");
+            probe.style.color = "var(--accent)";
+            document.body.append(probe);
+            const accentRgb = getComputedStyle(probe).color;
+            probe.remove();
+            const filled = [...document.querySelectorAll("a, button")].filter((el) => inView(el) && getComputedStyle(el).backgroundColor === accentRgb);
+            const hero = document.querySelector("main figure img");
+            return {
+              filled: filled.map((el) => el.textContent.trim().slice(0, 40)),
+              heroSrc: hero?.currentSrc ?? "",
+              heroLoaded: Boolean(hero && hero.complete && hero.naturalWidth > 0),
+              heroEager: hero?.loading === "eager" && hero?.getAttribute("fetchpriority") === "high",
+              heroAlt: hero?.alt ?? "",
+              heroTop: hero ? Math.round(hero.getBoundingClientRect().top) : -1,
+              vh,
+            };
+          });
+          check(group, "first screen: exactly one filled button", first.filled.length === 1, first.filled, ctx);
+          const variant = `-${viewport === "phone" ? "narrow" : "wide"}-${scheme}-`;
+          check(group, "hero: real capture for this theme and screen size", first.heroSrc.includes(`/media/product/${spec.heroShot}${variant}`) && first.heroLoaded, first, ctx);
+          check(group, "hero: capture is eager, high priority and described", first.heroEager && first.heroAlt.length > 40, first, ctx);
+          if (viewport === "desktop") check(group, "hero: the product is visible without scrolling", first.heroTop > 0 && first.heroTop < first.vh - 120, first, ctx);
+          const early = requests.filter((u) => /\.(mp4|webm)(\?|$)/.test(u) || /launch-poster/.test(u));
+          check(group, "nothing from the video is fetched on load", early.length === 0, early, ctx);
+          const otherShots = requests.filter((u) => /\/media\/product\//.test(u) && !u.includes(`/${spec.heroShot}-wide-`) && !u.includes(`/${spec.heroShot}-narrow-`));
+          check(group, "captures below the fold are lazy", otherShots.length === 0, otherShots, ctx);
+
+          // Scroll through so lazy images load, watching for layout shift.
+          await page.evaluate(() => {
+            window.__cls = 0;
+            new PerformanceObserver((list) => {
+              for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+            }).observe({ type: "layout-shift", buffered: true });
+          });
+          const height = await page.evaluate(() => document.documentElement.scrollHeight);
+          for (let y = 0; y < height; y += 500) {
+            await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+            await new Promise((r) => setTimeout(r, 80));
+          }
+          await page.waitForFunction(() => [...document.images].every((img) => img.complete), { timeout: 15_000 }).catch(() => undefined);
+          const after = await page.evaluate((order) => {
+            const ids = order.map((id) => ({ id, top: document.getElementById(id)?.getBoundingClientRect().top ?? null }));
+            const shots = [...document.querySelectorAll('main img[src^="/media/product/"]')].map((img) => ({
+              src: new URL(img.currentSrc).pathname,
+              ok: img.complete && img.naturalWidth > 0,
+              alt: img.alt.length,
+            }));
+            // 8px is the largest corner in the design; fully round shapes (dots, switches) are fine.
+            const bigRadius = [...document.querySelectorAll("main *, header *, footer *")]
+              .filter((el) => {
+                const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+                const box = el.getBoundingClientRect();
+                return r > 8 && r < Math.min(box.width, box.height) / 2 - 0.5;
+              })
+              .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 50)}`);
+            const decor = [...document.querySelectorAll("main *")].filter((el) => {
+              const cs = getComputedStyle(el);
+              return /gradient/.test(cs.backgroundImage) || (cs.boxShadow !== "none" && cs.boxShadow !== "") || (cs.backdropFilter && cs.backdropFilter !== "none");
+            }).length;
+            return { ids, shots, bigRadius: [...new Set(bigRadius)].slice(0, 8), decor, cls: window.__cls, text: document.querySelector("main").textContent };
+          }, SECTION_ORDER);
+          const missing = after.ids.filter((s) => s.top === null).map((s) => s.id);
+          const sorted = after.ids.every((s, i) => i === 0 || s.top === null || after.ids[i - 1].top === null || s.top > after.ids[i - 1].top);
+          check(group, "sections: promise → problem → benefits → India → trust → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
+          const wrong = after.shots.filter((s) => !s.ok || !s.src.includes(variant) || s.alt < 40);
+          check(group, "six real captures, right theme and size, all described", after.shots.length === 6 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
+          check(group, "design: no corner larger than 8px", after.bigRadius.length === 0, after.bigRadius, ctx);
+          check(group, "design: no gradients, shadows or blur", after.decor === 0, `${after.decor} elements`, ctx);
+          check(group, "no layout shift while images load", after.cls < 0.02, `CLS ${after.cls.toFixed(4)}`, ctx);
+          const fake = after.text.match(/testimonial|trusted by|rated \d|\d[\d,.]*\+? (users|customers|people)|★|⭐/i);
+          check(group, "no invented social proof", !fake, fake?.[0], ctx);
+          check(group, "landing: no errors", log.console.length === 0 && log.pageErrors.length === 0 && log.failed.length === 0, log, ctx);
+        } catch (err) {
+          check(group, "landing run", false, String(err?.stack ?? err), ctx);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }
+
+  // Header links must land on their section, on a direct visit and on a jump from the top of the page.
+  for (const spec of LANDINGS) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      const ctx = { page: spec.path, viewport };
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await newPage(context, { viewport });
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+        const off = [];
+        for (const id of ["how", "features", "india", "privacy", "pricing", "faq"]) {
+          const top = () => page.evaluate((target) => Math.round(document.getElementById(target)?.getBoundingClientRect().top ?? -9999), id);
+          await page.goto(`${BASE}${spec.path}#${id}`, { waitUntil: "networkidle0", timeout: 45_000 });
+          await new Promise((r) => setTimeout(r, 400));
+          const direct = await top();
+          await page.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+          await page.evaluate((target) => {
+            location.hash = target;
+          }, id);
+          await new Promise((r) => setTimeout(r, 600));
+          const jump = await top();
+          // Under the sticky header (56px) with the page's scroll padding, never off screen.
+          if (direct < 40 || direct > 120 || jump < 40 || jump > 120) off.push(`#${id}: direct ${direct}px, jump ${jump}px`);
+        }
+        check(group, "nav links land on their section (direct visit and in-page jump)", off.length === 0, off, ctx);
+      } catch (err) {
+        check(group, "anchor run", false, String(err?.stack ?? err), ctx);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+
+  for (const spec of LANDINGS) {
+    const html = (await cachedGet(`${BASE}${spec.path}`)).body;
+
+    // Every file a <picture> can ask for exists (a missing variant would only show up on some devices).
+    const files = [...new Set([...html.matchAll(/\/media\/product\/[a-z-]+-(?:wide|narrow)-(?:dark|light)-[12]x\.webp/g)].map((m) => m[0]))];
+    const broken = [];
+    await pool(files, 8, async (file) => {
+      const res = await fetch(`${BASE}${file}`, { method: "HEAD" });
+      if (res.status !== 200 || !/image\/webp/.test(res.headers.get("content-type") || "")) broken.push(`${file} → ${res.status}`);
+    });
+    check(group, "every capture variant exists (6 screens × 2 sizes × 2 themes × 2 densities)", files.length === 48 && broken.length === 0, broken.length ? broken : `${files.length} files`, { page: spec.path });
+
+    // Structured data.
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => {
+      try {
+        return JSON.parse(m[1]);
+      } catch {
+        return null;
+      }
+    });
+    const graph = blocks.flatMap((b) => (b?.["@graph"] ? b["@graph"] : b ? [b] : []));
+    const app = graph.find((n) => n["@type"] === "SoftwareApplication");
+    const faq = graph.find((n) => n["@type"] === "FAQPage");
+    check(group, "JSON-LD parses", blocks.length > 0 && blocks.every(Boolean), `${blocks.length} blocks`, { page: spec.path });
+    const version = (await api("/api/version")).json?.version;
+    check(
+      group,
+      "JSON-LD: SoftwareApplication with real offers, version and screenshot",
+      Boolean(app) &&
+        app.offers?.some((o) => o.price === "0") &&
+        app.offers?.some((o) => o.priceCurrency === "INR" && Number(o.price) > 0) &&
+        app.softwareVersion === version &&
+        /\/media\/product\//.test(app.screenshot?.url ?? ""),
+      app,
+      { page: spec.path },
+    );
+    check(group, "JSON-LD: no invented ratings or reviews", Boolean(app) && !/aggregateRating|"review"|ratingValue/.test(JSON.stringify(graph)), "", { page: spec.path });
+    const onPage = (html.match(/<details/g) ?? []).length;
+    const answers = faq?.mainEntity ?? [];
+    check(
+      group,
+      "JSON-LD: FAQPage has every question on the page, with its answer",
+      answers.length >= 5 && answers.length === onPage && answers.every((q) => q.name && (q.acceptedAnswer?.text ?? "").length > 40),
+      { structuredData: answers.length, page: onPage },
+      { page: spec.path },
+    );
+  }
+
+  // Share images: real 1200×630 PNGs.
+  for (const path of ["/opengraph-image", "/twitter-image"]) {
+    const res = await fetch(`${BASE}${path}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const png = bytes.subarray(1, 4).toString("latin1") === "PNG";
+    const width = png ? bytes.readUInt32BE(16) : 0;
+    const height = png ? bytes.readUInt32BE(20) : 0;
+    check(group, `${path}: 1200×630 PNG under 1 MB`, res.status === 200 && width === 1200 && height === 630 && bytes.length < 1_000_000, `${res.status} ${width}×${height} ${bytes.length}B`);
+  }
+}
+
+/** The launch video is optional: the page must be right with and without the file. */
+async function checkVideo(browser) {
+  const group = "video";
+  const present = existsSync(VIDEO_FILE);
+  for (const spec of LANDINGS) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      const ctx = { page: spec.path, viewport };
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await newPage(context, { viewport });
+        const log = watch(page);
+        const media = [];
+        page.on("request", (r) => {
+          if (/\.mp4(\?|$)/.test(r.url())) media.push(r.url());
+        });
+        await page.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+        const info = await page.evaluate(() => {
+          const section = document.querySelector("[data-launch-video]");
+          const video = document.querySelector("main video");
+          const poster = section?.querySelector("img");
+          return {
+            section: Boolean(section),
+            video: Boolean(video),
+            preload: video?.getAttribute("preload") ?? null,
+            muted: video?.muted ?? null,
+            inline: video?.playsInline ?? null,
+            label: video?.getAttribute("aria-label") ?? "",
+            button: section?.querySelector("button")?.textContent.trim() ?? "",
+            posterLazy: poster ? poster.loading === "lazy" : null,
+            beforeProblem: section ? Boolean(section.compareDocumentPosition(document.getElementById("problem-title")) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+          };
+        });
+        if (!present) {
+          check(group, "no video file: the block is left out", !info.section && !info.video, info, ctx);
+          continue;
+        }
+        check(group, "video block sits right under the hero", info.section && info.video && info.beforeProblem === true, info, ctx);
+        check(
+          group,
+          "video: preload=none, muted, inline, labelled, with a named play button",
+          info.preload === "none" && info.muted === true && info.inline === true && info.label.length > 0 && info.button.length > 0,
+          info,
+          ctx,
+        );
+        check(group, "video: poster is lazy", info.posterLazy !== false, info, ctx);
+        check(group, "video: not fetched before it is played or scrolled to", media.length === 0, media, ctx);
+        await page.evaluate(() => document.querySelector("[data-launch-video] button").click());
+        await page
+          .waitForFunction(
+            () => {
+              const v = document.querySelector("main video");
+              return v && !v.paused && v.currentTime > 0;
+            },
+            { timeout: 15_000 },
+          )
+          .catch(() => undefined);
+        const playing = await page.evaluate(() => {
+          const v = document.querySelector("main video");
+          return { playing: Boolean(v && !v.paused && v.currentTime > 0), muted: v?.muted, controls: v?.controls, button: Boolean(document.querySelector("[data-launch-video] button")) };
+        });
+        check(group, "video: the play button starts it muted, with the browser's controls", playing.playing && playing.muted === true && playing.controls === true && !playing.button, playing, ctx);
+        const severe = (await runAxe(page)).filter((violation) => ["critical", "serious"].includes(violation.impact));
+        check(group, "video playing: axe WCAG 2.1 AA (critical/serious)", severe.length === 0, severe, ctx);
+        check(group, "video: no errors", log.console.length === 0 && log.pageErrors.length === 0 && log.failed.length === 0, log, ctx);
+      } catch (err) {
+        check(group, "video run", false, String(err?.stack ?? err), ctx);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  if (!present) record(group, "launch video checks", "warn", "public/media/twtdash-launch.mp4 is not there yet: only its absence was checked");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Trust: honest buttons, checksums, permissions                               */
+/* -------------------------------------------------------------------------- */
+
+async function checkTrust(browser) {
+  const group = "trust";
+
+  // GET /api/version describes exactly the zips the site serves.
+  const version = await api("/api/version");
+  const v = version.json ?? {};
+  check(
+    group,
+    "GET /api/version → 200 JSON with version, date, notes, downloads and checksums",
+    version.status === 200 && /^\d+\.\d+\.\d+/.test(v.version ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(v.released ?? "") && typeof v.notes === "string",
+    short(version),
+  );
+  check(group, "GET /api/version sends CORS headers", version.headers.get("access-control-allow-origin") === "*", version.headers.get("access-control-allow-origin"));
+  for (const name of ["chrome", "firefox"]) {
+    const url = v.downloads?.[name] ?? "";
+    const absolute = /^https?:\/\//.test(url);
+    const res = absolute ? await fetch(toBaseUrl(url)) : null;
+    const sum = res ? sha256Hex(Buffer.from(await res.arrayBuffer())) : "";
+    check(group, `/api/version: the ${name} link is absolute and its SHA-256 is the file's`, absolute && res.status === 200 && sum === v.sha256?.[name], `${url} → ${res?.status}; file ${sum}; listed ${v.sha256?.[name]}`);
+  }
+
+  for (const path of LANDINGS.map((l) => l.path)) {
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await newPage(context);
+      await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+      const info = await page.evaluate(() => {
+        const links = [...document.querySelectorAll("a")].map((a) => ({ href: a.getAttribute("href") ?? "", text: a.textContent.trim() }));
+        const pricing = document.getElementById("pricing");
+        return {
+          install: links.filter((l) => /\/install#(chrome|firefox)$/.test(l.href)),
+          selfLinks: [...pricing.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").filter((h) => /#pricing$/.test(h) || h === "#" || h === ""),
+          pro: [...pricing.querySelectorAll("[data-pro-checkout]")].map((el) => ({ kind: el.getAttribute("data-pro-checkout"), tag: el.tagName, href: el.getAttribute("href") })),
+          // textContent: innerText leaves out sections that content-visibility has not rendered yet.
+          main: document.querySelector("main").textContent,
+        };
+      });
+      const dishonest = info.install.filter((l) => /add to (chrome|firefox)|में जोड़ें/i.test(l.text));
+      check(group, "buttons that lead to a manual download never say “Add to Chrome”", dishonest.length === 0, dishonest, { page: path });
+      if (info.install.length) check(group, "manual install is said plainly next to the button", /Manual install · 2 minutes|मैन्युअल इंस्टॉल · 2 मिनट/.test(info.main), "", { page: path });
+      check(group, "Pro: nothing in pricing links back to pricing", info.selfLinks.length === 0, info.selfLinks, { page: path });
+      const proOk = info.pro.length > 0 && info.pro.every((p) => (p.kind === "soon" ? p.tag !== "A" : /^https:\/\//.test(p.href ?? "")));
+      check(group, "Pro: a real checkout link, or a plain “opens soon” note", proOk, info.pro, { page: path });
+      check(group, "landing says what leaves the device and how to check the download", /NVIDIA/.test(info.main) && /SHA-256/.test(info.main), "", { page: path });
+    } finally {
+      await context.close();
+    }
+  }
+
+  for (const path of ["/install", "/hi/install"]) {
+    const html = (await cachedGet(`${BASE}${path}`)).body;
+    const shown = ["chrome", "firefox"].every((name) => html.includes(v.sha256?.[name] ?? "missing"));
+    check(group, "install page shows the version and both SHA-256 checksums", shown && html.includes(v.version ?? "missing"), "", { page: path });
+    const anchors = ["chrome", "firefox", "first-sync", "update", "verify", "permissions"].filter((id) => !html.includes(`id="${id}"`));
+    check(group, "install page has #chrome #firefox #first-sync #update #verify #permissions", anchors.length === 0, anchors, { page: path });
+  }
+  for (const path of ["/privacy", "/hi/privacy"]) {
+    const html = (await cachedGet(`${BASE}${path}`)).body;
+    check(group, "privacy page explains permissions and the update check", html.includes('id="permissions"') && html.includes('id="update-check"') && /x\.com/.test(html), "", { page: path });
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Main                                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -1108,6 +1465,10 @@ async function main() {
     await checkFaq(browser);
     await checkMobileMenu(browser);
     await checkDownloads(browser);
+    console.log("  landing, video and trust checks…");
+    await checkLanding(browser);
+    await checkVideo(browser);
+    await checkTrust(browser);
     console.log("  API checks…");
     await checkApi();
 

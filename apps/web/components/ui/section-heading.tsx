@@ -40,9 +40,9 @@ export function Section({
   divider?: boolean;
 }) {
   return (
-    <section id={id} aria-labelledby={labelledBy} className={clsx("cv-auto scroll-mt-16", className)}>
+    <section id={id} aria-labelledby={labelledBy} className={className}>
       <div className="container-page">
-        <div className={clsx("py-20 sm:py-24", divider && "border-t border-line")}>{children}</div>
+        <div className={clsx("py-16 sm:py-20", divider && "border-t border-line")}>{children}</div>
       </div>
     </section>
   );

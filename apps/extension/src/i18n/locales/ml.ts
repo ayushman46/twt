@@ -32,7 +32,6 @@ const messages: Messages = {
   'common.category': 'വിഭാഗം',
   'common.collection': 'കളക്ഷൻ',
   'common.tag': 'ടാഗ്',
-  'common.select': 'തിരഞ്ഞെടുക്കുക',
   'common.importFailed': 'ഇംപോർട്ട് പരാജയപ്പെട്ടു',
   'common.exportMd': 'Markdown (.md)',
   'common.exportCsv': 'സ്പ്രെഡ്‌ഷീറ്റ് (.csv)',
@@ -59,7 +58,6 @@ const messages: Messages = {
   'sidebar.smartViews': 'സ്മാർട്ട് വ്യൂകൾ',
   'sidebar.showMore': 'കൂടുതൽ കാണിക്കുക',
   'sidebar.aiOrganizing': 'AI ക്രമീകരിക്കുന്നു…',
-  'sidebar.unlockPro': 'twtdash Pro അൺലോക്ക് ചെയ്യുക',
   'sidebar.toggleTheme': 'തീം മാറ്റുക',
 
   /* Post types */
@@ -71,14 +69,12 @@ const messages: Messages = {
   /* Command palette */
   'palette.title': 'കമാൻഡ് പാലറ്റ്',
   'palette.placeholder': 'ബുക്ക്മാർക്കുകൾ തിരയുക, വിഭാഗത്തിലേക്ക് പോകുക, അല്ലെങ്കിൽ കമാൻഡ് നടത്തുക…',
-  'palette.empty': 'ഫലങ്ങളൊന്നുമില്ല. എല്ലാ ബുക്ക്മാർക്കുകളിലും തിരയാൻ Enter അമർത്തുക.',
   'palette.search': 'തിരയുക',
   'palette.bookmarks': 'ബുക്ക്മാർക്കുകൾ',
   'palette.goTo': 'പോകുക',
   'palette.actions': 'പ്രവർത്തനങ്ങൾ',
 
   /* Post detail panel */
-  'detail.label': 'പോസ്റ്റിന്റെ വിശദാംശങ്ങൾ',
   'detail.addTag': 'ടാഗ് ചേർക്കുക',
   'detail.addTags': 'ടാഗുകൾ ചേർക്കുക…',
   'detail.notePlaceholder': 'എന്തിനാണ് ഇത് സേവ് ചെയ്തത്? ഒരു സ്വകാര്യ കുറിപ്പ് എഴുതുക…',
@@ -87,13 +83,11 @@ const messages: Messages = {
   'bulk.selected': '{count} തിരഞ്ഞെടുത്തു',
   'bulk.selectAll': 'എല്ലാ {count}ഉം തിരഞ്ഞെടുക്കുക',
   'bulk.clear': 'തിരഞ്ഞെടുപ്പ് മായ്ക്കുക',
-  'bulk.aiCategorize': 'AI ഉപയോഗിച്ച് വിഭാഗമാക്കുക',
   'bulk.removeFromTwtdash': 'twtdash-ൽ നിന്ന് നീക്കുക',
 
   /* Post menu */
   'menu.removed': 'twtdash-ൽ നിന്ന് {count} പോസ്റ്റ് നീക്കി',
   'menu.movedTo': '{name}-ലേക്ക് മാറ്റി',
-  'menu.addedTo': '{name}-ൽ ചേർത്തു',
 
   /* Collection dialog */
   'collection.new': 'പുതിയ കളക്ഷൻ',
@@ -147,7 +141,6 @@ const messages: Messages = {
   'layout.likes': 'ലൈക്കുകൾ',
   'layout.views': 'കാഴ്ചകൾ',
   'layout.saved': 'സേവ് ചെയ്തത്',
-  'layout.noMedia': 'ഈ കാഴ്ചയിൽ ചിത്രങ്ങളോ വീഡിയോകളോ ഇല്ല.',
   'view.grid': 'ഗ്രിഡ്',
   'view.list': 'ലിസ്റ്റ്',
   'view.table': 'ടേബിൾ',
@@ -202,7 +195,6 @@ const messages: Messages = {
   /* Settings */
   'settings.general': 'പൊതുവായത്',
   'settings.categories': 'വിഭാഗങ്ങൾ',
-  'settings.ai': 'AI ഉപയോഗിച്ചുള്ള ക്രമീകരണം',
   'settings.sync': 'സിങ്ക് & ക്യാപ്ചർ',
   'settings.data': 'ഡേറ്റ & എക്സ്പോർട്ട്',
   'settings.plan': 'പ്ലാൻ',
@@ -225,7 +217,6 @@ const messages: Messages = {
   'settings.upgrade': 'Pro-ലേക്ക് അപ്‌ഗ്രേഡ് ചെയ്യുക',
   'settings.activate': 'സജീവമാക്കുക',
   'settings.saveKey': 'Key സേവ് ചെയ്യുക',
-  'settings.aiOff': 'ഓഫ്',
   'settings.aiByok': 'സൗജന്യ NVIDIA key',
   'settings.organizeNow': 'ഇപ്പോൾ ക്രമീകരിക്കുക',
 

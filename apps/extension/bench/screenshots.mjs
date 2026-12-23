@@ -83,7 +83,7 @@ try {
   const card = await p.$('main article[data-id]');
   const cardBox = await card.boundingBox();
   await p.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + 80);
-  await p.waitForSelector('aside[role="dialog"]');
+  await p.waitForSelector('[data-detail]');
   await sleep(800);
   await save(p, 'detail-dark');
   await p.keyboard.press('Escape');

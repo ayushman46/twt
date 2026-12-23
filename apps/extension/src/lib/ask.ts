@@ -34,7 +34,11 @@ import {
   type TranslateLanguageCode,
 } from '@twtdash/shared';
 import { browser } from 'wxt/browser';
-import { AiError, API_BASE, aiReady } from './ai-config';
+import { interpolate, type MessageKey, type Vars } from '@/i18n/core';
+import { en } from '@/i18n/en';
+import { AiError, API_BASE, aiReady, type AiErrorCode } from './ai-config';
+import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
+export { normalizeText, skeleton, stem } from './crossscript';
 import type { Settings } from './storage';
 import type { Bookmark, Category } from './types';
 
@@ -42,49 +46,11 @@ const DAY = 86_400_000;
 
 /* ------------------------------------------------------------------ Text */
 
-const ZERO_WIDTH = /[​-‍⁠﻿]/g;
-
-/**
- * Canonical form for matching: NFC, lowercase, no zero-width joiners, and
- * Hindi spelling variants folded (nukta dropped — ज़ ≈ ज; chandrabindu → anusvara).
- */
-export function normalizeText(s: string): string {
-  return s.normalize('NFC').replace(ZERO_WIDTH, '').toLowerCase().replace(/़/g, '').replace(/ँ/g, 'ं');
-}
-
 /** Letters plus combining marks (Indic vowel signs, viramas) plus digits. */
 const TOKEN = /[\p{L}\p{M}\p{N}]+/gu;
 
 function rawTokens(normalized: string): string[] {
   return normalized.match(TOKEN) ?? [];
-}
-
-function stemEnglish(word: string): string {
-  let w = word;
-  if (w.length <= 3) return w;
-  if (w.endsWith('ies') && w.length > 4) w = w.slice(0, -3) + 'y';
-  else if (w.endsWith('sses')) w = w.slice(0, -2);
-  else if (w.endsWith('s') && !/(?:ss|us|is)$/.test(w)) w = w.slice(0, -1);
-  if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3);
-  else if (w.length > 4 && w.endsWith('ed')) w = w.slice(0, -2);
-  // shipp(ing) → ship, runn(ing) → run
-  if (w.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(w) && !/(?:ll|ss|zz|ff)$/.test(w) && w !== word) w = w.slice(0, -1);
-  if (w.length > 4 && w.endsWith('e')) w = w.slice(0, -1);
-  return w;
-}
-
-/** Hindi plural/oblique endings: किताबें, किताबों → किताब. (Chandrabindu is already folded to anusvara.) */
-const HINDI_SUFFIXES = ['ियों', 'ियां', 'ाओं', 'ाएं', 'ों', 'ें', 'ां', 'ीं'];
-
-function stemHindi(w: string): string {
-  for (const s of HINDI_SUFFIXES) if (w.length > s.length + 1 && w.endsWith(s)) return w.slice(0, -s.length);
-  return w;
-}
-
-export function stem(token: string): string {
-  if (/^[a-z]+$/.test(token)) return stemEnglish(token);
-  if (/[ऀ-ॿ]/.test(token)) return stemHindi(token);
-  return token;
 }
 
 const STOPWORDS = new Set(
@@ -127,118 +93,6 @@ function indexTokens(text: string): string[] {
 }
 
 /* ------------------------------------------------- Cross-language matching */
-
-/**
- * Common topic words in Hindi (Devanagari) and Hinglish → English, so a Hindi
- * question finds English posts ("निवेश" → invest, "naukri" → job). Used in
- * both directions.
- */
-const SYNONYM_SOURCE: Array<[string, string]> = [
-  ['क्रिकेट', 'cricket'],
-  ['स्टार्टअप स्टार्टअप्स', 'startup startups'],
-  ['निवेश nivesh', 'invest investing investment'],
-  ['निवेशक', 'investor investors'],
-  ['पैसा पैसे paisa paise', 'money finance'],
-  ['शेयर', 'stock stocks share'],
-  ['बाज़ार बाजार bazaar bazar', 'market'],
-  ['नौकरी naukri', 'job jobs career hiring'],
-  ['करियर', 'career'],
-  ['किताब kitab kitaab', 'book books reading'],
-  ['पढ़ाई padhai', 'study learning'],
-  ['शिक्षा shiksha', 'education'],
-  ['सेहत sehat स्वास्थ्य', 'health fitness'],
-  ['व्यायाम कसरत kasrat vyayam', 'exercise workout'],
-  ['फ़िटनेस फिटनेस', 'fitness'],
-  ['नींद neend', 'sleep'],
-  ['खाना भोजन khana', 'food nutrition diet'],
-  ['डिज़ाइन डिजाइन', 'design'],
-  ['डिज़ाइनर', 'designer'],
-  ['प्रोग्रामिंग', 'programming code'],
-  ['कोडिंग', 'coding code'],
-  ['मार्केटिंग', 'marketing'],
-  ['विज्ञान', 'science'],
-  ['तकनीक टेक्नोलॉजी', 'tech technology'],
-  ['राजनीति', 'politics'],
-  ['ख़बर खबर ख़बरें न्यूज़ khabar', 'news'],
-  ['खेल khel', 'sport sports'],
-  ['फ़िल्म फिल्म', 'film movie'],
-  ['संगीत गाना gaana', 'music song'],
-  ['यात्रा yatra safar', 'travel trip'],
-  ['व्यापार बिज़नेस कारोबार vyapar dhandha', 'business'],
-  ['कंपनी', 'company'],
-  ['फंडिंग', 'funding fundraising'],
-  ['फंडरेजिंग फंडरेज़िंग', 'fundraising'],
-  ['एआई आर्टिफिशियल', 'ai artificial'],
-  ['क्रिप्टो', 'crypto'],
-  ['बिटकॉइन', 'bitcoin'],
-  ['डेटा', 'data'],
-  ['ऐप', 'app apps'],
-  ['टूल टूल्स', 'tool tools'],
-  ['लेखन', 'writing'],
-  ['उत्पादकता प्रोडक्टिविटी', 'productivity'],
-  ['सलाह टिप्स', 'tip tips advice'],
-  ['मीम मीम्स', 'meme memes'],
-  ['प्रोडक्ट', 'product'],
-  ['विकास ग्रोथ', 'growth'],
-  ['सीखना सीख seekhna sikhna', 'learn lesson'],
-  ['भारत इंडिया', 'india'],
-  ['tarika tareeka tarike tareeke', 'method tip'],
-];
-
-const SYNONYMS = (() => {
-  const map = new Map<string, Set<string>>();
-  const link = (from: string, to: string) => {
-    if (from === to) return;
-    let set = map.get(from);
-    if (!set) map.set(from, (set = new Set()));
-    set.add(to);
-  };
-  for (const [native, english] of SYNONYM_SOURCE) {
-    const a = native.split(' ').map((w) => stem(normalizeText(w)));
-    const b = english.split(' ').map((w) => stem(w));
-    for (const x of a) for (const y of b) (link(x, y), link(y, x));
-  }
-  return map;
-})();
-
-const DEVA_CONSONANTS: Record<string, string> = {
-  क: 'k', ख: 'k', ग: 'g', घ: 'g', ङ: 'n', च: 'c', छ: 'c', ज: 'j', झ: 'j', ञ: 'n', ट: 't', ठ: 't', ड: 'd', ढ: 'd', ण: 'n',
-  त: 't', थ: 't', द: 'd', ध: 'd', न: 'n', प: 'p', फ: 'f', ब: 'b', भ: 'b', म: 'm', र: 'r', ल: 'l', व: 'v', श: 's', ष: 's', स: 's', 'ं': 'n',
-};
-
-/**
- * Consonant skeleton, so English loanwords match across scripts:
- * "cricket" ≈ "क्रिकेट" (krkt), "marketing" ≈ "मार्केटिंग" (mrktng).
- */
-export function skeleton(token: string): string | null {
-  let s: string;
-  if (/^[a-z]+$/.test(token)) {
-    if (token.length < 4) return null;
-    s = token
-      .replace(/ph/g, 'f')
-      .replace(/ck/g, 'k')
-      .replace(/sh/g, 's')
-      .replace(/ch/g, 'C')
-      .replace(/c(?=[eiy])/g, 's')
-      .replace(/[cq]/g, 'k')
-      .replace(/x/g, 'ks')
-      .replace(/w/g, 'v')
-      .replace(/z/g, 'j')
-      .replace(/C/g, 'c')
-      .replace(/[aeiouyh]/g, '');
-  } else if (/^[ऀ-ॿ]+$/.test(token)) {
-    s = '';
-    for (const ch of token) s += DEVA_CONSONANTS[ch] ?? '';
-  } else return null;
-  s = s.replace(/(.)\1+/g, '$1');
-  return s.length >= 3 ? s : null;
-}
-
-function scriptOf(token: string): 'l' | 'd' | null {
-  if (/^[a-z]+$/.test(token)) return 'l';
-  if (/^[ऀ-ॿ]+$/.test(token)) return 'd';
-  return null;
-}
 
 /* ------------------------------------------------------- Question analysis */
 
@@ -306,7 +160,7 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
     if (isStopword(s) || terms.includes(s)) continue;
     terms.push(s);
     words.push(tok);
-    alts.push([...new Set([...(SYNONYMS.get(s) ?? []), ...(SYNONYMS.get(tok) ?? [])])]);
+    alts.push([...new Set([...synonymsOf(s), ...synonymsOf(tok)])]);
   }
   return { terms, words, alts, authors, since, until, recency, language: detectQuestionLanguage(question) };
 }
@@ -917,17 +771,32 @@ export function parseMarkdownLite(src: string, opts: MdOptions = {}): MdBlock[] 
   return blocks;
 }
 
-/** Plain-text version of an answer for the clipboard, with a numbered source list. */
-export function answerToClipboard(answer: string, sources: Array<{ n: number; b: Bookmark }>): string {
+/** Plain-text version of an answer for the clipboard, with a numbered source list under `heading`. */
+export function answerToClipboard(answer: string, sources: Array<{ n: number; b: Bookmark }>, heading = 'Sources'): string {
   const text = answer
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .trim();
   if (!sources.length) return text;
-  return `${text}\n\nSources:\n${sources.map(({ n, b }) => `[${n}] @${b.author.handle}: ${b.url}`).join('\n')}`;
+  return `${text}\n\n${heading}:\n${sources.map(({ n, b }) => `[${n}] @${b.author.handle}: ${b.url}`).join('\n')}`;
 }
 
 /* ------------------------------------------------------------ AI calls */
+
+/**
+ * An AI error with a message id, so the dashboard can show it in its own
+ * language; `message` is the English text (logs, tests, other callers).
+ */
+export class AskError extends AiError {
+  constructor(
+    public key: MessageKey,
+    public vars: Vars | undefined,
+    code: AiErrorCode,
+    retryable = false,
+  ) {
+    super(interpolate(en[key], vars ?? {}), code, retryable);
+  }
+}
 
 export const NVIDIA_ORIGIN = 'https://integrate.api.nvidia.com/*';
 
@@ -951,7 +820,7 @@ export async function ensureNvidiaAccess(settings: Settings): Promise<void> {
   } catch {
     has = null;
   }
-  if (has === false) throw new AiError('twtdash needs your permission to reach NVIDIA’s API. Allow it when your browser asks, then try again.', 'config');
+  if (has === false) throw new AskError('ask.error.permission', undefined, 'config');
 }
 
 /** Map a transport failure onto an actionable message (mirrors the categorizer's mapping). */
@@ -962,47 +831,46 @@ export function toAskError(err: unknown, model: string, provider: 'byok' | 'pro'
   switch (err.kind) {
     case 'network':
       return /too long/.test(err.message)
-        ? new AiError(`${service} took too long to answer. Try again${provider === 'byok' ? ', or pick a faster model in Settings → AI' : ''}.`, 'network', true)
-        : new AiError(`Could not reach ${service}. Check your connection and try again.`, 'network', true);
+        ? new AskError(provider === 'byok' ? 'ask.error.slowNvidia' : 'ask.error.slowPro', undefined, 'network', true)
+        : new AskError('ask.error.unreachable', { service }, 'network', true);
     case 'refusal':
-      return new AiError('The AI declined to answer this. Try rephrasing the question.', 'refusal');
+      return new AskError('ask.error.refusal', undefined, 'refusal');
     case 'truncated':
-      return new AiError('The AI ran out of room before answering. Try a narrower question.', 'other', true);
+      return new AskError('ask.error.truncated', undefined, 'other', true);
     case 'invalid_output':
-      return new AiError(`The AI returned an empty answer. Try again${provider === 'byok' ? ', or pick another model in Settings → AI' : ''}.`, 'other', true);
+      return new AskError(provider === 'byok' ? 'ask.error.emptyNvidia' : 'ask.error.emptyPro', undefined, 'other', true);
     case 'http':
       break;
   }
+  // Server-written text (Pro API, NVIDIA's own message) is passed through as is.
   if (provider === 'pro') return new AiError(err.message, 'other', err.status >= 500);
   switch (err.status) {
     // NVIDIA answers a bad or revoked key with 403 "Authorization failed".
     case 401:
     case 403:
-      return new AiError('NVIDIA rejected your API key. Check it in Settings → AI.', 'auth');
+      return new AskError('ask.error.badKey', undefined, 'auth');
     case 404:
-      return new AiError(`Model "${model}" isn’t available on NVIDIA right now. Pick another in Settings → AI.`, 'config');
+      return new AskError('ask.error.model', { model }, 'config');
     case 429:
-      return new AiError('NVIDIA’s free rate limit was reached. Wait a minute, then try again.', 'rate', true);
+      return new AskError('ask.error.rate', undefined, 'rate', true);
     default:
-      return err.status >= 500
-        ? new AiError(`NVIDIA is having trouble right now (error ${err.status}). Try again in a moment.`, 'other', true)
-        : new AiError(err.message, 'other');
+      return err.status >= 500 ? new AskError('ask.error.nvidiaDown', { status: String(err.status) }, 'other', true) : new AiError(err.message, 'other');
   }
 }
 
 async function proError(res: Response, what: 'answer' | 'translate'): Promise<AiError> {
   const err = (await res.json().catch(() => null)) as ApiErrorBody | null;
-  const message = err?.error?.message ?? `twtdash API error (${res.status})`;
+  const message = err?.error?.message;
   switch (err?.error?.code) {
     case 'unauthorized':
     case 'license_invalid':
-      return new AiError('Your twtdash Pro license is not active. Check it in Settings → Plan.', 'license');
+      return new AskError('ask.error.license', undefined, 'license');
     case 'rate_limited':
-      return new AiError(`You’ve hit the Pro AI limit for now. ${message}`, 'rate', true);
+      return new AskError('ask.error.proLimit', { detail: message ?? '' }, 'rate', true);
     case 'refusal':
-      return new AiError(what === 'answer' ? 'The AI declined to answer this. Try rephrasing the question.' : 'The AI declined to translate this post.', 'refusal');
+      return new AskError(what === 'answer' ? 'ask.error.refusal' : 'ask.error.refusalTranslate', undefined, 'refusal');
     default:
-      return new AiError(message, 'other', res.status >= 500);
+      return message ? new AiError(message, 'other', res.status >= 500) : new AskError('ask.error.api', { status: String(res.status) }, 'other', res.status >= 500);
   }
 }
 
@@ -1055,7 +923,7 @@ function finalize(raw: string, contextIds: string[], extra: Pick<AskAiResult, 'm
 /** Ask the configured AI to answer from `context`, streaming the text as it arrives. */
 export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
   const { settings, context, signal } = opts;
-  if (!aiReady(settings)) throw new AiError('Set up AI in Settings → AI to get answers.', 'config');
+  if (!aiReady(settings)) throw new AskError('ask.error.setup', undefined, 'config');
   const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
   const model = settings.ai.model;
   const posts = context.slice(0, ASK_LIMITS.posts).map((b) => toAskPost(b, opts.categories?.get(b.category)?.name));
@@ -1098,7 +966,7 @@ export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
 
 /** Shown (without calling the AI) when nothing in the library matches. */
 export function noMatchMessage(language: QuestionLanguage): string {
-  if (language === 'devanagari') return 'आपके सेव किए गए पोस्ट में इस बारे में कुछ नहीं मिला। दूसरे शब्दों में पूछकर देखें, या अपने नए बुकमार्क सिंक करें।';
+  if (language === 'devanagari') return 'आपकी सेव की हुई पोस्ट में इस बारे में कुछ नहीं मिला। दूसरे शब्दों में पूछकर देखें, या अपने नए बुकमार्क सिंक करें।';
   if (language === 'hinglish') return 'Aapke saved posts mein iske baare mein kuch nahi mila. Doosre words mein poochh kar dekhiye, ya apne naye bookmarks sync kijiye.';
   return 'Nothing in your saved posts matches that. Try different words, or sync your latest bookmarks.';
 }
@@ -1136,7 +1004,11 @@ function topicFor(c: Category) {
   return { en: name, hi: name, hinglish: name };
 }
 
-/** Starter questions from the library's own top categories, tags and authors, in English, Hindi and Hinglish. */
+/**
+ * Starter questions from the library's own top categories, tags and authors, in the
+ * language of the UI: English in an English UI, Hindi and Hinglish in a Hindi UI.
+ * Other Indian-language UIs (and callers that pass no locale) get a mix of the three.
+ */
 export function suggestQuestions(input: {
   bookmarks: Bookmark[];
   categories: Category[];
@@ -1144,6 +1016,8 @@ export function suggestQuestions(input: {
   tags: Array<[string, number]>;
   authors: Array<{ handle: string; count: number }>;
   now?: number;
+  /** UI language code ('en', 'hi', …). */
+  locale?: string;
 }): Suggestion[] {
   const now = input.now ?? Date.now();
   const top = input.categories
@@ -1158,6 +1032,29 @@ export function suggestQuestions(input: {
   }
   const out: Suggestion[] = [];
   const [c1, c2, c3] = top;
+  const monthlyTop = top.find((c) => (thisMonth.get(c.id) ?? 0) >= 2);
+  const firstTag = input.tags.find(([t]) => t.length > 2)?.[0];
+  const topAuthor = input.authors[0] && input.authors[0].count >= 2 ? input.authors[0] : undefined;
+  if (input.locale === 'en') {
+    if (c1) out.push({ text: `What did I save about ${topicFor(c1).en}?`, lang: 'en' });
+    if (c2) out.push({ text: `What are the key takeaways from my ${topicFor(c2).en} posts?`, lang: 'en' });
+    if (monthlyTop) out.push({ text: `Summarize my ${topicFor(monthlyTop).en} bookmarks from this month`, lang: 'en' });
+    else if (c3) out.push({ text: `Summarize my ${topicFor(c3).en} bookmarks`, lang: 'en' });
+    if (firstTag) out.push({ text: `Which of my saved posts mention ${firstTag}?`, lang: 'en' });
+    if (topAuthor) out.push({ text: `What are the main ideas from @${topAuthor.handle}?`, lang: 'en' });
+    out.push({ text: recentCount ? 'What did I save this week?' : 'What are the most useful tips I saved?', lang: 'en' });
+    return out.slice(0, 6);
+  }
+  if (input.locale === 'hi') {
+    if (c1) out.push({ text: `मैंने ${topicFor(c1).hi} के बारे में क्या सेव किया?`, lang: 'hi' });
+    if (c2) out.push({ text: `${topicFor(c2).hinglish} ke baare mein maine kya save kiya?`, lang: 'hinglish' });
+    if (monthlyTop) out.push({ text: `इस महीने की ${topicFor(monthlyTop).hi} वाली पोस्ट की समरी दें`, lang: 'hi' });
+    else if (c3) out.push({ text: `${topicFor(c3).hi} वाली पोस्ट की समरी दें`, lang: 'hi' });
+    if (firstTag) out.push({ text: `${firstTag} wale posts kaun se hain?`, lang: 'hinglish' });
+    if (topAuthor) out.push({ text: `@${topAuthor.handle} की पोस्ट की मुख्य बातें क्या हैं?`, lang: 'hi' });
+    out.push(recentCount ? { text: 'इस हफ्ते मैंने क्या-क्या सेव किया?', lang: 'hi' } : { text: 'Sabse kaam ke tips kaun se save kiye maine?', lang: 'hinglish' });
+    return out.slice(0, 6);
+  }
   if (c1) out.push({ text: `What did I save about ${topicFor(c1).en}?`, lang: 'en' });
   if (c2) out.push({ text: `मैंने ${topicFor(c2).hi} के बारे में क्या सेव किया?`, lang: 'hi' });
   const monthly = top.find((c) => (thisMonth.get(c.id) ?? 0) >= 2);
@@ -1305,7 +1202,7 @@ export function defaultTranslateTarget(text: string, remembered: TranslateLangua
 
 /** Translate text into `target` with the configured AI. */
 export async function translateText(text: string, target: TranslateLanguageCode, settings: Settings, opts: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<string> {
-  if (!aiReady(settings)) throw new AiError('Add a free NVIDIA key in Settings → AI to translate posts.', 'config');
+  if (!aiReady(settings)) throw new AskError('ask.error.setupTranslate', undefined, 'config');
   const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
   const signal = withTimeout(opts.signal, 60_000);
   const clipped = text.slice(0, ASK_LIMITS.translateChars);

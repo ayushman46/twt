@@ -110,3 +110,9 @@ Startup, starring and scrolling are unchanged within run-to-run noise.
 - Under 4× throttling, scroll p95 frame (133 ms) is worse than the baseline's 33 ms: the baseline only scrolled through cards it had already rendered (and covered less distance), while virtualization mounts new cards as you go. At full speed scrolling is a locked 60 FPS.
 - The full library still takes about as long to finish loading as before (18.3 s vs 19.8 s at 4×) — the win is that the first screen appears ~3.3× sooner and the UI stays responsive while the rest streams in.
 - The popup number is measured in the preview harness, which loads the whole dashboard bundle; the real popup ships less than half the JS.
+
+## Search ranking (December 2026)
+
+Search now ranks by match quality (whole word, then word start, then inside a word), searches tags, category names and collection names, matches across scripts ("virat" finds "विराट"), and treats an uppercase `OR` as match-any. Terms of three letters or fewer match only at the start of a word. Despite doing more, it is faster, because a keystroke that extends the previous query rescans only the previous direct hits.
+
+Search-only microbenchmark, best of 6 runs, per keystroke: 10,000 posts 48 ms → **29 ms**; 50,000 posts 181 ms → **88 ms**. These are not comparable with the full-app numbers above, which include rendering.

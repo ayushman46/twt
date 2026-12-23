@@ -20,10 +20,14 @@ export interface VirtualMasonryProps<T> {
   overscan?: number;
   /** Fixed aspect: when set, every item is exactly colWidth * ratio tall (no measuring). */
   squareRatio?: number;
+  /** Always keep this item mounted (the keyboard-focused post), even when scrolled far away. */
+  keepKey?: string | null;
+  /** Accessible name of the list ("Posts"). Items are list items with their position in the whole list. */
+  label?: string;
 }
 
 /** Observes its own size for the lifetime of the mount (not on every render). */
-function VItem({ vkey, observer, style, children }: { vkey: string; observer: ResizeObserver | null; style: CSSProperties; children: ReactNode }) {
+function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; observer: ResizeObserver | null; style: CSSProperties; children: ReactNode; pos: number; size: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -32,7 +36,7 @@ function VItem({ vkey, observer, style, children }: { vkey: string; observer: Re
     return () => observer.unobserve(el);
   }, [observer]);
   return (
-    <div ref={ref} data-vkey={vkey} style={{ ...style, contain: 'layout style' }}>
+    <div ref={ref} role="listitem" aria-posinset={pos} aria-setsize={size} data-vkey={vkey} style={{ ...style, contain: 'layout style' }}>
       {children}
     </div>
   );
@@ -41,7 +45,7 @@ function VItem({ vkey, observer, style, children }: { vkey: string; observer: Re
 /** Lets keyboard navigation scroll to items that aren't mounted yet. */
 export const virtualRegistry: { scrollToKey?: (key: string) => boolean } = {};
 
-export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, squareRatio }: VirtualMasonryProps<T>) {
+export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, squareRatio, keepKey, label }: VirtualMasonryProps<T>) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [version, setVersion] = useState(0);
@@ -196,17 +200,20 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       visible.push(i);
     }
   }
+  // Keep the focused item mounted so keyboard focus is never dropped to <body> by windowing.
+  const kept = keepKey ? keyIndex.get(keepKey) : undefined;
+  if (kept !== undefined && !visible.includes(kept)) visible.push(kept);
   visible.sort((a, b) => a - b);
 
   return (
-    <div ref={ref} style={{ position: 'relative', height: layout.total }}>
+    <div ref={ref} role="list" aria-label={label} style={{ position: 'relative', height: layout.total }}>
       {width
         ? visible.map((i) => {
             const item = items[i]!;
             const key = getKey(item);
             const c = assignment.colOf[i]!;
             return (
-              <VItem key={key} vkey={key} observer={observer} style={{ position: 'absolute', top: 0, left: 0, width: colWidth, transform: `translate3d(${c * (colWidth + gap)}px, ${layout.tops[i]}px, 0)` }}>
+              <VItem key={key} vkey={key} pos={i + 1} size={items.length} observer={observer} style={{ position: 'absolute', top: 0, left: 0, width: colWidth, transform: `translate3d(${c * (colWidth + gap)}px, ${layout.tops[i]}px, 0)` }}>
                 {render(item, i)}
               </VItem>
             );

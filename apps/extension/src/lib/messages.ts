@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { TimelineTweet, XFolder } from './parse';
 import type { SyncMode } from './storage';
-import type { Source, TweetData } from './types';
+import type { Source, SyncReason, TweetData } from './types';
 
 /** Messages sent to the background service worker, with their response types. */
 export interface MessageMap {
@@ -11,19 +11,36 @@ export interface MessageMap {
   };
   'capture/saved': {
     req: { source: Source; tweetId: string; tweet?: TweetData; partial?: boolean; folderId?: string };
-    res: { ok: boolean; category?: { name: string; emoji: string }; isNew: boolean };
+    res: { ok: boolean; isNew: boolean; category?: SavedCategory };
   };
-  'capture/removed': { req: { source: Source; tweetId: string }; res: { ok: boolean } };
+  'capture/removed': { req: { source: Source; tweetId: string }; res: { ok: boolean; result?: RemoveResult } };
+  /** Undo a save from the on-X toast: removes it from twtdash only, never from X. */
+  'capture/undo': { req: { source: Source; tweetId: string }; res: { ok: boolean } };
   'capture/folders': { req: { folders: XFolder[] }; res: { ok: boolean } };
   'capture/viewer': { req: { handle: string }; res: { ok: boolean } };
-  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; error?: string } };
+  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode } };
   'sync/claim': { req: Record<string, never>; res: { task: SyncTask | null } };
-  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; message?: string }; res: { ok: boolean } };
+  /** The sync tab went to the background (X stops loading there) or came back. */
+  'sync/progress': { req: { runId: string; paused: boolean }; res: { ok: boolean } };
+  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean }; res: { ok: boolean } };
   'sync/stop': { req: Record<string, never>; res: { ok: boolean } };
+  /** Bring the running sync's X tab to the front. */
+  'sync/focus': { req: Record<string, never>; res: { ok: boolean } };
+  /** Close the sender's tab, only if twtdash opened it for a sync. */
+  'sync/closeTab': { req: Record<string, never>; res: { ok: boolean } };
   'open/dashboard': { req: { hash?: string }; res: { ok: boolean } };
   'stats/get': { req: Record<string, never>; res: { total: number; unread: number; categories: Array<{ id: string; count: number }> } };
   'library/recategorize': { req: { keepAi: boolean }; res: { updated: number } };
 }
+
+export interface SavedCategory {
+  id: string;
+  name: string;
+  builtin: boolean;
+}
+
+/** What happened to a post un-bookmarked on X. */
+export type RemoveResult = 'removed' | 'kept' | 'unchanged';
 
 export interface IngestSummary {
   count: number;
@@ -36,15 +53,44 @@ export interface SyncTask {
   source: Source;
   mode: SyncMode;
   viewerHandle?: string;
+  /** A full import of this source has reached the end before. */
+  backfillComplete?: boolean;
+  /** twtdash opened this tab for the sync. */
+  ownTab?: boolean;
 }
+
+/** Where "See new bookmarks" lands: the whole library, no leftover search, newest saves first. */
+export const LIBRARY_NEW_HASH = '#/library/all?q=&sort=saved';
 
 export type MessageType = keyof MessageMap;
 export type Message<T extends MessageType = MessageType> = { type: T } & MessageMap[T]['req'];
 
-export async function send<T extends MessageType>(type: T, payload: MessageMap[T]['req']): Promise<MessageMap[T]['res']> {
-  const res = await browser.runtime.sendMessage({ type, ...payload });
-  if (res && typeof res === 'object' && 'error' in res && Object.keys(res).length === 1) {
-    throw new Error(String((res as { error: unknown }).error));
+/**
+ * A message that got no usable answer. `code` says why; the text is for logs
+ * only — show people a translated message instead.
+ *   unavailable: the extension context is gone or the background didn't run
+ *   no-response: the background answered with nothing
+ *   failed:      the background reported an error
+ */
+export class MessageError extends Error {
+  constructor(
+    readonly code: 'unavailable' | 'no-response' | 'failed',
+    readonly type: MessageType,
+    detail?: string,
+  ) {
+    super(`[twtdash] ${type}: ${code}${detail ? ` (${detail})` : ''}`);
+    this.name = 'MessageError';
   }
+}
+
+export async function send<T extends MessageType>(type: T, payload: MessageMap[T]['req']): Promise<MessageMap[T]['res']> {
+  let res: unknown;
+  try {
+    res = await browser.runtime.sendMessage({ type, ...payload });
+  } catch (err) {
+    throw new MessageError('unavailable', type, err instanceof Error ? err.message : String(err));
+  }
+  if (res === undefined || res === null || typeof res !== 'object') throw new MessageError('no-response', type);
+  if ('error' in res && Object.keys(res).length === 1) throw new MessageError('failed', type, String((res as { error: unknown }).error));
   return res as MessageMap[T]['res'];
 }

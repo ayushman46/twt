@@ -117,7 +117,7 @@ export const DEFAULT_CATEGORIES: CategoryDefinition[] = [
     terms: {
       3: 'marketing, marketer*, growth hack*, seo, copywriting, copywriter*, virality, go viral, content creator*, content creation, creator economy, advertising, paid ads, facebook ads, google ads, meta ads, funnel*, conversion rate*, cold email*, lead gen*, personal brand*, storytelling, ugc, influencer*, affiliate*, email list, open rate*, positioning, brand deal*, youtube channel, instagram reels, reply rate*, cold dm*',
       2: 'newsletter*, audience, followers, engagement, viral, headline*, ads, cta, distribution, outreach, sales, impressions, hooks, brand, reels, subscriber*, youtuber*, campaign*',
-      1: 'hook, conversion, landing page, leads, tiktok, algorithm, growth, retention, messaging, content, instagram, collab*',
+      1: 'hook, conversion, landing page, leads, tiktok, algorithm, growth, retention, messaging, content, instagram, collab*, d2c, onboarding, kirana, whatsapp marketing, whatsapp-first, repeat customer*',
     },
     indic: {
       3: 'मार्केटिंग, कॉपीराइटिंग, विज्ञापन, इन्फ्लुएंसर, कंटेंट क्रिएटर, एसईओ, மார்க்கெட்டிங், விளம்பர, മാർക്കറ്റിങ്, പരസ്യ',
@@ -155,7 +155,7 @@ export const DEFAULT_CATEGORIES: CategoryDefinition[] = [
     description: 'Bitcoin, Ethereum, DeFi, tokens, blockchains, onchain culture and prediction markets.',
     terms: {
       3: 'bitcoin, btc, $btc, ethereum, $eth, crypto*, solana, $sol, defi, nft*, web3, blockchain*, on-chain, onchain, altcoin*, memecoin*, airdrop*, stablecoin*, usdc, usdt, tether, binance, coinbase, smart contract*, satoshi, halving, hodl, degen*, uniswap, metamask, staking, rollup*, mev, polymarket, layer 2, dao, wazirx, coindcx, coinswitch, mudrex, dogecoin, shiba inu',
-      2: 'eth, dex, mining, ledger, l2, zk, polygon, wallet*, token*, base chain, vda',
+      2: 'eth, dex, mining, l2, zk, polygon, wallet*, token*, base chain, vda',
       1: 'pump, chain, chains, protocol',
     },
     indic: {
@@ -339,16 +339,16 @@ export const DEFAULT_CATEGORIES: CategoryDefinition[] = [
     description: 'Movies, OTT and TV, music, gaming, art, food, travel, festivals and internet culture.',
     terms: {
       3: 'movie*, cinema, netflix, hbo, disney, marvel, trailer, tv show*, anime, manga, album*, spotify, concert*, rapper, playlist, gaming, gamer*, video game*, nintendo, playstation, xbox, gta, minecraft, esports, bgmi, painting*, museum, photography, photographer*, fashion, recipe*, cooking, restaurant*, celebrity, oscar*, bollywood, tollywood, kollywood, mollywood, ott, web series, jiohotstar, hotstar, jiocinema, zee5, sonyliv, prime video, box office, blockbuster, biopic, filmfare, bigg boss, reality show*, street food, foodie, itinerary, shah rukh, shahrukh, srk, salman khan, rajinikanth, prabhas, allu arjun, thalapathy, arijit, ar rahman, a.r. rahman, fdfs, pandal hopping',
-      2: 'film*, music, song*, game, games, travel, art, teaser, actor*, actress*, director, singer*, ghazal, qawwali, trek*, sitcom, standup, stand-up, pvr, inox, multiplex, pandal*, ranbir, new season, trip, 🎬, 🍿',
+      2: 'film*, music, song*, game, games, travel, art, teaser, actor*, actress*, director, singer*, ghazal, qawwali, trek*, sitcom, standup, stand-up, pvr, inox, multiplex, pandal*, ranbir, new season, trip, chaat, momos, dosa, idli, vada pav, pav bhaji, pani puri, golgappa*, chole bhature, kebab*, thali, dhaba, 🎬, 🍿',
       1: 'series, episode*, artist*, steam, photo, food, culture, diwali, holi, durga puja, pongal, onam, navratri, ganesh chaturthi, lohri, baisakhi, bihu, eid, christmas, biryani, chai, hotel*, 🎶, 🎵',
     },
     hinglish: {
       3: 'gaana, gaane, gaano, picture dekhi',
-      2: 'filmi, natak, serial, safar, ghumna, ghoomna, mithai, khana',
+      2: 'filmi, natak, serial, safar, ghumna, ghoomna, mithai, khana, chaat, dhaba, nashta, kahan milti, kahan milta',
     },
     indic: {
       3: 'फिल्म, सिनेमा, सिनिम, बॉलीवुड, वेब सीरीज, ओटीटी, गाना, गाने, गानों, संगीत, अभिनेता, अभिनेत्री, ट्रेलर, बॉक्स ऑफिस, नेटफ्लिक्स, धारावाहिक, रेसिपी, मूवी, गेमिंग, चित्रपट, पर्यटन, ਫ਼ਿਲਮ, திரைப்பட, சினிமா, பாடல், நடிகர், நடிகை, டிரெய்லர், தியேட்டர், இயக்குநர், சமையல், ரஜினி, చిత్రం, పాటలు, ట్రైలర్, దర్శకుడు, థియేటర్, టాలీవుడ్, നടൻ, നടി, ഗാന',
-      2: 'एक्टर, सीरियल, कलाकार, शायरी, घूमने, ट्रिप, প্যান্ডেল, व्यंजन, गान, चित्र, गायक, ছবি, ਗਾਇਕ, படம், இசை, பயண, ಸಿನಿಮಾ, ಹಾಡು',
+      2: 'एक्टर, सीरियल, कलाकार, शायरी, घूमने, ट्रिप, প্যান্ডেল, व्यंजन, गान, चित्र, गायक, ছবি, ਗਾਇਕ, படம், இசை, பயண, ಸಿನಿಮಾ, ಹಾಡು, चाट, ढाबा, समोसा, बिरयानी, नाश्ता',
       1: 'हीरो, यात्रा, सीजन, होटल, खाना, त्योहार, दिवाली, होली, गरबा, पुजो, பொங்கல்',
     },
     domains: ['imdb.com', 'letterboxd.com', 'spotify.com', 'open.spotify.com', 'twitch.tv', 'rottentomatoes.com', 'music.apple.com', 'soundcloud.com', 'netflix.com', 'primevideo.com', 'hotstar.com:2', 'jiohotstar.com:2', 'jiocinema.com:2', 'zee5.com:2', 'sonyliv.com:2', 'bollywoodhungama.com', 'filmcompanion.in', 'pinkvilla.com', 'koimoi.com', 'sacnilk.com', 'gaana.com', 'jiosaavn.com', 'wynk.in', 'bookmyshow.com'],

@@ -33,7 +33,7 @@ export function MobileShare({ t }: { t: Dictionary["hero"]["mobile"] }) {
   }
 
   return (
-    <div className="mt-8 rounded-xl border border-line bg-panel p-4 md:hidden">
+    <div className="mt-8 rounded-lg border border-line bg-panel p-4 md:hidden">
       <p className="text-sm leading-snug text-fg-2">{t.text}</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <a

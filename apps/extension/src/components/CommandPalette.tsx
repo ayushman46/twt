@@ -1,33 +1,117 @@
 import { Command } from 'cmdk';
 import { Dialog as D } from 'radix-ui';
-import { Archive, Bot, Brain, ChartColumn, Download, FolderPlus, Gift, Heart, House, Inbox, Keyboard, Layers, Library, MessagesSquare, Moon, RefreshCw, Search, Settings, Star, Sun, Zap } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
-import { catName, useT } from '@/i18n';
-import { exportJson, exportMarkdown } from '@/lib/export';
-import { fmtShortDate } from '@/lib/format';
+import {
+  Archive,
+  Bot,
+  Brain,
+  ChartColumn,
+  ClipboardCopy,
+  Download,
+  FolderPlus,
+  Gift,
+  Heart,
+  House,
+  Images,
+  Inbox,
+  Keyboard,
+  Languages,
+  Layers,
+  LayoutGrid,
+  Library,
+  List,
+  ListChecks,
+  MessagesSquare,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Rows3,
+  Rows4,
+  Search,
+  Settings,
+  Star,
+  Sun,
+  Table2,
+  Undo2,
+  Zap,
+} from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { catName, setLocale, useLocale, useT } from '@/i18n';
+import { copyMarkdown, exportJson, exportMarkdown } from '@/lib/export';
+import { fmtNumber, fmtShortDate } from '@/lib/format';
+import { undoLast } from '@/lib/library-ops';
+import { foldText } from '@/lib/query';
 import { searchIndex } from '@/lib/scan-search';
+import type { ViewMode } from '@/lib/storage';
 import { useLibrary } from '@/hooks/library';
-import { navigate, scopeHash } from '@/hooks/route';
+import { navigate, scopeHash, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
 import { useUi } from '@/store/ui';
 import { Avatar, Logo } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
+import { CollectionGlyph } from './CollectionGlyph';
 import { startSync } from './SyncControl';
-import { Kbd } from './ui/primitives';
+import { focusOrigin, highlightCls, returnFocus } from './ui/overlays';
+import { Kbd, cn } from './ui/primitives';
 
-function Item({ onSelect, icon, children, hint, keys, value }: { onSelect: () => void; icon: ReactNode; children: ReactNode; hint?: ReactNode; keys?: string[]; value: string }) {
+/** One row of the palette. `value` is its stable id; `words` is what typing matches (plus the label). */
+interface Entry {
+  value: string;
+  label: string;
+  /** Extra search words (always includes the English name, so commands are findable in any UI language). */
+  words?: string;
+  icon: ReactNode;
+  hint?: ReactNode;
+  keys?: string[];
+  lang?: string;
+  run: () => void;
+}
+
+interface Group {
+  id: string;
+  heading: string;
+  entries: Entry[];
+}
+
+const MAX_POSTS = 5;
+
+/** 0 = no match. Higher is better: the label starts with the query, then a word does, then anywhere. */
+export function matchScore(query: string, label: string, words = ''): number {
+  const tokens = foldText(query).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return 1;
+  const l = foldText(label);
+  const all = `${l} ${foldText(words)}`;
+  const lw = l.split(/[\s:/·-]+/);
+  const aw = all.split(/[\s:/·-]+/);
+  let score = 4;
+  for (const tok of tokens) {
+    const s = l.startsWith(tok) ? 4 : lw.some((w) => w.startsWith(tok)) ? 3 : aw.some((w) => w.startsWith(tok)) ? 2 : all.includes(tok) ? 1 : 0;
+    if (!s) return 0;
+    score = Math.min(score, s);
+  }
+  return score;
+}
+
+function Row({ entry }: { entry: Entry }) {
   return (
     <Command.Item
-      value={value}
-      onSelect={onSelect}
-      className="flex h-9 cursor-default items-center gap-3 rounded-lg px-2.5 text-[13.5px] text-fg-2 data-[selected=true]:bg-panel-2 data-[selected=true]:text-fg [&_svg]:size-4 [&_svg]:text-muted"
+      value={entry.value}
+      onSelect={entry.run}
+      className={cn(
+        'relative flex h-9 cursor-default items-center gap-3 rounded-lg px-2.5 text-[14px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
+        highlightCls,
+        'data-[selected=true]:bg-accent-soft data-[selected=true]:text-fg data-[selected=true]:before:opacity-100 forced-colors:data-[selected=true]:outline-2 forced-colors:data-[selected=true]:-outline-offset-2 forced-colors:data-[selected=true]:outline-solid',
+      )}
     >
-      <span className="grid w-5 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {hint ? <span className="shrink-0 text-[12px] text-faint tabular-nums">{hint}</span> : null}
-      {keys ? (
-        <span className="flex shrink-0 items-center gap-1">
-          {keys.map((k) => (
+      <span aria-hidden className="grid w-5 shrink-0 place-items-center text-[16px]">
+        {entry.icon}
+      </span>
+      <span lang={entry.lang} className="min-w-0 flex-1 truncate">
+        {entry.label}
+      </span>
+      {entry.hint !== undefined ? <span className="shrink-0 text-[12px] text-muted tabular-nums">{entry.hint}</span> : null}
+      {entry.keys ? (
+        <span aria-hidden className="flex shrink-0 items-center gap-1">
+          {entry.keys.map((k) => (
             <Kbd key={k}>{k}</Kbd>
           ))}
         </span>
@@ -36,182 +120,253 @@ function Item({ onSelect, icon, children, hint, keys, value }: { onSelect: () =>
   );
 }
 
-const group =
+const groupCls =
   'px-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted';
 
 export function CommandPalette() {
   const t = useT();
+  const locale = useLocale();
+  const route = useRoute();
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
-  const setQuery = useUi((s) => s.setQuery);
-  const openDetail = useUi((s) => s.openDetail);
-  const openCollectionDialog = useUi((s) => s.openCollectionDialog);
-  const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   const lib = useLibrary();
   const [settings, update] = useSettings();
   const [value, setValue] = useState('');
+  const origin = useRef<HTMLElement | null>(null);
+  /** The command moves focus itself (a dialog, the detail panel, another page): don't pull it back. */
+  const handedOff = useRef(false);
+  const typed = value.trim();
 
-  const results = useMemo(() => {
-    if (value.trim().length < 2) return [];
-    const scores = searchIndex.search(value);
-    return [...scores.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([id]) => lib.byId.get(id))
-      .filter((b): b is NonNullable<typeof b> => !!b);
-  }, [value, lib.byId]);
-
-  const run = (fn: () => void) => {
+  const close = () => {
     setOpen(false);
     setValue('');
+  };
+  /** Run a command and close. `stay`: focus goes back to where it was (theme, density, undo …). */
+  const act = (fn: () => void, stay = false) => () => {
+    handedOff.current = !stay;
+    close();
     fn();
   };
 
-  const searchAll = () =>
-    run(() => {
-      setQuery(value);
-      navigate('#/library/all');
+  const groups = useMemo<Group[]>(() => {
+    if (!open) return [];
+    const ui = useUi.getState();
+    const go = (hash: string) => act(() => navigate(hash));
+    const onLibrary = route.page === 'library';
+    const dark = document.documentElement.classList.contains('dark');
+    const layout = (id: ViewMode, label: string, icon: ReactNode, key: string): Entry => ({
+      value: `layout ${id}`,
+      label: t('palette.layoutNamed', { name: label }),
+      words: `layout view ${id} ${t('library.layout')}`,
+      icon,
+      keys: [key],
+      run: act(() => {
+        ui.setView(id);
+        if (!onLibrary) navigate('#/library/all');
+      }, onLibrary),
     });
 
+    const pages: Entry[] = [
+      { value: `home ${t('nav.home')}`, label: t('nav.home'), words: 'home', icon: <House />, keys: ['G', 'H'], run: go('#/home') },
+      { value: `all bookmarks library ${t('nav.all')}`, label: t('nav.all'), words: 'all bookmarks library posts', icon: <Layers />, keys: ['G', 'A'], run: go('#/library/all') },
+      { value: `unread inbox ${t('nav.unread')}`, label: t('nav.unread'), words: 'unread inbox new', icon: <Inbox />, keys: ['G', 'U'], run: go('#/library/unread') },
+      { value: `starred favorites ${t('nav.starred')}`, label: t('nav.starred'), words: 'starred favorites favourites', icon: <Star />, keys: ['G', 'S'], run: go('#/library/starred') },
+      { value: `archive ${t('nav.archive')}`, label: t('nav.archive'), words: 'archive archived', icon: <Archive />, keys: ['G', 'E'], run: go('#/library/archived') },
+      { value: `likes ${t('nav.likes')}`, label: t('nav.likes'), words: 'likes liked', icon: <Heart />, run: go('#/library/likes') },
+      { value: `insights stats analytics ${t('nav.insights')}`, label: t('nav.insights'), words: 'insights stats analytics charts', icon: <ChartColumn />, keys: ['G', 'I'], run: go('#/insights') },
+      { value: `recall review flashcards memory ${t('nav.recall')}`, label: t('nav.recall'), words: 'recall review flashcards memory revise', icon: <Brain />, keys: ['G', 'R'], run: go('#/recall') },
+      { value: `shelf resources repos papers tools ${t('nav.shelf')}`, label: t('nav.shelf'), words: 'shelf resources repos papers tools links', icon: <Library />, keys: ['G', 'L'], run: go('#/shelf') },
+      { value: `ask your bookmarks question chat answers ${t('nav.ask')}`, label: t('nav.ask'), words: 'ask question chat answers', icon: <MessagesSquare />, keys: ['G', 'Q'], run: go('#/ask') },
+      { value: `wrapped year recap ${t('nav.wrapped')}`, label: t('nav.wrapped'), words: 'wrapped year recap', icon: <Gift />, keys: ['G', 'W'], run: go('#/wrapped') },
+      { value: `settings preferences ${t('nav.settings')}`, label: t('nav.settings'), words: 'settings preferences options', icon: <Settings />, keys: ['G', ','], run: go('#/settings/general') },
+    ];
+
+    const commands: Entry[] = [
+      { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
+      { value: `full sync bookmarks refresh ${t('palette.fullSync')}`, label: t('palette.fullSync'), words: 'full sync bookmarks refresh resync', icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'full')) },
+      { value: `import likes ${t('palette.importLikes')}`, label: t('palette.importLikes'), words: 'import likes', icon: <Heart />, run: act(() => void startSync('like', 'full')) },
+      { value: `new collection create ${t('sidebar.newCollection')}`, label: t('sidebar.newCollection'), words: 'new collection create folder', icon: <FolderPlus />, run: act(() => ui.openCollectionDialog()) },
+      { value: 'undo last action', label: t('palette.undo'), words: 'undo revert', icon: <Undo2 />, keys: ['Z'], run: act(() => void undoLast(), true) },
+      ...(onLibrary
+        ? [{ value: 'select posts mode', label: ui.selectMode ? t('library.doneSelecting') : t('library.selectPosts'), words: 'select posts multiple bulk', icon: <ListChecks />, keys: ['X'], run: act(() => ui.setSelectMode(!ui.selectMode), true) } satisfies Entry]
+        : []),
+      layout('grid', t('view.grid'), <LayoutGrid />, '1'),
+      layout('list', t('view.list'), <List />, '2'),
+      layout('table', t('view.table'), <Table2 />, '3'),
+      layout('gallery', t('view.gallery'), <Images />, '4'),
+      settings.density === 'compact'
+        ? { value: 'density comfortable rows', label: t('palette.densityComfortable'), words: 'density comfortable rows spacing roomy', icon: <Rows3 />, run: act(() => void update({ density: 'comfortable' }), true) }
+        : { value: 'density compact rows', label: t('palette.densityCompact'), words: 'density compact rows spacing dense', icon: <Rows4 />, run: act(() => void update({ density: 'compact' }), true) },
+      {
+        value: `toggle theme dark light mode ${t('palette.toggleDark')}`,
+        label: dark ? t('palette.themeLight') : t('palette.themeDark'),
+        words: `toggle theme dark light mode appearance ${t('palette.toggleDark')}`,
+        icon: dark ? <Sun /> : <Moon />,
+        run: act(() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' }), true),
+      },
+      ...(settings.theme === 'system'
+        ? []
+        : [{ value: 'theme system match device', label: t('palette.themeSystem'), words: 'theme system auto device appearance', icon: <Monitor />, run: act(() => void update({ theme: 'system' }), true) } satisfies Entry]),
+      ...(locale === 'en'
+        ? []
+        : [
+            {
+              value: 'language english',
+              label: 'Use English',
+              lang: 'en',
+              words: `language english ${t('settings.language')}`,
+              icon: <Languages />,
+              run: act(() => {
+                void setLocale('en');
+                void update({ language: 'en' });
+              }, true),
+            } satisfies Entry,
+          ]),
+      ...(locale === 'hi'
+        ? []
+        : [
+            {
+              value: 'language hindi',
+              label: 'हिन्दी में इस्तेमाल करें',
+              lang: 'hi',
+              words: `language hindi हिंदी ${t('settings.language')}`,
+              icon: <Languages />,
+              run: act(() => {
+                void setLocale('hi');
+                void update({ language: 'hi' });
+              }, true),
+            } satisfies Entry,
+          ]),
+      { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Languages />, run: go('#/settings/general') },
+      { value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: 'ai categorize settings key nvidia pro', icon: <Bot />, run: go('#/settings/ai') },
+      { value: 'copy markdown notion', label: t('palette.copyNotion'), words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void copyMarkdown(), true) },
+      { value: `export markdown obsidian notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown obsidian notion download', icon: <Download />, run: act(() => void exportMarkdown(), true) },
+      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), words: 'export backup json download', icon: <Download />, run: act(() => void exportJson(), true) },
+      { value: `keyboard shortcuts help ${t('palette.shortcuts')}`, label: t('palette.shortcuts'), words: 'keyboard shortcuts help keys', icon: <Keyboard />, keys: ['?'], run: act(() => ui.setShortcutsOpen(true)) },
+    ];
+
+    const collections: Entry[] = lib.collections.map((c) => ({
+      value: `collection ${c.name}`,
+      label: c.name,
+      words: 'collection',
+      icon: <CollectionGlyph collection={c} />,
+      hint: fmtNumber(lib.counts.collections.get(c.id) ?? 0),
+      run: go(scopeHash({ kind: 'collection', value: c.id })),
+    }));
+
+    const categories: Entry[] = lib.categories
+      .filter((c) => c.enabled)
+      .map((c) => ({
+        value: `category ${c.name} ${catName(c)}`,
+        label: catName(c),
+        words: `category ${c.name}`,
+        icon: <CategoryGlyph category={c} />,
+        hint: fmtNumber(lib.counts.categories.get(c.id) ?? 0),
+        run: go(scopeHash({ kind: 'category', value: c.id })),
+      }));
+
+    // Nothing typed: places first (Enter goes Home), then what you can do.
+    if (!typed) {
+      return [
+        { id: 'pages', heading: t('palette.goTo'), entries: pages },
+        { id: 'commands', heading: t('palette.actions'), entries: commands },
+        { id: 'collections', heading: t('common.collections'), entries: collections },
+        { id: 'categories', heading: t('sidebar.categories'), entries: categories },
+      ].filter((g) => g.entries.length);
+    }
+
+    // Typed: commands, pages, collections and categories that match come first (best group on top),
+    // then up to five posts, and "Search for …" is always the last row.
+    const rank = (id: string, heading: string, entries: Entry[]) => {
+      const scored = entries.map((e) => ({ e, s: matchScore(typed, e.label, e.words) })).filter((x) => x.s > 0);
+      scored.sort((a, b) => b.s - a.s);
+      return { id, heading, entries: scored.map((x) => x.e), best: scored[0]?.s ?? 0 };
+    };
+    const matched = [rank('commands', t('palette.actions'), commands), rank('pages', t('palette.goTo'), pages), rank('collections', t('common.collections'), collections), rank('categories', t('sidebar.categories'), categories)]
+      .filter((g) => g.entries.length)
+      .sort((a, b) => b.best - a.best);
+
+    const posts: Entry[] =
+      typed.length < 2
+        ? []
+        : [...searchIndex.search(typed).entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, MAX_POSTS)
+            .map(([id]) => lib.byId.get(id))
+            .filter((b): b is NonNullable<typeof b> => !!b)
+            .map((b) => ({
+              value: `post:${b.id}`,
+              label: `@${b.author.handle} — ${(b.text || b.card?.title || t('common.mediaPost')).replace(/\s+/g, ' ').slice(0, 140)}`,
+              icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
+              hint: fmtShortDate(b.createdAt),
+              run: act(() => ui.openDetail(b.id)),
+            }));
+
+    const search: Entry = {
+      value: `search:${typed}`,
+      label: t('palette.searchAll', { query: typed }),
+      icon: <Search />,
+      run: act(() => {
+        ui.setQuery(value);
+        navigate('#/library/all');
+      }),
+    };
+
+    return [...matched, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : []), { id: 'search', heading: t('palette.search'), entries: [search] }];
+  }, [open, typed, value, lib, settings.density, settings.theme, locale, route.page]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
-    <D.Root open={open} onOpenChange={(o) => (setOpen(o), o || setValue(''))}>
+    <D.Root open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-[60] bg-black/40 data-[state=open]:animate-fade-in" />
-        <D.Content className="fixed top-[13vh] left-1/2 z-[61] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise overflow-hidden rounded-2xl border border-line bg-panel shadow-pop outline-none">
+        <D.Content
+          onOpenAutoFocus={() => {
+            origin.current = focusOrigin();
+            handedOff.current = false;
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            // A command that opened something (or changed page) owns focus now; otherwise go back where we were.
+            if (document.querySelector('[role="dialog"]')) return;
+            if (!handedOff.current) return returnFocus(origin.current);
+            // Safety net: a command that changed nothing (already on that page) must not strand focus on <body>.
+            const from = origin.current;
+            setTimeout(() => {
+              const lost = !document.activeElement || document.activeElement === document.body;
+              if (lost && !document.querySelector('[role="dialog"]')) returnFocus(from);
+            }, 150);
+          }}
+          className="fixed top-[min(13vh,6rem)] left-1/2 z-[61] flex max-h-[calc(100dvh-min(13vh,6rem)-1rem)] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-pop outline-none"
+        >
           <D.Title className="sr-only">{t('palette.title')}</D.Title>
           <D.Description className="sr-only">{t('palette.description')}</D.Description>
-          <Command loop shouldFilter={true} filter={(itemValue, search) => (itemValue.startsWith('post:') || itemValue.startsWith('search:') ? 1 : itemValue.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}>
-            <div className="flex items-center gap-3 border-b border-line px-4">
-              <Search className="size-4 shrink-0 text-muted" />
-              <Command.Input
-                value={value}
-                onValueChange={setValue}
-                placeholder={t('palette.placeholder')}
-                className="h-12 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-faint"
-              />
-              <Kbd>Esc</Kbd>
+          <Command label={t('palette.title')} loop shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex shrink-0 items-center gap-3 border-b border-line px-4">
+              <Search aria-hidden className="size-4 shrink-0 text-muted" />
+              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t('palette.placeholder')} className="h-12 min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-faint" />
+              <span aria-hidden>
+                <Kbd>Esc</Kbd>
+              </span>
             </div>
-            <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto py-1.5 pb-2">
-              <Command.Empty className="px-4 py-10 text-center text-[13.5px] text-muted">{t('palette.empty')}</Command.Empty>
-
-              {value.trim() ? (
-                <Command.Group heading={t('palette.search')} className={group}>
-                  <Item value={`search:${value}`} onSelect={searchAll} icon={<Search />} keys={['↵']}>
-                    {t('palette.searchAll', { query: value })}
-                  </Item>
-                </Command.Group>
-              ) : null}
-
-              {results.length ? (
-                <Command.Group heading={t('palette.bookmarks')} className={group}>
-                  {results.map((b) => (
-                    <Item key={b.id} value={`post:${b.id}`} onSelect={() => run(() => openDetail(b.id))} icon={<Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />} hint={fmtShortDate(b.createdAt)}>
-                      <span className="font-medium text-fg">@{b.author.handle}</span> <span className="text-muted">— {b.text || b.card?.title || t('common.mediaPost')}</span>
-                    </Item>
+            <Command.List aria-label={t('palette.results')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5 pb-2 sm:max-h-[440px]">
+              {groups.map((g) => (
+                <Command.Group key={g.id} heading={g.heading} className={groupCls}>
+                  {g.entries.map((e) => (
+                    <Row key={e.value} entry={e} />
                   ))}
                 </Command.Group>
-              ) : null}
-
-              <Command.Group heading={t('palette.goTo')} className={group}>
-                <Item value={`home ${t('nav.home')}`} onSelect={() => run(() => navigate('#/home'))} icon={<House />} keys={['G', 'H']}>
-                  {t('nav.home')}
-                </Item>
-                <Item value={`all bookmarks library ${t('nav.all')}`} onSelect={() => run(() => navigate('#/library/all'))} icon={<Layers />} keys={['G', 'A']}>
-                  {t('nav.all')}
-                </Item>
-                <Item value={`unread inbox ${t('nav.unread')}`} onSelect={() => run(() => navigate('#/library/unread'))} icon={<Inbox />} keys={['G', 'U']}>
-                  {t('nav.unread')}
-                </Item>
-                <Item value={`starred favorites ${t('nav.starred')}`} onSelect={() => run(() => navigate('#/library/starred'))} icon={<Star />}>
-                  {t('nav.starred')}
-                </Item>
-                <Item value={`archive ${t('nav.archive')}`} onSelect={() => run(() => navigate('#/library/archived'))} icon={<Archive />}>
-                  {t('nav.archive')}
-                </Item>
-                <Item value={`insights stats analytics ${t('nav.insights')}`} onSelect={() => run(() => navigate('#/insights'))} icon={<ChartColumn />} keys={['G', 'I']}>
-                  {t('nav.insights')}
-                </Item>
-                <Item value={`recall review flashcards memory ${t('nav.recall')}`} onSelect={() => run(() => navigate('#/recall'))} icon={<Brain />}>
-                  {t('nav.recall')}
-                </Item>
-                <Item value={`shelf resources repos papers tools ${t('nav.shelf')}`} onSelect={() => run(() => navigate('#/shelf'))} icon={<Library />}>
-                  {t('nav.shelf')}
-                </Item>
-                <Item value={`ask your bookmarks question chat answers ${t('nav.ask')}`} onSelect={() => run(() => navigate('#/ask'))} icon={<MessagesSquare />}>
-                  {t('nav.ask')}
-                </Item>
-                <Item value={`wrapped year recap ${t('nav.wrapped')}`} onSelect={() => run(() => navigate('#/wrapped'))} icon={<Gift />}>
-                  {t('nav.wrapped')}
-                </Item>
-                <Item value={`settings preferences ${t('nav.settings')}`} onSelect={() => run(() => navigate('#/settings/general'))} icon={<Settings />}>
-                  {t('nav.settings')}
-                </Item>
-              </Command.Group>
-
-              <Command.Group heading={t('sidebar.categories')} className={group}>
-                {lib.categories
-                  .filter((c) => c.enabled)
-                  .map((c) => (
-                    <Item key={c.id} value={`category ${c.name} ${catName(c)}`} onSelect={() => run(() => navigate(scopeHash({ kind: 'category', value: c.id })))} icon={<CategoryGlyph category={c} />} hint={lib.counts.categories.get(c.id) ?? 0}>
-                      {catName(c)}
-                    </Item>
-                  ))}
-              </Command.Group>
-
-              {lib.collections.length ? (
-                <Command.Group heading={t('common.collections')} className={group}>
-                  {lib.collections.map((c) => (
-                    <Item key={c.id} value={`collection ${c.name}`} onSelect={() => run(() => navigate(scopeHash({ kind: 'collection', value: c.id })))} icon={<span>{c.emoji}</span>} hint={lib.counts.collections.get(c.id) ?? 0}>
-                      {c.name}
-                    </Item>
-                  ))}
-                </Command.Group>
-              ) : null}
-
-              <Command.Group heading={t('palette.actions')} className={group}>
-                <Item value={`quick sync bookmarks ${t('palette.quickSync')}`} onSelect={() => run(() => void startSync('bookmark', 'quick'))} icon={<Zap />}>
-                  {t('palette.quickSync')}
-                </Item>
-                <Item value={`full sync bookmarks refresh ${t('palette.fullSync')}`} onSelect={() => run(() => void startSync('bookmark', 'full'))} icon={<RefreshCw />}>
-                  {t('palette.fullSync')}
-                </Item>
-                <Item value={`import likes ${t('palette.importLikes')}`} onSelect={() => run(() => void startSync('like', 'full'))} icon={<Heart />}>
-                  {t('palette.importLikes')}
-                </Item>
-                <Item value={`new collection create ${t('sidebar.newCollection')}`} onSelect={() => run(() => openCollectionDialog())} icon={<FolderPlus />}>
-                  {t('sidebar.newCollection')}
-                </Item>
-                <Item value={`ai categorize settings ${t('palette.aiSettings')}`} onSelect={() => run(() => navigate('#/settings/ai'))} icon={<Bot />}>
-                  {t('palette.aiSettings')}
-                </Item>
-                <Item
-                  value={`toggle theme dark light mode ${t('palette.toggleDark')}`}
-                  onSelect={() => run(() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' }))}
-                  icon={settings.theme === 'dark' ? <Sun /> : <Moon />}
-                >
-                  {t('palette.toggleDark')}
-                </Item>
-                <Item value={`export markdown obsidian notion ${t('palette.exportMd')}`} onSelect={() => run(() => void exportMarkdown())} icon={<Download />}>
-                  {t('palette.exportMd')}
-                </Item>
-                <Item value={`export backup json ${t('palette.backup')}`} onSelect={() => run(() => void exportJson())} icon={<Download />}>
-                  {t('palette.backup')}
-                </Item>
-                <Item value={`keyboard shortcuts help ${t('palette.shortcuts')}`} onSelect={() => run(() => setShortcutsOpen(true))} icon={<Keyboard />} keys={['?']}>
-                  {t('palette.shortcuts')}
-                </Item>
-              </Command.Group>
+              ))}
             </Command.List>
-            <div className="flex items-center gap-4 border-t border-line bg-panel-2 px-4 py-2 text-[12px] text-muted">
-              <span className="flex items-center gap-1.5">
+            <div aria-hidden className="flex shrink-0 items-center gap-4 border-t border-line bg-panel-2 px-4 py-2 text-[12px] text-muted">
+              <span className="kbd-hint flex items-center gap-1.5">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd> {t('palette.navigate')}
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="kbd-hint flex items-center gap-1.5">
                 <Kbd>↵</Kbd> {t('palette.open')}
               </span>
-              <span className="flex items-center gap-1.5">
-                <Kbd>esc</Kbd> {t('palette.close')}
+              <span className="kbd-hint flex items-center gap-1.5">
+                <Kbd>Esc</Kbd> {t('palette.close')}
               </span>
               <span className="ml-auto flex items-center gap-1.5">
                 <Logo className="size-4" /> twtdash

@@ -4,6 +4,7 @@ import { db, ensureCategories, uid } from '@/lib/db';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
 import type { Message, MessageMap, MessageType, SyncTask } from '@/lib/messages';
 import {
+  backfillItem,
   getSettings,
   IDLE_SYNC,
   isSyncActive,
@@ -11,11 +12,13 @@ import {
   syncStateItem,
   unseenItem,
   viewerItem,
+  type SyncMode,
   type SyncState,
 } from '@/lib/storage';
-import type { Collection, Source } from '@/lib/types';
+import type { Collection, Source, SyncReason } from '@/lib/types';
 
 const DASHBOARD_PATH = '/dashboard.html';
+const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
 
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -26,7 +29,7 @@ export default defineBackground(() => {
   browser.runtime.onStartup.addListener(async () => {
     await ensureCategories();
     const s = await syncStateItem.getValue();
-    if (isSyncActive(s)) await syncStateItem.setValue({ ...s, status: 'stopped', message: 'Browser was closed during sync.' });
+    if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped', { reason: 'browserClosed' });
     await refreshBadge();
   });
 
@@ -36,7 +39,7 @@ export default defineBackground(() => {
 
   browser.tabs.onRemoved.addListener(async (tabId) => {
     const s = await syncStateItem.getValue();
-    if (isSyncActive(s) && s.tabId === tabId) await finishSync(s.runId!, 'stopped', 'The X tab was closed.');
+    if (isSyncActive(s) && s.tabId === tabId) await finishSync(s.runId!, 'stopped', { reason: 'tabClosed' });
   });
 
   browser.runtime.onMessage.addListener((raw, sender, sendResponse) => {
@@ -78,7 +81,9 @@ const handlers: Handlers = {
       await withSyncState(async () => {
         const latest = await syncStateItem.getValue();
         if (latest.runId !== state.runId || !isSyncActive(latest)) return;
-        await syncStateItem.setValue({ ...latest, status: 'running', found: latest.found + res.count, added: latest.added + res.added });
+        // A batch doesn't un-pause the run: only the page knows whether it's in front.
+        const status = latest.status === 'starting' ? 'running' : latest.status;
+        await syncStateItem.setValue({ ...latest, status, found: latest.found + res.count, added: latest.added + res.added });
       });
     }
     return { count: res.count, added: res.added, updated: res.updated };
@@ -97,13 +102,20 @@ const handlers: Handlers = {
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
     const saved = await db.bookmarks.get(msg.tweet.id);
     const cat = saved ? await db.categories.get(saved.category) : undefined;
-    return { ok: true, isNew: res.added > 0, category: cat ? { name: cat.name, emoji: cat.emoji } : undefined };
+    return { ok: true, isNew: res.added > 0, category: cat ? { id: cat.id, name: cat.name, builtin: cat.builtin } : undefined };
   },
 
   async 'capture/removed'(msg) {
     const settings = await getSettings();
     if (msg.source === 'like' && !settings.captureLikes) return { ok: false };
-    await removeSource(msg.tweetId, msg.source, settings.mirrorDeletions);
+    const result = await removeSource(msg.tweetId, msg.source, settings.mirrorDeletions);
+    return { ok: true, result };
+  },
+
+  async 'capture/undo'(msg) {
+    // Same rule as un-bookmarking on X: a post the user had already organized stays.
+    const result = await removeSource(msg.tweetId, msg.source, true);
+    if (result === 'removed') await unseenItem.setValue(Math.max(0, (await unseenItem.getValue()) - 1));
     return { ok: true };
   },
 
@@ -117,21 +129,38 @@ const handlers: Handlers = {
     return { ok: true };
   },
 
-  async 'sync/start'(msg) {
-    return startSync(msg.source, msg.mode);
+  async 'sync/start'(msg, sender) {
+    return startSync(msg.source, msg.mode, sender);
   },
 
   async 'sync/claim'(_msg, sender) {
     const s = await syncStateItem.getValue();
     if (!isSyncActive(s) || !s.runId || sender.tab?.id !== s.tabId) return { task: null };
     const viewer = await viewerItem.getValue();
-    const task: SyncTask = { runId: s.runId, source: s.source, mode: s.mode, viewerHandle: viewer?.handle };
+    const task: SyncTask = {
+      runId: s.runId,
+      source: s.source,
+      mode: s.mode,
+      viewerHandle: viewer?.handle,
+      backfillComplete: await isBackfillComplete(s.source),
+      ownTab: !!s.ownTab,
+    };
     if (s.status === 'starting') await syncStateItem.setValue({ ...s, status: 'running' });
     return { task };
   },
 
+  async 'sync/progress'(msg) {
+    await withSyncState(async () => {
+      const s = await syncStateItem.getValue();
+      if (s.runId !== msg.runId || !isSyncActive(s)) return;
+      const status = msg.paused ? 'paused' : 'running';
+      if (s.status !== status) await syncStateItem.setValue({ ...s, status });
+    });
+    return { ok: true };
+  },
+
   async 'sync/finish'(msg) {
-    await finishSync(msg.runId, msg.status, msg.message);
+    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended });
     return { ok: true };
   },
 
@@ -142,8 +171,22 @@ const handlers: Handlers = {
         // Tell the page to stop scrolling; it reports back via sync/finish.
         await browser.tabs.sendMessage(s.tabId, { type: 'sync/abort' }).catch(() => undefined);
       }
-      await finishSync(s.runId, 'stopped', 'Stopped.');
+      await finishSync(s.runId, 'stopped', { reason: 'userStopped' });
     }
+    return { ok: true };
+  },
+
+  async 'sync/focus'() {
+    const s = await syncStateItem.getValue();
+    if (!isSyncActive(s) || s.tabId === undefined) return { ok: false };
+    return { ok: await focusTab(s.tabId) };
+  },
+
+  async 'sync/closeTab'(_msg, sender) {
+    const s = await syncStateItem.getValue();
+    const id = sender.tab?.id;
+    if (id === undefined || id !== s.tabId || !s.ownTab || isSyncActive(s)) return { ok: false };
+    await browser.tabs.remove(id).catch(() => undefined);
     return { ok: true };
   },
 
@@ -189,7 +232,8 @@ async function ensureFolderCollection(folderId: string, name?: string): Promise<
   const col: Collection = {
     id: uid('col_'),
     name: name ?? 'X folder',
-    emoji: '📁',
+    emoji: '',
+    icon: 'folder',
     color: '#7C5CFF',
     description: 'Imported from your X bookmark folders',
     xFolderId: folderId,
@@ -200,51 +244,103 @@ async function ensureFolderCollection(folderId: string, name?: string): Promise<
   return col;
 }
 
-async function startSync(source: Source, mode: 'quick' | 'full'): Promise<{ ok: boolean; error?: string }> {
-  const current = await syncStateItem.getValue();
-  if (isSyncActive(current) && current.tabId !== undefined) {
-    const alive = await browser.tabs.get(current.tabId).catch(() => null);
-    if (alive) {
-      await browser.tabs.update(current.tabId, { active: true });
-      if (alive.windowId !== undefined) await browser.windows.update(alive.windowId, { focused: true }).catch(() => undefined);
-      return { ok: true };
-    }
+/**
+ * A full import of `source` has reached the end of the timeline. Runs recorded
+ * before this was tracked have no `ended` flag: a finished full sync counts.
+ */
+async function isBackfillComplete(source: Source): Promise<boolean> {
+  const b = await backfillItem.getValue();
+  if (b[source]?.completedAt) return true;
+  const legacy = await db.syncRuns.filter((r) => r.source === source && r.mode === 'full' && r.status === 'done' && r.ended === undefined).first();
+  if (!legacy) return false;
+  await backfillItem.setValue({ ...b, [source]: { ...b[source], completedAt: legacy.finishedAt ?? legacy.startedAt } });
+  return true;
+}
+
+async function focusTab(tabId: number): Promise<boolean> {
+  const tab = await browser.tabs.update(tabId, { active: true }).catch(() => null);
+  if (!tab) return false;
+  if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+  return true;
+}
+
+function syncUrl(source: Source, handle?: string): string {
+  if (source === 'bookmark') return 'https://x.com/i/bookmarks';
+  return handle ? `https://x.com/${handle}/likes` : 'https://x.com/home';
+}
+
+/**
+ * The tab to sync in. Reused instead of opening yet another X tab: the X tab
+ * the request came from (the on-page Sync button, "Try again" on the card), or
+ * the X tab an earlier sync opened, if it's still on X. Otherwise a new tab.
+ */
+async function pickSyncTab(previous: SyncState, sender?: Browser.runtime.MessageSender): Promise<{ id: number; own: boolean; url?: string } | null> {
+  const from = sender?.tab;
+  if (from?.id !== undefined && sender?.url && X_PAGE.test(sender.url)) {
+    return { id: from.id, own: from.id === previous.tabId && !!previous.ownTab, url: sender.url };
   }
+  if (previous.tabId !== undefined && previous.ownTab) {
+    const tab = await browser.tabs.get(previous.tabId).catch(() => null);
+    if (tab?.id !== undefined && tab.url && X_PAGE.test(tab.url)) return { id: tab.id, own: true, url: tab.url };
+  }
+  // A blank tab first, recorded as the sync tab before X loads: a fast page could
+  // otherwise claim the run (or send its first page) before the state existed.
+  const tab = await browser.tabs.create({ url: 'about:blank', active: true }).catch(() => null);
+  return tab?.id === undefined ? null : { id: tab.id, own: true };
+}
+
+async function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender): Promise<MessageMap['sync/start']['res']> {
+  const current = await syncStateItem.getValue();
+  if (isSyncActive(current) && current.tabId !== undefined && (await focusTab(current.tabId))) return { ok: true, mode: current.mode };
+
+  // Until a full import has reached the end, every sync is a full one: a quick
+  // sync would stop at the posts already imported and miss everything older.
+  const complete = await isBackfillComplete(source);
+  const mode: SyncMode = complete ? requested : 'full';
 
   const viewer = await viewerItem.getValue();
-  const url = source === 'bookmark' ? 'https://x.com/i/bookmarks' : viewer?.handle ? `https://x.com/${viewer.handle}/likes` : 'https://x.com/home';
-
-  // Open a blank tab, record it as the sync tab, and only then load X. Loading X first
-  // let a fast page claim the run (or send its first page) before the state existed:
-  // the sync never started scrolling, or the first page wasn't counted.
-  const tab = await browser.tabs.create({ url: 'about:blank', active: true });
-  if (tab.id === undefined) return { ok: false, error: 'Could not open X.' };
+  const url = syncUrl(source, viewer?.handle);
+  const tab = await pickSyncTab(current, sender);
+  if (!tab) return { ok: false, reason: 'couldNotOpen' };
 
   resetOrderCursor(source);
+  const now = Date.now();
   const state: SyncState = {
     status: 'starting',
     runId: uid('run_'),
     source,
     mode,
     tabId: tab.id,
-    startedAt: Date.now(),
+    ownTab: tab.own,
+    startedAt: now,
     found: 0,
     added: 0,
   };
   await syncStateItem.setValue(state);
-  await browser.tabs.update(tab.id, { url });
-  return { ok: true };
+  if (!complete) {
+    const b = await backfillItem.getValue();
+    if (!b[source]?.startedAt) await backfillItem.setValue({ ...b, [source]: { ...b[source], startedAt: now } });
+  }
+  // Same address: reload, so the page starts fresh and claims the run.
+  if (tab.url === url) await browser.tabs.reload(tab.id).catch(() => undefined);
+  else await browser.tabs.update(tab.id, { url }).catch(() => undefined);
+  await focusTab(tab.id);
+  return { ok: true, mode };
 }
 
-function finishSync(runId: string, status: 'done' | 'stopped' | 'error', message?: string) {
-  return withSyncState(() => finishSyncNow(runId, status, message));
+type FinishInfo = { reason?: SyncReason; ended?: boolean };
+
+function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}) {
+  return withSyncState(() => finishSyncNow(runId, status, info));
 }
 
-async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', message?: string) {
+async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended }: FinishInfo) {
   const s = await syncStateItem.getValue();
   if (s.runId !== runId || !isSyncActive(s)) return;
   const finishedAt = Date.now();
-  await syncStateItem.setValue({ ...s, status, finishedAt, message });
+  const done = status === 'done';
+  const why = done ? undefined : reason;
+  const reachedEnd = done && !!ended;
   await db.syncRuns.put({
     id: runId,
     source: s.source,
@@ -254,12 +350,20 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     found: s.found,
     added: s.added,
     status,
-    message,
+    reason: why,
+    ended: reachedEnd,
   });
-  if (status === 'done' || s.found > 0) {
+  // Only a finished run counts as "synced"; a stopped or failed one never does.
+  // Written before the state, so no screen ever sees "done" without its facts.
+  if (done) {
     const last = await lastSyncItem.getValue();
     await lastSyncItem.setValue({ ...last, [s.source]: finishedAt });
+    if (reachedEnd) {
+      const b = await backfillItem.getValue();
+      await backfillItem.setValue({ ...b, [s.source]: { startedAt: b[s.source]?.startedAt ?? s.startedAt, completedAt: finishedAt } });
+    }
   }
+  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, message: undefined });
 }
 
 /**

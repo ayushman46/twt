@@ -1,25 +1,30 @@
-import { Bookmark, FileUp, FlaskConical, Languages, Lock, MousePointerClick, RefreshCw, Search, Zap } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { Bookmark, FileUp, FlaskConical, KeyRound, Languages, Lock, MousePointerClick, Pause, RefreshCw, RotateCw, Search, Zap } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { DEFAULT_CATEGORIES } from '@twtdash/shared';
+import { BRAND, DEFAULT_CATEGORIES } from '@twtdash/shared';
 import { catName, isLocale, LANGUAGES, setLocale, t, tOr, useLocale, useT, type MessageKey } from '@/i18n';
 import { loadDemoLibrary } from '@/lib/demo';
 import { importJson } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
-import { isSyncActive, updateSettings, type Settings } from '@/lib/storage';
+import { updateSettings, type Settings } from '@/lib/storage';
+import { primaryAction } from '@/lib/sync-status';
+import { syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import { navigate } from '@/hooks/route';
 import { useLibrary } from '@/hooks/library';
-import { useSyncState } from '@/hooks/data';
+import { useSyncView } from '@/hooks/sync';
 import { Logo } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
-import { startSync } from '@/components/SyncControl';
-import { Button } from '@/components/ui/primitives';
+import { focusSyncTab, startSync } from '@/components/SyncControl';
+import { Button, Select, cn } from '@/components/ui/primitives';
 
 const STEPS: Array<{ icon: ReactNode; title: MessageKey; body: MessageKey }> = [
   { icon: <MousePointerClick />, title: 'welcome.step1', body: 'welcome.step1Body' },
   { icon: <RefreshCw />, title: 'welcome.step2', body: 'welcome.step2Body' },
   { icon: <Search />, title: 'welcome.step3', body: 'welcome.step3Body' },
 ];
+
+/** “Permissions in plain words” on the website. */
+const PERMISSIONS_URL = `${BRAND.website}/privacy#permissions`;
 
 const PREVIEW = [
   { catId: 'ai', cat: () => tOr('cat.ai', 'AI & ML'), name: 'Maya Chen', text: 'welcome.preview1' },
@@ -31,27 +36,27 @@ const PREVIEW = [
 function LanguageSwitch({ settings }: { settings: Settings }) {
   const locale = useLocale();
   return (
-    <label className="absolute top-4 right-4 z-10 inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel pr-1 pl-2.5 text-[12.5px] text-muted">
-      <Languages className="size-3.5" aria-hidden />
-      <span className="sr-only">{t('settings.language')}</span>
-      <select
-        value={settings.language === 'auto' ? locale : settings.language}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (!isLocale(v)) return;
-          void setLocale(v);
-          void updateSettings({ language: v });
-        }}
-        className="h-full cursor-pointer rounded-full bg-transparent pr-1 text-fg outline-none"
-      >
-        {LANGUAGES.map((l) => (
-          <option key={l.code} value={l.code} lang={l.code}>
-            {l.native}
-            {l.native !== l.name ? ` · ${l.name}` : ''}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      size="sm"
+      aria-label={t('settings.language')}
+      icon={<Languages />}
+      wrapperClassName="absolute top-4 right-4 z-10"
+      className="border-line"
+      value={settings.language === 'auto' ? locale : settings.language}
+      onChange={(e) => {
+        const v = e.target.value;
+        if (!isLocale(v)) return;
+        void setLocale(v);
+        void updateSettings({ language: v });
+      }}
+    >
+      {LANGUAGES.map((l) => (
+        <option key={l.code} value={l.code} lang={l.code}>
+          {l.native}
+          {l.native !== l.name ? ` · ${l.name}` : ''}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -88,10 +93,21 @@ function PreviewCards() {
 export function WelcomeView({ embedded, settings }: { embedded?: boolean; settings: Settings }) {
   const t = useT();
   const lib = useLibrary();
-  const sync = useSyncState();
+  const view = useSyncView();
   const fileRef = useRef<HTMLInputElement>(null);
-  const syncing = isSyncActive(sync);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const total = lib.counts.total;
+  const active = view.kind === 'syncing' || view.kind === 'paused';
+  const next = primaryAction(view, total > 0);
+  const fix = syncFixText(view);
+  const again = next.action === 'retry' || next.action === 'resume' || next.action === 'resumeImport';
+
+  // The first import finished while this screen was open: go to the library it filled.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (active) wasActive.current = true;
+    else if (wasActive.current && view.kind === 'synced' && !embedded && total > 0) navigate('#/home');
+  }, [active, view.kind, embedded, total]);
 
   return (
     <div className="relative min-h-full">
@@ -99,36 +115,46 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
       <div className="mx-auto flex max-w-3xl flex-col items-center px-5 pt-16 pb-20 text-center sm:px-6 sm:pt-20">
         <Logo className="size-10" />
         <p className="mt-6 text-[13px] text-muted">{t('welcome.eyebrow')}</p>
-        <h1 className="mt-2 text-[32px] leading-[1.15] font-semibold tracking-[-0.03em] text-balance sm:text-[40px]">
+        <h1 className="text-page mt-2 text-balance text-fg">
           {t('welcome.title1')}
           <br />
           {t('welcome.title2')}
         </h1>
-        <p className="mx-auto mt-4 max-w-xl text-[15px] leading-relaxed text-muted">{t('welcome.lead')}</p>
+        <p className="mx-auto mt-4 max-w-xl text-[14px] leading-relaxed text-muted">{t('welcome.lead')}</p>
 
         <div className="mt-8 flex w-full flex-col items-stretch justify-center gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <Button size="lg" variant="primary" className="w-full sm:w-auto sm:px-6" loading={syncing} onClick={() => void startSync('bookmark', 'full')}>
-            {!syncing ? <Bookmark /> : null}
-            {syncing ? (sync.found ? t('sync.syncingCount', { count: fmtNumber(sync.found) }) : t('sync.syncing')) : t('welcome.sync')}
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            className="w-full sm:w-auto sm:px-6"
-            loading={loadingDemo}
-            onClick={async () => {
-              setLoadingDemo(true);
-              try {
-                const n = await loadDemoLibrary();
-                toast.success(t('welcome.demoLoaded', { count: n }), { description: t('welcome.demoLoadedDesc') });
-                navigate('#/home');
-              } finally {
-                setLoadingDemo(false);
-              }
-            }}
-          >
-            {!loadingDemo ? <FlaskConical /> : null} {t('welcome.demo')}
-          </Button>
+          {active ? (
+            <Button size="lg" variant="primary" className="w-full sm:w-auto sm:px-6" onClick={() => void focusSyncTab()}>
+              {view.kind === 'paused' ? <Pause /> : <RefreshCw className="animate-spin" />}
+              {view.kind === 'paused' ? t('sync.goToXTab') : view.found ? t('sync.syncingCount', { count: view.found }) : t('sync.syncing')}
+            </Button>
+          ) : (
+            <Button size="lg" variant="primary" className="w-full sm:w-auto sm:px-6" onClick={() => void startSync(next.source, next.mode)}>
+              {again ? <RotateCw /> : <Bookmark />}
+              {next.action === 'sync' ? t('welcome.sync') : syncActionLabel(next.action, view)}
+            </Button>
+          )}
+          {/* Sample posts are for an empty library only: never mixed into real bookmarks. */}
+          {!total && !active ? (
+            <Button
+              size="lg"
+              variant="outline"
+              className="w-full sm:w-auto sm:px-6"
+              loading={loadingDemo}
+              onClick={async () => {
+                setLoadingDemo(true);
+                try {
+                  const n = await loadDemoLibrary();
+                  toast.success(t('welcome.demoLoaded', { count: n }), { description: t('welcome.demoLoadedDesc') });
+                  navigate('#/home');
+                } finally {
+                  setLoadingDemo(false);
+                }
+              }}
+            >
+              {!loadingDemo ? <FlaskConical /> : null} {t('welcome.demo')}
+            </Button>
+          ) : null}
           <input
             ref={fileRef}
             type="file"
@@ -149,20 +175,33 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px] text-muted">
+        {active || fix ? (
+          <p className="mt-4 max-w-md text-[13px] leading-relaxed text-muted" role="status" data-sync-notice={view.kind}>
+            <span className={cn('block font-medium', view.kind === 'failed' ? 'text-bad' : 'text-fg')}>{syncStatusText(view, total)}</span>
+            {fix ? <span className="block">{fix}</span> : null}
+          </p>
+        ) : null}
+
+        <div className="mt-4 flex flex-col items-center justify-center gap-x-4 gap-y-1.5 text-[13px] text-muted sm:flex-row sm:flex-wrap">
           <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1.5 transition-colors hover:text-fg">
             <FileUp className="size-3.5" aria-hidden /> {t('welcome.restore')}
           </button>
-          <span className="text-faint" aria-hidden>
+          <span className="text-faint max-sm:hidden" aria-hidden>
             ·
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="size-3.5" aria-hidden /> {t('welcome.private')}
+            <KeyRound className="size-3.5" aria-hidden /> {t('welcome.noPassword')}
           </span>
+          <span className="text-faint max-sm:hidden" aria-hidden>
+            ·
+          </span>
+          <a href={PERMISSIONS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 underline decoration-line-strong underline-offset-4 transition-colors hover:text-fg">
+            <Lock className="size-3.5" aria-hidden /> {t('welcome.private')}
+          </a>
         </div>
-        {!embedded && lib.counts.total ? (
+        {!embedded && total ? (
           <button type="button" onClick={() => navigate('#/home')} className="mt-4 text-[13px] text-accent hover:underline">
-            {t('welcome.goToLibrary', { count: fmtNumber(lib.counts.total) })}
+            {t('welcome.goToLibrary', { count: fmtNumber(total) })}
           </button>
         ) : null}
 
@@ -201,7 +240,12 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
             <Lock className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
             <div>
               <div className="text-[14px] font-semibold">{t('welcome.private')}</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">{t('welcome.privateBody')}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                {t('welcome.privateBody')}{' '}
+                <a href={PERMISSIONS_URL} target="_blank" rel="noreferrer" className="text-fg-2 underline decoration-line-strong underline-offset-4 hover:text-fg">
+                  {t('welcome.permissionsLink')}
+                </a>
+              </p>
             </div>
           </div>
           <div className="flex gap-3 bg-panel p-5">

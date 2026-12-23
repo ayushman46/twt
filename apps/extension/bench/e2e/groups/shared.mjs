@@ -84,10 +84,10 @@ export async function stableCount(page, { timeout = 8000 } = {}) {
 /** Read the "i / n" position shown in the detail panel header. */
 export function detailPosition(page) {
   return page.evaluate(() => {
-    const h = document.querySelector('aside[role="dialog"] header');
+    const h = document.querySelector('[data-detail] header');
     const m = (h?.textContent ?? '').match(/(\d[\d,]*)\s*\/\s*(\d[\d,]*)/);
     return m ? { i: Number(m[1].replace(/,/g, '')), n: Number(m[2].replace(/,/g, '')) } : null;
   });
 }
 
-export const detailOpen = (page) => page.evaluate(() => !!document.querySelector('aside[role="dialog"]'));
+export const detailOpen = (page) => page.evaluate(() => !!document.querySelector('[data-detail]'));

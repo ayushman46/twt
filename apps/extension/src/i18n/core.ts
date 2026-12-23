@@ -41,7 +41,7 @@ export type CategoryId =
   | 'other';
 
 /** Search operators from lib/query OPERATOR_HELP (English lives there). */
-export type OperatorId = 'from:' | 'cat:' | 'tag:' | 'in:' | 'has:' | 'is:' | 'after:' | 'before:' | 'min_likes:' | 'domain:' | 'lang:' | '-word' | '"…"';
+export type OperatorId = 'from:' | 'cat:' | 'tag:' | 'in:' | 'has:' | 'is:' | 'after:' | 'before:' | 'saved:' | 'min_likes:' | 'domain:' | 'lang:' | '-word' | '"…"';
 
 /** Keys whose English text lives elsewhere (taxonomy, lib/query) — translations only. */
 export type ExtraKey = `cat.${CategoryId}` | `catDesc.${CategoryId}` | `sort.${SortKey}` | `op.${OperatorId}`;
@@ -364,8 +364,9 @@ function scheduleOverlaySync() {
 
 async function syncOverlayStrings() {
   try {
-    const strings: Partial<Record<OverlayKey, string>> = {};
-    for (const key of Object.keys(messages)) if (key.startsWith('overlay.')) strings[key as OverlayKey] = messages[key];
+    // Overlay text, plus built-in category names for the "Sorted into …" save toast.
+    const strings: OverlayStrings['strings'] = {};
+    for (const key of Object.keys(messages)) if (key.startsWith('overlay.') || key.startsWith('cat.')) strings[key as OverlayKey] = messages[key];
     const next: OverlayStrings | null = locale === 'en' && formatLocale === 'en-US' ? null : { locale: formatLocale, strings };
     const current = await overlayStringsItem.getValue();
     if (JSON.stringify(current) !== JSON.stringify(next)) await overlayStringsItem.setValue(next);

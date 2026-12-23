@@ -1,0 +1,180 @@
+/**
+ * Tag entry with suggestions (ARIA combobox + listbox). Typing filters your existing tags, with
+ * counts; the first match is highlighted and Enter or Tab picks it; ↑/↓ move; a "Create #x" row
+ * adds a new tag; a comma adds exactly what you typed.
+ */
+import { Plus } from 'lucide-react';
+import { forwardRef, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useT } from '@/i18n';
+import { normalizeTag } from '@/lib/actions';
+import { fmtNumber } from '@/lib/format';
+import { useLibrary } from '@/hooks/library';
+import { cn } from './ui/primitives';
+
+export interface TagOption {
+  tag: string;
+  count: number;
+  create?: boolean;
+}
+
+/** Suggestions for `typed`: exact, then prefix, then substring matches (most used first), then "Create". */
+export function tagOptions(all: Array<[string, number]>, typed: string, exclude: string[], limit = 6): TagOption[] {
+  const v = normalizeTag(typed);
+  const skip = new Set(exclude);
+  const pool = all.filter(([tag]) => !skip.has(tag));
+  if (!v) return pool.slice(0, limit).map(([tag, count]) => ({ tag, count }));
+  const rank = (tag: string) => (tag === v ? 0 : tag.startsWith(v) ? 1 : tag.split(/[\s\-_/]/).some((w) => w.startsWith(v)) ? 2 : tag.includes(v) ? 3 : -1);
+  const matches = pool
+    .map(([tag, count]) => ({ tag, count, r: rank(tag) }))
+    .filter((x) => x.r >= 0)
+    .sort((a, b) => a.r - b.r || b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, limit)
+    .map(({ tag, count }) => ({ tag, count }));
+  const exists = all.some(([tag]) => tag === v);
+  return exists ? matches : [...matches, { tag: v, count: 0, create: true }];
+}
+
+interface Props {
+  /** Tags to leave out (already on the post). */
+  exclude: string[];
+  onPick: (tag: string) => void;
+  /** Backspace in an empty field (remove the last tag). */
+  onBackspaceEmpty?: () => void;
+  label: string;
+  placeholder?: string;
+  className?: string;
+  inputClassName?: string;
+  autoFocus?: boolean;
+  /** Where the suggestions open. */
+  side?: 'bottom' | 'top';
+}
+
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom' }, ref) {
+  const t = useT();
+  const { tags } = useLibrary();
+  const listId = useId();
+  const [value, setValue] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const options = useMemo(() => tagOptions(tags, value, exclude), [tags, value, exclude]);
+  const shown = open && options.length > 0;
+  // With text typed, the first row is highlighted so Enter picks it. An empty field highlights nothing.
+  const current = active >= 0 ? active : value.trim() ? 0 : -1;
+  const optionId = (i: number) => `${listId}-o${i}`;
+
+  const pick = (o: TagOption | undefined) => {
+    if (!o) return;
+    onPick(o.tag);
+    setValue('');
+    setActive(-1);
+  };
+  const commitTyped = () => {
+    const parts = value.split(',').map(normalizeTag).filter(Boolean);
+    for (const p of parts) onPick(p);
+    setValue('');
+    setActive(-1);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Typing here never triggers the library's single-key shortcuts.
+    e.stopPropagation();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      if (!options.length) return;
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((current + d + options.length) % options.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (shown && current >= 0) pick(options[current]);
+      else if (value.trim()) commitTyped();
+    } else if (e.key === 'Tab' && !e.shiftKey && shown && current >= 0 && value.trim()) {
+      e.preventDefault();
+      pick(options[current]);
+    } else if (e.key === ',') {
+      e.preventDefault();
+      if (value.trim()) commitTyped();
+    } else if (e.key === 'Backspace' && !value) {
+      onBackspaceEmpty?.();
+    } else if (e.key === 'Escape') {
+      if (shown) {
+        e.preventDefault();
+        setOpen(false);
+        setActive(-1);
+      }
+    }
+  };
+
+  return (
+    <div className={cn('relative', className)}>
+      <div className="flex h-7 items-center gap-1.5">
+        <Plus className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <input
+          ref={ref}
+          role="combobox"
+          aria-label={label}
+          aria-expanded={shown}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
+          autoFocus={autoFocus}
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setActive(-1);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+          placeholder={placeholder}
+          className={cn(
+            'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
+            inputClassName,
+          )}
+        />
+      </div>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label={t('tags.suggestions')}
+        hidden={!shown}
+        className={cn('absolute left-0 z-20 w-64 rounded-xl border border-line bg-panel p-1 shadow-pop', side === 'top' ? 'bottom-8' : 'top-8')}
+      >
+        {options.map((o, i) => (
+          <div
+            key={`${o.create ? '+' : ''}${o.tag}`}
+            id={optionId(i)}
+            role="option"
+            aria-selected={i === current}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setActive(i)}
+            onClick={() => pick(o)}
+            className={cn(
+              'relative flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg-2',
+              'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent before:opacity-0',
+              i === current && 'bg-accent-soft text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
+            )}
+          >
+            {o.create ? (
+              <>
+                <Plus aria-hidden className="size-3.5 text-muted" />
+                <span className="min-w-0 flex-1 truncate">{t('tags.create', { tag: o.tag })}</span>
+              </>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 truncate">#{o.tag}</span>
+                <span className="text-[12px] text-muted tabular-nums">
+                  <span aria-hidden>{fmtNumber(o.count)}</span>
+                  <span className="sr-only">{t('common.posts', { count: o.count })}</span>
+                </span>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});

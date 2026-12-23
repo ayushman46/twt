@@ -9,7 +9,7 @@
 A fast, private library for everything you save on X. Posts are sorted on your device,<br />
 searchable as you type, and easy to come back to. Built for India, in English, Hindi and eight more Indian languages.
 
-[Website](https://twtdash.vercel.app) · [Install](#install) · [Watch the demo](docs/media/twtdash-demo.mp4) · [How sync works](#how-sync-works) · [Performance](PERFORMANCE.md)
+[Website](https://twtdash.vercel.app) · [Install](#install) · [Launch film](docs/media/twtdash-launch.mp4) · [Watch the demo](docs/media/twtdash-demo.mp4) · [How sync works](#how-sync-works) · [Performance](PERFORMANCE.md)
 
 <img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-141414?style=flat-square" />
 <img alt="Manifest V3" src="https://img.shields.io/badge/manifest-v3-141414?style=flat-square" />
@@ -22,6 +22,9 @@ searchable as you type, and easy to come back to. Built for India, in English, H
 
 <a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the twtdash demo video" width="100%" /></a>
 <p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the one-minute demo</a></sub></p>
+
+<a href="docs/media/twtdash-launch.mp4"><img src="docs/media/twtdash-launch-poster.webp" alt="Play the twtdash launch film" width="100%" /></a>
+<p align="center"><sub><a href="docs/media/twtdash-launch.mp4">Play the 25-second launch film</a> · built in code, see <code>video/launch</code></sub></p>
 
 <br />
 
@@ -88,7 +91,7 @@ As of October 28, 2026. Every row says how it was checked.
 |---|---|---|
 | Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (13 checks, also passing on a deliberately loaded CPU) |
 | Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 437 unit tests and 339 end-to-end browser checks (desktop, tablet and phone; dark and light) |
+| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 524 unit tests, 344 end-to-end browser checks (desktop, tablet and phone; dark and light), 16 keyboard-only checks and 19 checks of the real extension against a simulated x.com |
 | Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries; equivalent Unicode spellings match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
@@ -98,7 +101,7 @@ As of October 28, 2026. Every row says how it was checked.
 | Memory | No leaks found | 400 screen visits on a 10,000-post library: DOM nodes and listeners stay flat, heap +3 % |
 | Accessibility | Working | axe-core: 0 violations on 10 screens × 2 themes × desktop and phone |
 | Hindi UI and eight beta Indian languages | Working for the core app | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text); Recall, Shelf, Ask and Wrapped are English for now |
-| Website (English and Hindi) | Working | 723 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), pricing toggles, language switch, mobile menu, downloads, and 181 API checks with malformed and oversized requests. Lighthouse: accessibility, best practices and SEO 100 on every page; performance 79–84 under default mobile throttling on a slow test PC |
+| Website (English and Hindi) | Working | 930 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), pricing toggles, language switch, mobile menu, downloads, and 181 API checks with malformed and oversized requests. Lighthouse: accessibility, best practices and SEO 100 on every page; performance 72–79 under default mobile throttling, measured on a busy test PC |
 | Ask, translation and AI sorting | Built; request handling tested with mocks | Needs a real NVIDIA key to verify answers |
 | twtdash Pro (licensing and hosted AI) | Built, not configured | Needs Lemon Squeezy and an NVIDIA key on the server |
 
@@ -135,7 +138,7 @@ Test results are in [`apps/extension/bench/results`](apps/extension/bench/result
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the unzipped folder.
 4. Pin twtdash from the extensions menu.
-5. Sign in to x.com, click the twtdash icon and choose **Sync my bookmarks**. Keep the X tab visible while it scrolls; it takes about a minute per 1,000 bookmarks.
+5. Sign in to x.com, click the twtdash icon and choose **Sync bookmarks**. Keep the X tab visible while it scrolls; it takes about a minute per 1,000 bookmarks.
 
 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the dashboard from anywhere.
 
@@ -278,6 +281,8 @@ npx next build && npx next start -p 3302   # then, in another terminal:
 node tests/site-check.mjs              # website and API checks
 node tests/lighthouse.mjs              # Lighthouse on every page
 node bench/demo-video.mjs              # re-record the demo video
+node bench/qa/keyboard.mjs             # keyboard-only checks
+node ../../video/launch/capture.mjs && node ../../video/launch/render.mjs   # rebuild the launch film
 PERF_TESTS=1 npx vitest run            # include the timing tests
 NVIDIA_API_KEY=nvapi-… npm run test:live   # real requests through every AI model
 node bench/run.mjs my-change --runs 3  # performance benchmark

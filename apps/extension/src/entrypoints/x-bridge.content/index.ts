@@ -6,10 +6,12 @@ import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { isMainEnvelope, type MainMessage } from '@/lib/bridge-protocol';
-import { send, type IngestSummary, type SyncTask } from '@/lib/messages';
+import { LIBRARY_NEW_HASH, send, type IngestSummary, type SyncTask } from '@/lib/messages';
 import { getSettings } from '@/lib/storage';
+import type { Source, SyncReason, TweetData } from '@/lib/types';
 import { findRetryButton, findViewerHandle, isLoggedOut, scrapeTweet } from './scrape';
-import { Overlay } from './overlay';
+import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
+import { progressCard, resultCard } from './views';
 
 export default defineContentScript({
   matches: ['https://x.com/*', 'https://twitter.com/*'],
@@ -72,25 +74,10 @@ async function forward(msg: MainMessage) {
         }
         return;
       }
-      case 'saved': {
-        const tweet = msg.tweet ?? scrapeTweet(msg.tweetId);
-        const res = await send('capture/saved', {
-          source: msg.source,
-          tweetId: msg.tweetId,
-          tweet,
-          partial: !msg.tweet,
-          folderId: msg.folderId,
-        });
-        const settings = await getSettings();
-        if (res.ok && res.isNew && settings.toasts) {
-          const cat = res.category ? `${res.category.emoji} ${res.category.name}` : 'Your library';
-          getOverlay().toast(msg.source === 'like' ? 'Like saved to twtdash' : 'Saved to twtdash', cat);
-        }
-        return;
-      }
+      case 'saved':
+        return await onSaved(msg.source, msg.tweetId, msg.tweet, msg.folderId);
       case 'removed':
-        await send('capture/removed', { source: msg.source, tweetId: msg.tweetId });
-        return;
+        return await onRemoved(msg.source, msg.tweetId);
       case 'folders':
         await send('capture/folders', { folders: msg.folders });
         return;
@@ -98,6 +85,38 @@ async function forward(msg: MainMessage) {
   } catch (err) {
     console.debug('[twtdash] capture failed', err);
   }
+}
+
+/** Bookmarked (or liked) on X: confirm right away, then say where it was sorted, with Undo. */
+async function onSaved(source: Source, tweetId: string, cached: TweetData | undefined, folderId?: string) {
+  const tweet = cached ?? scrapeTweet(tweetId);
+  const settings = await getSettings().catch(() => null);
+  const wanted = source === 'bookmark' || !!settings?.captureLikes;
+  const toast = tweet && wanted && settings?.toasts ? getOverlay().toast({ title: ot(source === 'like' ? 'overlay.likeSaved' : 'overlay.saved'), subtitle: ot('overlay.sorting') }) : null;
+  const res = await send('capture/saved', { source, tweetId, tweet, partial: !cached, folderId }).catch(() => null);
+  if (!toast) return;
+  if (!res?.ok) return toast.dismiss();
+  if (!res.isNew) return toast.update({ subtitle: ot('overlay.alreadySaved') });
+  toast.update({
+    subtitle: res.category ? ot('overlay.sortedInto', { category: categoryLabel(res.category) }) : ot('overlay.yourLibrary'),
+    action: { label: ot('overlay.undo'), onClick: () => void undoSave(source, tweetId, toast) },
+  });
+}
+
+/** Undo removes the post from twtdash only; the bookmark on X stays. */
+async function undoSave(source: Source, tweetId: string, toast: ToastHandle) {
+  toast.update({ action: undefined });
+  const res = await send('capture/undo', { source, tweetId }).catch(() => null);
+  if (!res?.ok) return toast.dismiss();
+  toast.update({ title: ot('overlay.removed'), subtitle: ot('overlay.undoneSub'), duration: 3000 });
+}
+
+async function onRemoved(source: Source, tweetId: string) {
+  const res = await send('capture/removed', { source, tweetId });
+  const settings = await getSettings().catch(() => null);
+  if (!res.ok || !settings?.toasts) return;
+  if (res.result === 'removed') getOverlay().toast({ title: ot('overlay.removed'), duration: 3000 });
+  else if (res.result === 'kept') getOverlay().toast({ title: ot('overlay.kept'), subtitle: ot('overlay.keptSub') });
 }
 
 function onBatch(res: IngestSummary, tweetCount: number, entryCount: number) {
@@ -122,7 +141,7 @@ async function start(ctx: ContentScriptContext) {
   ctx.onInvalidated(() => window.removeEventListener('message', listener));
 
   browser.runtime.onMessage.addListener((msg: unknown) => {
-    if ((msg as { type?: string })?.type === 'sync/abort') runner?.stop('stopped');
+    if ((msg as { type?: string })?.type === 'sync/abort') runner?.stop('stopped', 'userStopped');
     return false;
   });
 
@@ -167,15 +186,18 @@ async function refreshPill() {
   const stats = await send('stats/get', {}).catch(() => null);
   const total = stats?.total ?? 0;
   getOverlay().showPill({
-    label: total ? `${new Intl.NumberFormat().format(total)} in twtdash` : 'twtdash',
-    onSync: () => void send('sync/start', { source: 'bookmark', mode: total ? 'quick' : 'full' }),
-    onOpen: () => void send('open/dashboard', {}),
+    label: total ? ot('overlay.inTwtdash', { count: total }) : 'twtdash',
+    // Syncs in this tab; the background picks quick or full (full until the first import is complete).
+    onSync: () => void send('sync/start', { source: 'bookmark', mode: 'quick' }).catch(() => undefined),
+    onOpen: () => void send('open/dashboard', {}).catch(() => undefined),
     onDismiss: () => {
       sessionStorage.setItem(PILL_DISMISSED_KEY, '1');
       overlay?.hidePill();
     },
   });
 }
+
+type FinishStatus = 'done' | 'stopped' | 'error';
 
 class SyncRunner {
   private stopped = false;
@@ -185,88 +207,116 @@ class SyncRunner {
 
   constructor(private task: SyncTask) {}
 
-  private get label() {
-    return this.task.source === 'like' ? 'likes' : 'bookmarks';
+  private get likes() {
+    return this.task.source === 'like';
   }
+
+  /** The tab can't scroll X while it's in the background: say so, and tell the dashboard. */
+  private onVisibility = () => {
+    const paused = document.hidden;
+    if (paused === this.paused || this.finished) return;
+    this.paused = paused;
+    this.render();
+    void send('sync/progress', { runId: this.task.runId, paused }).catch(() => undefined);
+  };
 
   render() {
     if (this.finished) return;
-    const o = getOverlay();
-    o.showSync({
-      state: this.paused ? 'paused' : 'running',
-      title: this.paused ? 'Sync paused' : `Syncing your ${this.label}…`,
-      subtitle: this.paused
-        ? 'Come back to this tab to continue.'
-        : this.task.mode === 'quick'
-          ? 'Quick sync — stops when it reaches posts you already have.'
-          : 'Full sync — scrolling through everything you saved.',
-      found: pageStats.found,
-      added: pageStats.added,
-      hint: this.message || 'Keep this tab open and visible. You can keep using your computer.',
-      onStop: () => this.stop('stopped'),
-    });
+    getOverlay().showSync(
+      progressCard(this.task, {
+        paused: this.paused,
+        stats: { found: pageStats.found, added: pageStats.added },
+        message: this.message,
+        onStop: () => this.stop('stopped', 'userStopped'),
+      }),
+    );
   }
 
-  stop(status: 'stopped' | 'done' | 'error', message?: string) {
+  stop(status: FinishStatus, reason?: SyncReason) {
     if (this.stopped) return;
     this.stopped = true;
-    void this.finish(status, message);
+    void this.finish(status, reason);
   }
 
-  private async finish(status: 'done' | 'stopped' | 'error', message?: string) {
+  private async finish(status: FinishStatus, reason?: SyncReason) {
     if (this.finished) return;
     this.finished = true;
+    document.removeEventListener('visibilitychange', this.onVisibility);
     await settle(15_000);
-    await send('sync/finish', { runId: this.task.runId, status, message }).catch(() => undefined);
-    const o = getOverlay();
-    const noun = this.label;
-    o.showSync({
-      state: status === 'error' ? 'error' : 'done',
-      title: status === 'error' ? 'Sync needs attention' : status === 'stopped' ? 'Sync stopped' : `All ${noun} synced`,
-      subtitle:
-        message ??
-        (pageStats.added
-          ? `${new Intl.NumberFormat().format(pageStats.added)} new ${noun} added and auto-categorized.`
-          : `Your library is up to date.`),
-      found: pageStats.found,
-      added: pageStats.added,
-      onOpen: () => void send('open/dashboard', { hash: '#/library' }),
-      onClose: () => o.hideSync(),
-    });
+    const ended = pageStats.ended;
+    await send('sync/finish', { runId: this.task.runId, status, reason, ended }).catch(() => undefined);
+    this.showResult(status, reason, ended);
     window.scrollTo({ top: 0 });
   }
 
+  private showResult(status: FinishStatus, reason: SyncReason | undefined, ended: boolean) {
+    const o = getOverlay();
+    o.showSync(
+      resultCard(
+        this.task,
+        { status, reason, ended, stats: { found: pageStats.found, added: pageStats.added } },
+        {
+          restart: () => void this.restart(),
+          logIn: () => this.logIn(),
+          // The library, search cleared, newest saves first.
+          open: () => void send('open/dashboard', { hash: this.likes ? LIBRARY_NEW_HASH.replace('/all', '/likes') : LIBRARY_NEW_HASH }).catch(() => undefined),
+          closeTab: () => void send('sync/closeTab', {}).catch(() => undefined),
+          close: () => o.hideSync(),
+        },
+      ),
+    );
+  }
+
+  /** Start the same sync again in this tab. */
+  private async restart() {
+    getOverlay().hideSync();
+    await send('sync/start', { source: this.task.source, mode: this.task.mode }).catch(() => undefined);
+  }
+
+  /** X's login page, coming back to the timeline afterwards. */
+  private logIn() {
+    const back = this.likes && this.task.viewerHandle ? `/${this.task.viewerHandle}/likes` : '/i/bookmarks';
+    location.assign(`/i/flow/login?redirect_after_login=${encodeURIComponent(back)}`);
+  }
+
   async run() {
+    this.paused = document.hidden;
     this.render();
+    document.addEventListener('visibilitychange', this.onVisibility);
+    if (this.paused) void send('sync/progress', { runId: this.task.runId, paused: true }).catch(() => undefined);
 
     if (isLoggedOut()) {
-      this.stop('error', 'Log in to X in this tab, then press Sync again.');
+      this.stop('error', 'loggedOut');
       return;
     }
 
     // Likes live on the profile — navigate there first if needed.
-    if (this.task.source === 'like' && !/\/likes\/?$/.test(location.pathname)) {
+    if (this.likes && !/\/likes\/?$/.test(location.pathname)) {
       let handle = this.task.viewerHandle ?? null;
       for (let i = 0; !handle && i < 20; i++) {
         await sleep(500);
         handle = findViewerHandle();
       }
       if (!handle) {
-        this.stop('error', "Couldn't find your profile. Make sure you're logged in to X.");
+        this.stop('error', isLoggedOut() ? 'loggedOut' : 'noProfile');
         return;
       }
+      this.finished = true; // this page goes away; the next one claims the run
+      document.removeEventListener('visibilitychange', this.onVisibility);
       location.assign(`/${handle}/likes`);
       return;
     }
 
-    document.addEventListener('visibilitychange', () => {
-      this.paused = document.hidden;
-      this.render();
-    });
-
-    // Give the first page time to load.
-    const t0 = Date.now();
-    while (!pageStats.batches && Date.now() - t0 < 12_000 && !this.stopped) await sleep(300);
+    // Give the first page time to load (time in the background doesn't count: X waits too).
+    let waited = 0;
+    while (!pageStats.batches && waited < 12_000 && !this.stopped) {
+      await sleep(300);
+      if (!document.hidden) waited += 300;
+      if (isLoggedOut()) {
+        this.stop('error', 'loggedOut');
+        return;
+      }
+    }
 
     let lastHeight = 0;
     let idleRounds = 0;
@@ -295,12 +345,13 @@ class SyncRunner {
         if (retry) {
           retries++;
           if (retries > 6) {
-            this.stop('error', 'X is rate-limiting requests. Wait a few minutes and run sync again — it will pick up where it left off.');
+            this.stop('error', 'rateLimited');
             return;
           }
-          this.message = `X asked us to slow down — retrying in ${Math.min(60, 5 * retries)}s…`;
+          const seconds = Math.min(60, 5 * retries);
+          this.message = ot('overlay.slowDown', { seconds });
           this.render();
-          await sleep(Math.min(60_000, 5_000 * retries));
+          await sleep(seconds * 1000);
           retry.click();
           this.message = '';
           idleRounds = 0;
@@ -318,11 +369,7 @@ class SyncRunner {
 
     if (!this.stopped) {
       this.stopped = true;
-      if (!pageStats.batches) {
-        await this.finish('error', "Couldn't load your bookmarks. Make sure you're logged in, then try again.");
-        return;
-      }
-      await this.finish('done');
+      await this.finish(pageStats.batches ? 'done' : 'error', pageStats.batches ? undefined : isLoggedOut() ? 'loggedOut' : 'loadFailed');
     }
   }
 }

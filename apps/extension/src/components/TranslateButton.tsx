@@ -1,9 +1,10 @@
 import { TRANSLATE_LANGUAGES, type TranslateLanguageCode } from '@twtdash/shared';
-import { ArrowRight, Check, ChevronDown, Copy, KeyRound, Languages, LoaderCircle } from 'lucide-react';
+import { Check, ChevronDown, Copy, Languages, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { aiReady, AiError } from '@/lib/ai-config';
 import {
+  AskError,
   browserLanguage,
   defaultTranslateTarget,
   ensureNvidiaAccess,
@@ -13,6 +14,8 @@ import {
   translateText,
   translationKey,
 } from '@/lib/ask';
+import { proPrice } from '@/lib/pricing';
+import { getLocale, rich, useT } from '@/i18n';
 import { useSettings } from '@/hooks/data';
 import { navigate } from '@/hooks/route';
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger, Popover, PopoverAnchor, PopoverContent, Tip } from './ui/overlays';
@@ -39,6 +42,15 @@ function remember(code: TranslateLanguageCode) {
 
 const langOf = (code: TranslateLanguageCode) => TRANSLATE_LANGUAGES.find((l) => l.code === code)!;
 
+/**
+ * The reader's language: the one they chose for twtdash itself, else the
+ * browser's. Someone using twtdash in Hindi gets "Translate to हिन्दी" first.
+ */
+function readerLanguage(): TranslateLanguageCode | null {
+  const ui = getLocale();
+  return ui !== 'en' && TRANSLATE_LANGUAGES.some((l) => l.code === ui) ? (ui as TranslateLanguageCode) : browserLanguage();
+}
+
 type State = { status: 'idle' } | { status: 'loading'; target: TranslateLanguageCode } | { status: 'done'; target: TranslateLanguageCode; text: string };
 
 /**
@@ -46,9 +58,10 @@ type State = { status: 'idle' } | { status: 'loading'; target: TranslateLanguage
  * (free NVIDIA key or Pro). Results are cached for the session.
  */
 export function TranslateButton({ text, postId, className }: { text: string; postId: string; className?: string }) {
+  const t = useT();
   const [settings] = useSettings();
   const ready = aiReady(settings);
-  const [target, setTarget] = useState<TranslateLanguageCode>(() => defaultTranslateTarget(text, remembered(), browserLanguage()));
+  const [target, setTarget] = useState<TranslateLanguageCode>(() => defaultTranslateTarget(text, remembered(), readerLanguage()));
   const [state, setState] = useState<State>({ status: 'idle' });
   const [shown, setShown] = useState(false);
   const [ctaOpen, setCtaOpen] = useState(false);
@@ -57,7 +70,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
 
   // A different post: start fresh (and drop any request still in flight).
   useEffect(() => {
-    setTarget(defaultTranslateTarget(text, remembered(), browserLanguage()));
+    setTarget(defaultTranslateTarget(text, remembered(), readerLanguage()));
     setState({ status: 'idle' });
     setShown(false);
     return () => abortRef.current?.abort();
@@ -95,8 +108,9 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
         if (controller.signal.aborted) return;
         setState({ status: 'idle' });
         const code = err instanceof AiError ? err.code : undefined;
-        toast.error(err instanceof Error ? err.message : 'Translation failed', {
-          action: code === 'auth' || code === 'config' || code === 'license' ? { label: 'Settings', onClick: () => navigate(code === 'license' ? '#/settings/plan' : '#/settings/ai') } : undefined,
+        // Our own errors carry a message id (shown in the UI language); anything else gets a plain sentence, never raw error text.
+        toast.error(err instanceof AskError ? t(err.key, err.vars) : t('translate.failed'), {
+          action: code === 'auth' || code === 'config' || code === 'license' ? { label: t('nav.settings'), onClick: () => navigate(code === 'license' ? '#/settings/plan' : '#/settings/ai') } : undefined,
         });
       }
     })();
@@ -122,7 +136,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
   const loading = state.status === 'loading';
   const done = state.status === 'done' ? state : null;
   const lang = langOf(done?.target ?? target);
-  const mainLabel = loading ? 'Translating…' : done && done.target === target ? (shown ? 'Show original' : 'Show translation') : `Translate to ${langOf(target).native}`;
+  const mainLabel = loading ? t('translate.working') : done && done.target === target ? (shown ? t('translate.showOriginal') : t('translate.showTranslation')) : t('translate.to', { language: langOf(target).native });
 
   const copy = async () => {
     if (!done) return;
@@ -131,7 +145,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast.error('Couldn’t copy to the clipboard');
+      toast.error(t('ask.copyFailed'));
     }
   };
 
@@ -141,32 +155,32 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
         type="button"
         onClick={onMain}
         aria-busy={loading}
-        className="group/tr inline-flex min-h-8 min-w-0 items-center gap-1.5 py-1 pr-2.5 pl-2.5 text-left text-[12.5px] font-medium text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:bg-panel-3 [&_svg]:size-3.5 [&_svg]:shrink-0"
+        className="group/tr inline-flex min-h-8 min-w-0 items-center gap-1.5 py-1 pr-2.5 pl-2.5 text-left text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
         {loading ? <LoaderCircle className="animate-spin text-muted" strokeWidth={1.75} /> : <Languages className="text-muted transition-colors group-hover/tr:text-fg" strokeWidth={1.75} />}
         <span className="min-w-0 truncate">{mainLabel}</span>
       </button>
       <Menu>
-        <Tip label="Choose language">
+        <Tip label={t('translate.choose')}>
           <MenuTrigger asChild>
             <button
               type="button"
-              aria-label="Choose translation language"
-              className="inline-flex min-h-8 shrink-0 items-center border-l border-line px-2 text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:bg-panel-3"
+              aria-label={t('translate.chooseLabel')}
+              className="inline-flex min-h-8 shrink-0 items-center border-l border-line px-2 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
             >
               <ChevronDown className="size-3.5" strokeWidth={1.75} />
             </button>
           </MenuTrigger>
         </Tip>
         <MenuContent align="start" className="w-60">
-          <MenuLabel>Translate to</MenuLabel>
+          <MenuLabel>{t('translate.menu')}</MenuLabel>
           <MenuRadioGroup value={target} onValueChange={pick}>
             {TRANSLATE_LANGUAGES.filter((l) => l.code !== source).map((l) => (
               <MenuRadioItem key={l.code} value={l.code}>
                 <span className="font-medium" lang={l.code === 'hinglish' ? 'hi-Latn' : l.code}>
                   {l.native}
                 </span>
-                {l.native !== l.name ? <span className="text-[12px] text-faint">{l.name}</span> : <span className="text-[12px] text-faint">{l.code === 'hinglish' ? 'Roman Hindi' : ''}</span>}
+                {l.native !== l.name ? <span className="text-[12px] text-muted">{l.name}</span> : <span className="text-[12px] text-muted">{l.code === 'hinglish' ? t('translate.romanHindi') : ''}</span>}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
@@ -185,24 +199,30 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
             <div className="inline-flex">{control}</div>
           </PopoverAnchor>
           <PopoverContent className="w-[min(300px,calc(100vw-24px))] p-4">
-            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-fg">
-              <KeyRound className="size-4 shrink-0 text-muted" strokeWidth={1.75} />
-              Translate with a free NVIDIA key
+            <div className="text-[14px] font-semibold text-fg">{t('translate.ctaTitle')}</div>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{t('translate.ctaBody')}</p>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setCtaOpen(false);
+                  navigate('#/settings/plan');
+                }}
+              >
+                {t('ask.tryPro', { price: proPrice().monthly })}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setCtaOpen(false);
+                  navigate('#/settings/ai?setup=nvidia');
+                }}
+              >
+                {t('ask.useFreeKey')}
+              </Button>
             </div>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
-              Read any post in हिन्दी, தமிழ், বাংলা and 9 more languages. The key is free and stays in this browser.
-            </p>
-            <Button
-              size="sm"
-              variant="primary"
-              className="mt-3 w-full"
-              onClick={() => {
-                setCtaOpen(false);
-                navigate('#/settings/ai');
-              }}
-            >
-              Add a free key <ArrowRight strokeWidth={1.75} />
-            </Button>
           </PopoverContent>
         </Popover>
       )}
@@ -212,20 +232,20 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
           <div className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
             <Languages className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="min-w-0">
-              Translated to <span lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code}>{lang.native}</span> by AI
+              {rich(t('translate.by', { language: lang.native }), { l: (x) => <span lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code}>{x}</span> })}
             </span>
           </div>
-          <p lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code} dir={lang.rtl ? 'rtl' : 'auto'} className="text-[15px] leading-[1.7] whitespace-pre-wrap text-fg">
+          <p lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code} dir={lang.rtl ? 'rtl' : 'auto'} className="text-[14px] leading-[1.7] whitespace-pre-wrap text-fg">
             {done.text}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-1 [&_svg]:stroke-[1.75]">
             <Button size="xs" variant="ghost" onClick={() => setShown(false)}>
-              Show original
+              {t('translate.showOriginal')}
             </Button>
             <Button size="xs" variant="ghost" onClick={() => void copy()}>
-              {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy'}
+              {copied ? <Check /> : <Copy />} {copied ? t('ask.copied') : t('ask.copy')}
             </Button>
-            <span className="ml-auto text-[11.5px] text-faint">May contain mistakes</span>
+            <span className="ml-auto text-[12px] text-muted">{t('translate.mistakes')}</span>
           </div>
         </div>
       ) : null}

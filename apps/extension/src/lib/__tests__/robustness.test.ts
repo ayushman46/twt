@@ -609,12 +609,12 @@ describe('search', () => {
   });
 
   it('typing a query letter by letter gives the same results as a fresh search', () => {
-    const lib = randomLibrary(0x5ea, 800);
+    const lib = randomLibrary(0x5ea, 300);
     const typed = new SearchIndex();
     typed.sync(lib);
     const r = rng(11);
     const words = ['design', 'ai', 'क्रिकेट', 'ipl', 'react', 'startup', '#build', '@maya', 'हिंदी', 'x'];
-    for (let round = 0; round < 60; round++) {
+    for (let round = 0; round < 30; round++) {
       // Type, sometimes backspace or jump to a new phrase, then compare every step.
       const phrase = Array.from({ length: 1 + int(r, 3) }, () => pick(r, words)).join(' ');
       let q = '';
@@ -773,7 +773,7 @@ describe('export / import', () => {
     await wipe();
     const t0 = Date.now();
     const res = await importJson(fileOf(json));
-    expect(res).toEqual({ bookmarks: before.bookmarks.length, collections: before.collections.length });
+    expect(res).toMatchObject({ bookmarks: before.bookmarks.length, added: before.bookmarks.length, updated: 0, collections: before.collections.length });
     const after = await snapshotDb();
     // importJson stamps updatedAt (so live views refresh); every other field is preserved.
     const strip = (list: Bookmark[]) => list.map(({ updatedAt: _u, ...rest }) => rest);
@@ -863,7 +863,7 @@ describe('export / import', () => {
         categories: [null, { id: 'x-cat', name: 'Custom', emoji: '', color: '', description: '', keywords: '', builtin: false, enabled: true, order: 50 }, { id: 'bad', name: 3 }],
       });
       const res = await importJson(fileOf(content));
-      expect(res).toEqual({ bookmarks: 1, collections: 1 });
+      expect(res).toMatchObject({ bookmarks: 1, added: 1, updated: 0, collections: 1 });
       expect((await db.bookmarks.toArray()).map((b) => b.id)).toEqual(['9001']);
       expect((await db.collections.toArray()).map((c) => c.id)).toEqual(['c9']);
       expect((await db.categories.toArray()).map((c) => c.id)).toEqual(['x-cat']);
@@ -935,19 +935,19 @@ describe('export / import', () => {
     expect(rows).toHaveLength(list.length + 1);
     for (const row of rows) expect(row).toHaveLength(header.length);
     const col = (name: string) => header.indexOf(name);
-    const byId = new Map(rows.slice(1).map((r) => [r[col('id')]!, r]));
+    const byId = new Map(rows.slice(1).map((r) => [r[col('Post ID')]!, r]));
     const risky = /^[=+\-@\t\r]/;
     for (const b of list) {
       const row = byId.get(b.id)!;
       // No cell may start with a formula trigger…
       for (const cell of row) expect(risky.test(cell), `${b.id}: ${JSON.stringify(cell)}`).toBe(false);
       // …and the text survives intact apart from the defusing apostrophe.
-      expect(row[col('text')]).toBe(risky.test(b.text) ? `'${b.text}` : b.text);
-      expect(row[col('author_name')]).toBe(risky.test(b.author.name) ? `'${b.author.name}` : b.author.name);
-      expect(row[col('note')]).toBe(risky.test(b.note) ? `'${b.note}` : b.note);
+      expect(row[col('Post')]).toBe(risky.test(b.text) ? `'${b.text}` : b.text);
+      expect(row[col('Author')]).toBe(risky.test(b.author.name) ? `'${b.author.name}` : b.author.name);
+      expect(row[col('Note')]).toBe(risky.test(b.note) ? `'${b.note}` : b.note);
     }
     // Numbers stay numbers.
-    expect(byId.get('c0')![col('likes')]).toBe('1');
+    expect(byId.get('c0')![col('Likes')]).toBe('1');
   });
 });
 

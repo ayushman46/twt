@@ -1,7 +1,15 @@
 /**
  * Lightweight single-series column chart (replaces recharts for the one chart
- * we draw). Thin neutral columns with the latest column in the accent, hairline
- * grid, compact y ticks, sparse x labels, and a per-column hover/focus tooltip.
+ * we draw). One series, one colour: neutral columns, the hovered/focused column
+ * in the accent, and a period still in progress drawn as an accent outline
+ * (it will grow, so it must not read as a drop). Recessive hairline grid,
+ * compact y ticks in text tokens, sparse x labels, a per-column tooltip, and a
+ * band-wide hit target larger than the mark.
+ *
+ * Reuse it for any per-period count. Wrapped uses the bare form: `axis={false}`
+ * (no y scale or grid: the story states the numbers), `peak` for the one column
+ * the slide talks about, `height="fill"` to take the height of its container,
+ * and `grow` for the entrance.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/i18n';
@@ -12,6 +20,8 @@ export interface ColumnDatum {
   label: string;
   full: string;
   value: number;
+  /** The period has not ended yet (this week / this month): drawn as an outline, tooltip says "so far". */
+  partial?: boolean;
 }
 
 function niceTicks(max: number, count = 4): number[] {
@@ -25,65 +35,137 @@ function niceTicks(max: number, count = 4): number[] {
   return ticks;
 }
 
-/** `unit` (optional, already translated) replaces the default "{count} saved" wording. */
-export function ColumnChart({ data, height = 240, unit }: { data: ColumnDatum[]; height?: number; unit?: string }) {
+/** Column geometry: width is 62% of the band, capped at 44px; 4px rounded data end on the top. */
+export function columnWidth(band: number): number {
+  return Math.max(2, Math.min(44, band * 0.62));
+}
+
+/** Entrance for `grow`: columns rise from the baseline (skipped with reduced motion by the global rule). */
+const GROW = '@keyframes cc-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}';
+
+function columnPath(x0: number, y0: number, w: number, h: number): string {
+  if (h <= 0) return '';
+  const r = Math.min(4, w / 2, h);
+  return `M${x0},${y0}V${y0 - h + r}Q${x0},${y0 - h} ${x0 + r},${y0 - h}H${x0 + w - r}Q${x0 + w},${y0 - h} ${x0 + w},${y0 - h + r}V${y0}Z`;
+}
+
+export interface ColumnChartProps {
+  data: ColumnDatum[];
+  /** Pixels, or "fill" to take the height of the parent (which must have one). */
+  height?: number | 'fill';
+  /** Already translated; replaces the default "{count} saved" wording. */
+  unit?: string;
+  /** Draw the y scale and grid lines (default). Without it the columns use the full width. */
+  axis?: boolean;
+  /** Index of the column to draw in the accent (the busiest month, the peak hour). Its label is emphasised. */
+  peak?: number;
+  /** Which columns get an x label (default: as many as fit). */
+  tick?: (index: number) => boolean;
+  /** Accessible name of the whole chart (default: "Posts saved over time"). */
+  label?: string;
+  /** Columns grow from the baseline when the chart appears. */
+  grow?: boolean;
+}
+
+export function ColumnChart({ data, height: heightProp = 240, unit, axis = true, peak, tick, label, grow }: ColumnChartProps) {
   const t = useT();
   const amount = (v: number) => (unit ? `${fmtNumber(v)} ${unit}` : t('chart.saved', { count: fmtNumber(v) }));
+  const period = (d: ColumnDatum) => (d.partial ? t('chart.soFar', { period: d.full }) : d.full);
   const ref = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [measured, setMeasured] = useState(0);
+  const fill = heightProp === 'fill';
+  const height = fill ? measured : heightProp;
+  const [tipW, setTipW] = useState(150);
   const [hover, setHover] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const update = () => setWidth(el.clientWidth);
+    const update = () => {
+      setWidth(el.clientWidth);
+      setMeasured(el.clientHeight);
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const left = 36;
+  useLayoutEffect(() => {
+    if (hover !== null && tipRef.current) setTipW(tipRef.current.offsetWidth);
+  }, [hover]);
+
+  const left = axis ? 36 : 0;
+  const right = axis ? 4 : 0;
   const bottom = 22;
-  const top = 8;
-  const plotW = Math.max(0, width - left - 4);
-  const plotH = height - top - bottom;
+  const top = axis ? 8 : 2;
+  const plotW = Math.max(0, width - left - right);
+  const plotH = Math.max(0, height - top - bottom);
   const ticks = useMemo(() => niceTicks(Math.max(0, ...data.map((d) => d.value))), [data]);
-  const yMax = ticks[ticks.length - 1] || 1;
+  // Without a scale the tallest column takes the full height.
+  const yMax = (axis ? ticks[ticks.length - 1] : Math.max(0, ...data.map((d) => d.value))) || 1;
   const band = data.length ? plotW / data.length : 0;
-  const barW = Math.max(2, Math.min(10, band * 0.5));
+  // Bare charts are small multiples: wider columns (the gap is the separator), still capped.
+  const barW = axis ? columnWidth(band) : Math.max(2, Math.min(56, band - Math.max(2, Math.min(8, band * 0.18))));
   const labelEvery = Math.max(1, Math.ceil(64 / Math.max(band, 1)));
   const y = (v: number) => top + plotH - (v / yMax) * plotH;
-  const last = data.length - 1;
+  const baseline = top + plotH;
 
   const hovered = hover !== null ? data[hover] : undefined;
 
   return (
-    <div ref={ref} className="relative" style={{ height }}>
-      {width ? (
-        <svg width={width} height={height} role="img" aria-label={t('chart.aria')}>
-          {ticks.map((tick) => (
+    <div ref={ref} className={fill ? 'relative h-full' : 'relative'} style={fill ? undefined : { height }}>
+      {grow ? <style>{GROW}</style> : null}
+      {width && height ? (
+        <svg width={width} height={height} role="img" aria-label={label ?? t('chart.aria')} className="block">
+          {(axis ? ticks : []).map((tick) => (
             <g key={tick}>
-              <line x1={left} x2={width - 4} y1={y(tick)} y2={y(tick)} stroke="var(--line)" strokeWidth={1} />
-              <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)">
+              {tick > 0 ? <line x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} stroke="var(--line)" strokeWidth={1} shapeRendering="crispEdges" /> : null}
+              <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)" className="tabular-nums forced-colors:fill-[CanvasText]">
                 {fmtCompact(tick)}
               </text>
             </g>
           ))}
-          <line x1={left} x2={width - 4} y1={top + plotH} y2={top + plotH} stroke="var(--line-strong)" strokeWidth={1} />
           {data.map((d, i) => {
             const cx = left + band * i + band / 2;
-            const h = Math.max(0, top + plotH - y(d.value));
-            const x0 = cx - barW / 2;
-            const y0 = top + plotH;
-            const r = Math.min(3, barW / 2, h);
-            const path = h > 0 ? `M${x0},${y0}V${y0 - h + r}Q${x0},${y0 - h} ${x0 + r},${y0 - h}H${x0 + barW - r}Q${x0 + barW},${y0 - h} ${x0 + barW},${y0 - h + r}V${y0}Z` : '';
-            const accent = i === last || hover === i;
+            const h = Math.max(0, baseline - y(d.value));
+            const on = hover === i;
+            const isPeak = peak === i;
+            const showLabel = tick ? tick(i) : i % labelEvery === 0;
+            // Sparse labels on narrow columns may be wider than the band: keep the first and last inside the chart.
+            const edge = !axis && band < 44 ? (i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle') : 'middle';
+            const growStyle = grow ? { animation: `cc-grow .7s cubic-bezier(.16,1,.3,1) ${Math.round(120 + i * Math.min(50, 500 / data.length))}ms both`, transformBox: 'fill-box' as const, transformOrigin: 'bottom' } : undefined;
+            // The outline is drawn inside the column so the partial bar keeps the same footprint.
+            const path = d.partial ? columnPath(cx - barW / 2 + 0.5, baseline, barW - 1, Math.max(0, h - 0.5)) : columnPath(cx - barW / 2, baseline, barW, h);
             return (
               <g key={d.key}>
-                {path ? <path d={path} className={`fill-current transition-colors duration-150 ${accent ? 'text-accent' : 'text-fg/[0.22]'}`} /> : null}
-                {i % labelEvery === 0 ? (
-                  <text x={cx} y={height - 6} textAnchor="middle" fontSize={11} fill="var(--muted)">
+                {/* Hover band: a neutral wash behind the column, not a second accent. */}
+                {on ? <rect x={left + band * i} y={top} width={band} height={plotH} fill="var(--hover)" /> : null}
+                {path ? (
+                  d.partial ? (
+                    <path
+                      d={path}
+                      fill={on ? 'var(--accent)' : 'var(--accent-soft)'}
+                      stroke="var(--accent)"
+                      strokeWidth={1}
+                      className="transition-[fill] duration-150 forced-colors:fill-[Canvas] forced-colors:stroke-[CanvasText]"
+                    />
+                  ) : (
+                    <path d={path} style={growStyle} className={`fill-current transition-colors duration-150 ${isPeak ? 'forced-colors:fill-[Highlight]' : 'forced-colors:fill-[CanvasText]'} ${on || isPeak ? 'text-accent' : 'text-fg/[0.22]'}`} />
+                  )
+                ) : null}
+                {showLabel ? (
+                  <text
+                    x={edge === 'start' ? left + band * i : edge === 'end' ? left + band * (i + 1) : cx}
+                    y={height - 6}
+                    textAnchor={edge}
+                    fontSize={11}
+                    fontWeight={isPeak ? 500 : undefined}
+                    fill={isPeak ? 'var(--fg)' : 'var(--muted)'}
+                    className="forced-colors:fill-[CanvasText]"
+                  >
                     {d.label}
                   </text>
                 ) : null}
@@ -93,10 +175,10 @@ export function ColumnChart({ data, height = 240, unit }: { data: ColumnDatum[];
                   y={top}
                   width={band}
                   height={plotH}
-                  fill={hover === i ? 'var(--accent-soft)' : 'transparent'}
+                  fill="transparent"
                   tabIndex={0}
                   role="img"
-                  aria-label={`${d.full}: ${amount(d.value)}`}
+                  aria-label={`${period(d)}: ${amount(d.value)}`}
                   onPointerEnter={() => setHover(i)}
                   onPointerLeave={() => setHover((h0) => (h0 === i ? null : h0))}
                   onFocus={() => setHover(i)}
@@ -106,15 +188,17 @@ export function ColumnChart({ data, height = 240, unit }: { data: ColumnDatum[];
               </g>
             );
           })}
+          <line x1={left} x2={width - right} y1={baseline} y2={baseline} stroke="var(--line-strong)" strokeWidth={1} shapeRendering="crispEdges" className="forced-colors:stroke-[CanvasText]" />
         </svg>
       ) : null}
       {hovered && hover !== null ? (
         <div
-          className="pointer-events-none absolute z-10 rounded-lg border border-line bg-panel px-3 py-2 shadow-pop"
-          style={{ left: Math.min(Math.max(left + band * hover + band / 2 - 70, 0), Math.max(0, width - 150)), top: 0 }}
+          ref={tipRef}
+          className="pointer-events-none absolute z-10 rounded-lg border border-line bg-panel px-3 py-2 whitespace-nowrap shadow-pop"
+          style={{ left: Math.min(Math.max(left + band * hover + band / 2 - tipW / 2, 0), Math.max(0, width - tipW)), top: 0 }}
         >
-          <div className="text-[15px] font-semibold tabular-nums text-fg">{amount(hovered.value)}</div>
-          <div className="text-[12px] text-muted">{hovered.full}</div>
+          <div className="text-[14px] font-semibold text-fg tabular-nums">{amount(hovered.value)}</div>
+          <div className="text-[12px] text-muted">{period(hovered)}</div>
         </div>
       ) : null}
     </div>

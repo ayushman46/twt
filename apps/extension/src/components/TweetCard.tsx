@@ -1,12 +1,13 @@
 import { Check, ExternalLink, Eye, Heart, MessageCircle, Ellipsis, Repeat2, Star, StickyNote } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useState, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
-import { setStarred } from '@/lib/actions';
-import { fmtCompact, fmtLongDate, fmtShortDate } from '@/lib/format';
-import type { Bookmark, Category } from '@/lib/types';
+import { starPosts } from '@/lib/library-ops';
+import { fmtCompact, fmtLongDate, fmtRelative, fmtShortDate } from '@/lib/format';
+import type { Bookmark, Category, Collection } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
 import { BookmarkMenu } from './BookmarkMenu';
 import { CategoryGlyph } from './CategoryGlyph';
+import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
 import { TweetText } from './TweetText';
@@ -19,18 +20,33 @@ const CLAMP_AT = 360;
 
 export interface CardProps {
   b: Bookmark;
-  /** Entrance animation (only for the first screen of cards). */
+  /** Entrance animation (first paint of the library only). */
   animate?: boolean;
   category?: Category;
+  collections?: Map<string, Collection>;
   highlight?: string[];
   selected?: boolean;
+  /** The keyboard's current post: it holds the list's one Tab stop. */
   focused?: boolean;
+  tabStop?: boolean;
   selectMode?: boolean;
   showSummary?: boolean;
   showMetrics?: boolean;
+  /** Position in the results, for "Post 3 of 64". */
+  index?: number;
   onOpen: (id: string) => void;
-  onToggleSelect: (id: string) => void;
+  /** `range`: Shift+click, select everything from the last clicked post to this one. */
+  onToggleSelect: (id: string, range?: boolean) => void;
   onSearch?: (q: string) => void;
+}
+
+/** Click on a post: open it, or with select mode / Ctrl / ⌘ / Shift, change the selection. */
+export function cardClick(e: MouseEvent, id: string, selectMode: boolean, onOpen: (id: string) => void, onToggleSelect: (id: string, range?: boolean) => void) {
+  if (e.shiftKey) {
+    e.preventDefault();
+    onToggleSelect(id, true);
+  } else if (selectMode || e.metaKey || e.ctrlKey) onToggleSelect(id);
+  else onOpen(id);
 }
 
 /** Quiet category label: glyph and muted name, no background. */
@@ -45,6 +61,22 @@ export function CategoryChip({ category, className }: { category?: Category; cla
   );
 }
 
+/** The post's first collection (and how many more), so "where did I put this?" is answered on the card. */
+export function CollectionChip({ ids, collections, className }: { ids: string[]; collections?: Map<string, Collection>; className?: string }) {
+  const t = useT();
+  const list = ids.map((id) => collections?.get(id)).filter((c): c is Collection => !!c);
+  if (!list.length) return null;
+  const first = list[0]!;
+  return (
+    <span className={cn('inline-flex h-6 max-w-[180px] shrink-0 items-center gap-1.5 text-[12px] text-muted', className)} title={list.map((c) => c.name).join(', ')}>
+      <CollectionGlyph collection={first} className="text-[13px]" />
+      <span className="sr-only">{t('card.inCollection')}</span>
+      <span className="truncate">{first.name}</span>
+      {list.length > 1 ? <span className="tabular-nums">+{list.length - 1}</span> : null}
+    </span>
+  );
+}
+
 export function Metrics({ b, className }: { b: Bookmark; className?: string }) {
   const t = useT();
   const items: Array<{ icon: typeof Heart; v: number; label: MessageKey }> = [
@@ -52,80 +84,148 @@ export function Metrics({ b, className }: { b: Bookmark; className?: string }) {
     { icon: Repeat2, v: b.metrics.retweets, label: 'metric.reposts' },
     { icon: Heart, v: b.metrics.likes, label: 'metric.likes' },
     { icon: Eye, v: b.metrics.views, label: 'metric.views' },
-  ];
+  ].filter((x) => x.v) as Array<{ icon: typeof Heart; v: number; label: MessageKey }>;
   return (
     <div className={cn('flex shrink-0 items-center gap-3 text-[12px] text-muted tabular-nums', className)}>
-      {items.map(({ icon: Icon, v, label }) =>
-        v ? (
-          <span key={label} className="inline-flex items-center gap-1" title={t(label, { count: v })}>
-            <Icon className="size-3.5" />
-            {fmtCompact(v)}
-          </span>
-        ) : null,
-      )}
+      {/* Screen readers get the full sentence ("4 replies, 14 reposts, 119 likes"), not icons and "8.2K". */}
+      {items.length ? <span className="sr-only">{items.map(({ v, label }) => t(label, { count: v })).join(', ')}</span> : null}
+      {items.map(({ icon: Icon, v, label }) => (
+        <span key={label} aria-hidden className="inline-flex items-center gap-1" title={t(label, { count: v })}>
+          <Icon className="size-3.5" />
+          {fmtCompact(v)}
+        </span>
+      ))}
     </div>
   );
 }
 
-export function SelectBox({ checked, onToggle, className }: { checked: boolean; onToggle: () => void; className?: string }) {
-  const t = useT();
+/**
+ * Selection checkbox. The tick is drawn only when checked (in high-contrast mode an
+ * invisible tick would show on every card). The hit area is the full avatar slot.
+ */
+export function SelectBox({ checked, onToggle, label, className }: { checked: boolean; onToggle: (e: MouseEvent) => void; label: string; className?: string }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={checked}
-      aria-label={checked ? t('common.deselect') : t('common.select')}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        onToggle();
+        onToggle(e);
       }}
-      // On phones the hit area grows to 36px; the visible box stays 20px and the layout doesn't move.
-      className={cn('group/sel grid size-5 shrink-0 place-items-center rounded-md max-sm:-m-2 max-sm:size-9', className)}
+      className={cn('group/sel grid size-9 shrink-0 place-items-center rounded-lg', className)}
     >
       <span
         className={cn(
           'grid size-5 place-items-center rounded-md border transition-colors',
-          checked ? 'border-accent bg-accent text-accent-fg' : 'border-line-strong bg-panel text-transparent group-hover/sel:border-accent/70',
+          checked
+            ? 'border-accent bg-accent text-accent-fg forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none'
+            : 'border-line-strong bg-panel group-hover/sel:border-accent/70 forced-colors:border-[CanvasText]',
         )}
       >
-        <Check className="size-3.5" strokeWidth={3} />
+        {checked ? <Check aria-hidden className="size-3.5" strokeWidth={3} /> : null}
       </span>
     </button>
   );
 }
 
-export const TweetCard = memo(function TweetCard({ b, animate = true, category, highlight, selected, focused, selectMode, showSummary = true, showMetrics = true, onOpen, onToggleSelect, onSearch }: CardProps) {
+/** The 36px leading slot: the avatar, swapped for the checkbox (120ms crossfade) on hover, focus and in select mode. */
+export function AvatarSelect({ b, selected, selectMode, onToggle, size = 36 }: { b: Bookmark; selected: boolean; selectMode: boolean; onToggle: (e: MouseEvent) => void; size?: number }) {
+  const t = useT();
+  const showBox = selected || selectMode;
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <SelectBox
+        checked={selected}
+        onToggle={onToggle}
+        label={t('card.selectPost', { name: b.author.name || b.author.handle })}
+        className={cn(
+          'peer absolute inset-0 z-10 size-full transition-opacity duration-[120ms] focus-visible:opacity-100 motion-reduce:transition-none',
+          showBox ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100',
+        )}
+      />
+      <Avatar
+        src={b.author.avatar}
+        name={b.author.name}
+        handle={b.author.handle}
+        size={size}
+        className={cn('transition-opacity duration-[120ms] peer-focus-visible:opacity-0 motion-reduce:transition-none', showBox ? 'opacity-0' : 'group-hover:opacity-0')}
+      />
+    </div>
+  );
+}
+
+/** Shown on posts kept after they were un-bookmarked on X (they have a note, tags, a star or a collection). */
+export function RemovedFromXChip({ b, className }: { b: Bookmark; className?: string }) {
+  const t = useT();
+  if (!b.removedFromX) return null;
+  return (
+    <span title={t('card.removedFromXHint')} className={cn('inline-flex h-5 shrink-0 items-center rounded-full border border-line px-2 text-[12px] text-muted', className)}>
+      {t('card.removedFromX')}
+    </span>
+  );
+}
+
+/** Star toggle with a small 1 → 1.15 → 1 pop (skipped with reduced motion). */
+export function popIcon(el: Element | null) {
+  if (!el || typeof el.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+}
+
+/** Accessible name of a post: "Maya Chen, 2 days ago" (plus "unread"). */
+export function postHeading(b: Bookmark, t: ReturnType<typeof useT>): string {
+  const base = t('card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(b.createdAt) });
+  return b.read ? base : `${base}, ${t('card.unread').toLowerCase()}`;
+}
+
+export const TweetCard = memo(function TweetCard({
+  b,
+  animate = false,
+  category,
+  collections,
+  highlight,
+  selected,
+  focused,
+  tabStop,
+  selectMode,
+  showSummary = true,
+  showMetrics = true,
+  onOpen,
+  onToggleSelect,
+  onSearch,
+}: CardProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const long = b.text.length > CLAMP_AT || (b.text.match(/\n/g)?.length ?? 0) > 5;
+  const headingId = `post-h-${b.id}`;
 
   return (
     <article
       data-id={b.id}
-      onClick={(e) => {
-        if (selectMode || e.metaKey || e.ctrlKey || e.shiftKey) onToggleSelect(b.id);
-        else onOpen(b.id);
-      }}
+      tabIndex={tabStop ? 0 : -1}
+      aria-labelledby={headingId}
+      onClick={(e) => cardClick(e, b.id, !!selectMode, onOpen, onToggleSelect)}
       className={cn(
         animate && 'animate-fade-in',
-        'group relative cursor-pointer rounded-xl border bg-panel p-4 transition-colors duration-150',
-        selected ? 'border-accent bg-accent-soft' : focused ? 'border-accent/60' : 'border-line hover:border-line-strong',
+        'group relative cursor-pointer rounded-xl border bg-panel p-4 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
+        selected
+          ? 'border-accent bg-accent-soft forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]'
+          : focused
+            ? 'border-accent/60'
+            : 'border-line hover:border-line-strong',
       )}
     >
+      <h2 id={headingId} className="sr-only">
+        {postHeading(b, t)}
+      </h2>
+      {!b.read ? <span aria-hidden title={t('card.unread')} className="absolute top-[26px] left-[5px] size-1.5 rounded-full bg-accent forced-colors:bg-[CanvasText]" /> : null}
       <header className="flex items-start gap-3">
-        <div className="relative shrink-0">
-          <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={36} />
-          <SelectBox
-            checked={!!selected}
-            onToggle={() => onToggleSelect(b.id)}
-            className={cn('absolute -top-1 -left-1', selected || selectMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
-          />
-        </div>
+        <AvatarSelect b={b} selected={!!selected} selectMode={!!selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-[14px] leading-5 font-semibold text-fg">{b.author.name || b.author.handle}</span>
-            {b.author.verified ? <Verified className="size-3.5 shrink-0 fill-accent text-accent-fg" /> : null}
-            {!b.read ? <span role="img" aria-label={t('card.unread')} title={t('card.unread')} className="size-1.5 shrink-0 rounded-full bg-accent" /> : null}
+            {b.author.verified ? <Verified className="size-3.5" /> : null}
           </div>
           <div className="truncate text-[12px] leading-4 text-muted">
             <button
@@ -138,7 +238,10 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
             >
               @{b.author.handle}
             </button>{' '}
-            · <time title={fmtLongDate(b.createdAt)}>{fmtShortDate(b.createdAt)}</time>
+            ·{' '}
+            <time dateTime={new Date(b.createdAt).toISOString()} title={fmtLongDate(b.createdAt)}>
+              {fmtShortDate(b.createdAt)}
+            </time>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -146,14 +249,19 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
             <button
               type="button"
               aria-pressed={!!b.starred}
+              aria-keyshortcuts="S"
               onClick={(e) => {
                 e.stopPropagation();
-                void setStarred([b.id], !b.starred);
+                if (!b.starred) popIcon(e.currentTarget.querySelector('svg'));
+                void starPosts([b], !b.starred);
               }}
-              className={cn('grid size-7 place-items-center rounded-lg transition-colors hover:bg-panel-2 max-sm:size-9', b.starred ? 'text-amber-500' : 'text-muted hover:text-fg')}
+              className={cn(
+                'grid size-7 place-items-center rounded-lg transition-colors hover:bg-hover max-sm:size-9 forced-colors:aria-pressed:outline-1 forced-colors:aria-pressed:outline-solid',
+                b.starred ? 'text-amber-500' : 'text-muted hover:text-fg',
+              )}
               aria-label={t('common.star')}
             >
-              <Star key={String(b.starred)} className={cn('size-4', b.starred && 'animate-pop fill-amber-400 text-amber-400')} />
+              <Star className={cn('size-4', b.starred && 'fill-amber-400 text-amber-400 forced-colors:fill-[CanvasText]')} />
             </button>
           </LazyTip>
           <LazyTip label={t('common.openOnX')} shortcut="O">
@@ -162,14 +270,14 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
               target="_blank"
               rel="noreferrer noopener"
               onClick={(e) => e.stopPropagation()}
-              className="grid size-7 place-items-center rounded-lg text-muted opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-panel-2 hover:text-fg focus-visible:opacity-100"
+              className="grid size-7 place-items-center rounded-lg text-muted opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100 max-sm:opacity-100"
               aria-label={t('common.openOnX')}
             >
               <ExternalLink className="size-4" />
             </a>
           </LazyTip>
-          <BookmarkMenu b={b}>
-            <button type="button" onClick={(e) => e.stopPropagation()} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-panel-2 hover:text-fg max-sm:size-9" aria-label={t('card.moreActions')}>
+          <BookmarkMenu b={b} tip={t('card.moreActions')}>
+            <button type="button" onClick={(e) => e.stopPropagation()} className="grid size-7 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:size-9" aria-label={t('card.moreActions')}>
               <Ellipsis className="size-4" />
             </button>
           </BookmarkMenu>
@@ -182,6 +290,7 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
         <div className="mt-2.5">
           <TweetText
             text={b.text}
+            lang={b.lang}
             highlight={highlight}
             onHashtag={(tag) => onSearch?.(tag)}
             onMention={(h) => onSearch?.(`from:${h}`)}
@@ -190,11 +299,12 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
           {long ? (
             <button
               type="button"
+              aria-expanded={expanded}
               onClick={(e) => {
                 e.stopPropagation();
                 setExpanded((x) => !x);
               }}
-              className="mt-1 text-[12.5px] font-medium text-accent hover:underline"
+              className="mt-1 text-[13px] font-medium text-accent hover:underline"
             >
               {expanded ? t('card.showLess') : t('card.showMore')}
             </button>
@@ -218,13 +328,16 @@ export const TweetCard = memo(function TweetCard({ b, animate = true, category, 
 
       {b.note.trim() ? (
         <div className="mt-3 flex gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2 text-[13px] text-fg-2">
-          <StickyNote className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          <StickyNote aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted" />
+          <span className="sr-only">{t('common.note')}:</span>
           <span className="line-clamp-3 whitespace-pre-wrap">{b.note}</span>
         </div>
       ) : null}
 
-      <footer className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <footer className="mt-3.5 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1.5">
         <CategoryChip category={category} />
+        <CollectionChip ids={b.collections} collections={collections} />
+        <RemovedFromXChip b={b} />
         {b.tags.slice(0, 3).map((tag) => (
           <button
             key={tag}

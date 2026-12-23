@@ -16,7 +16,7 @@ export function Faq({ t }: { t: Dictionary["faq"] }) {
         </div>
         <div className="border-t border-line">
           {t.items.map((item, i) => (
-            <details key={item.q} id={item.id} name="faq" open={i === 0} className="faq-item group scroll-mt-24 border-b border-line">
+            <details key={item.q} id={item.id} name="faq" open={i === 0} className="faq-item group border-b border-line">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-md py-5 text-left text-fg transition-colors duration-150 hover:text-fg-2 [&::-webkit-details-marker]:hidden">
                 <h3 className="text-[15.5px] font-medium tracking-[-0.01em]">{item.q}</h3>
                 <Plus

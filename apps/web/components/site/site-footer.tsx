@@ -14,6 +14,7 @@ export function SiteFooter({ locale, t, homeAria }: { locale: Locale; t: Diction
             <Wordmark />
           </Link>
           <p className="text-[13.5px] leading-relaxed text-muted">{t.tagline}</p>
+          {t.publisher ? <p className="text-[13px] leading-relaxed text-muted">{t.publisher}</p> : null}
         </div>
         {t.columns.map((col) => (
           <nav key={col.title} aria-label={col.title}>

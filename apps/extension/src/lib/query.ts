@@ -5,6 +5,7 @@
  *   has:media|image|video|gif|link|poll|note|summary|tags
  *   is:thread|reply|quote|long|article|starred|unread|read|archived|liked
  *   after:2025-01-01  before:30d  min_likes:500  min_views:10k  lang:en
+ *   saved:7d  saved:2026-01-01   (saved to the library since then; after:/before: are about when it was posted)
  *   domain:github.com  "exact phrase"  -exclude
  */
 import type { Bookmark, Category, Collection, Facet } from './types';
@@ -49,6 +50,8 @@ export interface ParsedQuery {
   exclude: string[];
   after?: number;
   before?: number;
+  /** Saved to the library at or after this time (`saved:7d`, `saved:2026-01-01`). */
+  saved?: number;
   minLikes?: number;
   minViews?: number;
 }
@@ -200,6 +203,10 @@ export function parseQuery(raw: string): ParsedQuery {
         case 'until':
           q.before = parseDate(value);
           break;
+        case 'saved':
+        case 'saved_after':
+          q.saved = parseDate(value);
+          break;
         case 'min_likes':
         case 'minlikes':
         case 'likes':
@@ -241,6 +248,7 @@ export function hasOperators(q: ParsedQuery): boolean {
     q.from.length + q.notFrom.length + q.cats.length + q.notCats.length + q.tags.length + q.notTags.length + q.collections.length + q.has.length + q.notHas.length + q.is.length + q.notIs.length + q.lang.length + q.domains.length + q.exclude.length + q.phrases.length > 0 ||
     q.after !== undefined ||
     q.before !== undefined ||
+    q.saved !== undefined ||
     q.minLikes !== undefined ||
     q.minViews !== undefined
   );
@@ -407,6 +415,7 @@ export function applyOperators(list: Bookmark[], q: ParsedQuery, ctx: FilterCont
     }
     if (q.after !== undefined && b.createdAt < q.after) return false;
     if (q.before !== undefined && b.createdAt > q.before) return false;
+    if (q.saved !== undefined && b.savedAt < q.saved) return false;
     if (q.minLikes !== undefined && b.metrics.likes < q.minLikes) return false;
     if (q.minViews !== undefined && b.metrics.views < q.minViews) return false;
     if (phrases.length || exclude.length) {
@@ -448,6 +457,7 @@ export const OPERATOR_HELP: Array<{ op: string; example: string; description: st
   { op: 'is:', example: 'is:thread', description: 'thread, reply, quote, long, starred, unread, liked' },
   { op: 'after:', example: 'after:30d', description: 'Posted after a date (or 7d, 3m, 1y ago)' },
   { op: 'before:', example: 'before:2025-01-01', description: 'Posted before a date' },
+  { op: 'saved:', example: 'saved:7d', description: 'Saved in the last 7d, 3m, 1y (or since a date)' },
   { op: 'min_likes:', example: 'min_likes:1k', description: 'At least N likes' },
   { op: 'domain:', example: 'domain:github.com', description: 'Links to a site' },
   { op: 'lang:', example: 'lang:en', description: 'Post language' },
