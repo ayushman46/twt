@@ -31,7 +31,7 @@ import { searchIndex } from '@/lib/scan-search';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
-import { navigate, type Route } from '@/hooks/route';
+import { navigate, searchLibrary, type Route } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { catName, getLocale, rich, t, useLocale, useT, type MessageKey, type Vars } from '@/i18n';
 import { Avatar } from '@/components/Brand';
@@ -590,7 +590,7 @@ function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; setti
                   ))}
                 </div>
                 {turn.matchTotal && turn.matchTotal > matches.length && turn.matchQuery ? (
-                  <Button size="sm" variant="ghost" className="mt-2 [&_svg]:stroke-[1.75]" onClick={() => (useUi.getState().setQuery(turn.matchQuery!), navigate('#/library/all'))}>
+                  <Button size="sm" variant="ghost" className="mt-2 [&_svg]:stroke-[1.75]" onClick={() => searchLibrary(turn.matchQuery!)}>
                     {t('ask.seeAll', { count: turn.matchTotal })} <ArrowRight />
                   </Button>
                 ) : null}
@@ -1066,7 +1066,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         </div>
       ) : null}
 
-      <DetailPanel items={threadPosts} onSearch={(q) => (useUi.getState().setQuery(q), navigate('#/library/all'))} />
+      <DetailPanel items={threadPosts} onSearch={searchLibrary} />
     </div>
   );
 }

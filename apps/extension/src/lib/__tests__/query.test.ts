@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyOperators, isEmptyQuery, matchesScope, parseQuery } from '../query';
+import { SORT_LABELS, SORT_MENU, applyOperators, authorMatches, fromAuthor, isEmptyQuery, isSortKey, matchesScope, parseQuery, sortBookmarks } from '../query';
+import type { FilterContext } from '../query';
 import type { Bookmark } from '../types';
 import { defaultCategories } from '../db';
 
@@ -137,5 +138,157 @@ describe('saved: operator (when a post was saved to the library)', () => {
     expect(parseQuery('saved:7d react').text).toBe('react');
     // An unreadable value filters nothing rather than hiding everything.
     expect(ids('saved:whenever')).toHaveLength(list.length);
+  });
+});
+
+describe('OR between operators, phrases and words', () => {
+  const dan = { id: '1', name: 'Dan Ortiz', handle: 'devdan_codes', avatar: '', verified: false };
+  const maya = { id: '2', name: 'Maya Chen', handle: 'mayabuilds', avatar: '', verified: false };
+  const list = [
+    bm('d1', { author: dan, text: 'the organizer of the forum' }),
+    bm('d2', { author: dan, tags: ['agents'] }),
+    bm('m1', { author: maya, text: 'new telescope images', facets: ['image', 'media'] }),
+    bm('m2', { author: maya, category: 'ai' }),
+    bm('x1', { tags: ['agents'], text: 'orbital mechanics for beginners' }),
+    bm('x2', { text: 'nothing to see' }),
+  ];
+  const ids = (q: string, c: FilterContext = ctx) => applyOperators(list, parseQuery(q), c).map((b) => b.id);
+
+  it('from:a OR from:b is the union of the two authors', () => {
+    expect(ids('from:devdan_codes OR from:mayabuilds')).toEqual(['d1', 'd2', 'm1', 'm2']);
+    expect(ids('from:devdan_codes')).toHaveLength(2);
+    expect(ids('from:mayabuilds')).toHaveLength(2);
+    expect(ids('from:devdan_codes | from:mayabuilds')).toEqual(['d1', 'd2', 'm1', 'm2']);
+  });
+
+  it('never searches for, or highlights, the joiner', () => {
+    const q = parseQuery('from:devdan_codes OR from:mayabuilds');
+    expect(q.text).toBe('');
+    expect(q.highlight).toEqual([]);
+    expect(q.any).toHaveLength(1);
+    expect(parseQuery('llm OR rag').highlight).toEqual(['llm', 'rag']);
+    expect(parseQuery('llm and rag').highlight).toEqual(['llm', 'rag']);
+    expect(parseQuery('tag:agents OR telescope').highlight).toEqual(['telescope']);
+  });
+
+  it('mixes different operators, phrases and plain words', () => {
+    expect(ids('tag:agents OR from:mayabuilds')).toEqual(['d2', 'm1', 'm2', 'x1']);
+    expect(ids('has:image OR cat:ai OR tag:agents')).toEqual(['d2', 'm1', 'm2', 'x1']);
+    expect(ids('from:devdan_codes OR "telescope images"')).toEqual(['d1', 'd2', 'm1']);
+    expect(ids('from:devdan_codes OR telescope')).toEqual(['d1', 'd2', 'm1']);
+    expect(ids('-from:mayabuilds OR has:image')).toEqual(['d1', 'd2', 'm1', 'x1', 'x2']);
+  });
+
+  it('binds tighter than the AND between the other terms', () => {
+    expect(ids('from:devdan_codes OR from:mayabuilds tag:agents')).toEqual(['d2']);
+    expect(ids('tag:agents from:devdan_codes OR from:mayabuilds')).toEqual(['d2']);
+    expect(ids('from:devdan_codes OR from:mayabuilds tag:agents OR has:image')).toEqual(['d2', 'm1']);
+  });
+
+  it('uses the search index for a word alternative when one is given', () => {
+    const matchText = (text: string) => new Set(text === 'telescope' ? ['x2'] : []);
+    expect(ids('from:devdan_codes OR telescope', { ...ctx, matchText })).toEqual(['d1', 'd2', 'x2']);
+  });
+
+  it('leaves word-only OR to the text search, as before', () => {
+    const q = parseQuery('llm OR rag from:paulg');
+    expect(q.text).toBe('llm OR rag');
+    expect(q.any).toEqual([]);
+    expect(q.from).toEqual(['paulg']);
+  });
+
+  it('ignores an OR that joins nothing (still typing), and only uppercase OR joins', () => {
+    expect(ids('from:mayabuilds OR')).toEqual(['m1', 'm2']);
+    expect(ids('OR from:mayabuilds')).toEqual(['m1', 'm2']);
+    expect(parseQuery('from:mayabuilds OR').text).toBe('');
+    expect(parseQuery('from:mayabuilds OR OR from:devdan_codes').any).toEqual([]);
+    // Lowercase "or" is a word like any other next to an operator.
+    expect(parseQuery('from:mayabuilds or from:devdan_codes').text).toBe('or');
+    expect(parseQuery('llm OR').text).toBe('llm OR');
+  });
+
+  it('counts as a filter, and an unknown category on one side does not empty the other', () => {
+    expect(isEmptyQuery(parseQuery('from:a OR from:b'))).toBe(false);
+    expect(ids('cat:nosuchcategory OR from:mayabuilds')).toEqual(['m1', 'm2']);
+  });
+});
+
+describe('from: matches a handle or a name', () => {
+  const author = (name: string, handle: string) => ({ id: handle, name, handle, avatar: '', verified: false });
+  const list = [
+    bm('dan', { author: author('Dan Ortiz', 'devdan_codes') }),
+    bm('danny', { author: author('Danny Sullivan', 'dannys') }),
+    bm('jordan', { author: author('Jordan Lee', 'jlee') }),
+    bm('sam', { author: author('Sam', 'sama') }),
+    bm('samantha', { author: author('Samantha Ruth', 'samantha') }),
+    bm('hindi', { author: author('विराट कोहली', 'imVkohli') }),
+  ];
+  const ids = (q: string) => applyOperators(list, parseQuery(q), ctx).map((b) => b.id);
+
+  it('plain: the start of the handle, or of any word of the display name', () => {
+    expect(ids('from:dan')).toEqual(['dan', 'danny']);
+    expect(ids('from:ortiz')).toEqual(['dan']);
+    expect(ids('from:devdan')).toEqual(['dan']);
+    expect(ids('from:sam')).toEqual(['sam', 'samantha']);
+    expect(ids('from:विराट')).toEqual(['hindi']);
+    // Not from the middle of a word: "dan" is inside Jordan.
+    expect(ids('from:dan')).not.toContain('jordan');
+    expect(ids('from:DAN')).toEqual(['dan', 'danny']);
+  });
+
+  it('@: the start of a handle only', () => {
+    expect(ids('from:@dan')).toEqual(['danny']);
+    expect(ids('from:@sam')).toEqual(['sam', 'samantha']);
+    expect(ids('from:@ortiz')).toEqual([]);
+    expect(parseQuery('from:@dan').fromTerms).toEqual([{ value: 'dan', mode: 'handle' }]);
+  });
+
+  it('quoted: exactly that handle or that full name', () => {
+    expect(ids('from:"sama"')).toEqual(['sam']);
+    expect(ids('from:"@sama"')).toEqual(['sam']);
+    expect(ids('from:"dan ortiz"')).toEqual(['dan']);
+    expect(ids('from:"dan"')).toEqual([]);
+    expect(ids(fromAuthor('sama'))).toEqual(['sam']);
+    expect(fromAuthor('@Sama')).toBe('from:"Sama"');
+  });
+
+  it('-from: hides one account (the exact handle, or a quoted name)', () => {
+    expect(ids('-from:sama')).not.toContain('sam');
+    expect(ids('-from:sama')).toContain('samantha');
+    expect(ids('-from:"dan ortiz"')).not.toContain('dan');
+    expect(ids('-from:dan')).toHaveLength(list.length);
+  });
+
+  it('authorMatches is what the empty state uses to tell "nobody by that name"', () => {
+    expect(authorMatches({ handle: 'devdan_codes', name: 'Dan Ortiz' }, { value: 'dan', mode: 'loose' })).toBe(true);
+    expect(authorMatches({ handle: 'devdan_codes', name: 'Dan Ortiz' }, { value: 'zzz', mode: 'loose' })).toBe(false);
+  });
+});
+
+describe('sort orders', () => {
+  const list = [
+    bm('a', { savedAt: 3, metrics: { likes: 5, retweets: 0, replies: 0, quotes: 0, views: 900, bookmarks: 0 }, author: { id: '1', name: 'Zed', handle: 'Zed', avatar: '', verified: false } }),
+    bm('b', { savedAt: 2, metrics: { likes: 50, retweets: 0, replies: 0, quotes: 0, views: 10, bookmarks: 0 }, author: { id: '2', name: 'Amy', handle: 'amy', avatar: '', verified: false } }),
+    bm('c', { savedAt: 9, metrics: { likes: 20, retweets: 0, replies: 0, quotes: 0, views: 100, bookmarks: 0 }, author: { id: '2', name: 'Amy', handle: 'amy', avatar: '', verified: false } }),
+  ];
+  const order = (sort: Parameters<typeof sortBookmarks>[1]) => sortBookmarks(list, sort).map((b) => b.id);
+
+  it('likes and views sort both ways (the table headers flip them)', () => {
+    expect(order('likes')).toEqual(['b', 'c', 'a']);
+    expect(order('likes-asc')).toEqual(['a', 'c', 'b']);
+    expect(order('views')).toEqual(['a', 'c', 'b']);
+    expect(order('views-asc')).toEqual(['b', 'c', 'a']);
+  });
+
+  it('author sorts by handle ignoring case, newest saved first within one author', () => {
+    expect(order('author')).toEqual(['c', 'b', 'a']);
+    expect(order('author-desc')).toEqual(['a', 'c', 'b']);
+  });
+
+  it('every order has a label, and the menu lists only the usual ones', () => {
+    for (const k of Object.keys(SORT_LABELS)) expect(isSortKey(k)).toBe(true);
+    expect(isSortKey('nope')).toBe(false);
+    expect(isSortKey('toString')).toBe(false);
+    expect(SORT_MENU).not.toContain('likes-asc');
   });
 });

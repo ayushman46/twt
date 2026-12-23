@@ -156,7 +156,7 @@ export function CollectionDialog() {
           <label htmlFor={nameId} className={FIELD_LABEL}>
             {t('collection.name')}
           </label>
-          <Input id={nameId} autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder={t('collection.namePlaceholder')} maxLength={60} autoComplete="off" />
+          <Input id={nameId} data-autofocus required value={name} onChange={(e) => setName(e.target.value)} placeholder={t('collection.namePlaceholder')} maxLength={60} autoComplete="off" />
         </div>
         <div>
           <label htmlFor={descId} className={FIELD_LABEL}>
@@ -226,7 +226,7 @@ export function RenameTagDialog() {
         <label htmlFor={inputId} className={FIELD_LABEL}>
           {t('library.tagName')}
         </label>
-        <Input id={inputId} autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} maxLength={60} autoComplete="off" spellCheck={false} />
+        <Input id={inputId} data-autofocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} maxLength={60} autoComplete="off" spellCheck={false} />
       </form>
     </Dialog>
   );

@@ -92,6 +92,29 @@ export async function run({ base, suite }) {
       await settle(page);
       assert((await isDark(page)) === after, 'theme choice did not persist across reload');
     });
+
+    await suite.check('the sample-data banner follows the theme (light on light, dark on dark)', async () => {
+      // Relative luminance of the banner's own background, in each theme, switching with the toggle.
+      const banner = () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[data-demo-banner]');
+          if (!el) return null;
+          const [r, g, b] = getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number);
+          return { dark: document.documentElement.classList.contains('dark'), lum: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
+        });
+      const seen = [];
+      for (let i = 0; i < 2; i++) {
+        const now = await banner();
+        assert(now, 'no sample-data banner on the demo library');
+        assert(now.dark ? now.lum < 0.25 : now.lum > 0.85, `banner background luminance ${now.lum.toFixed(2)} in the ${now.dark ? 'dark' : 'light'} theme`);
+        seen.push(now.dark);
+        const toggle = await page.$(aria('toggleTheme', 'button'));
+        await toggle.click();
+        await page.waitForFunction((d) => document.documentElement.classList.contains('dark') !== d, { timeout: 3000 }, now.dark);
+        await settle(page);
+      }
+      assert(seen.includes(true) && seen.includes(false), 'both themes were not exercised');
+    });
     await page.close();
     suite.untrack(ctx);
   } finally {

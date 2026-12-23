@@ -88,7 +88,9 @@ export async function run({ base, suite }) {
     await suite.check('shortcuts are ignored while typing in the search box', async () => {
       await page.keyboard.type('g h 2 ?', { delay: 20 });
       await sleep(200);
-      assertEq(await hash(page), '#/library/all', 'navigated while typing');
+      // The address carries the search itself (#/library/all?q=…); the page must not have changed.
+      assertEq((await hash(page)).split('?')[0], '#/library/all', 'navigated while typing');
+      assertEq(await page.$eval('main input:not([type=file])', (i) => i.value), 'g h 2 ?', 'the keys were not typed into the box');
       const dialog = await page.$('[role="dialog"]');
       assert(!dialog, 'help dialog opened while typing');
       await page.keyboard.press('Escape');

@@ -5,6 +5,7 @@ import { catName, useT, type MessageKey } from '@/i18n';
 import { setNote, setRead } from '@/lib/actions';
 import { archivePosts, readPosts, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtLongDate, fmtNumber, fmtShortDate } from '@/lib/format';
+import { fromAuthor } from '@/lib/query';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { announce, useUi } from '@/store/ui';
@@ -137,6 +138,9 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const session = useRef<string | null>(null);
   const lastShown = useRef<string | null>(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const collectionsMenu = useRef<HTMLDivElement>(null);
+  /** The collection menu was opened with `m`: put the keyboard on its first item, as a key press on the button would. */
+  const focusCollections = useRef(false);
 
   // Mark as read after a moment on the post.
   useEffect(() => {
@@ -165,11 +169,29 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     const raf = requestAnimationFrame(() => {
       if (editor.intent === 'tag') tagRef.current?.focus();
       else if (editor.intent === 'note') noteRef.current?.focus();
-      else setCollectionsOpen(true);
+      else {
+        focusCollections.current = true;
+        setCollectionsOpen(true);
+      }
       clearEditor();
     });
     return () => cancelAnimationFrame(raf);
   }, [editor, b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A menu opened from code focuses its container, where Enter and Space do nothing: move to the first item.
+  useEffect(() => {
+    if (!collectionsOpen || !focusCollections.current) return;
+    focusCollections.current = false;
+    let raf = 0;
+    let tries = 20;
+    const run = () => {
+      const item = collectionsMenu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])');
+      if (item) item.focus();
+      else if (tries-- > 0) raf = requestAnimationFrame(run);
+    };
+    raf = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(raf);
+  }, [collectionsOpen]);
 
   const related = useMemo(() => {
     if (!b) return { author: [], similar: [] };
@@ -316,14 +338,15 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1">
                         <D.Title asChild>
-                          <h2 ref={headingRef} tabIndex={-1} className="truncate rounded-sm text-[14px] font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent">
+                          {/* Holds focus when the panel opens (and through j / k) so the author is read out. It is a position, not a control: no ring. */}
+                          <h2 ref={headingRef} tabIndex={-1} className="truncate text-[14px] font-semibold outline-none">
                             {name}
                           </h2>
                         </D.Title>
                         {b.author.verified ? <Verified /> : null}
                       </div>
                       <div className="text-[13px] text-muted">
-                        <button type="button" className="hover:text-fg hover:underline" onClick={() => onSearch(`from:${b.author.handle}`)}>
+                        <button type="button" className="hover:text-fg hover:underline" onClick={() => onSearch(fromAuthor(b.author.handle))}>
                           @{b.author.handle}
                         </button>
                         {b.author.followers ? ` · ${t('detail.followers', { count: fmtCompact(b.author.followers) })}` : ''}
@@ -333,7 +356,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
 
                   {b.summary ? <div className="mt-5 rounded-xl bg-panel-2 px-3.5 py-3 text-[14px] leading-relaxed text-fg-2">{b.summary}</div> : null}
 
-                  {b.text ? <TweetText text={b.text} lang={b.lang} highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(`from:${h}`)} className="mt-5 text-[16px] leading-[1.6]" /> : null}
+                  {b.text ? <TweetText text={b.text} lang={b.lang} highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className="mt-5 text-[16px] leading-[1.6]" /> : null}
                   {b.text ? <TranslateButton key={b.id} text={b.text} postId={b.id} className="mt-3" /> : null}
                   {b.article ? (
                     <div className="mt-5">
@@ -414,7 +437,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                               <Plus aria-hidden className="size-3.5" /> {t('menu.addToCollection')}
                             </button>
                           </MenuTrigger>
-                          <MenuContent align="start" className="w-56">
+                          <MenuContent ref={collectionsMenu} align="start" className="w-56">
                             <CollectionMenuItems ids={[b.id]} current={b.collections} />
                           </MenuContent>
                         </Menu>

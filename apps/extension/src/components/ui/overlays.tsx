@@ -306,7 +306,7 @@ export const Popover = P.Root;
 export const PopoverTrigger = P.Trigger;
 export const PopoverAnchor = P.Anchor;
 
-export function PopoverContent({ className, align = 'start', ...props }: ComponentPropsWithoutRef<typeof P.Content>) {
+export function PopoverContent({ className, align = 'start', onCloseAutoFocus, ...props }: ComponentPropsWithoutRef<typeof P.Content>) {
   return (
     <P.Portal>
       <P.Content
@@ -315,6 +315,13 @@ export function PopoverContent({ className, align = 'start', ...props }: Compone
         collisionPadding={12}
         className={cn('z-[70] rounded-xl border border-line bg-panel p-3 text-sm text-fg shadow-pop outline-none data-[state=open]:animate-fade-in', className)}
         {...props}
+        onCloseAutoFocus={(e) => {
+          onCloseAutoFocus?.(e);
+          // Focus goes back to the trigger a moment after closing. If the user is already typing somewhere
+          // (Escape, then "/" and a search), leave focus where they put it.
+          const now = document.activeElement;
+          if (now instanceof HTMLElement && now !== document.body && now.matches('input, textarea, select, [contenteditable]')) e.preventDefault();
+        }}
       />
     </P.Portal>
   );
@@ -349,14 +356,22 @@ export function Dialog({
   scrollLabel?: string;
 }) {
   const origin = useRef<HTMLElement | null>(null);
+  const content = useRef<HTMLDivElement>(null);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-[60] bg-black/40 data-[state=open]:animate-fade-in" />
         <D.Content
+          ref={content}
           {...(description ? {} : { 'aria-describedby': undefined })}
-          onOpenAutoFocus={() => {
+          onOpenAutoFocus={(e) => {
             origin.current = focusOrigin();
+            // A form opens on its first field (`data-autofocus`), not on Close, however the dialog was opened.
+            const field = content.current?.querySelector<HTMLElement>('[data-autofocus]');
+            if (field) {
+              e.preventDefault();
+              field.focus();
+            }
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();

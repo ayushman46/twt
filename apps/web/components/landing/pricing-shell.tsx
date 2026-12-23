@@ -30,7 +30,7 @@ function htmlPreference<T extends string>(attribute: string, storageKey: string,
 const currencyPref = htmlPreference<Currency>("data-currency", CURRENCY_STORAGE_KEY, CURRENCY_EVENT, (v) => (v === "inr" ? "inr" : "usd"));
 const periodPref = htmlPreference<Period>("data-period", PERIOD_STORAGE_KEY, PERIOD_EVENT, (v) => (v === "monthly" ? "monthly" : "yearly"));
 
-const group = "inline-flex h-9 items-center rounded-lg border border-line bg-panel p-0.5 text-[13px]";
+const group = "inline-flex h-11 sm:h-9 items-center rounded-lg border border-line bg-panel p-0.5 text-[13px]";
 const segment =
   "inline-flex h-full items-center justify-center gap-2 rounded-md px-3 font-medium transition-colors duration-150 active:scale-[0.98]";
 

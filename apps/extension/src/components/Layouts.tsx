@@ -1,6 +1,7 @@
 /** The four library layouts, all virtualized (only on-screen items are mounted). */
-import { Heart, ImageOff, Play, Star } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronsUpDown, Heart, ImageOff, Play, Star } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { SortKey } from '@/lib/query';
 import { useT } from '@/i18n';
 import { fmtCompact, fmtShortDate, mediaUrl } from '@/lib/format';
 import type { Bookmark, Category, Collection, Media } from '@/lib/types';
@@ -27,6 +28,9 @@ export interface LayoutProps {
   density: Density;
   /** Play the card entrance animation (first paint only, not on every filter change). */
   intro: boolean;
+  /** The order in effect, and how the table's column headers change it. */
+  sort: SortKey;
+  onSort: (sort: SortKey) => void;
   onOpen: (id: string) => void;
   onToggleSelect: (id: string, range?: boolean) => void;
   onSearch: (q: string) => void;
@@ -266,15 +270,113 @@ export function ListLayout(p: LayoutProps) {
   );
 }
 
-/** Windowed table: fixed-height rows between two spacer rows. */
+/** The table needs this much room; in anything narrower it scrolls sideways inside its box. */
+const TABLE_MIN_WIDTH = 860;
+
+/** Columns that sort: the order a first click picks, and the one a second click flips to. */
+const SORT_COLUMNS = {
+  author: ['author', 'author-desc'],
+  likes: ['likes', 'likes-asc'],
+  views: ['views', 'views-asc'],
+  saved: ['saved', 'saved-asc'],
+} as const satisfies Record<string, readonly [SortKey, SortKey]>;
+
+const ASCENDING: ReadonlySet<SortKey> = new Set(['author', 'likes-asc', 'views-asc', 'saved-asc']);
+
+const TH = 'z-10 bg-panel-2 shadow-[inset_0_-1px_0_var(--line)]';
+
+/** A column header that sorts on click. `aria-sort` says which column orders the rows, and which way. */
+function SortHeader({
+  column,
+  label,
+  sort,
+  onSort,
+  align = 'left',
+  className,
+  style,
+}: {
+  column: keyof typeof SORT_COLUMNS;
+  label: string;
+  sort: SortKey;
+  onSort: (s: SortKey) => void;
+  align?: 'left' | 'right';
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const [first, second] = SORT_COLUMNS[column];
+  const active = sort === first || sort === second;
+  const Icon = !active ? ChevronsUpDown : ASCENDING.has(sort) ? ArrowUp : ArrowDown;
+  return (
+    <th scope="col" data-sort={column} aria-sort={active ? (ASCENDING.has(sort) ? 'ascending' : 'descending') : 'none'} style={style} className={cn(align === 'right' && 'text-right', className)}>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => onSort(sort === first ? second : first)}
+        className={cn('group/sort -mx-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 font-medium hover:bg-hover hover:text-fg', align === 'right' && 'flex-row-reverse', active && 'text-fg')}
+      >
+        {label}
+        <Icon aria-hidden className={cn('size-3.5 shrink-0', active ? 'text-accent' : 'opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100')} />
+      </button>
+    </th>
+  );
+}
+
+/** Windowed table: fixed-height rows between two spacer rows, under a header that stays in view. */
 export function TableLayout(p: LayoutProps) {
   const t = useT();
   const ROW = p.density === 'compact' ? 36 : 40;
   const re = useMemo(() => highlightRegex(p.highlight), [p.highlight]);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLTableSectionElement>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const [range, setRange] = useState({ start: 0, end: 40 });
   const allSelected = p.items.length > 0 && p.items.every((b) => p.selection.has(b.id));
   const tabStop = useTabStop(p.items, p.focusId);
+  /**
+   * The header stays under the library toolbar while the rows scroll. Wide enough for the table,
+   * it is plain `position: sticky`. Narrower, the table scrolls sideways in its own box, which
+   * sticky cannot see out of, so the header cells are moved to the same place on scroll instead.
+   */
+  const [fits, setFits] = useState(true);
+  const [stickyTop, setStickyTop] = useState(0);
+  const pinned = useRef({ fits, stickyTop, ROW });
+  pinned.current = { fits, stickyTop, ROW };
+
+  const pinHeader = useCallback(() => {
+    const cells = headRef.current?.rows[0]?.cells;
+    const box = boxRef.current;
+    if (!cells || !box) return;
+    const { fits, stickyTop, ROW } = pinned.current;
+    let shift = 0;
+    if (!fits) {
+      const r = box.getBoundingClientRect();
+      shift = Math.round(Math.max(0, Math.min(stickyTop - r.top, r.height - (headRef.current?.offsetHeight ?? 0) - ROW)));
+    }
+    const value = shift ? `translateY(${shift}px)` : '';
+    for (const th of cells) if (th.style.transform !== value) th.style.transform = value;
+  }, []);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const toolbar = document.querySelector<HTMLElement>('[data-library-toolbar]');
+    const measure = () => {
+      setFits(box.clientWidth >= TABLE_MIN_WIDTH);
+      // Rounded down: a sub-pixel under the toolbar is hidden by it, a sub-pixel gap would let rows show through.
+      setStickyTop(toolbar ? Math.floor(toolbar.getBoundingClientRect().height + (parseFloat(getComputedStyle(toolbar).top) || 0)) : 0);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    if (toolbar) ro.observe(toolbar);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  useEffect(() => pinHeader(), [fits, stickyTop, ROW, p.items.length, pinHeader]);
 
   useEffect(() => {
     let raf = 0;
@@ -288,6 +390,7 @@ export function TableLayout(p: LayoutProps) {
       setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
     };
     const onScroll = () => {
+      pinHeader();
       if (!raf) raf = requestAnimationFrame(read);
     };
     read();
@@ -298,7 +401,7 @@ export function TableLayout(p: LayoutProps) {
       window.removeEventListener('resize', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [p.items.length, ROW]);
+  }, [p.items.length, ROW, pinHeader]);
 
   useEffect(() => {
     virtualRegistry.scrollToKey = (key) => {
@@ -306,7 +409,8 @@ export function TableLayout(p: LayoutProps) {
       const el = bodyRef.current;
       if (i < 0 || !el) return false;
       const abs = el.getBoundingClientRect().top + window.scrollY + i * ROW;
-      if (abs < window.scrollY + 140 || abs + ROW > window.scrollY + window.innerHeight - 40) window.scrollTo({ top: abs - window.innerHeight / 2 });
+      // Clear of the toolbar and the pinned header above, and of the bulk bar below.
+      if (abs < window.scrollY + pinned.current.stickyTop + 48 || abs + ROW > window.scrollY + window.innerHeight - 40) window.scrollTo({ top: abs - window.innerHeight / 2 });
       // Mount the row now so keyboard focus can land on it.
       const start = Math.max(0, i - 20);
       setRange((r) => (i >= r.start && i < r.end ? r : { start, end: Math.min(p.items.length, start + 60) }));
@@ -318,10 +422,13 @@ export function TableLayout(p: LayoutProps) {
   }, [p.items, ROW]);
 
   const rows = p.items.slice(range.start, range.end);
+  // Sticky cells stick to the page only when no ancestor scrolls: `clip` keeps the rounded corners without making one.
+  const th = fits ? cn(TH, 'sticky') : cn(TH, 'relative');
+  const thStyle = fits ? { top: stickyTop } : undefined;
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-panel">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] table-fixed text-left text-[13px]">
+    <div ref={boxRef} data-table-box className={cn('rounded-xl border border-line bg-panel', fits ? 'overflow-clip' : 'overflow-hidden')}>
+      <div className={fits ? undefined : 'overflow-x-auto'}>
+        <table className="w-full table-fixed text-left text-[13px]" style={{ minWidth: TABLE_MIN_WIDTH }}>
           <caption className="sr-only">{t('layout.posts')}</caption>
           <colgroup>
             <col className="w-11" />
@@ -332,9 +439,21 @@ export function TableLayout(p: LayoutProps) {
             <col className="w-[72px] xl:w-20" />
             <col className="w-24 xl:w-28" />
           </colgroup>
-          <thead className="bg-panel-2/60 text-[12px] font-medium text-muted">
-            <tr>
-              <th className="px-2 py-1.5">
+          <thead ref={headRef} className="text-[12px] font-medium text-muted">
+            {/* One Tab stop (select all); Left / Right / Home / End move along the header's controls, like a toolbar. */}
+            <tr
+              onKeyDown={(e) => {
+                const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'Home' || e.key === 'End' ? 0 : null;
+                if (step === null || e.altKey || e.ctrlKey || e.metaKey) return;
+                const controls = [...e.currentTarget.querySelectorAll<HTMLElement>('button')];
+                const i = controls.indexOf(e.target as HTMLElement);
+                if (i < 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                controls[e.key === 'Home' ? 0 : e.key === 'End' ? controls.length - 1 : Math.max(0, Math.min(controls.length - 1, i + step))]?.focus();
+              }}
+            >
+              <th style={thStyle} className={cn(th, 'px-2 py-1.5')}>
                 <SelectBox
                   checked={allSelected}
                   label={t('layout.selectAll')}
@@ -345,12 +464,16 @@ export function TableLayout(p: LayoutProps) {
                   }}
                 />
               </th>
-              <th className="px-2 py-2.5">{t('layout.post')}</th>
-              <th className="px-2 py-2.5">{t('layout.author')}</th>
-              <th className="px-2 py-2.5">{t('common.category')}</th>
-              <th className="px-2 py-2.5 text-right">{t('layout.likes')}</th>
-              <th className="px-2 py-2.5 text-right">{t('layout.views')}</th>
-              <th className="px-3 py-2.5 text-right">{t('layout.saved')}</th>
+              <th scope="col" style={thStyle} className={cn(th, 'px-2 py-2.5')}>
+                {t('layout.post')}
+              </th>
+              <SortHeader column="author" label={t('layout.author')} sort={p.sort} onSort={p.onSort} style={thStyle} className={cn(th, 'px-2 py-1')} />
+              <th scope="col" style={thStyle} className={cn(th, 'px-2 py-2.5')}>
+                {t('common.category')}
+              </th>
+              <SortHeader column="likes" label={t('layout.likes')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-2 py-1')} />
+              <SortHeader column="views" label={t('layout.views')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-2 py-1')} />
+              <SortHeader column="saved" label={t('layout.saved')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-3 py-1')} />
             </tr>
           </thead>
           <tbody ref={bodyRef}>

@@ -338,6 +338,159 @@ try {
     await sleep(300);
   });
 
+  await suite.check('the post panel opens without a ring on the author name; j / k do not draw one either', async () => {
+    await focusFirstPost(page);
+    await press(page, 'Enter');
+    await page.waitForSelector('[data-detail]', { timeout: 3000 });
+    await waitFor(page, () => document.activeElement?.tagName === 'H2' && !!document.activeElement.closest('[data-detail]'));
+    const ring = () =>
+      page.evaluate(() => {
+        const s = getComputedStyle(document.activeElement);
+        return { tag: document.activeElement.tagName, outline: s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth), shadow: s.boxShadow };
+      });
+    let r = await ring();
+    assert(r.tag === 'H2' && r.outline === 0 && r.shadow === 'none', `the author name is drawn as focused on open: ${show(r)}`);
+    await press(page, 'j');
+    await waitFor(page, () => /\b2\s*\/\s*\d/.test(document.querySelector('[data-detail] header')?.textContent ?? ''));
+    r = await ring();
+    assert(r.outline === 0 && r.shadow === 'none', `the author name is drawn as focused after j: ${show(r)}`);
+    // Real controls still show focus when tabbed to.
+    await press(page, 'Tab');
+    const next = await page.evaluate(() => ({ inPanel: !!document.activeElement?.closest('[data-detail]'), visible: document.activeElement?.matches(':focus-visible'), outline: getComputedStyle(document.activeElement).outlineStyle }));
+    assert(next.inPanel && next.visible && next.outline !== 'none', `Tab inside the panel shows no focus ring: ${show(next)}`);
+    await press(page, 'Escape');
+    await waitFor(page, () => !document.querySelector('[data-detail]'));
+    await sleep(150);
+  });
+
+  await suite.check('m opens the collection menu on its first item; "New collection" starts in the Name field', async () => {
+    const id = await focusFirstPost(page);
+    await press(page, 'm');
+    await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+    await waitFor(page, () => document.activeElement?.getAttribute('role') === 'menuitem').catch(async () => {
+      throw new Error(`m left focus on ${show(await active(page))}, not on a menu item`);
+    });
+    const item = await page.evaluate(() => ({ first: document.activeElement === document.querySelector('[role="menu"] [role="menuitem"]'), highlighted: document.activeElement.hasAttribute('data-highlighted') }));
+    assert(item.first && item.highlighted, `the first menu item is not the highlighted one: ${show(item)}`);
+    // The last item is always "New collection…": Enter on it must act, and the dialog must open on its Name field.
+    await press(page, 'End');
+    await press(page, 'Enter');
+    await waitFor(page, () => !!document.querySelector('[role="dialog"] form input'));
+    await waitFor(page, () => document.activeElement?.tagName === 'INPUT' && !!document.activeElement.closest('[role="dialog"] form')).catch(async () => {
+      throw new Error(`the New collection dialog opened with focus on ${show(await active(page))}`);
+    });
+    const field = await page.evaluate(() => ({ first: document.activeElement === document.querySelector('[role="dialog"] form input'), label: document.querySelector(`label[for="${document.activeElement.id}"]`)?.textContent?.trim() }));
+    assert(field.first && field.label, `focus is not in the labelled Name field: ${show(field)}`);
+    await sleep(250);
+    assert((await active(page)).tag === 'INPUT', `focus moved off the Name field after the dialog settled: ${show(await active(page))}`);
+    await press(page, 'Escape');
+    await waitFor(page, () => !document.querySelector('[role="dialog"] form'));
+    await press(page, 'Escape');
+    await sleep(80);
+    await press(page, 'Escape');
+    await waitFor(page, () => !document.querySelector('[data-detail]'));
+    await sleep(150);
+    assert((await active(page)).post === id, `focus did not return to the card: ${show(await active(page))}`);
+  });
+
+  await suite.check('tag field: Enter adds what was typed, never a tag that merely contains it ("ag" on a post with #agents)', async () => {
+    // A post that already has one tag, and another tag in the library that contains a fragment of it without starting with it.
+    const pick = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.open('twtdash');
+          req.onsuccess = () => {
+            const all = req.result.transaction('bookmarks').objectStore('bookmarks').getAll();
+            all.onsuccess = () => {
+              const live = all.result.filter((b) => !b.archived);
+              const tags = [...new Set(live.flatMap((b) => b.tags ?? []))];
+              for (const b of live) {
+                for (const own of b.tags ?? []) {
+                  for (let n = 2; n <= Math.min(4, own.length - 1); n++) {
+                    const frag = own.slice(0, n);
+                    const starts = tags.filter((t) => t !== own && t.startsWith(frag));
+                    const inside = tags.filter((t) => t !== own && !t.startsWith(frag) && t.includes(frag));
+                    if (!starts.length && inside.length && !tags.includes(frag)) return resolve({ id: b.id, own, frag, inside });
+                  }
+                }
+              }
+              resolve(null);
+            };
+          };
+        }),
+    );
+    assert(pick, 'no post in the demo library sets up the case (a tag fragment that only appears inside other tags)');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.focus('main input[type=search]');
+    await page.keyboard.type(`tag:"${pick.own}"`, { delay: 5 });
+    await waitFor(page, (id) => !!document.querySelector(`main [data-id="${id}"]`), pick.id);
+    await sleep(300);
+    await page.evaluate((id) => document.querySelector(`main [data-id="${id}"]`).focus(), pick.id);
+    await press(page, 't');
+    await page.waitForSelector('[data-detail]', { timeout: 3000 });
+    await waitFor(page, () => document.activeElement?.getAttribute('role') === 'combobox');
+    await page.keyboard.type(pick.frag, { delay: 20 });
+    await sleep(150);
+    const combo = await page.evaluate(() => {
+      const el = document.activeElement;
+      const opt = document.getElementById(el.getAttribute('aria-activedescendant') ?? '');
+      return { options: [...document.querySelectorAll('[data-detail] [role="option"]')].map((o) => o.textContent.trim()), active: opt?.textContent?.trim() ?? null };
+    });
+    assert(combo.options.some((o) => pick.inside.some((t) => o.startsWith(`#${t}`))), `the other tag is not even offered, the case is not set up: ${show(combo)}`);
+    assert(combo.active && !pick.inside.some((t) => combo.active.startsWith(`#${t}`)), `the highlighted row is a tag that only contains "${pick.frag}": ${show(combo)}`);
+    await press(page, 'Enter');
+    await sleep(400);
+    const tags = await page.evaluate(
+      (id) =>
+        new Promise((resolve) => {
+          const req = indexedDB.open('twtdash');
+          req.onsuccess = () => {
+            const get = req.result.transaction('bookmarks').objectStore('bookmarks').get(id);
+            get.onsuccess = () => resolve(get.result.tags);
+          };
+        }),
+      pick.id,
+    );
+    assert(tags.includes(pick.frag), `"${pick.frag}" + Enter did not add #${pick.frag}: ${tags.join(', ')}`);
+    assert(!pick.inside.some((t) => tags.includes(t)), `"${pick.frag}" + Enter added a tag that only contains it: ${tags.join(', ')}`);
+    // Clean up: undo the tag, close the panel, clear the search.
+    await press(page, 'Escape');
+    await sleep(80);
+    await press(page, 'Escape');
+    await sleep(80);
+    await press(page, 'Escape');
+    await waitFor(page, () => !document.querySelector('[data-detail]'));
+    await press(page, 'z', { ctrl: true });
+    await sleep(300);
+    await page.focus('main input[type=search]');
+    await press(page, 'Escape');
+    await sleep(300);
+    await blur(page);
+  });
+
+  await suite.check('Ctrl+Z takes the "Archived · Undo" toast away with it (no Undo left that says "Nothing to undo")', async () => {
+    await settle(page);
+    const before = await readCount(page);
+    await focusFirstPost(page);
+    await press(page, 'x');
+    await press(page, 'j', { shift: true, times: 2 });
+    await page.waitForSelector('[data-bulk]', { timeout: 3000 });
+    await press(page, 'e');
+    await waitFor(page, (n) => Number(document.querySelector('main h1 + span')?.getAttribute('data-count')) === n, before - 3);
+    const undoToasts = () => page.evaluate(() => [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].filter((t) => t.querySelector('[data-button]')).map((t) => t.textContent.trim()));
+    await waitFor(page, () => [...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.querySelector('[data-button]')));
+    assert((await undoToasts()).length === 1, `expected one toast with Undo after archiving: ${show(await undoToasts())}`);
+    await press(page, 'z', { ctrl: true });
+    await waitFor(page, (n) => Number(document.querySelector('main h1 + span')?.getAttribute('data-count')) === n, before);
+    await waitFor(page, () => ![...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].some((t) => t.querySelector('[data-button]'))).catch(async () => {
+      throw new Error(`a toast still offers Undo after Ctrl+Z: ${show(await undoToasts())}`);
+    });
+    const left = await page.evaluate(() => [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].map((t) => t.textContent.trim()));
+    assert(left.length >= 1, 'Ctrl+Z gave no confirmation that the action was undone');
+    await sleep(300);
+  });
+
   await suite.check('changing screen moves focus to the new heading and renames the tab', async () => {
     await blur(page);
     await press(page, 'g');

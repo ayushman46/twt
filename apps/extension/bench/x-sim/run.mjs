@@ -340,11 +340,13 @@ try {
   });
 
   await suite.check('opening the same "new bookmarks" link again clears what was typed and sorted since', async () => {
-    // The library is already at #/library/all?q=&sort=saved, so the address does not change: only re-applying the link can clear it.
+    // The link asks for no search and the default order. The address shows the search in use, and leaves
+    // an empty search and the default order out, so the library the link opened is at #/library/all.
     const link = '#/library/all?q=&sort=saved';
+    const shown = '#/library/all';
     await dash.bringToFront();
     const at = await dash.evaluate(() => location.hash);
-    if (at !== link) throw new Error(`expected the library to be at ${link}, it is at ${at}`);
+    if (at !== shown) throw new Error(`expected the library to be at ${shown}, it is at ${at}`);
     const state = () =>
       dash.evaluate(() => ({
         q: document.querySelector('main input[type="search"]')?.value ?? null,
@@ -362,7 +364,9 @@ try {
     await dash.keyboard.type('zzzznomatch saved:7d');
     await until(async () => (await state()).cards === 0, { what: 'the typed filter to hide every post', timeout: 15_000 });
     const before = await state();
-    if (before.hash !== link) throw new Error(`typing a search changed the address to ${before.hash}`);
+    // What was typed and picked is in the address (so Back and reload keep it), on the same page.
+    const typed = new URLSearchParams(before.hash.split('?')[1] ?? '');
+    if (before.hash.split('?')[0] !== shown || typed.get('q') !== 'zzzznomatch saved:7d' || typed.get('sort') !== 'likes') throw new Error(`the address does not carry the typed search and order: ${before.hash}`);
 
     await sendMsg(dash, { type: 'open/dashboard', hash: link });
     const after = await until(async () => {
@@ -370,7 +374,12 @@ try {
       return s.cards > 0 && s.q === '' ? s : null;
     }, { what: 'the library to show every post again', timeout: 15_000 });
     if (!/Recently saved/.test(after.sort ?? '')) throw new Error(`the order was not put back to "Recently saved": ${after.sort}`);
-    if (after.hash !== link) throw new Error(`the address changed to ${after.hash}`);
+    if (after.hash !== shown) throw new Error(`the address still carries the old search: ${after.hash}`);
+    // And once more with nothing in between: the same link on the page it already opened changes nothing.
+    await sendMsg(dash, { type: 'open/dashboard', hash: link });
+    await sleep(400);
+    const again = await state();
+    if (again.q !== '' || !/Recently saved/.test(again.sort ?? '') || again.cards === 0 || again.hash !== shown) throw new Error(`opening the link again changed the library: ${JSON.stringify(again)}`);
   });
 
   await suite.check('synced posts keep their content, media, quotes, cards and bookmark order', async () => {

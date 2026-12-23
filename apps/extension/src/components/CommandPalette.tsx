@@ -9,6 +9,7 @@ import {
   Download,
   FolderPlus,
   Gift,
+  Hash,
   Heart,
   House,
   Images,
@@ -36,14 +37,14 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
-import { copyMarkdown, exportJson, exportMarkdown } from '@/lib/export';
+import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { undoLast } from '@/lib/library-ops';
 import { foldText } from '@/lib/query';
 import { searchIndex } from '@/lib/scan-search';
 import type { ViewMode } from '@/lib/storage';
 import { useLibrary } from '@/hooks/library';
-import { navigate, scopeHash, useRoute } from '@/hooks/route';
+import { navigate, scopeHash, searchLibrary, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
 import { useUi } from '@/store/ui';
 import { Avatar, Logo } from './Brand';
@@ -73,6 +74,9 @@ interface Group {
 }
 
 const MAX_POSTS = 5;
+/** People and tags are jump targets only once something is typed, and only the best few. */
+const MAX_PEOPLE = 5;
+const MAX_TAGS = 5;
 
 /** 0 = no match. Higher is better: the label starts with the query, then a word does, then anywhere. */
 export function matchScore(query: string, label: string, words = ''): number {
@@ -240,7 +244,10 @@ export function CommandPalette() {
       { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Languages />, run: go('#/settings/general') },
       { value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: 'ai categorize settings key nvidia pro', icon: <Bot />, run: go('#/settings/ai') },
       { value: 'copy markdown notion', label: t('palette.copyNotion'), words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void copyMarkdown(), true) },
-      { value: `export markdown obsidian notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown obsidian notion download', icon: <Download />, run: act(() => void exportMarkdown(), true) },
+      // Every format Settings → Data offers.
+      { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown md notion download', icon: <Download />, run: act(() => void exportMarkdown(), true) },
+      { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void exportCsv(), true) },
+      { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void exportObsidian(), true) },
       { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), words: 'export backup json download', icon: <Download />, run: act(() => void exportJson(), true) },
       { value: `keyboard shortcuts help ${t('palette.shortcuts')}`, label: t('palette.shortcuts'), words: 'keyboard shortcuts help keys', icon: <Keyboard />, keys: ['?'], run: act(() => ui.setShortcutsOpen(true)) },
     ];
@@ -282,7 +289,45 @@ export function CommandPalette() {
       scored.sort((a, b) => b.s - a.s);
       return { id, heading, entries: scored.map((x) => x.e), best: scored[0]?.s ?? 0 };
     };
-    const matched = [rank('commands', t('palette.actions'), commands), rank('pages', t('palette.goTo'), pages), rank('collections', t('common.collections'), collections), rank('categories', t('sidebar.categories'), categories)]
+    /** The best few of a long list (authors, tags), scored before any row is built. Lists arrive most-used first, which breaks ties. */
+    const top = <T,>(id: string, heading: string, list: T[], limit: number, score: (x: T) => number, build: (x: T) => Entry) => {
+      const scored = list.map((x) => ({ x, s: score(x) })).filter((p) => p.s > 0);
+      scored.sort((a, b) => b.s - a.s);
+      return { id, heading, entries: scored.slice(0, limit).map((p) => build(p.x)), best: scored[0]?.s ?? 0 };
+    };
+    // People you saved posts from ("dan" → Dan Ortiz) and your tags ("agents" → #agents), typed with or without @ and #.
+    const bare = typed.replace(/^[@#]/, '') || typed;
+    const people = top(
+      'people',
+      t('palette.people'),
+      lib.authors,
+      MAX_PEOPLE,
+      (a) => Math.max(matchScore(bare, a.name), matchScore(bare, a.handle)),
+      (a): Entry => ({
+        value: `author:${a.handle}`,
+        label: a.name || `@${a.handle}`,
+        icon: <Avatar src={a.avatar} name={a.name} handle={a.handle} size={20} />,
+        hint: `@${a.handle} · ${fmtNumber(a.count)}`,
+        run: go(scopeHash({ kind: 'author', value: a.handle })),
+      }),
+    );
+    const tags = top(
+      'tags',
+      t('common.tags'),
+      lib.tags,
+      MAX_TAGS,
+      ([tag]) => matchScore(bare, tag),
+      ([tag, count]): Entry => ({ value: `tag:${tag}`, label: `#${tag}`, icon: <Hash />, hint: fmtNumber(count), run: go(scopeHash({ kind: 'tag', value: tag })) }),
+    );
+    // Groups are ordered by their best match; on a tie the order below wins (what you can do, then where you can go).
+    const matched = [
+      rank('commands', t('palette.actions'), commands),
+      rank('pages', t('palette.goTo'), pages),
+      rank('collections', t('common.collections'), collections),
+      rank('categories', t('sidebar.categories'), categories),
+      people,
+      tags,
+    ]
       .filter((g) => g.entries.length)
       .sort((a, b) => b.best - a.best);
 
@@ -306,10 +351,7 @@ export function CommandPalette() {
       value: `search:${typed}`,
       label: t('palette.searchAll', { query: typed }),
       icon: <Search />,
-      run: act(() => {
-        ui.setQuery(value);
-        navigate('#/library/all');
-      }),
+      run: act(() => searchLibrary(value)),
     };
 
     return [...matched, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : []), { id: 'search', heading: t('palette.search'), entries: [search] }];

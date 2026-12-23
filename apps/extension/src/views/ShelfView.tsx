@@ -8,7 +8,7 @@ import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMa
 import type { Bookmark } from '@/lib/types';
 import { rich, t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
-import { navigate, type Route } from '@/hooks/route';
+import { navigate, searchLibrary, type Route } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
 import { copyText } from '@/components/BookmarkMenu';
@@ -721,7 +721,7 @@ export function ShelfView({ route }: { route: Route }) {
         )}
       </Page>
 
-      <DetailPanel items={detailItems} onSearch={(q) => (useUi.getState().setQuery(q), navigate('#/library/all'))} />
+      <DetailPanel items={detailItems} onSearch={searchLibrary} />
     </div>
   );
 }

@@ -62,6 +62,7 @@ const EN: Copy = {
     </>
   ),
   seeAccess: "See what twtdash can access",
+  phone: "twtdash is an extension for laptop and desktop browsers; it can’t be installed on a phone. Bookmarks you make in the X app sync to your computer.",
   otherLanguage: { href: "/hi/install", lang: "hi", label: "यह गाइड हिन्दी में पढ़ें" },
   cards: {
     chrome: { kicker: "Chromium browsers", title: "Chrome, Edge, Brave, Arc & Opera", cta: "Use the Chrome build" },
@@ -81,7 +82,7 @@ const EN: Copy = {
   chrome: {
     title: "Manual install: Chrome, Edge, Brave, Arc & Opera",
     lead: "Load twtdash from a folder on your computer. It takes about two minutes.",
-    devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it doesn’t make your computer less safe.",
+    devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust, and you can check this one against the published checksum.",
     steps: [
       { title: "Download the Chrome build", body: null },
       {

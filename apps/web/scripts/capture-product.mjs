@@ -139,7 +139,7 @@ async function capture(browser, base, shot, format, theme) {
     theme,
   );
 
-  await page.goto(`${base}?demo&theme=${theme}${shot.hash}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+  await page.goto(`${base}?demo&sync=synced&theme=${theme}${shot.hash}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
   await page.waitForFunction(() => (document.querySelector("#root")?.children.length ?? 0) > 0, { timeout: 60_000 });
   await page.waitForFunction(() => performance.getEntriesByName("data:complete").length > 0, { timeout: 60_000 }).catch(() => undefined);
   await page.waitForFunction(() => !document.querySelector("main .skeleton"), { timeout: 15_000 }).catch(() => undefined);

@@ -50,7 +50,7 @@ export function CopyCode({
       <button
         type="button"
         onClick={copy}
-        className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:scale-95"
+        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg active:scale-95"
         aria-label={`${copied ? labels.copied : labels.copy} ${name ?? value}`}
       >
         {copied ? <Check className="size-3.5 text-good" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}

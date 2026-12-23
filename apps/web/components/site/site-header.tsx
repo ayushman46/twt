@@ -166,7 +166,7 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
           <button
             ref={toggleRef}
             type="button"
-            className="inline-flex size-8 items-center justify-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg md:hidden"
+            className="inline-flex size-10 -mr-1.5 items-center justify-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg md:hidden"
             aria-expanded={open}
             aria-controls="mobile-nav"
             aria-label={open ? t.closeMenu : t.openMenu}

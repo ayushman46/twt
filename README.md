@@ -91,7 +91,7 @@ As of October 28, 2026. Every row says how it was checked.
 |---|---|---|
 | Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (13 checks, also passing on a deliberately loaded CPU) |
 | Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 524 unit tests, 344 end-to-end browser checks (desktop, tablet and phone; dark and light), 16 keyboard-only checks and 19 checks of the real extension against a simulated x.com |
+| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 551 unit tests, 353 end-to-end browser checks (desktop, tablet and phone; dark and light), 20 keyboard-only checks and 19 checks of the real extension against a simulated x.com |
 | Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries; equivalent Unicode spellings match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |

@@ -60,15 +60,16 @@ export default function TermsPage() {
       <h2 id="subscriptions">4. Pro subscriptions and billing</h2>
       <ul>
         <li>
-          Pro costs ${PRICING.pro.monthly} per month or ${PRICING.pro.yearly} per year (in {PRICING.currency}, plus any
-          applicable taxes), unless a different price is shown at checkout.
+          Pro costs ${PRICING.pro.monthly} per month or ${PRICING.pro.yearly} per year (in {PRICING.currency}), or ₹{PRICING.inr.monthly} per
+          month or ₹{PRICING.inr.yearly} per year for buyers in India, plus any applicable taxes. The price shown at
+          checkout is the one that applies.
         </li>
         <li>
           Purchases are processed by LemonSqueezy as merchant of record. Your subscription renews automatically at the end
           of each billing period until you cancel.
         </li>
         <li>
-          You can cancel anytime from the link in your LemonSqueezy receipt or by emailing us. Cancellation stops future
+          You can cancel anytime from the link in your LemonSqueezy receipt or by contacting us through the contact link on this site. Cancellation stops future
           renewals; you keep Pro until the end of the period you&apos;ve paid for.
         </li>
         <li>

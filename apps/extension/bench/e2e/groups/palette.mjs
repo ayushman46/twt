@@ -88,13 +88,66 @@ export async function run({ base, suite }) {
       await page.type('[cmdk-input]', 'from:mayabuilds', { delay: 10 });
       await page.keyboard.press('Enter');
       await closed(page);
-      await page.waitForFunction(() => location.hash === '#/library/all', { timeout: 3000 });
+      // The search travels in the address (#/library/all?q=…), so Back returns to where the palette was opened.
+      await page.waitForFunction(() => location.hash.split('?')[0] === '#/library/all', { timeout: 3000 });
+      assertEq(await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('q')), 'from:mayabuilds', 'search in the address');
       const n = await stableCount(page);
       assertEq(n, expectCount(rows, { from: 'mayabuilds' }), 'results');
       const v = await page.$eval('main input:not([type=file])', (i) => i.value);
       assertEq(v, 'from:mayabuilds', 'search box value');
       await page.focus('main input:not([type=file])');
       await page.keyboard.press('Escape');
+    });
+
+    await suite.check('people and tags are jump targets ("dan" → Dan Ortiz, "agents" → #agents)', async () => {
+      const live = rows.filter((b) => !b.archived);
+      const count = (list) => [...list.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map()).entries()].sort((a, b) => b[1] - a[1]);
+      // The most-saved author, found by first name; their handle need not start with it.
+      const [handle] = count(live.map((b) => b.author.handle)).find(([h]) => /^[A-Za-z]{3,}$/.test(live.find((b) => b.author.handle === h).author.name.split(/\s+/)[0] ?? '')) ?? [];
+      assert(handle, 'no author with a plain first name in the demo data');
+      const first = live.find((b) => b.author.handle === handle).author.name.split(/\s+/)[0];
+      await open(page);
+      await page.type('[cmdk-input]', first.toLowerCase(), { delay: 10 });
+      await page.waitForSelector(`[cmdk-item][data-value="author:${handle}"]`, { timeout: 3000 });
+      const order = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+      const firstPost = order.findIndex((v) => v.startsWith('post:'));
+      assert(firstPost < 0 || order.indexOf(`author:${handle}`) < firstPost, `the person is listed below posts: ${order.join(' | ')}`);
+      await page.click(`[cmdk-item][data-value="author:${handle}"]`);
+      await closed(page);
+      await page.waitForFunction((h) => location.hash === h, { timeout: 3000 }, `#/library/author/${encodeURIComponent(handle)}`);
+      assertEq(await stableCount(page), rows.filter((b) => b.author.handle.toLowerCase() === handle.toLowerCase()).length, 'posts by that author');
+
+      const [tag] = count(live.flatMap((b) => b.tags ?? [])).find(([t]) => /^[a-z]{4,}$/.test(t)) ?? [];
+      assert(tag, 'no one-word tag in the demo data');
+      await open(page);
+      await page.type('[cmdk-input]', tag, { delay: 10 });
+      await page.waitForSelector(`[cmdk-item][data-value="tag:${tag}"]`, { timeout: 3000 });
+      const order2 = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+      const firstPost2 = order2.findIndex((v) => v.startsWith('post:'));
+      assert(firstPost2 < 0 || order2.indexOf(`tag:${tag}`) < firstPost2, `the tag is listed below posts: ${order2.join(' | ')}`);
+      await page.click(`[cmdk-item][data-value="tag:${tag}"]`);
+      await closed(page);
+      await page.waitForFunction((h) => location.hash === h, { timeout: 3000 }, `#/library/tag/${encodeURIComponent(tag)}`);
+      await setHash(page, '#/home');
+    });
+
+    await suite.check('"star" puts Starred first; "export" lists every format Settings offers', async () => {
+      await open(page);
+      await page.type('[cmdk-input]', 'star', { delay: 10 });
+      await sleep(200);
+      const star = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+      assert(star[0]?.startsWith('starred favorites'), `first row for "star" is ${star[0]}`);
+      const posts = star.findIndex((v) => v.startsWith('post:'));
+      assert(posts < 0 || posts > star.findIndex((v) => v.startsWith('starred favorites')), 'posts are listed above the Starred page');
+      await page.keyboard.press('Escape');
+      await closed(page);
+      await open(page);
+      await page.type('[cmdk-input]', 'export', { delay: 10 });
+      await sleep(200);
+      const values = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+      for (const format of ['export markdown', 'export csv', 'export obsidian', 'export backup json']) assert(values.some((v) => v.startsWith(format)), `"${format}" is not a palette command (${values.join(' | ')})`);
+      await page.keyboard.press('Escape');
+      await closed(page);
     });
 
     await suite.check('post results open the detail panel', async () => {

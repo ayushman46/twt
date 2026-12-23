@@ -14,14 +14,20 @@ export const ACTION_TOAST_MS = 10_000;
 
 const ids = (posts: Pick<Bookmark, 'id'>[]) => posts.map((p) => p.id);
 
+/** The "… · Undo" toast of each undoable action still on screen, by undo entry id. */
+const undoToasts = new Map<number, string | number>();
+
 function record(label: string, touched: string[], run: () => Promise<unknown>, opts: { toast: boolean; description?: string }) {
   const entry = pushUndo({ label, ids: touched, run });
   if (opts.toast) {
-    toast.success(label, {
+    const toastId = toast.success(label, {
       description: opts.description,
       duration: ACTION_TOAST_MS,
       action: { label: t('common.undo'), onClick: () => void runUndo(takeUndo(entry.id), { fromToast: true }) },
+      onDismiss: () => undoToasts.delete(entry.id),
+      onAutoClose: () => undoToasts.delete(entry.id),
     });
+    undoToasts.set(entry.id, toastId);
   } else {
     announce(label);
   }
@@ -32,6 +38,12 @@ async function runUndo(e: UndoEntry | undefined, { fromToast = false } = {}) {
     announce(t('ops.nothingToUndo'));
     if (!fromToast) toast(t('ops.nothingToUndo'));
     return;
+  }
+  // The action is being reversed (Ctrl+Z, z or the palette): its own toast must not stay behind offering an Undo that is already used up.
+  const shown = undoToasts.get(e.id);
+  if (shown !== undefined) {
+    undoToasts.delete(e.id);
+    toast.dismiss(shown);
   }
   await e.run();
   const msg = t('ops.undone', { action: e.label });

@@ -53,9 +53,9 @@ export const CONTACT = SUPPORT_EMAIL
 
 /* -------------------------------------------------------------------------- */
 
-export const LEGAL_EFFECTIVE_DATE = "October 23, 2026";
+export const LEGAL_EFFECTIVE_DATE = "December 24, 2026";
 /** ISO date the privacy policy and terms were last changed (for <time dateTime>). */
-export const LEGAL_EFFECTIVE_ISO = "2026-10-23";
+export const LEGAL_EFFECTIVE_ISO = "2026-12-24";
 
 export const BROWSERS = ["Chrome", "Edge", "Brave", "Arc", "Opera", "Firefox"] as const;
 

@@ -1,31 +1,31 @@
 {
-  "at": "2026-12-23T13:50:53.670Z",
+  "at": "2026-12-23T21:36:29.652Z",
   "rounds": 40,
   "screensVisited": 400,
   "samples": [
     {
       "round": 5,
-      "heapMB": 44.3,
-      "nodes": 12068,
-      "listeners": 1399,
+      "heapMB": 44.6,
+      "nodes": 13603,
+      "listeners": 1570,
       "documents": 1
     },
     {
       "round": 20,
-      "heapMB": 45.6,
-      "nodes": 13555,
-      "listeners": 1568,
+      "heapMB": 45.5,
+      "nodes": 12104,
+      "listeners": 1401,
       "documents": 1
     },
     {
       "round": 40,
-      "heapMB": 45.8,
-      "nodes": 12366,
-      "listeners": 1425,
+      "heapMB": 46.2,
+      "nodes": 14841,
+      "listeners": 1730,
       "documents": 1
     }
   ],
-  "heapGrowth": 3.4,
-  "nodeGrowth": 2.5,
-  "listenerGrowth": 1.9
+  "heapGrowth": 3.6,
+  "nodeGrowth": 9.1,
+  "listenerGrowth": 10.2
 }

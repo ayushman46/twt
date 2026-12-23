@@ -354,7 +354,7 @@ function ThemeToggle({ rail }: { rail?: boolean }) {
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   return (
     <Tip label={dark ? t('sidebar.lightMode') : t('sidebar.darkMode')} side={rail ? 'right' : 'top'}>
-      <button type="button" onClick={() => void update({ theme: dark ? 'light' : 'dark' })} className={cn(ICON_BTN, rail && 'size-9')} aria-label={t('sidebar.toggleTheme')}>
+      <button type="button" onClick={() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' })} className={cn(ICON_BTN, rail && 'size-9')} aria-label={t('sidebar.toggleTheme')}>
         {dark ? <Sun /> : <Moon />}
       </button>
     </Tip>

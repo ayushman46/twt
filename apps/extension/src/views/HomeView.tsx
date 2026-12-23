@@ -6,7 +6,7 @@ import { usePaintMark } from '@/lib/perf';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
-import { navigate, scopeHash } from '@/hooks/route';
+import { navigate, scopeHash, searchLibrary } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
@@ -324,7 +324,7 @@ export function HomeView({ settings }: { settings: Settings }) {
         </div>
       </Page>
 
-      <DetailPanel items={recent} onSearch={(q) => (useUi.getState().setQuery(q), navigate('#/library/all'))} />
+      <DetailPanel items={recent} onSearch={searchLibrary} />
     </div>
   );
 }

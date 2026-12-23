@@ -128,6 +128,9 @@ export const en = {
   'palette.themeDark': 'Switch to dark theme',
   'palette.themeSystem': 'Match my device theme',
   'palette.copyNotion': 'Copy everything for Notion',
+  'palette.exportCsv': 'Export all as a spreadsheet (CSV)',
+  'palette.exportObsidian': 'Export all as an Obsidian vault',
+  'palette.people': 'People',
 
   /* Post detail panel */
   'detail.source.rule': 'Auto-sorted on device',
@@ -451,6 +454,9 @@ export const en = {
   'library.nothingHere': 'Nothing here yet',
   'library.viewAll': 'View all bookmarks',
   'library.noMatchFor': 'Nothing here contains “{query}”. Try another word, check the spelling, or remove a filter.',
+  'library.noAuthorMatch': 'No saved posts from an author matching “{name}”. from: looks at the start of a handle or a name. Try a shorter spelling, or pick the person under Filters.',
+  'library.noFilterMatch': 'No posts match these filters. Remove one, or clear them all.',
+  'library.noMatchWithFilters': 'Nothing with “{query}” matches these filters. Try another word, or remove a filter.',
   'library.caughtUp': 'You’re all caught up.',
   'library.countOf': '{count} of {total}',
   'library.partialMatch': 'No post contains all of these words, so these match some of them.',

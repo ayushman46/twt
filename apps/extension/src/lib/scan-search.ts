@@ -8,7 +8,7 @@
  */
 import { normalizeText, skeleton, stem, synonymsOf } from './crossscript';
 import { perfStat } from './perf';
-import { foldText } from './query';
+import { JOINERS, foldText } from './query';
 import type { Bookmark } from './types';
 
 interface Entry {
@@ -188,8 +188,6 @@ export function tokenize(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Words that join terms rather than being searched for ("llm and rag", "क्रिकेट या फ़ुटबॉल"). */
-const JOINERS = new Set(['and', 'or', '&', '|', 'और', 'या']);
 
 /** Every match of `next` also matches `prev` when each earlier term grew in place (typing on). */
 function refines(prev: string[], next: string[]): boolean {

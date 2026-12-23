@@ -1,0 +1,131 @@
+/**
+ * The library's search and sort live in the address: `#/library/all?q=agents&sort=likes`.
+ *
+ * The address is the state: a library link without `q` shows that view unfiltered. Typing rewrites
+ * the current history entry (`replaceState`), so Back never steps through keystrokes. Each library
+ * entry also remembers its scroll position in `history.state`, so coming Back to it (or reloading)
+ * shows the same search at the same place. The sort order is a preference: a link that does not
+ * name one keeps the order in use.
+ */
+import { isSortKey, type SortKey } from './query';
+
+export interface LibraryAddress {
+  q: string;
+  sort: SortKey;
+}
+
+interface SavedEntry extends LibraryAddress {
+  /** The hash without its query, to tell a library entry from one that was navigated over. */
+  path: string;
+  y: number;
+}
+
+const STATE_KEY = 'twtdash';
+const DEFAULT_SORT: SortKey = 'saved';
+
+/** The hash without `?…`. */
+export const hashPath = (hash: string) => hash.split('?')[0] ?? '';
+
+export const isLibraryHash = (hash: string) => /^#\/library(\/|$)/.test(hashPath(hash));
+
+/** `hash` with the search and sort as its query. An empty search and the default sort are left out. */
+export function withLibraryAddress(hash: string, { q, sort }: LibraryAddress): string {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (sort !== DEFAULT_SORT) params.set('sort', sort);
+  const query = params.toString();
+  return query ? `${hashPath(hash)}?${query}` : hashPath(hash);
+}
+
+/** The search and sort a library link asks for. A missing or unknown value is left out. */
+export function readLibraryAddress(hash: string): Partial<LibraryAddress> {
+  const params = new URLSearchParams(hash.split('?')[1] ?? '');
+  const out: Partial<LibraryAddress> = {};
+  const q = params.get('q');
+  if (q !== null) out.q = q;
+  const sort = params.get('sort');
+  if (isSortKey(sort)) out.sort = sort;
+  return out;
+}
+
+function savedEntry(): SavedEntry | null {
+  const s = (history.state as Record<string, unknown> | null)?.[STATE_KEY] as Partial<SavedEntry> | undefined;
+  if (!s || typeof s.q !== 'string' || !isSortKey(s.sort) || s.path !== hashPath(location.hash)) return null;
+  return { q: s.q, sort: s.sort, path: s.path, y: typeof s.y === 'number' ? s.y : 0 };
+}
+
+function replaceEntry(entry: SavedEntry, url?: string) {
+  try {
+    history.replaceState({ ...(history.state as object | null), [STATE_KEY]: entry }, '', url);
+  } catch {
+    /* some browsers limit how often the address may change; the next write catches up */
+  }
+}
+
+/** Put the current search and sort in the address of this history entry (never a new entry). */
+export function writeLibraryAddress(address: LibraryAddress) {
+  if (!isLibraryHash(location.hash)) return;
+  const url = withLibraryAddress(location.hash, address);
+  const prev = savedEntry();
+  if (prev && prev.q === address.q && prev.sort === address.sort && url === location.hash) return;
+  replaceEntry({ ...address, path: hashPath(location.hash), y: prev?.y ?? window.scrollY }, url);
+}
+
+/** Remember how far this library entry is scrolled. */
+export function saveLibraryScroll() {
+  const entry = savedEntry();
+  if (!entry || !isLibraryHash(location.hash)) return;
+  const y = Math.round(window.scrollY);
+  if (y !== entry.y) replaceEntry({ ...entry, y });
+}
+
+let pendingScroll: number | null = null;
+
+/** The scroll position to restore for the entry just navigated to (once). */
+export function takePendingScroll(): number | null {
+  const y = pendingScroll;
+  pendingScroll = null;
+  return y;
+}
+
+/**
+ * What the address says the library should show: a history entry we wrote (Back, Forward, reload)
+ * wins, including its scroll position; otherwise the link's own `?q=&sort=` (no `q` is no search).
+ * `preferLink` is for a link opened again on top of the entry it already made.
+ */
+export function readLibraryEntry({ preferLink = false } = {}): { q: string; sort?: SortKey } | null {
+  if (!isLibraryHash(location.hash)) return null;
+  const link = readLibraryAddress(location.hash);
+  const entry = savedEntry();
+  if (entry && !(preferLink && (link.q !== undefined || link.sort !== undefined))) {
+    pendingScroll = entry.y > 0 ? entry.y : null;
+    return { q: entry.q, sort: entry.sort };
+  }
+  return { q: link.q ?? '', sort: link.sort };
+}
+
+/**
+ * Scroll back to `y` once the page is tall enough for it (results are still mounting right after a
+ * navigation). Gives up after a few seconds, or as soon as the user scrolls, types or taps. Returns a cancel function.
+ */
+export function restoreScroll(y: number, frames = 300): () => void {
+  let raf = 0;
+  let left = frames;
+  const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+  const stop = () => {
+    cancelAnimationFrame(raf);
+    for (const e of events) window.removeEventListener(e, stop, true);
+  };
+  const step = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    if (max >= y - 1 || left-- <= 0) {
+      window.scrollTo({ top: Math.max(0, Math.min(y, max)) });
+      stop();
+      return;
+    }
+    raf = requestAnimationFrame(step);
+  };
+  for (const e of events) window.addEventListener(e, stop, { capture: true, passive: true });
+  raf = requestAnimationFrame(step);
+  return stop;
+}

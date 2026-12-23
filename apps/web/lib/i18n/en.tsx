@@ -116,7 +116,7 @@ export const en: Dictionary = {
     titleLine2: "you saved on X.",
     description:
       "twtdash turns your X bookmarks into a library that is sorted for you and searchable in seconds. It lives in your browser, and it’s free.",
-    firefox: "Get it for Firefox",
+    firefox: "Get it for Firefox (temporary add-on: reload it after each restart)",
     badges: ["Free forever", "No account", "Stays in your browser", "English and हिन्दी"],
     mobile: {
       text: "On your phone? twtdash runs in desktop browsers. Send yourself the link.",
@@ -131,8 +131,8 @@ export const en: Dictionary = {
   },
   video: {
     title: "See it in action",
-    description: "A short tour of the real dashboard. It plays without sound until you turn it on.",
-    play: "Play the tour",
+    description: "The 25-second launch film, cut from the real dashboard. It plays without sound until you turn it on.",
+    play: "Play the film",
     label: "twtdash launch video",
   },
   problem: {
@@ -220,8 +220,8 @@ export const en: Dictionary = {
     beta: "beta",
   },
   trust: {
-    title: "Private, because it never leaves your browser",
-    description: "No account, no cloud copy, nothing to sell. Here is exactly what twtdash does, so you don’t have to take our word for it.",
+    title: "Private by default: your library stays in your browser",
+    description: "No account, no cloud copy, nothing to sell. Posts leave your browser only if you turn on AI or voice search, and the table below lists exactly what goes where.",
     facts: [
       {
         title: "Stored on your device",
@@ -267,7 +267,7 @@ export const en: Dictionary = {
         { when: "Once a day", what: "A request for the latest version number. It carries nothing about you.", where: "This website" },
         {
           when: "If you turn on AI with your own free NVIDIA key",
-          what: "The text, author and links of the posts being sorted or asked about",
+          what: "For the posts being sorted or asked about: their text, author, links and link titles, any quoted post, media descriptions, and your category names",
           where: "NVIDIA, straight from your browser",
         },
         {
@@ -323,7 +323,7 @@ export const en: Dictionary = {
         "Priority support",
         "Early access to new features",
       ],
-      fine: "Your license key arrives by email. Paste it into twtdash to unlock Pro. Cancel anytime; refunds within 14 days.",
+      fine: "When checkout opens: your license key will arrive by email, and you paste it into twtdash to unlock Pro. Cancel anytime; refunds within 14 days.",
     },
   },
   faq: {

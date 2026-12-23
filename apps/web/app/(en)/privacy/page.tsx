@@ -232,7 +232,7 @@ export default function PrivacyPage() {
       <p>
         Your library stays on your device until you delete it in twtdash or remove the extension. We don&apos;t hold a copy
         to delete. AI request content handled by the twtdash API is discarded as soon as the response is returned. Billing
-        records are kept by LemonSqueezy as required for tax and accounting. Support emails are kept for as long as needed
+        records are kept by LemonSqueezy as required for tax and accounting. Support messages are kept for as long as needed
         to help you, then deleted.
       </p>
 

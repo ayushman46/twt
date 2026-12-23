@@ -1,7 +1,8 @@
 /**
  * Tag entry with suggestions (ARIA combobox + listbox). Typing filters your existing tags, with
- * counts; the first match is highlighted and Enter or Tab picks it; ↑/↓ move; a "Create #x" row
- * adds a new tag; a comma adds exactly what you typed.
+ * counts. Enter or Tab takes the highlighted row: an existing tag when what you typed is that tag
+ * or the start of it, otherwise "Create #x" (typing "ag" never turns into #rag). ↑/↓ move to any
+ * other row; a comma adds exactly what you typed.
  */
 import { Plus } from 'lucide-react';
 import { forwardRef, useId, useMemo, useState, type KeyboardEvent } from 'react';
@@ -34,6 +35,19 @@ export function tagOptions(all: Array<[string, number]>, typed: string, exclude:
   return exists ? matches : [...matches, { tag: v, count: 0, create: true }];
 }
 
+/**
+ * The row Enter takes when the arrow keys have not chosen one: the best existing tag if the typed
+ * text is that tag or its beginning, else the "Create" row. A tag that only contains the text
+ * somewhere inside ("ag" in #rag) is offered, never assumed. -1: nothing to highlight.
+ */
+export function defaultOption(options: TagOption[], typed: string): number {
+  const v = normalizeTag(typed);
+  if (!v) return -1;
+  const first = options[0];
+  if (first && !first.create && first.tag.startsWith(v)) return 0;
+  return options.findIndex((o) => o.create);
+}
+
 interface Props {
   /** Tags to leave out (already on the post). */
   exclude: string[];
@@ -58,8 +72,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   const [active, setActive] = useState(-1);
   const options = useMemo(() => tagOptions(tags, value, exclude), [tags, value, exclude]);
   const shown = open && options.length > 0;
-  // With text typed, the first row is highlighted so Enter picks it. An empty field highlights nothing.
-  const current = active >= 0 ? active : value.trim() ? 0 : -1;
+  // With text typed, the row Enter will take is highlighted (see defaultOption). An empty field highlights nothing.
+  const current = active >= 0 ? active : defaultOption(options, value);
   const optionId = (i: number) => `${listId}-o${i}`;
 
   const pick = (o: TagOption | undefined) => {

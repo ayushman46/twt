@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-23T13:49:10.496Z",
+  "at": "2026-12-23T21:34:39.781Z",
   "summary": {
-    "total": 16,
-    "pass": 16,
+    "total": 20,
+    "pass": 20,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -12,97 +12,121 @@
       "group": "keyboard",
       "name": "skip link is the first Tab stop, is visible when focused, and moves focus into main",
       "status": "pass",
-      "ms": 282
+      "ms": 283
     },
     {
       "group": "keyboard",
       "name": "page title and a single status region",
       "status": "pass",
-      "ms": 129
+      "ms": 132
     },
     {
       "group": "keyboard",
       "name": "results are one Tab stop (roving tabindex); j and k move real focus",
       "status": "pass",
-      "ms": 1093
+      "ms": 1219
     },
     {
       "group": "keyboard",
       "name": "open a post: focus moves into the panel, stays there, Escape returns to the card",
       "status": "pass",
-      "ms": 2045
+      "ms": 2895
     },
     {
       "group": "keyboard",
       "name": "Enter on a button inside a card activates the button, not the post",
       "status": "pass",
-      "ms": 864
+      "ms": 921
     },
     {
       "group": "keyboard",
       "name": "select 5 → toolbar within a few Tabs → archive → Ctrl+Z restores them and focus",
       "status": "pass",
-      "ms": 2399
+      "ms": 2630
     },
     {
       "group": "keyboard",
       "name": "palette: highlighted row is visible; a command returns focus to where it was",
       "status": "pass",
-      "ms": 3350
+      "ms": 4315
     },
     {
       "group": "keyboard",
       "name": "t opens the tag field; the first suggestion is highlighted; Enter picks; Esc steps out, then closes",
       "status": "pass",
-      "ms": 2283
+      "ms": 2551
+    },
+    {
+      "group": "keyboard",
+      "name": "the post panel opens without a ring on the author name; j / k do not draw one either",
+      "status": "pass",
+      "ms": 930
+    },
+    {
+      "group": "keyboard",
+      "name": "m opens the collection menu on its first item; \"New collection\" starts in the Name field",
+      "status": "pass",
+      "ms": 1494
+    },
+    {
+      "group": "keyboard",
+      "name": "tag field: Enter adds what was typed, never a tag that merely contains it (\"ag\" on a post with #agents)",
+      "status": "pass",
+      "ms": 2757
+    },
+    {
+      "group": "keyboard",
+      "name": "Ctrl+Z takes the \"Archived · Undo\" toast away with it (no Undo left that says \"Nothing to undo\")",
+      "status": "pass",
+      "ms": 1531
     },
     {
       "group": "keyboard",
       "name": "changing screen moves focus to the new heading and renames the tab",
       "status": "pass",
-      "ms": 1217
+      "ms": 1200
     },
     {
       "group": "keyboard",
       "name": "checkbox tick is drawn only when checked; cards expose list semantics",
       "status": "pass",
-      "ms": 1063
+      "ms": 1228
     },
     {
       "group": "keyboard",
       "name": "list, table and gallery keep one Tab stop; the table header box is reachable; compact rows are 36px",
       "status": "pass",
-      "ms": 2504
+      "ms": 2438
     },
     {
       "group": "keyboard",
       "name": "single-key shortcuts can be turned off (arrows, Enter and Ctrl shortcuts keep working)",
       "status": "pass",
-      "ms": 2483
+      "ms": 2234
     },
     {
       "group": "keyboard",
       "name": "drawer at 720×450: focus moves in, is trapped, everything is reachable, Escape returns to the button",
       "status": "pass",
-      "ms": 3831
+      "ms": 3415
     },
     {
       "group": "keyboard",
       "name": "dialogs fit at 200% zoom: body scrolls, actions stay on screen",
       "status": "pass",
-      "ms": 6217
+      "ms": 5584
     },
     {
       "group": "keyboard",
       "name": "post panel at 720×450 and 360×640: header fits, focus is inside",
       "status": "pass",
-      "ms": 2133
+      "ms": 1981
     },
     {
       "group": "keyboard",
       "name": "no stray page errors outside checks",
       "status": "pass",
-      "ms": 130
+      "ms": 131
     }
   ]
 }

@@ -7,6 +7,7 @@ import { t, useT, type MessageKey } from '@/i18n';
 import { AiError, aiReady, pendingAiCount } from '@/lib/ai-config';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
+import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
@@ -97,22 +98,18 @@ function Shell() {
   const drawerNavigated = useRef(false);
   const liveMessage = useUi((s) => s.liveMessage);
   const singleKeys = settings.singleKeyShortcuts;
-  const setQuery = useUi((s) => s.setQuery);
   const setAi = useUi((s) => s.setAi);
   const aiRunning = useUi((s) => s.ai.running);
   const abortRef = useRef<AbortController | null>(null);
   useThemeClass(settings.theme);
 
-  // Deep link: #/library/all?q=…&sort=saved. `again` re-applies it when the same link is opened twice
+  // The library's search and sort follow the address (#/library/all?q=…&sort=likes): a link sets them, and
+  // Back or Forward to a library entry brings back the search it had. `again` re-applies a link opened twice
   // ("See 12 new bookmarks" while the library is already showing): typed filters must not survive that.
   const [again, setAgain] = useState(0);
   useEffect(() => {
-    const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
-    if (!params.has('q') && !params.has('sort')) return;
-    const ui = useUi.getState();
-    if (params.has('q')) ui.setQuery(params.get('q') ?? '');
-    if (params.get('sort') === 'saved') ui.setSort('saved');
-  }, [route.q, route.page, again, setQuery]);
+    if (again) applyLibraryAddress(true);
+  }, [again]);
 
   // A message left for after a reload ("Library deleted" once the settings were reset too).
   useEffect(() => {
@@ -422,7 +419,36 @@ function Shell() {
   );
 }
 
+/** Make the library's search and sort match the address (see lib/url-state). */
+function applyLibraryAddress(preferLink = false) {
+  const entry = readLibraryEntry({ preferLink });
+  if (!entry) return;
+  const ui = useUi.getState();
+  if (entry.q !== ui.query) ui.setQuery(entry.q);
+  if (entry.sort !== undefined && entry.sort !== ui.sort) ui.setSort(entry.sort);
+}
+
+/*
+ * On every navigation, before React hears of it (module scope, capture phase: this listener is first).
+ * The library re-renders for the new route as soon as the route changes, and it reads the search from
+ * the store and writes it back to the address, so the store has to match the new entry by then.
+ */
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'hashchange',
+    () => {
+      applyLibraryAddress();
+      // Give the new entry its state right away (and a sort order in use its place in the address).
+      const ui = useUi.getState();
+      writeLibraryAddress({ q: ui.query, sort: ui.sort });
+    },
+    true,
+  );
+}
+
 export function App() {
+  // Before the first render: the library must not paint (or rewrite the address) with an empty search first.
+  useState(() => applyLibraryAddress());
   return (
     <LibraryProvider>
       <Shell />

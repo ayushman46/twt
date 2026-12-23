@@ -3,6 +3,7 @@ import { memo, useState, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
 import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtLongDate, fmtRelative, fmtShortDate } from '@/lib/format';
+import { fromAuthor } from '@/lib/query';
 import type { Bookmark, Category, Collection } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
 import { BookmarkMenu } from './BookmarkMenu';
@@ -233,7 +234,7 @@ export const TweetCard = memo(function TweetCard({
               className="hover:text-fg hover:underline"
               onClick={(e) => {
                 e.stopPropagation();
-                onSearch?.(`from:${b.author.handle}`);
+                onSearch?.(fromAuthor(b.author.handle));
               }}
             >
               @{b.author.handle}
@@ -293,7 +294,7 @@ export const TweetCard = memo(function TweetCard({
             lang={b.lang}
             highlight={highlight}
             onHashtag={(tag) => onSearch?.(tag)}
-            onMention={(h) => onSearch?.(`from:${h}`)}
+            onMention={(h) => onSearch?.(fromAuthor(h))}
             className={cn('text-[14px] leading-[1.55] text-fg-2', long && !expanded && 'line-clamp-[8]')}
           />
           {long ? (

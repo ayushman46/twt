@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Scope, ScopeKind } from '@/lib/query';
+import { withLibraryAddress } from '@/lib/url-state';
 
 export type Page = 'home' | 'library' | 'insights' | 'settings' | 'welcome' | 'recall' | 'shelf' | 'ask' | 'wrapped';
 
@@ -37,6 +38,14 @@ export function scopeHash(scope: Scope): string {
 
 export function navigate(hash: string) {
   if (location.hash !== hash) location.hash = hash;
+}
+
+/**
+ * Open the whole library with this search. The search travels in the address (see lib/url-state),
+ * so it is a history entry of its own and Back returns to wherever this was called from.
+ */
+export function searchLibrary(q: string) {
+  navigate(withLibraryAddress('#/library/all', { q, sort: 'saved' }));
 }
 
 export function useRoute(): Route {

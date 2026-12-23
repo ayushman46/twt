@@ -381,7 +381,7 @@ export function InsightsView() {
         )}
       </Panel>
 
-      <div className="cv-auto mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="cv-auto mt-4 grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Panel title={t('insights.categoryMix')} subtitle={t('insights.categoryMixSub')}>
           <BarList
             rows={stats.categories.slice(0, 10).map(([id, n]) => {
@@ -420,7 +420,7 @@ export function InsightsView() {
         </Panel>
       </div>
 
-      <div className="cv-auto mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+      <div className="cv-auto mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr] [&>*]:min-w-0">
         <Panel title={t('insights.whenSave')} subtitle={t('insights.whenSaveSub')}>
           <Heatmap list={list} />
         </Panel>
