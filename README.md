@@ -91,7 +91,7 @@ As of December 25, 2026. Every row says how it was checked.
 |---|---|---|
 | Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (25 checks) |
 | Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 947 unit tests, 436 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
+| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 1,062 unit tests, 486 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
 | Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries, plus 90 same-word pairs across Hindi and English (monsoon and मानसून) and 60 look-alike pairs that must not match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
@@ -101,7 +101,7 @@ As of December 25, 2026. Every row says how it was checked.
 | Memory | No leaks found | 400 screen visits on a 10,000-post library: DOM nodes and listeners stay flat, heap +3 % |
 | Accessibility | Working | axe-core: 0 violations on 10 screens × 2 themes × desktop and phone |
 | Hindi UI and eight beta Indian languages | Working | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text). The eight beta languages are fully translated by AI and not yet read by native speakers |
-| Website (English and Hindi) | Working | 972 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
+| Website (English and Hindi) | Working | 990 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
 | API under load | Working within free-tier limits | 1,000 simulated users against local stand-ins: pages and version checks all served; hosted AI serves about 40 calls a minute and tells everyone else how long to wait. Not load-tested on Vercel |
 | Ask, translation and AI sorting | Built; request handling tested with mocks | Needs a real NVIDIA key to verify answers |
 | twtdash Pro (licensing and hosted AI) | Built, not configured | Needs Lemon Squeezy and an NVIDIA key on the server |
@@ -221,7 +221,13 @@ The [parser](apps/extension/src/lib/parse.ts) handles current and older X data s
 | `integrate.api.nvidia.com` (optional) | Requested only when you add your own NVIDIA key |
 | Microphone (browser prompt) | Asked only when you press the voice button; twtdash receives only the recognized text |
 
-There are no analytics, trackers or remote code. With AI turned on, only what a feature needs is sent: post text, author and link titles to sort posts; your question and up to 20 matching posts for Ask; the text of a post you translate. Notes, tags and collection names are never sent.
+There are no analytics, trackers or remote code. AI is off until you turn it on. Then each feature sends only this:
+
+- **Sorting:** each post's ID, text, author, links and link titles, any quoted post and a short description of its media, plus the names, descriptions and keywords of your categories.
+- **Ask:** your question, up to three earlier questions and answers from the same chat, and up to 12 posts that match best: their ID, text, author, link titles, any quoted post, category and the date you saved them.
+- **Translation:** the text of the post you translate.
+
+Your private notes, tags and collection names are never sent. Pressing Stop, turning AI off or removing the key ends sending at once.
 
 ## Performance
 

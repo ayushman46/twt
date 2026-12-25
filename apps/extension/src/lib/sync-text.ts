@@ -1,6 +1,6 @@
 /** Words for a sync status (see ./sync-status for the rules). Shared by the dashboard and the popup. */
-import { t, type MessageKey } from '@/i18n';
-import { fmtAgo } from './format';
+import { getLocale, t, type MessageKey } from '@/i18n';
+import { fmtAgo, fmtAgoShort, fmtShortDate } from './format';
 import { MessageError } from './messages';
 import type { SyncAction, SyncView } from './sync-status';
 import type { SyncMode, SyncState } from './storage';
@@ -39,6 +39,15 @@ export function syncStatusText(v: SyncView, total: number): string {
     case 'never':
       return t('sync.never');
   }
+}
+
+/**
+ * The status in the width of the sidebar's footer. English: "Synced 2h". Elsewhere a bare "2 hours" next to
+ * the word sync reads as how long it takes, so it says how long ago; the sync icon beside it says what.
+ */
+export function syncStatusShort(v: SyncView, total: number): string {
+  if (v.kind !== 'synced') return syncStatusText(v, total);
+  return getLocale() === 'en' ? t('sync.synced', { when: fmtShortDate(v.at) }) : fmtAgoShort(v.at);
 }
 
 /** Label of the main Sync button for what it will do. */

@@ -36,6 +36,7 @@ import {
   type ReviewResult,
 } from '@/lib/recall';
 import type { Bookmark } from '@/lib/types';
+import { pushUndo, takeUndo } from '@/lib/undo';
 import { t, useT } from '@/i18n';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
@@ -241,12 +242,15 @@ export function RecallView() {
     [reduced],
   );
 
+  /** Answers are on the same Ctrl+Z stack as everything else, so it always reverses the newest thing done. */
+  const undoIds = useRef(new Map<ReviewResult, number>());
   const undo = useCallback(
     async (r?: ReviewResult | null) => {
       const target = r ?? lastReview;
       if (!target) return;
       // An older toast can undo an earlier answer: the bar keeps offering the latest one.
       setLastReview((l) => (l === target ? null : l));
+      takeUndo(undoIds.current.get(target) ?? -1);
       setCelebrate(false);
       try {
         const res = await undoReview(target);
@@ -257,6 +261,7 @@ export function RecallView() {
         setAnnounce(undid);
       } catch {
         toast.error(t('recall.undoFailed'));
+        return 0;
       }
     },
     [lastReview, acceptSession, setStats],
@@ -283,12 +288,15 @@ export function RecallView() {
           acceptSession(r.session);
           setStats(r.stats);
           setLastReview(r);
+          // Not once the card was answered again or Recall was reset.
+          const current = async () => (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt;
+          undoIds.current.set(r, pushUndo({ label, ids: [], run: async () => ((await current()) ? undo(r) : 0) }).id);
           if (rating === 'notUseful')
             toast(t('recall.archived'), {
               description: t('recall.archivedDesc'),
               action: { label: t('common.undo'), onClick: () => void undo(r) },
-              // On a phone the default (bottom) spot is where the rating buttons are.
-              position: window.innerWidth < 640 ? 'top-center' : undefined,
+              // The default (bottom) spot is where the answers are, at any width.
+              position: 'top-center',
             });
         })
         .catch((err) => {
@@ -448,6 +456,9 @@ export function RecallView() {
           extending={extending}
           onExtend={() => void keepGoing()}
           onOpen={openDetail}
+          lastRating={lastReview?.rating}
+          onUndo={() => void undo()}
+          keys={keys}
         />
       ) : (
         <CaughtUp now={now} filtered={filtered} streak={streak.current} onIncludeAll={() => void updateRecallPrefs({ categories: [] })} />

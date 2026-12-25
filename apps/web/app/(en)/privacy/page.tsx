@@ -151,14 +151,15 @@ export default function PrivacyPage() {
           example &ldquo;2 images&rdquo;). It also sends the names, descriptions and keywords of your categories.
         </li>
         <li>
-          <strong>Ask</strong> sends your question, up to three earlier questions and answers from that conversation, and the
-          posts that match it: post ID, text, author, links and link titles, any quoted post, media descriptions, the name of
-          the category each is in, and the date you saved it.
+          <strong>Ask</strong> sends your question, up to three earlier questions and answers from that conversation, and up
+          to 12 posts that match it: post ID, text, author, link titles, any quoted post, the name of the category each is in,
+          and the date you saved it.
         </li>
         <li>
           <strong>Translation</strong> sends the text of the post you translate.
         </li>
       </ul>
+      <p>Pressing Stop, turning AI off or removing your key ends sending at once.</p>
       <p>
         <strong>Your private notes, your tags and the names of your collections are never sent.</strong> Who receives the rest
         depends on how you use AI:

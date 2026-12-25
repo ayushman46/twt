@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setLocale } from '@/i18n';
 import { MessageError } from '../messages';
 import { IDLE_SYNC, type SyncState } from '../storage';
-import { sendErrorText, syncActionLabel, syncFixText, syncResult, syncStatusText } from '../sync-text';
+import { sendErrorText, syncActionLabel, syncFixText, syncResult, syncStatusShort, syncStatusText } from '../sync-text';
 
 const run = (patch: Partial<SyncState>): SyncState => ({ ...IDLE_SYNC, runId: 'run_1', mode: 'full', startedAt: 1000, ...patch });
 
@@ -32,6 +33,25 @@ describe('status line', () => {
       expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 25, 17, 40).getTime() }, 10)).toBe('Synced 4 days ago');
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('the short form never reads as how long a sync takes', async () => {
+    const synced = { kind: 'synced', at: Date.now() - 5 * 60_000 } as const;
+    expect(syncStatusShort(synced, 10)).toBe('Synced 5m');
+    expect(syncStatusShort({ kind: 'never' }, 0)).toBe('Not synced yet');
+    try {
+      await setLocale('hi');
+      expect(syncStatusShort(synced, 10)).toBe('5 मिनट पहले');
+      // Yesterday's clock time does not fit the footer.
+      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 20 * 3_600_000 }, 10)).toBe('20 घंटे पहले');
+      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 30 * 3_600_000 }, 10)).toBe('1 दिन पहले');
+      await setLocale('mr');
+      expect(syncStatusShort(synced, 10)).toMatch(/पूर्वी/);
+      await setLocale('pa');
+      expect(syncStatusShort(synced, 10)).toBe('5 ਮਿੰਟ ਪਹਿਲਾਂ');
+    } finally {
+      await setLocale('en');
     }
   });
 

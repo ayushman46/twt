@@ -103,7 +103,7 @@ export function Composer({
             </span>
           )}
           {busy ? (
-            <Tip label={t('popup.stop')} shortcut="Esc">
+            <Tip label={t('ask.stop')} shortcut="Esc">
               <button
                 type="button"
                 onClick={onStop}

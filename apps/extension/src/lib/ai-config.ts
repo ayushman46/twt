@@ -4,7 +4,7 @@
  */
 import { BRAND } from '@twtdash/shared';
 import { db } from './db';
-import { getSettings, type Settings } from './storage';
+import { getSettings, mergeSettings, settingsItem, type Settings } from './storage';
 
 export const API_BASE: string = (import.meta.env.WXT_API_BASE as string | undefined)?.replace(/\/$/, '') || BRAND.website;
 
@@ -26,6 +26,26 @@ export function aiReady(s: Settings): boolean {
   if (s.ai.provider === 'byok') return !!s.ai.apiKey.trim();
   if (s.ai.provider === 'pro') return s.license?.status === 'active';
   return false;
+}
+
+/** Who may receive posts right now, or '' for nobody. */
+function aiRecipient(s: Settings): string {
+  if (!aiReady(s)) return '';
+  return s.ai.provider === 'byok' ? `byok|${s.ai.apiKey.trim()}` : `pro|${s.license?.key}`;
+}
+
+/**
+ * A signal for AI work started with `settings`. It aborts the moment AI is turned off, or the key or license in
+ * use is removed, replaced or lapses (in any tab), and also when `signal` does. Nothing may be sent after that.
+ * Call `end` when the work is over.
+ */
+export function whileAiAllowed(settings: Settings, signal?: AbortSignal): { signal: AbortSignal; end: () => void } {
+  const recipient = aiRecipient(settings);
+  const revoked = new AbortController();
+  const end = settingsItem.watch((s) => {
+    if (aiRecipient(mergeSettings(s)) !== recipient) revoked.abort();
+  });
+  return { signal: signal ? AbortSignal.any([signal, revoked.signal]) : revoked.signal, end };
 }
 
 /** Small on-device state (localStorage, with a fallback for places that have none). Never throws. */
@@ -64,6 +84,8 @@ export interface AiRunState {
   blockedUntil: number;
   /** …unless the provider, key, model or license changed since. */
   blockedSetup: number;
+  /** The user pressed Stop: nothing is sent on its own until then. "Organize now" lifts it. */
+  stoppedUntil: number;
   /** Failed runs in a row. */
   failures: number;
   /** Posts the AI declined or skipped: id → [times, not again before]. */
@@ -73,6 +95,25 @@ export interface AiRunState {
 }
 
 export const AI_RUN_KEY = 'twtdash:ai-run';
+
+/** How long automatic runs stay off after someone pressed Stop. */
+const STOPPED_MS = 86_400_000;
+
+/** When the pause after pressing Stop ends, or null when there is none. */
+export function aiStoppedUntil(now = Date.now()): number | null {
+  const until = readLocal<AiRunState>(AI_RUN_KEY).stoppedUntil;
+  // The upper bound guards against a computer clock that was once set far ahead.
+  return typeof until === 'number' && until > now && until <= now + STOPPED_MS ? until : null;
+}
+
+export function pauseAutoAi(now = Date.now()): void {
+  writeLocal(AI_RUN_KEY, { ...readLocal<AiRunState>(AI_RUN_KEY), stoppedUntil: now + STOPPED_MS });
+}
+
+export function resumeAutoAi(): void {
+  const state = readLocal<AiRunState>(AI_RUN_KEY);
+  if (state.stoppedUntil) writeLocal(AI_RUN_KEY, { ...state, stoppedUntil: 0 });
+}
 
 /** Identifies the AI setup a failure belongs to. */
 export function aiSetup(s: Settings): number {
@@ -84,8 +125,9 @@ export function isSkipped(state: Partial<AiRunState>, id: string, now: number): 
   return typeof until === 'number' && until > now;
 }
 
-/** Posts an automatic run may send right now. 0 while backing off after a failed run. */
+/** Posts an automatic run may send right now. 0 after Stop and while backing off after a failed run. */
 export async function pendingAiCount(now = Date.now()): Promise<number> {
+  if (aiStoppedUntil(now) !== null) return 0;
   const state = readLocal<AiRunState>(AI_RUN_KEY);
   // The upper bound guards against a computer clock that was once set far ahead.
   if (state.blockedUntil && state.blockedUntil > now && state.blockedUntil < now + 2 * 86_400_000 && state.blockedSetup === aiSetup(await getSettings())) return 0;

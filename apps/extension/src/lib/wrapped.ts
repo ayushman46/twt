@@ -5,8 +5,14 @@
  * per-day buckets, so 50k posts take a few milliseconds. All calendar maths
  * (days, hours, weekdays, months, streaks) uses the user's local time zone —
  * or an explicit IANA zone, which the tests use to check IST vs UTC edges.
+ *
+ * A post whose save time X never gave counts under "all time" and in no claim
+ * about when (lib/saved-time). What stands out is decided in lib/habits, the
+ * same tests Insights uses, so the two pages cannot disagree.
  */
 import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID } from '@twtdash/shared';
+import { clearPeak, RANK_MIN, WHEN_MIN, whenCounter, type When } from './habits';
+import { savedTimeKnown } from './saved-time';
 import type { Bookmark } from './types';
 
 export type WrappedPeriod = 'year' | '12m' | '30d' | 'all';
@@ -221,7 +227,7 @@ export function wrappedYears(bookmarks: readonly Bookmark[], now = Date.now(), t
   const thisYear = civilFromDays(localDay(now, offset)).y;
   const counts = new Map<number, number>([[thisYear, 0]]);
   for (const b of bookmarks) {
-    if (!Number.isFinite(b.savedAt)) continue;
+    if (!savedTimeKnown(b)) continue;
     const { y } = civilFromDays(localDay(b.savedAt, offset));
     if (y >= FIRST_YEAR && y <= thisYear) counts.set(y, (counts.get(y) ?? 0) + 1);
   }
@@ -238,7 +244,7 @@ function defaultYear(bookmarks: readonly Bookmark[], now: number, offset: Offset
   if (m !== 1) return y;
   const { start, end } = periodRange('year', now, offset, y - 1);
   let n = 0;
-  for (const b of bookmarks) if (b.savedAt >= start && b.savedAt < end && ++n >= WRAPPED_MIN_POSTS) return y - 1;
+  for (const b of bookmarks) if (b.savedAt >= start && b.savedAt < end && savedTimeKnown(b) && ++n >= WRAPPED_MIN_POSTS) return y - 1;
   return y;
 }
 
@@ -249,8 +255,11 @@ export function countByPeriod(bookmarks: readonly Bookmark[], now = Date.now(), 
   const ranges = WRAPPED_PERIODS.map((p) => periodRange(p, now, offset, picked));
   const out: Record<WrappedPeriod, number> = { year: 0, '12m': 0, '30d': 0, all: 0 };
   for (const b of bookmarks) {
+    if (!savedTimeKnown(b)) {
+      out.all++;
+      continue;
+    }
     const t = b.savedAt;
-    if (!Number.isFinite(t)) continue;
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i]!;
       if (t >= r.start && t < r.end) out[WRAPPED_PERIODS[i]!]++;
@@ -398,11 +407,16 @@ export interface PersonaFeatures {
   morningShare: number;
   /** Share saved on Saturday or Sunday. */
   weekendShare: number;
+  /** Which of those are habits rather than chance or one long session (see lib/habits). */
+  habit: { night: boolean; morning: boolean; weekend: boolean };
   /** Share per category id (0..1). */
   categoryShares: Record<string, number>;
   /** Display names for custom categories (to group them by name). */
   categoryNames?: Record<string, string>;
 }
+
+/** 11 PM to 5 AM is a quarter of the day, so a night owl needs well over 25%. */
+const NIGHT_OWL = 0.4;
 
 const pct = (x: number) => Math.round(x * 100);
 
@@ -431,16 +445,16 @@ export function pickPersona(f: PersonaFeatures): Persona {
     const perDay = f.perDay >= 10 ? String(Math.round(f.perDay)) : f.perDay.toFixed(1);
     candidates.push({ id: 'hoarder', strength: 1.25 + Math.min(0.5, (f.perDay - 3) / 10), reason: `${perDay} saves a day — and only ${pct(f.readShare)}% opened`, why: { key: 'hoarder', vars: { perDay, pct: pct(f.readShare) } }, category: false });
   }
-  if (f.total >= 10 && f.nightShare >= 0.3) {
-    candidates.push({ id: 'night-owl', strength: (f.nightShare / 0.3) * 1.1, reason: `${pct(f.nightShare)}% of your saves happened between 11 PM and 5 AM`, why: { key: 'nightOwl', vars: { pct: pct(f.nightShare) } }, category: false });
+  if (f.habit.night && f.nightShare >= NIGHT_OWL) {
+    candidates.push({ id: 'night-owl', strength: (f.nightShare / NIGHT_OWL) * 1.1, reason: `${pct(f.nightShare)}% of your saves happened between 11 PM and 5 AM`, why: { key: 'nightOwl', vars: { pct: pct(f.nightShare) } }, category: false });
   }
-  if (f.total >= 10 && f.morningShare >= 0.3) {
+  if (f.habit.morning && f.morningShare >= 0.3) {
     candidates.push({ id: 'early-bird', strength: (f.morningShare / 0.3) * 1.05, reason: `${pct(f.morningShare)}% of your saves happened before 9 AM`, why: { key: 'earlyBird', vars: { pct: pct(f.morningShare) } }, category: false });
   }
   if (f.total >= 15 && f.readShare >= 0.7) {
     candidates.push({ id: 'completionist', strength: (f.readShare / 0.7) * 1.05, reason: `You opened ${pct(f.readShare)}% of what you saved`, why: { key: 'completionist', vars: { pct: pct(f.readShare) } }, category: false });
   }
-  if (f.total >= 14 && f.weekendShare >= 0.5) {
+  if (f.habit.weekend && f.weekendShare >= 0.5) {
     candidates.push({ id: 'weekend', strength: f.weekendShare / 0.5, reason: `${pct(f.weekendShare)}% of your saves happened on weekends`, why: { key: 'weekend', vars: { pct: pct(f.weekendShare) } }, category: false });
   }
   if (maxShare < 0.25 && diverse >= 5) {
@@ -569,6 +583,11 @@ export interface WrappedStats {
   end: number;
   now: number;
   total: number;
+  /** How many of those have a real save time: only they say anything about when. */
+  timed: number;
+  /** Posts in the library X gave no save time for. They are in `total` for all time only. */
+  undated: number;
+  /** Rate of the posts with a known time. */
   perDay: number;
   libraryTotal: number;
   previous: { total: number; label: string; /** Relative change, null when the previous period was empty. */ change: number | null } | null;
@@ -584,6 +603,10 @@ export interface WrappedStats {
   hours: number[];
   /** Saves per local weekday, 0 = Sunday. */
   weekdays: number[];
+  /** What stands out about when, by the same test as Insights. The busiest* fields are plain maximums and may be ties. */
+  when: When;
+  /** Whether one month or one day has clearly the most saves, and which column of the timeline does. */
+  peak: { month: boolean; day: boolean; bucket?: number };
   busiestHour: { hour: number; label: string; count: number } | null;
   busiestWeekday: { day: number; label: string; count: number } | null;
   busiestMonth: { year: number; month: number; label: string; count: number } | null;
@@ -617,7 +640,7 @@ function toPost(b: Bookmark): WrappedPost {
     authorHandle: b.author.handle,
     likes: b.metrics?.likes ?? 0,
     views: b.metrics?.views ?? 0,
-    savedAt: b.savedAt,
+    savedAt: Number.isFinite(b.savedAt) ? b.savedAt : b.createdAt,
   };
 }
 
@@ -625,7 +648,8 @@ function toPost(b: Bookmark): WrappedPost {
 function beats(metric: number, b: Bookmark, bestMetric: number, best: Bookmark | null): boolean {
   if (!best) return true;
   if (metric !== bestMetric) return metric > bestMetric;
-  if (b.savedAt !== best.savedAt) return b.savedAt < best.savedAt;
+  const [at, bestAt] = [b, best].map((x) => (Number.isFinite(x.savedAt) ? x.savedAt : Infinity)) as [number, number];
+  if (at !== bestAt) return at < bestAt;
   return b.id < best.id;
 }
 
@@ -648,7 +672,10 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   const dayCounts = new Map<number, number>();
   const catCounts = new Map<string, number>();
   const authorMap = new Map<string, WrappedAuthor>();
+  const when = whenCounter();
   let total = 0;
+  let timed = 0;
+  let undated = 0;
   let prevTotal = 0;
   let readCount = 0;
   let starred = 0;
@@ -665,17 +692,28 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   for (let i = 0; i < bookmarks.length; i++) {
     const b = bookmarks[i]!;
     const ts = b.savedAt;
-    if (!Number.isFinite(ts)) continue;
-    if (ts < firstEver) firstEver = ts;
-    if (ts >= prevStart && ts < prevEnd) prevTotal++;
-    if (ts < start || ts >= end) continue;
-    total++;
+    if (!savedTimeKnown(b)) {
+      undated++;
+      if (opts.period !== 'all') continue;
+    } else {
+      if (ts < firstEver) firstEver = ts;
+      if (ts >= prevStart && ts < prevEnd) prevTotal++;
+      if (ts < start || ts >= end) continue;
+      timed++;
 
-    const local = ts + offset(ts) * MIN;
-    const day = Math.floor(local / DAY);
-    hours[Math.floor((local - day * DAY) / HOUR)]!++;
-    weekdays[mod(day + 4, 7)]!++;
-    dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+      const local = ts + offset(ts) * MIN;
+      const day = Math.floor(local / DAY);
+      const hour = Math.floor((local - day * DAY) / HOUR);
+      hours[hour]!++;
+      weekdays[mod(day + 4, 7)]!++;
+      when.add(day, hour);
+      dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+      if (ts < firstIn || (ts === firstIn && firstInB && b.id < firstInB.id)) {
+        firstIn = ts;
+        firstInB = b;
+      }
+    }
+    total++;
 
     catCounts.set(b.category, (catCounts.get(b.category) ?? 0) + 1);
     // Exact handle here; case variants are merged after the loop (no per-post allocation).
@@ -717,10 +755,6 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     if (beats(views, b, viewedMax, viewedB)) {
       viewedB = b;
       viewedMax = views;
-    }
-    if (ts < firstIn || (ts === firstIn && firstInB && b.id < firstInB.id)) {
-      firstIn = ts;
-      firstInB = b;
     }
   }
 
@@ -796,7 +830,15 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   const morningShare = share(hours[5]! + hours[6]! + hours[7]! + hours[8]!);
   const weekendShare = share(weekdays[0]! + weekdays[6]!);
   const readShare = share(readCount);
-  const perDay = total / periodDays;
+  const perDay = timed / periodDays;
+  const habits = when.result();
+  const weekendDays = days.filter((d) => mod(d + 4, 7) % 6 === 0).length;
+  const habit = {
+    night: habits.part === 'night',
+    morning: habits.part === 'morning',
+    // At least three separate days, as in lib/habits.
+    weekend: timed >= WHEN_MIN && weekendDays >= 3,
+  };
 
   const categoryShares: Record<string, number> = {};
   const categoryNames: Record<string, string> = {};
@@ -816,6 +858,8 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     end: Number.isFinite(end) ? end : now,
     now,
     total,
+    timed,
+    undated,
     perDay,
     libraryTotal: bookmarks.length,
     previous: range.prevLabel ? { total: prevTotal, label: range.prevLabel, change: prevTotal ? (total - prevTotal) / prevTotal : null } : null,
@@ -828,8 +872,14 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     authorCount: merged.size,
     hours,
     weekdays,
-    busiestHour: total ? { hour: bh, label: hourLabel(bh), count: hours[bh]! } : null,
-    busiestWeekday: total ? { day: bw, label: WEEKDAYS[bw]!, count: weekdays[bw]! } : null,
+    when: habits,
+    peak: {
+      month: clearPeak([...monthCounts.values()]) !== undefined,
+      day: clearPeak([...dayCounts.values()]) !== undefined,
+      bucket: clearPeak(timeline.buckets.map((b) => b.count)),
+    },
+    busiestHour: timed ? { hour: bh, label: hourLabel(bh), count: hours[bh]! } : null,
+    busiestWeekday: timed ? { day: bw, label: WEEKDAYS[bw]!, count: weekdays[bw]! } : null,
     busiestMonth,
     busiestDay,
     streak,
@@ -846,7 +896,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     // ~5.5 characters per word, ~230 words per minute.
     readingMinutes: Math.round(chars / 5.5 / 230),
     timeline,
-    persona: pickPersona({ total, perDay, readShare, nightShare, morningShare, weekendShare, categoryShares, categoryNames }),
+    persona: pickPersona({ total, perDay: timed === total ? perDay : 0, readShare, nightShare, morningShare, weekendShare, habit, categoryShares, categoryNames }),
     funFacts: [],
     allFacts: [],
   };
@@ -915,7 +965,7 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
   if (n < WRAPPED_MIN_POSTS) return facts;
 
   // Busiest vs quietest weekday.
-  if (n >= 14 && s.busiestWeekday) {
+  if (s.busiestWeekday && s.when.day === mod(s.busiestWeekday.day - 1, 7)) {
     let quiet = 0;
     for (let d = 0; d < 7; d++) if (s.weekdays[d]! < s.weekdays[quiet]!) quiet = d;
     const lo = s.weekdays[quiet]!;
@@ -931,7 +981,7 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
   }
 
   const top = s.authors[0];
-  if (top && top.count >= 3) {
+  if (top && top.count >= 3 && top.count > (s.authors[1]?.count ?? 0)) {
     const every = Math.round(n / top.count);
     facts.push({
       id: 'author',
@@ -956,7 +1006,7 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
     else if (c <= -0.25) facts.push({ id: 'growth', emoji: '🧘', text: `You saved ${pct(-c)}% less than ${before}. Quality over quantity.`, key: key('growthLess'), vars: { ...vars, pct: pct(-c) }, score: 0.45 });
   }
 
-  if (s.busiestDay && s.busiestDay.count >= 5) {
+  if (s.busiestDay && s.peak.day && s.busiestDay.count >= 5) {
     const { day, count } = s.busiestDay;
     facts.push({ id: 'big-day', emoji: '💥', text: `Your biggest day was ${s.busiestDay.label}: ${fmtNumber(count)} saves in 24 hours.`, key: 'bigDay', vars: { date: day, count }, score: 0.5 + Math.min(count / 100, 0.15) });
   }
@@ -993,9 +1043,10 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
   if (s.readShare >= 0.5) facts.push({ id: 'read', emoji: '👀', text: `You actually opened ${read}% of what you saved. Respect.`, key: 'readRespect', vars: { pct: read }, score: 0.5 });
   else if (n >= 50 && s.readShare < 0.1) facts.push({ id: 'read', emoji: '👀', text: `You opened ${read}% of your saves. The rest are “for later”.`, key: 'readLater', vars: { pct: read }, score: 0.58 });
 
-  if (s.nightShare >= 0.2) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, key: 'night', vars: { pct: pct(s.nightShare) }, score: 0.5 + s.nightShare / 5 });
+  if (s.when.part === 'night' && s.nightShare >= 0.3) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, key: 'night', vars: { pct: pct(s.nightShare) }, score: 0.5 + s.nightShare / 5 });
 
-  if (firstB && s.firstSaveLabel && s.period === 'year') {
+  // A post without a save time may have been the first.
+  if (firstB && !s.undated && s.firstSaveLabel && s.period === 'year') {
     const handle = firstB.author.handle;
     facts.push({ id: 'first', emoji: '🌱', text: `Your first save of ${s.label} was on ${s.firstSaveLabel.replace(/, \d{4}$/, '')}, from @${handle}.`, key: 'first', vars: { year: s.label, date: firstDay, handle }, score: 0.35, mentionsAuthor: true });
   }
@@ -1036,10 +1087,13 @@ export function topInterest(s: Pick<WrappedStats, 'categories'>): WrappedCategor
   return s.categories.find((c) => c.id !== FALLBACK_CATEGORY_ID) ?? null;
 }
 
-/** The topic a "mostly …" sentence may name: the top interest, if it is at least 30% of the saves. */
+/** Enough dated posts for the longest streak to mean something. */
+export const hasStreak = (s: Pick<WrappedStats, 'timed' | 'streak'>): boolean => s.timed >= RANK_MIN && !!s.streak;
+
+/** The topic a "mostly …" sentence may name: the top interest, if it is at least 30% of the saves and no other ties with it. */
 export function mostlyCategory(s: Pick<WrappedStats, 'categories'>): WrappedCategory | null {
-  const top = topInterest(s);
-  return top && top.share >= 0.3 ? top : null;
+  const [top, second] = s.categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+  return top && top.share >= 0.3 && top.count > (second?.count ?? 0) ? top : null;
 }
 
 /** The share post at three lengths, longest first. English; the dashboard passes drafts in its own language. */

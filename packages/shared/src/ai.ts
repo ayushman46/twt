@@ -518,11 +518,11 @@ const SCRIPT_LABELS: Partial<Record<QuestionLanguage, string>> = {
 export function answerLanguageInstruction(question: string): string {
   const lang = detectQuestionLanguage(question);
   if (lang === 'hinglish') {
-    return 'Answer language: the question is in Hinglish (Hindi written in Latin letters). Answer in Hinglish too: Hindi words in Latin letters, mixing in English words naturally. Do not switch to Devanagari or to plain English.';
+    return 'Answer language: the question is in Hinglish (Hindi written in Latin letters). Answer in Hinglish too: Hindi words in Latin letters, mixing in English words naturally. Do not switch to Devanagari or to plain English, unless the question asks for that.';
   }
   const label = SCRIPT_LABELS[lang];
-  if (label) return `Answer language: the question is written in ${label}. Answer in that same language and script.`;
-  return 'Answer language: the same language as the question.';
+  if (label) return `Answer language: the question is written in ${label}. Answer in that same language and script, unless the question asks for another.`;
+  return 'Answer language: the same language as the question. If it asks for another language ("translate that to Hindi"), use that one.';
 }
 
 const ASK_SYSTEM_PROMPT = [

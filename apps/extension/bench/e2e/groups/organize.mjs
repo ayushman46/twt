@@ -1,7 +1,7 @@
 /** Collections (create / rename / add posts / delete) and categories (create / edit / toggle / delete). */
 import { launch } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
-import { L, aria, ariaIn, clickText, icon, idbAll, readCount, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, aria, ariaIn, clickText, clickToastAction, dismissToasts, icon, idbAll, readCount, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { demoPage, stableCount } from './shared.mjs';
 
@@ -33,6 +33,7 @@ export async function run({ base, suite }) {
       await page.waitForFunction((id) => location.hash === `#/library/collection/${id}`, { timeout: 3000 }, col.id);
       await page.waitForFunction((n) => document.querySelector('main h1')?.textContent.includes(n), { timeout: 3000 }, 'QA 🧪 Reading');
       assertEq(await readCount(page), 0, 'new collection count');
+      assert(await page.evaluate(() => /Add to collection/.test(document.querySelector('main').textContent)), 'an empty collection does not say how to fill it');
       const inSidebar = await page.evaluate((n) => [...document.querySelectorAll('aside nav button')].some((b) => b.textContent.includes(n)), 'QA 🧪 Reading');
       assert(inSidebar, 'collection not listed in the sidebar');
     });
@@ -86,6 +87,54 @@ export async function run({ base, suite }) {
       assert(!rows.some((b) => b.collections.includes(col.id)), 'posts still reference the deleted collection');
     });
 
+    await suite.check('Undo brings the deleted collection back with its posts; so does Ctrl+Z', async () => {
+      await clickToastAction(page, L.undo);
+      await waitIdb(page, 'collections', (r) => r.some((c) => c.id === col.id && c.name === 'QA renamed'));
+      await setHash(page, `#/library/collection/${col.id}`);
+      assertEq(await stableCount(page), 2, 'posts after the toast Undo');
+      await page.$eval('main header:has(h1) button', (b) => b.click());
+      await page.waitForSelector('[role="dialog"] form');
+      await clickText(page, '[role="dialog"] button[type="button"]', L.deleteText);
+      await waitIdb(page, 'collections', (r) => !r.some((c) => c.id === col.id));
+      await page.waitForFunction(() => location.hash === '#/library/all' && !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      const undo = async () => {
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.keyboard.down('Control');
+        await page.keyboard.press('z');
+        await page.keyboard.up('Control');
+      };
+      await undo();
+      await waitIdb(page, 'collections', (r) => r.some((c) => c.id === col.id));
+      await waitIdb(page, 'bookmarks', (r) => r.filter((b) => b.collections.includes(col.id)).length === 2);
+      // Gone again for the check below.
+      await setHash(page, `#/library/collection/${col.id}`);
+      await page.$eval('main header:has(h1) button', (b) => b.click());
+      await page.waitForSelector('[role="dialog"] form');
+      await clickText(page, '[role="dialog"] button[type="button"]', L.deleteText);
+      await waitIdb(page, 'collections', (r) => !r.some((c) => c.id === col.id));
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+    });
+
+    await suite.check('renaming a tag to an existing one says it merges, and Undo separates them', async () => {
+      const count = (r, tag) => r.filter((b) => b.tags.includes(tag)).map((b) => b.id).sort();
+      const tags = [...new Set((await idbAll(page, 'bookmarks')).filter((b) => !b.archived).flatMap((b) => b.tags))];
+      const [a, b] = tags;
+      assert(a && b, 'the demo library has fewer than two tags');
+      const before = await idbAll(page, 'bookmarks');
+      await setHash(page, `#/library/tag/${encodeURIComponent(a)}`);
+      await page.click(`main header button[aria-haspopup="menu"]:has(${icon('chevron-down')}), main header:has(h1) button[aria-haspopup="menu"]`);
+      await clickText(page, '[role="menu"] [role="menuitem"]', /rename tag/i);
+      await fillDialogName(page, b);
+      await page.waitForFunction((t) => document.querySelector('[role="dialog"]')?.textContent.includes(`You already have #${t}`), { timeout: 3000 }, b);
+      assertEq((await page.$eval('[role="dialog"] button[type="submit"]', (e) => e.textContent)).trim(), 'Merge', 'button');
+      await page.keyboard.press('Enter');
+      await waitIdb(page, 'bookmarks', (r) => !r.some((x) => x.tags.includes(a)));
+      await clickToastAction(page, L.undo);
+      await waitIdb(page, 'bookmarks', (r) => r.some((x) => x.tags.includes(a)));
+      const after = await idbAll(page, 'bookmarks');
+      for (const tag of [a, b]) assertEq(String(count(after, tag)), String(count(before, tag)), `posts tagged ${tag}`);
+    });
+
     await suite.check('visiting a deleted collection URL shows an empty, non-crashing view', async () => {
       await setHash(page, `#/library/collection/${col.id}`);
       assertEq(await readCount(page), 0, 'count');
@@ -137,6 +186,8 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('disable / enable the category with its switch', async () => {
+      // The Undo toasts of the checks before stay 10 seconds, in the corner this row scrolls into.
+      await dismissToasts(page);
       const sw = await page.$(`${catRow(cat.id)} button[role="switch"]`);
       assert(sw, 'switch not found');
       await sw.click();
@@ -173,6 +224,10 @@ export async function run({ base, suite }) {
       await page.$eval('[role="dialog"] [data-confirm]', (b) => b.click());
       await waitIdb(page, 'categories', (r) => !r.some((c) => c.id === cat.id));
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.category === 'other');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      await clickToastAction(page, L.undo);
+      await waitIdb(page, 'categories', (r) => r.some((c) => c.id === cat.id));
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.category === cat.id && r.find((b) => b.id === id)?.categorySource === 'user');
     });
 
     await suite.check('dismissing the delete confirmation keeps the category', async () => {

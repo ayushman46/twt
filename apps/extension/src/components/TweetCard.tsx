@@ -2,7 +2,8 @@ import { Check, ExternalLink, Eye, Heart, MessageCircle, Ellipsis, Repeat2, Star
 import { memo, useState, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
 import { starPosts } from '@/lib/library-ops';
-import { fmtCompact, fmtLongDate, fmtRelative, fmtShortDate, mediaUrl } from '@/lib/format';
+import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
+import { postDate, type DateBasis } from '@/lib/post-date';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark, Category, Collection } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
@@ -10,6 +11,7 @@ import { BookmarkMenu } from './BookmarkMenu';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
+import { PostDate } from './PostDate';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
 import { TweetText } from './TweetText';
 import { LazyTip } from './ui/overlays';
@@ -74,6 +76,8 @@ export interface CardProps {
   current?: boolean;
   selectMode?: boolean;
   showSummary?: boolean;
+  /** Which date the tile shows: `dateBasis` of the list's order. */
+  dateBy?: DateBasis;
   onOpen: (id: string) => void;
   /** `range`: Shift+click, select everything from the last clicked post to this one. */
   onToggleSelect: (id: string, range?: boolean) => void;
@@ -220,11 +224,12 @@ export function popIcon(el: Element | null) {
 }
 
 /**
- * Accessible name of a post: "Maya Chen, 2 days ago, unread. 4 replies, 119 likes". The engagement
+ * Accessible name of a post: "Maya Chen, saved 2 days ago, unread. 4 replies, 119 likes". The engagement
  * numbers are not drawn on tiles and rows, so this is where a screen reader hears them.
  */
-export function postHeading(b: Bookmark, t: ReturnType<typeof useT>): string {
-  const base = t('card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(b.createdAt) });
+export function postHeading(b: Bookmark, t: ReturnType<typeof useT>, by?: DateBasis): string {
+  const { at, basis } = postDate(b, by);
+  const base = t(basis === 'saved' ? 'card.headingSaved' : 'card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(at) });
   const name = b.read ? base : `${base}, ${t('card.unread').toLowerCase()}`;
   const numbers = metricsText(b, t);
   return numbers ? `${name}. ${numbers}` : name;
@@ -287,7 +292,8 @@ export function PostActions({ b, category, className }: { b: Bookmark; category?
       <CategoryChip
         category={category}
         className={cn(
-          'pointer-events-none max-w-[136px] transition-opacity @max-[340px]:max-w-[108px] duration-150 group-focus-within:opacity-0 group-hover:opacity-0 peer-has-[[data-state=open]]:opacity-0 pointer-coarse:order-first pointer-coarse:opacity-100 pointer-coarse:[&>span]:sr-only',
+          // In a narrow tile the name matters more than its glyph; on touch the glyph is all there is, so it stays.
+          'pointer-events-none max-w-[160px] transition-opacity @max-[300px]:max-w-[122px] pointer-fine:@max-[300px]:[&>svg]:hidden duration-150 group-focus-within:opacity-0 group-hover:opacity-0 peer-has-[[data-state=open]]:opacity-0 pointer-coarse:order-first pointer-coarse:opacity-100 pointer-coarse:[&>span]:sr-only',
           b.starred ? 'mr-8 pointer-coarse:mr-1' : 'mr-1.5 pointer-coarse:mr-1',
         )}
       />
@@ -302,7 +308,7 @@ const TILE_MEDIA = 'rounded-none rounded-t-xl border-0 [&_button:focus-visible]:
  * A saved post as a tile: media, then the words, then one quiet line about them. No border: the edge is
  * an overlay (`after:`) drawn only for the current or selected post, so media can run to the tile's rim.
  */
-export const TweetCard = memo(function TweetCard({ b, animate = false, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, onOpen, onToggleSelect, onSearch }: CardProps) {
+export const TweetCard = memo(function TweetCard({ b, animate = false, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, onOpen, onToggleSelect, onSearch }: CardProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const type = TILE_TEXT[postScale(b)][isIndic(b) ? 1 : 0];
@@ -328,7 +334,7 @@ export const TweetCard = memo(function TweetCard({ b, animate = false, category,
       )}
     >
       <h2 id={headingId} className="sr-only">
-        {postHeading(b, t)}
+        {postHeading(b, t, dateBy)}
       </h2>
       {b.media.length ? (
         <MediaGrid media={b.media} className={TILE_MEDIA} />
@@ -404,9 +410,7 @@ export const TweetCard = memo(function TweetCard({ b, animate = false, category,
               {b.author.name || `@${b.author.handle}`}
             </button>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
-            <time dateTime={new Date(b.createdAt).toISOString()} title={fmtLongDate(b.createdAt)} className="ml-0.5 shrink-0 whitespace-nowrap">
-              {fmtShortDate(b.createdAt)}
-            </time>
+            <PostDate b={b} by={dateBy} className="ml-0.5 shrink-0 whitespace-nowrap" />
           </div>
           <PostActions b={b} category={category} />
         </footer>

@@ -5,7 +5,7 @@ import { fmtNumber } from '@/lib/format';
 import { send } from '@/lib/messages';
 import { usePaintMark } from '@/lib/perf';
 import type { SyncMode } from '@/lib/storage';
-import { importInterrupted, primaryAction } from '@/lib/sync-status';
+import { primaryAction } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
 import { useSettings, useThemeClass } from '@/hooks/data';
@@ -68,9 +68,8 @@ export function PopupApp() {
 
   usePaintMark('popup:painted', stats !== null);
   const total = stats?.total ?? 0;
-  // Until the first count is in, nothing is said about an empty library.
-  const next = primaryAction(view, stats === null || total > 0);
-  const firstImport = importInterrupted(view.backfill, 'bookmark') || !total;
+  const samples = stats?.samples ?? 0;
+  const next = primaryAction(view);
   const fix = syncFixText(view);
   const again = next.action === 'retry' || next.action === 'resume' || next.action === 'resumeImport';
   const top = stats?.top ?? [];
@@ -156,7 +155,7 @@ export function PopupApp() {
                 ) : null}
               </div>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                {!firstImport ? (
+                {view.loaded && !view.firstImport ? (
                   <button type="button" className={QUIET} onClick={() => void start('bookmark', 'full')}>
                     {t('sync.full')}
                   </button>
@@ -176,6 +175,12 @@ export function PopupApp() {
       </main>
 
       <nav aria-label={t('sidebar.library')} className="mt-4 px-2">
+        {/* These counts are invented posts, not the reader's bookmarks. */}
+        {samples ? (
+          <p data-samples className="px-2 pb-1.5 text-[12px] leading-5 text-fg-2">
+            {samples === total ? t('demo.title') : t('demo.mixedTitle')}
+          </p>
+        ) : null}
         <Place icon={<Layers />} label={t('sidebar.library')} count={stats?.library} hash="#/library/all" />
         <Place icon={<Inbox />} label={t('nav.unread')} count={stats?.unread} hash="#/library/unread" />
         <Place icon={<Star />} label={t('nav.starred')} count={stats?.starred} hash="#/library/starred" />

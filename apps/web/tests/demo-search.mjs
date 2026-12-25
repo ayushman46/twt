@@ -9,7 +9,8 @@
  * site's port of them (components/landing/demo), then compares:
  *   - every demo post with the extension's sample post: text, author, tags, category;
  *   - the results, and their order, for every word in the posts, the starts of
- *     those words, and every word in the extension's Hindi/Hinglish dictionary.
+ *     those words, every word in the extension's Hindi/Hinglish dictionary, and
+ *     phrases with words like "in" and "ki" between the ones that matter.
  * Also checks that every search the page suggests has results.
  * No build or server needed. Exit code 1 on any difference.
  */
@@ -65,7 +66,7 @@ try {
     `export { classifyTweet, compileCategories } from "./src/lib/classify";
      export { defaultCategories } from "./src/lib/db";
      export { SearchIndex } from "./src/lib/scan-search";
-     export { foldText } from "./src/lib/query";
+     export { FILLERS, foldText } from "./src/lib/query";
      export { domainOf } from "./src/lib/parse";
      export { EQUIVALENTS, equivalentsOf, soundOf } from "./src/lib/crossscript";
      export { SEEDS, PEOPLE } from "./src/lib/demo";
@@ -132,6 +133,9 @@ try {
  * to what can match a post in posts.ts.
  */
 
+/** Words not searched for when there are others. */
+export const FILLERS: string[] = ${JSON.stringify([...app.FILLERS])};
+
 /** A dictionary word and the words in the posts that mean the same. */
 export const ALIASES: Record<string, string[]> = {
 ${line(aliases)}};
@@ -149,6 +153,8 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
 
   const site = await load("site", `export * from "${slash(web)}/components/landing/demo/search";`);
   const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_sipnotes", "#sip", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम"]);
+  const phrases = ["jobs in bangalore", "how to sleep better", "hiring in bangalore", "UPSC ki taiyari", "ipl ka toss", "sip ke fayde", "नींद की आदत", "what is the best way to learn", "sleep and habits in the morning", "naukri bangalore mein", "kitaben", "gaane", "nind"];
+  for (const q of [...phrases, "in", "how to", "ki", "in and"]) queries.add(q);
   for (const w of words) for (const n of [2, 3, 4, 5, w.length]) queries.add(w.slice(0, n));
   for (const s of crossSource.match(/const SYNONYM_SOURCE[\s\S]*?\n\];/)[0].matchAll(/'([^']+)'/g)) for (const w of s[1].split(" ")) queries.add(w);
   for (const [lang, names] of [["en", labels], ["hi", labelsHi]]) {
@@ -159,7 +165,15 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
       if (!q) continue;
       const want = [...index.search(q)].sort((a, b) => b[1] - a[1] || mine.findIndex((m) => m.id === a[0]) - mine.findIndex((m) => m.id === b[0])).map(([id]) => id);
       same(`search "${q}" (${lang})`, site.search(DEMO_POSTS, siteIndex, q).posts.map((p) => p.id), want);
+      same(`search "${q}" (${lang}) says when no post has every word`, !!site.search(DEMO_POSTS, siteIndex, q).partial, index.search(q).partial);
     }
+    // "in" and "ki" neither find a post nor get marked in one.
+    for (const q of phrases) {
+      const { posts, terms } = site.search(DEMO_POSTS, siteIndex, q);
+      const marked = posts.flatMap((p) => site.markWords(p.text, terms).filter((r) => r.hit).map((r) => r.text.toLowerCase()));
+      same(`"${q}" (${lang}) marks no filler`, marked.filter((w) => app.FILLERS.has(w)), []);
+    }
+    same(`"bangalore" (${lang}) finds the Bengaluru post`, site.search(DEMO_POSTS, siteIndex, "bangalore").posts.length > 0, true);
   }
 
   // Every search the page itself suggests finds something, and every example shows its post with a word marked.

@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { catName, t } from '@/i18n/core';
 import { isLanguagePref } from '@/i18n/codes';
 import { fmtDate } from './format';
-import { db, defaultCategories } from './db';
+import { db, defaultCategories, type Dismissed } from './db';
+import { isFolderMark } from './dismissed';
 import { computeFacets } from './facets';
 import { invalidateCategories } from './ingest';
 import { domainOf } from './parse';
@@ -35,6 +36,8 @@ export interface twtdashBackup {
   recallPrefs?: RecallPrefs;
   /** Preferences without secrets (full backups only). */
   settings?: BackupSettings;
+  /** Posts and X folders removed here but still on X, so a sync after a restore leaves them out (full backups only). */
+  dismissed?: Dismissed[];
 }
 
 /** What a scoped export is about: names the file and titles the Markdown. */
@@ -113,20 +116,22 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
   // A selection may be sent to someone else: only the collections and custom categories these posts use.
   const usedCollections = new Set(bookmarks.flatMap((b) => b.collections));
   const usedCategories = new Set(bookmarks.map((b) => b.category));
-  const backup: twtdashBackup = {
+  const rest: Omit<twtdashBackup, 'bookmarks'> = {
     app: 'twtdash',
     version: 1,
     exportedAt: new Date().toISOString(),
-    bookmarks,
     collections: list ? collections.filter((c) => usedCollections.has(c.id)) : collections,
     categories: list ? categories.filter((c) => !c.builtin && usedCategories.has(c.id)) : categories,
     recall,
   };
   if (!list) {
-    backup.recallStats = await recallStatsItem.getValue().catch(() => EMPTY_STATS);
-    backup.recallPrefs = normalizePrefs(await recallPrefsItem.getValue().catch(() => null));
-    backup.settings = backupSettings(await getSettings());
+    rest.recallStats = await recallStatsItem.getValue().catch(() => EMPTY_STATS);
+    rest.recallPrefs = normalizePrefs(await recallPrefsItem.getValue().catch(() => null));
+    rest.settings = backupSettings(await getSettings());
+    rest.dismissed = await db.dismissed.toArray();
   }
+  // Posts last: a copy that gets cut short then still holds the collections and categories they belong to.
+  const backup: twtdashBackup = { ...rest, bookmarks };
   download(list ? exportFileName('json', ctx, false, 'backup-') : `twtdash-backup-${stamp()}.json`, JSON.stringify(backup, null, 2), 'application/json');
   done(bookmarks.length, ctx);
 }
@@ -147,6 +152,9 @@ function csvCell(v: unknown): string {
 
 /** Local date and time, the way people type it: 2026-10-16 18:39. */
 const localTime = (ms: number) => (Number.isFinite(ms) ? format(ms, 'yyyy-MM-dd HH:mm') : '');
+
+/** Sample posts use pictures that ship with twtdash: their address means nothing in another app. */
+const webImages = (b: Bookmark) => b.media.filter((m) => isWebUrl(m.url));
 
 type Cleaner = (url: string) => string;
 
@@ -193,7 +201,7 @@ export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> 
       b.metrics.replies,
       b.metrics.views,
       b.links.map((l) => clean(l.url)).join('\n'),
-      b.media.map((m) => m.url).join('\n'),
+      webImages(b).map((m) => m.url).join('\n'),
     ]
       .map(csvCell)
       .join(','),
@@ -239,8 +247,9 @@ function postBlocks(b: Bookmark, { cols, clean }: MdLookups, heading = '###'): s
   const lines: string[] = [];
   lines.push(`${heading} ${b.author.name || b.author.handle} (@${b.author.handle}) · ${postDate(b.createdAt)}`, '');
   lines.push(quote(b.text || t('export.mediaPost')), '');
-  for (const m of b.media) if (m.url) lines.push(`![${altText(m.alt)}](${m.url})`);
-  if (b.media.some((m) => m.url)) lines.push('');
+  const images = webImages(b);
+  for (const m of images) lines.push(`![${altText(m.alt)}](${m.url})`);
+  if (images.length) lines.push('');
   if (b.quoted) lines.push(`> **${t('export.quoting', { handle: b.quoted.author.handle })}** ${b.quoted.text.replace(/\r?\n/g, ' ')}`, '');
   if (b.summary) lines.push(`**${t('export.summary')}:** ${b.summary}`, '');
   const meta: string[] = [`[${t('export.openOnX')}](${b.url})`];
@@ -433,6 +442,28 @@ export interface ImportResult {
   settings: boolean;
 }
 
+const PARTS = ['bookmarks', 'collections', 'categories', 'recall', 'dismissed'] as const;
+/** What in a damaged file cannot be read. */
+export type BackupDamage = Record<(typeof PARTS)[number], number> & {
+  /** Links of the unreadable posts, where at least that survived. */
+  links: string[];
+  /** The end of the file is missing. */
+  cut: boolean;
+};
+
+/** A damaged backup, refused with nothing changed. `restoreReadable` restores the rest of it. */
+export class DamagedBackupError extends Error {
+  constructor(
+    message: string,
+    /** Posts in the file that can be read. */
+    readonly readable: number,
+    readonly damage: BackupDamage,
+    readonly restoreReadable: () => Promise<ImportResult>,
+  ) {
+    super(message);
+  }
+}
+
 /** Messages meant for people: they are shown in a toast as they are. */
 const notABackup = () => new Error(t('settings.importNotBackup'));
 
@@ -466,7 +497,7 @@ const isSafeUrl = (v: unknown): v is string => {
  * Two kinds of trouble in a file:
  *  - what a post copied from X can lose without losing anyone's work (a null
  *    picture, half a poll, a field older versions did not have) is repaired;
- *  - anything else of the wrong type is damage, and the whole file is refused.
+ *  - anything else of the wrong type is damage: the file is refused, unless the user asks for its readable rows.
  */
 class Damaged extends Error {}
 /** One shared instance: a hostile file can hold 50,000 bad rows, and a stack trace for each is slow. */
@@ -603,7 +634,7 @@ function readBookmark(v: unknown): Bookmark {
 function readCollection(v: unknown): Collection {
   const c = need(v, isRow);
   return {
-    ...tidy(c, { icon: isStr, description: isStr, xFolderId: isId }),
+    ...tidy(c, { icon: isStr, description: isStr, xFolderId: isId, xFolderName: isStr }),
     id: need(c.id, isId),
     name: need(c.name, isStr),
     emoji: field(c.emoji, isStr, ''),
@@ -629,6 +660,17 @@ function readCategory(v: unknown): Category {
     enabled: field(c.enabled, isBool, true),
     order: field(c.order, isNum, 0),
   };
+}
+
+function readDismissed(v: unknown): Dismissed {
+  const d = need(v, isRow);
+  const id = need(d.id, isId);
+  const sources = need(d.sources, isStrs).filter((s) => s === 'bookmark' || s === 'like');
+  if (!sources.length && !isFolderMark(id)) throw DAMAGED;
+  const out: Dismissed = { id, sources, at: need(d.at, isTime) };
+  // Compared as a number to notice a post bookmarked again.
+  if (isStr(d.sortIndex) && /^\d{1,40}$/.test(d.sortIndex)) out.sortIndex = d.sortIndex;
+  return out;
 }
 
 const RECALL_STATES = ['new', 'learning', 'review', 'done'] as const;
@@ -703,6 +745,71 @@ function readSettings(s: unknown): { prefs: Partial<Omit<Settings, 'ai'>>; ai: P
   return { prefs: out, ai };
 }
 
+/** Index just after the JSON value that starts at `i`, or -1 when the text ends first. */
+function endOfValue(text: string, i: number): number {
+  let depth = 0;
+  for (; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+      if (i >= text.length) return -1;
+      if (!depth) return i + 1;
+    } else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      if (!depth) return i; // the end of a number or word, and of what holds it
+      if (!--depth) return i + 1;
+    } else if (!depth && (c === ',' || /\s/.test(c))) return i;
+  }
+  return -1;
+}
+
+/**
+ * A backup that is not valid JSON (cut short by a broken download, or with a few wrong bytes): every
+ * top-level field, and every row of a list, that is still whole. Rows that are not become null.
+ */
+function salvage(text: string): { data: Row; cut: boolean } | null {
+  const parse = (from: number, to: number): unknown => {
+    try {
+      return JSON.parse(text.slice(from, to));
+    } catch {
+      return null;
+    }
+  };
+  const skip = (i: number) => {
+    while (i < text.length && /[\s,]/.test(text[i]!)) i++;
+    return i;
+  };
+  const data: Row = {};
+  let i = skip(0);
+  if (text[i] !== '{') return null;
+  i++;
+  const key = /"(\w{1,40})"\s*:\s*/y;
+  for (;;) {
+    i = skip(i);
+    if (text[i] === '}') return { data, cut: false };
+    key.lastIndex = i;
+    const k = key.exec(text)?.[1];
+    if (!k) return { data, cut: true };
+    i = key.lastIndex;
+    if (text[i] === '[') {
+      const rows: unknown[] = [];
+      data[k] = rows;
+      for (i = skip(i + 1); text[i] !== ']'; i = skip(i)) {
+        const end = endOfValue(text, i);
+        if (end <= i) return { data, cut: true };
+        rows.push(parse(i, end));
+        i = end;
+      }
+      i++;
+    } else {
+      const end = endOfValue(text, i);
+      if (end <= i) return { data, cut: true };
+      data[k] = parse(i, end);
+      i = end;
+    }
+  }
+}
+
 /** Every row of a list in the file, counting the ones that cannot be read. */
 function readRows<T>(v: unknown, read: (x: unknown) => T): { rows: T[]; damaged: number } {
   if (v === undefined || v === null) return { rows: [], damaged: 0 };
@@ -764,7 +871,9 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark): Bookmark {
 /** Fill empty fields only. */
 function fillCollection(mine: Collection, theirs: Collection): Collection {
   const next = { ...mine };
-  if (!mine.name.trim()) next.name = theirs.name;
+  // A name X gave the folder is nobody's work; one the user gave it in the backup is.
+  const renamed = !!theirs.xFolderName && theirs.name !== theirs.xFolderName;
+  if (!mine.name.trim() || (renamed && mine.name === mine.xFolderName)) next.name = theirs.name;
   if (!mine.color) next.color = theirs.color;
   if (!mine.description && theirs.description) next.description = theirs.description;
   if (!mine.icon && !mine.emoji) {
@@ -871,24 +980,43 @@ const same = (a: object, b: object) => {
 
 /**
  * Restore a backup. Adds what is missing and fills in what is empty; it never
- * replaces newer work. All or nothing: a file with damaged rows, or a write
- * that fails, leaves everything as it was.
+ * replaces newer work. A file with damaged rows is refused with a
+ * DamagedBackupError, which can restore the readable ones; a write that fails
+ * leaves everything as it was.
  */
-export async function importJson(file: File): Promise<ImportResult> {
+export async function importJson(file: File, { skipDamaged = false } = {}): Promise<ImportResult> {
+  const text = await file.text();
   let data: Row;
+  let cut = false;
   try {
-    data = JSON.parse(await file.text());
+    data = JSON.parse(text);
   } catch {
-    throw notABackup();
+    const saved = salvage(text);
+    if (saved?.data.app !== 'twtdash') throw notABackup();
+    ({ data, cut } = saved);
+    data.bookmarks ??= [];
   }
   if (!isRow(data) || data.app !== 'twtdash' || !Array.isArray(data.bookmarks)) throw notABackup();
   const posts = readRows(data.bookmarks, readBookmark);
-  if (data.bookmarks.length && !posts.rows.length) throw new Error(t('settings.importUnreadable'));
+  if (!posts.rows.length && (cut || data.bookmarks.length)) throw new Error(t(cut ? 'settings.importCutEmpty' : 'settings.importUnreadable'));
   const cols = readRows(data.collections, readCollection);
   const cats = readRows(data.categories, readCategory);
   const recallRows = readRows(data.recall, readRecallCard);
-  const damaged = posts.damaged + cols.damaged + cats.damaged + recallRows.damaged;
-  if (damaged) throw new Error(t('settings.importDamaged', { count: damaged }));
+  const removed = readRows(data.dismissed, readDismissed);
+  const damage: BackupDamage = {
+    bookmarks: posts.damaged,
+    collections: cols.damaged,
+    categories: cats.damaged,
+    recall: recallRows.damaged,
+    dismissed: removed.damaged,
+    links: posts.damaged ? data.bookmarks.filter((b) => isRow(b) && isWebUrl(b.url) && !attempt(() => readBookmark(b))).map((b) => b.url as string) : [],
+    cut,
+  };
+  const damaged = PARTS.reduce((n, k) => n + damage[k], 0);
+  if ((damaged || cut) && !skipDamaged) {
+    const message = cut ? t('settings.importCut') : t('settings.importDamaged', { count: damaged });
+    throw new DamagedBackupError(message, posts.rows.length, damage, () => importJson(file, { skipDamaged: true }));
+  }
 
   const theirStats = readRecallStats(data.recallStats);
   const theirPrefs = isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
@@ -918,7 +1046,7 @@ export async function importJson(file: File): Promise<ImportResult> {
       undo.push(() => settingsItem.setValue(was));
       await updateSettings((s) => ({ ...patch.prefs, ai: { ...s.ai, ...patch.ai } }));
     }
-    const library = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows);
+    const library = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, removed.rows);
     invalidateCategories();
     return { ...library, settings };
   } catch (cause) {
@@ -927,8 +1055,8 @@ export async function importJson(file: File): Promise<ImportResult> {
   }
 }
 
-function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[]): Promise<Omit<ImportResult, 'settings'>> {
-  return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall], async () => {
+function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[], removed: Dismissed[]): Promise<Omit<ImportResult, 'settings'>> {
+  return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed], async () => {
     const cols = mergeCollections(await db.collections.toArray(), collections);
     await db.collections.bulkPut(cols.put);
 
@@ -948,9 +1076,22 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       const next = mine ? mergeBookmark(mine, b) : b;
       if (!mine || !same(next, mine)) put.push({ ...next, updatedAt: now });
     }
+    if (categories.length) await db.categories.bulkPut(mergeCategories(await db.categories.toArray(), categories));
+    // A collection or category that could not be read must not leave posts pointing at nothing.
+    const knownCols = new Set((await db.collections.toCollection().primaryKeys()) as string[]);
+    const knownCats = new Set((await db.categories.toCollection().primaryKeys()) as string[]);
+    for (const b of put) {
+      if (b.collections.some((c) => !knownCols.has(c))) b.collections = b.collections.filter((c) => knownCols.has(c));
+      if (knownCats.size && !knownCats.has(b.category)) Object.assign(b, { category: FALLBACK_CATEGORY_ID, categorySource: 'rule' });
+    }
     await db.bookmarks.bulkPut(put);
 
-    if (categories.length) await db.categories.bulkPut(mergeCategories(await db.categories.toArray(), categories));
+    if (removed.length) {
+      // Posts in the library win: whoever restores or saves a post wants it.
+      const ids = removed.map((d) => d.id);
+      const [here, known] = await Promise.all([db.bookmarks.bulkGet(ids), db.dismissed.bulkGet(ids)]);
+      await db.dismissed.bulkPut(removed.filter((_, i) => !here[i] && !known[i]));
+    }
 
     let recall = 0;
     if (cards.length) {

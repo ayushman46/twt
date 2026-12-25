@@ -190,6 +190,47 @@ export async function run({ base, suite }) {
       for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
     });
 
+    await suite.check('a damaged backup can be restored without the bad post, and says which one was skipped', async () => {
+      const bad = join(dir, 'damaged-backup.json');
+      const first = JSON.parse(readFileSync(bad, 'utf8')).bookmarks[0];
+      await clickText(page, '[data-sonner-toast] button', /^Restore the rest$/);
+      const toast = await waitToast(page, /already here.*Skipped/s);
+      assert(toast.includes('1 post') && toast.includes(first.url.replace('https://', '')), `does not name the skipped post: ${toast}`);
+      assertEq((await idbAll(page, 'bookmarks')).length, rows.length, 'posts after restoring the readable ones');
+      // Back to what was saved, for the checks below.
+      await idbPut(page, 'bookmarks', saved.bookmarks);
+      await dismissToasts(page);
+    });
+
+    await suite.check('a backup whose end is missing says so and offers its whole posts', async () => {
+      const cut = join(dir, 'cut-backup.json');
+      writeFileSync(cut, readFileSync(backupFile, 'utf8').slice(0, -200));
+      await (await page.$('main input[type="file"]')).uploadFile(cut);
+      await waitToast(page, new RegExp(`cut short.*Nothing was changed.*${rows.length - 1} posts in it can still be restored`, 's'));
+      const after = await readLibrary(page);
+      for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
+      await dismissToasts(page);
+    });
+
+    const SESSION = 'twtdash:ask:session';
+    let other = null;
+    await suite.check('both open tabs hold an Ask conversation before the library is deleted', async () => {
+      other = suite.track(await newPage(browser, { label: 'data:other-tab' }));
+      await openApp(other.page, base, { hash: '#/ask' });
+      // A hidden tab does not paint, so what waits for a frame needs it in front.
+      await page.bringToFront();
+      await setHash(page, '#/ask');
+      for (const [p, q] of [[page, 'tools question of this tab'], [other.page, 'habits question of the other tab']]) {
+        await p.bringToFront();
+        await p.waitForSelector('main textarea');
+        await p.type('main textarea', q);
+        await p.keyboard.press('Enter');
+        await p.waitForFunction((k, text) => sessionStorage.getItem(k)?.includes(text), { timeout: 10_000 }, SESSION, q);
+      }
+      await page.bringToFront();
+      await setHash(page, '#/settings/data');
+    });
+
     await suite.check('delete everything, then restore the backup from the welcome screen', async () => {
       await dismissToasts(page); // they cover the button
       await clickText(page, 'main button', /^\s*Delete\s*$/);
@@ -208,6 +249,18 @@ export async function run({ base, suite }) {
       // The open screen shows it too, without a reload.
       await setHash(page, '#/library');
       await page.waitForFunction(() => document.querySelectorAll('main article, main [role="article"]').length > 0, { timeout: 10_000 });
+    });
+
+    await suite.check('the Ask conversations did not survive, in either tab (skeptic-8, wipe-keeps-ask)', async () => {
+      for (const p of [page, other.page]) {
+        await p.bringToFront();
+        await setHash(p, '#/ask');
+        await p.waitForSelector('main textarea', { timeout: 10_000 });
+        assert(!(await p.evaluate((k) => sessionStorage.getItem(k) ?? '', SESSION)).includes('question of'), 'the question is still stored');
+        assert(!/question of/.test(await p.$eval('main', (m) => m.innerText)), 'the old conversation is still on screen');
+      }
+      await other.page.close();
+      suite.untrack(other);
     });
 
     await page.close();

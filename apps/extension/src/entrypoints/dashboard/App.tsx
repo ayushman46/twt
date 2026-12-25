@@ -7,12 +7,14 @@ import { t, useT, type MessageKey } from '@/i18n';
 import { AiError, aiReady, pendingAiCount } from '@/lib/ai-config';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
+import { recoverDrafts } from '@/lib/drafts';
+import { postEntry } from '@/lib/post-history';
 import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
-import { licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
-import { unseenItem, type ViewMode } from '@/lib/storage';
+import { beginAiRun, licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
+import { getSettings, unseenItem, type ViewMode } from '@/lib/storage';
 import { useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
 import { navigate, useRoute, type Route } from '@/hooks/route';
@@ -20,7 +22,7 @@ import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Wordmark } from '@/components/Brand';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
-import { CollectionDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
+import { CollectionDialog, RemovePostsDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
 import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
 import { TooltipProvider } from '@/components/ui/overlays';
@@ -108,7 +110,6 @@ function Shell() {
   const singleKeys = settings.singleKeyShortcuts;
   const setAi = useUi((s) => s.setAi);
   const aiRunning = useUi((s) => s.ai.running);
-  const abortRef = useRef<AbortController | null>(null);
   useThemeClass(settings.theme);
 
   // The library's search and sort follow the address (#/library/all?q=…&sort=likes): a link sets them, and
@@ -139,6 +140,7 @@ function Shell() {
 
   useEffect(() => {
     void ensureCategories();
+    void recoverDrafts();
     const clearBadge = () => void unseenItem.setValue(0);
     clearBadge();
     window.addEventListener('focus', clearBadge);
@@ -172,15 +174,17 @@ function Shell() {
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runAi = useCallback(
-    async (ids?: string[], force?: boolean) => {
+    async (ids?: string[], force?: boolean, auto?: boolean) => {
       if (useUi.getState().ai.running) return;
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const signal = beginAiRun();
       setAi({ running: true, done: 0, total: 0, failed: 0, error: undefined });
       try {
         const { runAiCategorization } = await import('@/lib/ai');
-        const p = await runAiCategorization({ ids, force, signal: controller.signal, onProgress: (pr) => setAi({ done: pr.done, total: pr.total, failed: pr.failed }) });
-        if (p.total) toast.success(t('app.aiOrganized', { count: p.done }), { description: p.failed ? t('app.aiPartial', { count: p.failed }) : undefined });
+        const p = await runAiCategorization({ ids, force, auto, signal, onProgress: (pr) => setAi({ done: pr.done, total: pr.total, failed: pr.failed }) });
+        if (p.stopped) {
+          // Turning AI off says so itself; pressing Stop gets its answer here.
+          if (signal.aborted) toast(t('app.aiStopped', { count: p.done }), { description: (await getSettings()).ai.autoRun ? t('app.aiStoppedBody') : undefined });
+        } else if (p.total) toast.success(t('app.aiOrganized', { count: p.done }), { description: p.failed ? t('app.aiPartial', { count: p.failed }) : undefined });
         setAi({ running: false });
       } catch (err) {
         const message = err instanceof Error ? err.message : t('app.aiFailed');
@@ -194,7 +198,7 @@ function Shell() {
   // Auto-organize new posts with AI.
   useEffect(() => {
     if (!loaded || !settings.ai.autoRun || !aiReady(settings) || aiRunning || lib.loading) return;
-    return watchAutoAi({ pending: () => pendingAiCount(), run: () => void runAi() });
+    return watchAutoAi({ pending: () => pendingAiCount(), run: () => void runAi(undefined, undefined, true) });
   }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.ai.model, settings.license?.key, settings.license?.status, lib.counts.total, aiRunning]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Global shortcuts
@@ -239,7 +243,7 @@ function Shell() {
         gTimer = window.setTimeout(() => (g = false), 900);
         return;
       }
-      // On Recall, z takes back the last answer (RecallView): it must not also undo something in the library.
+      // On Recall, z takes back the last answer (RecallView): it must not also undo something in the library. Ctrl+Z is the same stack everywhere.
       if (key === 'z' && !e.shiftKey && route.page !== 'recall') {
         void undoLast();
         return;
@@ -295,8 +299,8 @@ function Shell() {
     return () => cancelAnimationFrame(raf);
   }, [routeKey]);
 
-  // A post opened on one screen does not follow you to another.
-  useEffect(() => useUi.getState().openDetail(null), [route.page]);
+  // A post opened on one screen does not follow you to another; Back to a screen (or a reload) shows the post it had open.
+  useEffect(() => useUi.getState().openDetail(postEntry()?.id ?? null), [route.page]);
 
   // Once the library has fully loaded and things are quiet, warm later screens.
   useEffect(() => {
@@ -444,11 +448,16 @@ function Shell() {
       <CommandPalette />
       <CollectionDialog />
       <RenameTagDialog />
+      <RemovePostsDialog />
       <ShortcutsDialog />
       <Toaster
         position="bottom-right"
         theme={settings.theme === 'system' ? 'system' : settings.theme}
         containerAriaLabel={t('app.notifications')}
+        // Above the bulk bar while posts are selected (BulkBar sets the height), above dialogs, below open menus.
+        offset={{ bottom: 'var(--toast-bottom, 24px)' }}
+        mobileOffset={{ bottom: 'var(--toast-bottom, 16px)' }}
+        style={{ zIndex: 65 }}
         // Toasts stay clickable while a modal (the post panel, a dialog) is open.
         toastOptions={{ className: '!pointer-events-auto !rounded-xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
       />

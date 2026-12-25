@@ -1,9 +1,9 @@
 import { Toolbar } from 'radix-ui';
-import { Archive, Bot, CircleCheck, CircleDot, Download, FolderPlus, Layers, Star, Tag, Trash, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useState, type ComponentPropsWithRef } from 'react';
+import { Archive, ArchiveRestore, Bot, CircleCheck, CircleDot, Download, FolderPlus, Layers, Star, Tag, Trash, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef } from 'react';
 import { useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
-import { archivePosts, readPosts, removePosts, starPosts, tagPosts } from '@/lib/library-ops';
+import { archivePosts, readPosts, removeSelected, starPosts, tagPosts } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useUi } from '@/store/ui';
@@ -17,6 +17,10 @@ function Item(props: ComponentPropsWithRef<typeof Toolbar.Button>) {
   // Forwards ref and props: Tip and menu triggers wrap it with asChild.
   return <Toolbar.Button asChild {...props} />;
 }
+
+/** `bottom-5` in pixels, and the space between the bar and a toast above it. */
+const BAR_BOTTOM = 20;
+const TOAST_GAP = 12;
 
 /**
  * Actions for the selected posts. Rendered before the results in the DOM (so it is a few Tabs
@@ -37,6 +41,7 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
   const selected = useMemo(() => ids.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b), [ids, byId]);
   const allStarred = selected.length > 0 && selected.every((b) => b.starred);
   const allRead = selected.length > 0 && selected.every((b) => b.read);
+  const allArchived = selected.length > 0 && selected.every((b) => b.archived);
   const tagsOnAll = useMemo(() => (selected.length ? selected[0]!.tags.filter((tag) => selected.every((b) => b.tags.includes(tag))) : []), [selected]);
 
   // t / m with a selection open the tag field or the collection menu here.
@@ -67,11 +72,28 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
     };
   }, [open]);
 
+  // Toasts sit in the same corner: they move up by the bar's height (it wraps on narrow windows), so no button is covered.
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!open || !el) return;
+    const root = document.documentElement;
+    const lift = () => root.style.setProperty('--toast-bottom', `${el.offsetHeight + BAR_BOTTOM + TOAST_GAP}px`);
+    lift();
+    const ro = new ResizeObserver(lift);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--toast-bottom');
+    };
+  }, [open]);
+
   if (!n) return null;
 
   return (
     <div className="pointer-events-none @container fixed inset-x-3 bottom-5 z-30 flex justify-center" style={page ? { left: page.left + 12, width: page.width - 24 } : undefined}>
       <Toolbar.Root
+        ref={bar}
         data-bulk
         aria-label={t('bulk.toolbar')}
         loop
@@ -102,19 +124,19 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
             </Button>
           </Item>
         </Tip>
-        <Tip label={t('common.archive')} shortcut="⇧E">
+        <Tip label={allArchived ? t('common.unarchive') : t('common.archive')} shortcut="⇧E">
           <Item>
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={t('common.archive')}
+              aria-label={allArchived ? t('common.unarchive') : t('common.archive')}
               aria-keyshortcuts="Shift+E E"
               onClick={() => {
-                void archivePosts(selected, true);
+                void archivePosts(selected, !allArchived);
                 clear();
               }}
             >
-              <Archive />
+              {allArchived ? <ArchiveRestore /> : <Archive />}
             </Button>
           </Item>
         </Tip>
@@ -162,6 +184,7 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <PopoverContent side="top" align="center" className="w-72" aria-label={t('bulk.addTag')}>
             <TagCombobox
               autoFocus
+              escapeCancels
               side="top"
               exclude={tagsOnAll}
               label={t('bulk.addTag')}
@@ -206,10 +229,7 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
               variant="ghost"
               className="hover:text-bad"
               aria-label={t('bulk.removeFromTwtdash')}
-              onClick={() => {
-                void removePosts(ids);
-                clear();
-              }}
+              onClick={() => removeSelected(ids)}
             >
               <Trash />
             </Button>

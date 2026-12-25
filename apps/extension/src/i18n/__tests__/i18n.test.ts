@@ -17,7 +17,8 @@ function args(msg: string): string[] {
       depth++;
     } else if (msg[i] === '}') depth--;
   }
-  return out.sort();
+  // Once each: a language may need the count twice, for the number and for the word that agrees with it.
+  return [...new Set(out)].sort();
 }
 
 function balanced(msg: string): boolean {
@@ -48,7 +49,7 @@ describe('runtime', () => {
     expect(t('nav.home')).toBe('Home');
     expect(t('common.posts', { count: 1 })).toBe('1 post');
     expect(t('common.posts', { count: 12345 })).toMatch(/^12,345 posts$|^12,345 posts$/);
-    expect(t('home.summary', { posts: 2, cats: 1 })).toBe('2 posts stashed across 1 category');
+    expect(t('home.summary', { posts: 2, cats: 1 })).toBe('2 posts saved across 1 category');
     expect(t('palette.searchAll', { query: 'rust' })).toBe('Search all bookmarks for “rust”');
     expect(interpolate('{n, select, a {A} other {O}}', { n: 'a' })).toBe('A');
     expect(interpolate('{n, plural, =0 {none} one {# one} other {# many}}', { n: 0 })).toBe('none');
@@ -69,6 +70,26 @@ describe('runtime', () => {
     expect(fmtCompact(123456)).toBe('1.2 लाख');
     expect(fmtCompact(34_000_000)).toBe('3.4 करोड़');
     expect(fmtShortDate(Date.now() - 30_000)).toBe('अभी');
+  });
+
+  it('Hindi agrees with a count of one after a sync', async () => {
+    await setLocale('hi');
+    const plain = (key: Parameters<typeof t>[0], count: number | string) => t(key, { count }).replace(/<\/?b>/g, '');
+    expect(plain('sync.resultAdded', 1)).toBe('1 बुकमार्क जुड़ा');
+    expect(plain('sync.resultAdded', 0)).toBe('0 बुकमार्क जुड़े');
+    expect(plain('sync.resultAdded', 1200)).toBe('1,200 बुकमार्क जुड़े');
+    expect(plain('sync.resultAddedLikes', 1)).toBe('1 लाइक जुड़ा');
+    expect(plain('sync.statusInterrupted', 1)).toBe('1 इंपोर्ट हुआ · इंपोर्ट बीच में रुक गया');
+    expect(plain('overlay.addedBookmarks', 1)).toBe('1 नया बुकमार्क जुड़ा और छंट गया।');
+    expect(plain('overlay.addedLikes', 1)).toBe('1 नया लाइक जुड़ा और छंट गया।');
+    expect(plain('overlay.seeNewBookmarks', 1)).toBe('1 नया बुकमार्क देखें');
+    expect(plain('overlay.seeNewLikes', 1)).toBe('1 नया लाइक देखें');
+    expect(plain('overlay.stoppedSub', 1)).toMatch(/^अब तक 1 सेव हुआ।/);
+    // The popup and Welcome pass a number that is already formatted.
+    expect(plain('popup.found', '1')).toBe('1 मिला');
+    expect(plain('popup.new', '1')).toBe('1 नया');
+    expect(plain('popup.found', '1,234')).toBe('1,234 मिले');
+    expect(plain('popup.new', '1,234')).toBe('1,234 नए');
   });
 
   it('uses lakh/crore words where CLDR compact uses millions', async () => {
@@ -96,6 +117,15 @@ describe('dictionaries', () => {
 
   it('every language has metadata and a loader', () => {
     expect(LANGUAGES.map((l) => l.code).sort()).toEqual([...LOCALES].sort());
+  });
+
+  it('Hindi calls a feature what its menu calls it', async () => {
+    const hi = (await load('hi')) as Record<string, string>;
+    // Names of the sidebar's screens, left in English in a sentence. Placeholders ({recall}) are not words.
+    const english = Object.entries(hi).filter(([, v]) => /\b(Ask|Recall|Shelf|Insights|Wrapped)\b/.test(v)).map(([k]) => k);
+    expect(english).toEqual([]);
+    expect(hi['settings.proFeatureAsk']).toContain(`“${hi['sidebar.ask']}”`);
+    expect(hi['deleteAll.recall']).toContain(hi['nav.recall']);
   });
 
   for (const code of LOCALES.filter((l) => l !== 'en')) {

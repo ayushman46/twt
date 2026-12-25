@@ -9,26 +9,6 @@
       "height": 640
     }
   },
-  "search": {
-    "wide": {
-      "width": 788,
-      "height": 752
-    },
-    "narrow": {
-      "width": 430,
-      "height": 640
-    }
-  },
-  "category": {
-    "wide": {
-      "width": 788,
-      "height": 752
-    },
-    "narrow": {
-      "width": 430,
-      "height": 640
-    }
-  },
   "recall": {
     "wide": {
       "width": 788,
@@ -53,26 +33,6 @@
     "wide": {
       "width": 1280,
       "height": 800
-    },
-    "narrow": {
-      "width": 430,
-      "height": 640
-    }
-  },
-  "search-hi": {
-    "wide": {
-      "width": 788,
-      "height": 752
-    },
-    "narrow": {
-      "width": 430,
-      "height": 640
-    }
-  },
-  "category-hi": {
-    "wide": {
-      "width": 788,
-      "height": 752
     },
     "narrow": {
       "width": 430,

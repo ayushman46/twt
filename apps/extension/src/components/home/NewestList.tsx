@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { catName, useT } from '@/i18n';
-import { fmtLongDate, fmtShortDate, mediaUrl } from '@/lib/format';
+import { mediaUrl } from '@/lib/format';
 import type { Bookmark, Category } from '@/lib/types';
+import { PostDate } from '@/components/PostDate';
 import { UnreadDot } from '@/components/TweetCard';
 import { postLang } from '@/components/TweetText';
 import { cn } from '@/components/ui/primitives';
 import { plainText } from './featured';
-import { savedTimeKnown } from './saved-time';
 
 function Thumb({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
@@ -43,11 +43,9 @@ export function NewestList({ posts, categories, activeId, onOpen }: { posts: Boo
                     </>
                   )}
                   <span className="min-w-0 truncate font-medium text-fg-2">{b.author.name || `@${b.author.handle}`}</span>
-                  {savedTimeKnown(b) ? (
-                    <time dateTime={new Date(b.savedAt).toISOString()} title={fmtLongDate(b.savedAt)} className="shrink-0">
-                      · {fmtShortDate(b.savedAt)}
-                    </time>
-                  ) : null}
+                  <span className="shrink-0">
+                    · <PostDate b={b} />
+                  </span>
                   {category ? <span className="min-w-0 shrink-[2] truncate">· {catName(category)}</span> : null}
                 </span>
               </span>

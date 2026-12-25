@@ -333,6 +333,10 @@
     overflow: auto;
     overscroll-behavior: contain;
   }
+  /* A list that goes on below: its last 24px fade out (alpha only), so no row is sliced through its letters. */
+  .fade-below {
+    mask-image: linear-gradient(to top, transparent, #000 24px);
+  }
   .text-balance {
     text-wrap: balance;
   }

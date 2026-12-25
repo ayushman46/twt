@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, Download, Languages, Laptop, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronRight, Download, Languages, Laptop, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
 import {
   AddressBarFigure,
@@ -15,7 +15,7 @@ import { SendLink } from "@/components/landing/send-link";
 import { ButtonLink } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
-import { formatReleaseDate, RELEASE } from "@/lib/release";
+import { formatReleaseDate, RELEASE, releaseNotes } from "@/lib/release";
 import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
 
 /*
@@ -43,12 +43,14 @@ interface Copy {
   phone?: string;
   cards: Record<Browser, { kicker: string; title: string; cta: string }>;
   release: (version: string, date: string) => string;
-  sha: { label: string; check: ReactNode };
+  sha: { summary: string; label: string; check: ReactNode };
+  /** Said next to the download buttons and in the Firefox steps while there is no signed add-on. */
+  firefoxLimit: string;
   copyLabels: CopyLabels;
   chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
-  firefox: { title: string; lead: (signed: boolean) => ReactNode; steps: StepCopy[]; note: ReactNode };
+  firefox: { title: string; lead: ReactNode; steps: StepCopy[]; note: ReactNode };
   firstSync: { title: string; lead: string; steps: StepCopy[] };
-  update: { title: string; lead: string; latest: (version: string, date: string) => string; steps: StepCopy[]; firefox: ReactNode; backup: ReactNode };
+  update: { title: string; lead: string; latest: (version: string, date: string) => string; steps: StepCopy[]; empty: ReactNode; firefox: ReactNode; backup: ReactNode };
   permissions: { title: string; lead: string };
   help: { title: string; body: ReactNode; cta: { href: string; label: string } };
 }
@@ -65,18 +67,20 @@ const EN: Copy = {
     </>
   ),
   seeAccess: "See what twtdash can access",
-  phone: "twtdash is an extension for laptop and desktop browsers; it can’t be installed on a phone. Bookmarks you make in the X app sync to your computer.",
+  phone: "twtdash is an extension for laptop and desktop browsers; it can’t be installed on a phone. Bookmarks you make in the X app are added the next time you click Sync in twtdash on your computer.",
   otherLanguage: { href: "/hi/install", lang: "hi", label: "यह गाइड हिन्दी में पढ़ें" },
   cards: {
     chrome: { kicker: "Chromium browsers", title: "Chrome, Edge, Brave, Arc & Opera", cta: "Use the Chrome build" },
     firefox: { kicker: "Firefox", title: "Firefox (desktop)", cta: "Use the Firefox build" },
   },
   release: (version, date) => `Version ${version} · released ${date}`,
+  firefoxLimit: "Firefox removes twtdash each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge.",
   sha: {
+    summary: "Check the download (optional)",
     label: "SHA-256",
     check: (
       <>
-        Optional: to check the download, run <code className={code}>Get-FileHash</code> on the zip in PowerShell (Windows) or{" "}
+        To make sure you have the file we published, run <code className={code}>Get-FileHash</code> on the zip in PowerShell (Windows) or{" "}
         <code className={code}>shasum -a 256</code> in Terminal (Mac). The result should match.
       </>
     ),
@@ -91,11 +95,18 @@ const EN: Copy = {
       {
         title: "Unzip it",
         body: (
-          <p>
-            On Windows, right-click the zip and choose <Kbd>Extract All</Kbd>; on a Mac, double-click it. Keep the folder
-            somewhere safe, for example <code className={code}>Documents/twtdash</code>: Chrome loads twtdash from it, so
-            don’t delete or move it afterwards.
-          </p>
+          <>
+            <p>
+              <Kbd>Windows:</Kbd> right-click the zip and choose <Kbd>Extract All</Kbd>. In the box that opens, change the
+              end of the path from <code className={code}>Downloads\twtdash-chrome</code> to{" "}
+              <code className={code}>Documents\twtdash</code>, then click <Kbd>Extract</Kbd>.
+            </p>
+            <p>
+              <Kbd>Mac:</Kbd> double-click the zip. Rename the new folder to <code className={code}>twtdash</code> and move it
+              to Documents.
+            </p>
+            <p>Chrome runs twtdash from this folder, so don’t delete, rename or move it afterwards.</p>
+          </>
         ),
         figure: <FolderFigure folder={["Documents", "twtdash"]} />,
       },
@@ -157,8 +168,7 @@ const EN: Copy = {
   },
   firefox: {
     title: "Manual install: Firefox",
-    lead: (signed) =>
-      signed ? (
+    lead: FIREFOX_ADDON_URL ? (
         <>
           The easiest way is the{" "}
           <a href={FIREFOX_ADDON_URL} className="link-inline">
@@ -167,7 +177,7 @@ const EN: Copy = {
           . To try a build by hand, load it as a temporary add-on.
         </>
       ) : (
-        "Until the signed add-on is available, load twtdash as a temporary add-on."
+        "Here twtdash can only be loaded as a temporary add-on. Firefox removes it each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge."
       ),
     steps: [
       { title: "Download the Firefox build", body: <p>Unzip it into a folder you’ll keep.</p> },
@@ -192,13 +202,9 @@ const EN: Copy = {
         ),
       },
     ],
-    note: (
-      <>
-        Firefox removes temporary add-ons when it restarts. For a permanent install, use the signed{" "}
-        <code className={code}>.xpi</code> when it’s available{FIREFOX_ADDON_URL ? " from Firefox Add-ons" : ""}. Opening it in Firefox
-        installs twtdash for good.
-      </>
-    ),
+    note: FIREFOX_ADDON_URL
+      ? "Firefox removes temporary add-ons when it restarts. The one from Firefox Add-ons stays."
+      : "A permanent Firefox version isn’t available yet.",
   },
   firstSync: {
     title: "Your first sync",
@@ -244,8 +250,9 @@ const EN: Copy = {
         title: "Explore your library",
         body: (
           <p>
-            Search, filter by category, tag and star. From now on, posts you bookmark on X show up in twtdash instantly. Later,
-            the twtdash icon runs a quick sync (only what’s new) or a full sync, and can import your Likes too.
+            Search, filter by category, tag and star. From now on, posts you bookmark on X in this browser show up in twtdash
+            instantly. For ones you bookmark on your phone, click the twtdash icon and choose <Kbd>Sync</Kbd>: it only fetches
+            what’s new. It can import your Likes too.
           </p>
         ),
       },
@@ -260,10 +267,17 @@ const EN: Copy = {
       {
         title: "Unzip it into the same folder",
         body: (
-          <p>
-            Replace the files in the twtdash folder you loaded before. Use the same folder: Chrome treats a different folder as
-            a new extension, with an empty library.
-          </p>
+          <>
+            <p>
+              <Kbd>Windows:</Kbd> right-click the zip and choose <Kbd>Extract All</Kbd>. Click <Kbd>Browse</Kbd>, pick the folder
+              you loaded twtdash from before, click <Kbd>Extract</Kbd>, then <Kbd>Replace the files in the destination</Kbd>.
+            </p>
+            <p>
+              <Kbd>Mac:</Kbd> double-click the zip. Open the new folder, copy everything in it into the folder you loaded twtdash
+              from before, and choose <Kbd>Replace</Kbd>.
+            </p>
+            <p>It has to be the same folder: Chrome treats a different one as a new extension, with an empty library.</p>
+          </>
         ),
       },
       {
@@ -283,8 +297,14 @@ const EN: Copy = {
     ),
     backup: (
       <>
-        Want to be extra safe? Export a backup first: in twtdash, open <Kbd>Settings → Data &amp; export</Kbd> and choose{" "}
+        Before you start, save a backup: in twtdash, open <Kbd>Settings → Data &amp; export</Kbd> and choose{" "}
         <Kbd>Full backup</Kbd>.
+      </>
+    ),
+    empty: (
+      <>
+        <Kbd>Library looks empty?</Kbd> You loaded a different folder, and your posts are still with the old one. Don’t remove
+        the old twtdash card: put the new files in its folder, then reload that card.
       </>
     ),
   },
@@ -321,7 +341,7 @@ const EN: Copy = {
 
 const HI: Copy = {
   h1: "twtdash, बस दो मिनट में",
-  lead: "twtdash Chrome, Edge, Brave, Arc, Opera और Firefox में चलता है। न अकाउंट, न API key — इंस्टॉल करें और पहली सिंक चलाएं।",
+  lead: "twtdash Chrome, Edge, Brave, Arc, Opera और Firefox में चलता है। न अकाउंट, न API key — इंस्टॉल करें और पहला सिंक चलाएं।",
   download: { chrome: "Chrome के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
   store: { chrome: "Chrome Web Store से जोड़ें", firefox: "Firefox Add-ons से जोड़ें", note: "ख़ुद इंस्टॉल करना चाहें तो नीचे स्टेप दिए हैं।" },
   manualNote: (version, date) => (
@@ -332,17 +352,19 @@ const HI: Copy = {
   ),
   seeAccess: "twtdash किन चीज़ों तक पहुंचता है",
   otherLanguage: { href: "/install", lang: "en", label: "Read this guide in English" },
-  phone: "twtdash लैपटॉप या कंप्यूटर के ब्राउज़र का एक्सटेंशन है, फ़ोन पर इंस्टॉल नहीं होता। X ऐप में किए गए आपके बुकमार्क कंप्यूटर पर सिंक हो जाते हैं।",
+  phone: "twtdash लैपटॉप या कंप्यूटर के ब्राउज़र का एक्सटेंशन है, फ़ोन पर इंस्टॉल नहीं होता। X ऐप में किए गए बुकमार्क तब जुड़ते हैं, जब आप कंप्यूटर पर twtdash में “सिंक करें” दबाते हैं।",
   cards: {
     chrome: { kicker: "Chromium ब्राउज़र", title: "Chrome, Edge, Brave, Arc और Opera", cta: "Chrome वाला बिल्ड" },
     firefox: { kicker: "Firefox", title: "Firefox (डेस्कटॉप)", cta: "Firefox वाला बिल्ड" },
   },
   release: (version, date) => `वर्ज़न ${version} · ${date} को जारी`,
+  firefoxLimit: "Firefox हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए इसे दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।",
   sha: {
+    summary: "डाउनलोड जांचें (ज़रूरी नहीं)",
     label: "SHA-256",
     check: (
       <>
-        चाहें तो डाउनलोड जांच लें: Windows के PowerShell में ज़िप पर <code className={code}>Get-FileHash</code> चलाएं, या Mac के
+        फ़ाइल वही है जो हमने दी है, यह देखने के लिए Windows के PowerShell में ज़िप पर <code className={code}>Get-FileHash</code> चलाएं, या Mac के
         Terminal में <code className={code}>shasum -a 256</code>। नतीजा इससे मेल खाना चाहिए।
       </>
     ),
@@ -357,11 +379,17 @@ const HI: Copy = {
       {
         title: "ज़िप खोलें",
         body: (
-          <p>
-            Windows में ज़िप पर राइट-क्लिक करके <Kbd lang="en">Extract All</Kbd> चुनें; Mac पर उस पर डबल-क्लिक करें। फ़ोल्डर को
-            किसी सुरक्षित जगह रखें, जैसे <code className={code}>Documents/twtdash</code>। Chrome इसी फ़ोल्डर से twtdash चलाता है,
-            इसलिए बाद में इसे डिलीट न करें और न ही कहीं और ले जाएं।
-          </p>
+          <>
+            <p>
+              <Kbd>Windows:</Kbd> ज़िप पर राइट-क्लिक करके <Kbd lang="en">Extract All</Kbd> चुनें। खुलने वाले बॉक्स में पाथ के आख़िर में{" "}
+              <code className={code}>Downloads\twtdash-chrome</code> की जगह <code className={code}>Documents\twtdash</code> लिखें, फिर <Kbd lang="en">Extract</Kbd> दबाएं।
+            </p>
+            <p>
+              <Kbd>Mac:</Kbd> ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर का नाम <code className={code}>twtdash</code> रखें और उसे Documents में
+              ले जाएं।
+            </p>
+            <p>Chrome इसी फ़ोल्डर से twtdash चलाता है, इसलिए बाद में इसे डिलीट न करें, नाम न बदलें और कहीं और न ले जाएं।</p>
+          </>
         ),
         figure: <FolderFigure folder={["Documents", "twtdash"]} />,
       },
@@ -423,8 +451,7 @@ const HI: Copy = {
   },
   firefox: {
     title: "Firefox (डेस्कटॉप)",
-    lead: (signed) =>
-      signed ? (
+    lead: FIREFOX_ADDON_URL ? (
         <>
           सबसे आसान तरीका:{" "}
           <a href={FIREFOX_ADDON_URL} className="link-inline">
@@ -433,7 +460,7 @@ const HI: Copy = {
           । ख़ुद आज़माना हो तो इसे टेम्पररी ऐड-ऑन की तरह लोड करें।
         </>
       ) : (
-        "साइन किया हुआ ऐड-ऑन आने तक twtdash को टेम्पररी ऐड-ऑन की तरह लोड करें।"
+        "यहां twtdash सिर्फ़ टेम्पररी ऐड-ऑन की तरह चलता है। Firefox हर रीस्टार्ट पर इसे हटा देता है, इसलिए दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।"
       ),
     steps: [
       { title: "Firefox वाला बिल्ड डाउनलोड करें", body: <p>इसे किसी ऐसे फ़ोल्डर में खोलें जो आप रखेंगे।</p> },
@@ -461,10 +488,12 @@ const HI: Copy = {
         ),
       },
     ],
-    note: "Firefox रीस्टार्ट होने पर टेम्पररी ऐड-ऑन हट जाते हैं। हमेशा के लिए इंस्टॉल करने के लिए साइन किया हुआ वर्ज़न आने पर उसे इस्तेमाल करें।",
+    note: FIREFOX_ADDON_URL
+      ? "Firefox रीस्टार्ट होने पर टेम्पररी ऐड-ऑन हट जाते हैं। Firefox Add-ons वाला बना रहता है।"
+      : "Firefox के लिए हमेशा रहने वाला वर्ज़न अभी नहीं आया है।",
   },
   firstSync: {
-    title: "आपकी पहली सिंक",
+    title: "आपका पहला सिंक",
     lead: "twtdash X का अपना पेज डेटा पढ़ता है — न API key चाहिए, न पेड X प्लान।",
     steps: [
       {
@@ -487,12 +516,12 @@ const HI: Copy = {
         figure: <WelcomeFigure tab="twtdash" title="twtdash में आपका स्वागत है" button="बुकमार्क सिंक करें" />,
       },
       {
-        title: "सिंक पूरी होने तक X वाला टैब खुला और सामने रखें",
+        title: "सिंक पूरा होने तक X वाला टैब खुला और सामने रखें",
         body: (
           <p>
             जो टैब आप नहीं देख रहे, ब्राउज़र उसे धीमा कर देता है, इसलिए स्क्रॉल होते समय X वाले टैब पर ही रहें (दूसरी विंडो
-            इस्तेमाल कर सकते हैं)। हर 1,000 बुकमार्क में लगभग एक मिनट लगता है, और पेज पर twtdash का पैनल बता देता है कि सिंक पूरी
-            हो गई।
+            इस्तेमाल कर सकते हैं)। हर 1,000 बुकमार्क में लगभग एक मिनट लगता है, और पेज पर twtdash का पैनल बता देता है कि सिंक पूरा
+            हो गया।
           </p>
         ),
         figure: (
@@ -513,7 +542,8 @@ const HI: Copy = {
             <a href="/hi#nvidia-key" className="link-inline">
               मुफ़्त NVIDIA key
             </a>{" "}
-            लगाएं। इसके बाद X पर बुकमार्क की गई हर पोस्ट तुरंत twtdash में आ जाती है।
+            लगाएं। इसके बाद इस ब्राउज़र में X पर बुकमार्क की गई हर पोस्ट तुरंत twtdash में आ जाती है। फ़ोन पर किए बुकमार्क के लिए
+            twtdash आइकन पर क्लिक करके <Kbd>सिंक करें</Kbd> दबाएं।
           </p>
         ),
       },
@@ -528,10 +558,18 @@ const HI: Copy = {
       {
         title: "उसी फ़ोल्डर में खोलें",
         body: (
-          <p>
-            जिस twtdash फ़ोल्डर से पहले लोड किया था, उसकी फ़ाइलें नई फ़ाइलों से बदल दें। फ़ोल्डर वही रखें: अलग फ़ोल्डर को Chrome
-            नया एक्सटेंशन मानता है, जिसकी लाइब्रेरी ख़ाली होती है।
-          </p>
+          <>
+            <p>
+              <Kbd>Windows:</Kbd> ज़िप पर राइट-क्लिक करके <Kbd lang="en">Extract All</Kbd> चुनें। <Kbd lang="en">Browse</Kbd> दबाकर वही
+              फ़ोल्डर चुनें जिससे twtdash पहले लोड किया था, <Kbd lang="en">Extract</Kbd> दबाएं, फिर{" "}
+              <Kbd lang="en">Replace the files in the destination</Kbd>।
+            </p>
+            <p>
+              <Kbd>Mac:</Kbd> ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर की सारी फ़ाइलें उस फ़ोल्डर में कॉपी करें जिससे twtdash पहले लोड किया था,
+              और <Kbd lang="en">Replace</Kbd> चुनें।
+            </p>
+            <p>फ़ोल्डर वही होना चाहिए: अलग फ़ोल्डर को Chrome नया एक्सटेंशन मानता है, जिसकी लाइब्रेरी ख़ाली होती है।</p>
+          </>
         ),
       },
       {
@@ -551,8 +589,14 @@ const HI: Copy = {
     ),
     backup: (
       <>
-        और भी सावधानी चाहिए? पहले बैकअप ले लें: twtdash में <Kbd>सेटिंग्स → डेटा और एक्सपोर्ट</Kbd> खोलें और{" "}
+        शुरू करने से पहले बैकअप ले लें: twtdash में <Kbd>सेटिंग्स → डेटा और एक्सपोर्ट</Kbd> खोलें और{" "}
         <Kbd>पूरा बैकअप</Kbd> चुनें।
+      </>
+    ),
+    empty: (
+      <>
+        <Kbd>लाइब्रेरी ख़ाली दिख रही है?</Kbd> आपने अलग फ़ोल्डर लोड किया है; आपकी पोस्ट पुराने वाले के साथ सुरक्षित हैं। पुराना twtdash
+        कार्ड न हटाएं: नई फ़ाइलें उसी के फ़ोल्डर में डालें और उस कार्ड को रीलोड करें।
       </>
     ),
   },
@@ -593,20 +637,29 @@ function DownloadWithChecksum({ browser, t, date }: { browser: Browser; t: Copy;
   const name = file.split("/").pop()!;
   return (
     <div className="space-y-3">
-      <p>
-        <ButtonLink href={file} download variant="secondary" size="sm">
+      {/* Where “Download for Chrome” on the other pages lands: this is the button they came for. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-primary-cta="">
+        <ButtonLink href={file} download>
           <Download aria-hidden="true" />
-          <span lang="en">{name}</span>
+          {t.download[browser]}
         </ButtonLink>
-      </p>
+        <span className="text-[13.5px] text-muted">{t.release(RELEASE.version, date)}</span>
+      </div>
       {/* Linked from the home page’s trust section (/install#verify). */}
-      <div id={browser === "chrome" ? "verify" : "verify-firefox"} className="rounded-lg border border-line bg-inset p-3.5 text-[13.5px]">
-        <p className="text-muted">{t.release(RELEASE.version, date)}</p>
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className="text-[12.5px] font-medium text-fg-2">{t.sha.label}</span>
-          <CopyCode value={RELEASE.sha256[browser]} name={`SHA-256 ${name}`} labels={t.copyLabels} className="text-[12px]" />
-        </p>
-        <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.sha.check}</p>
+      <div id={browser === "chrome" ? "verify" : "verify-firefox"}>
+        <details className="group">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md text-[13.5px] text-muted transition-colors duration-150 hover:text-fg sm:min-h-6 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />
+            {t.sha.summary}
+          </summary>
+          <div className="mt-2 rounded-lg border border-line bg-inset p-3.5">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="text-[12.5px] font-medium text-fg-2">{t.sha.label}</span>
+              <CopyCode value={RELEASE.sha256[browser]} name={`SHA-256 ${name}`} labels={t.copyLabels} className="text-[12px]" />
+            </p>
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.sha.check}</p>
+          </div>
+        </details>
       </div>
     </div>
   );
@@ -615,6 +668,7 @@ function DownloadWithChecksum({ browser, t, date }: { browser: Browser; t: Copy;
 export function InstallGuide({ locale }: { locale: Locale }) {
   const t = COPY[locale];
   const date = formatReleaseDate(locale);
+  const notes = releaseNotes(locale);
   const storesLive = Boolean(CHROME_STORE_URL || FIREFOX_ADDON_URL);
 
   return (
@@ -627,7 +681,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           <div className="mt-8" data-primary-cta="">
             <SendLink t={(locale === "hi" ? hi : en).send} url={`${SITE_URL}${locale === "hi" ? "/hi" : ""}/install`} />
           </div>
-          <div className="hidden gap-3 md:flex">
+          <div className="hidden gap-3 md:flex" data-primary-cta="">
             {CHROME_STORE_URL ? (
               <ButtonLink href={CHROME_STORE_URL} size="lg">
                 {t.store.chrome}
@@ -649,6 +703,11 @@ export function InstallGuide({ locale }: { locale: Locale }) {
               </ButtonLink>
             )}
           </div>
+          {FIREFOX_ADDON_URL ? null : (
+            <p className="mt-3 hidden max-w-xl text-[14px] leading-relaxed text-fg-2 md:block" data-firefox-limit="">
+              {t.firefoxLimit}
+            </p>
+          )}
           <p className="mt-5 max-w-xl text-[14px] leading-relaxed text-muted">
             {storesLive ? t.store.note : t.manualNote(RELEASE.version, date)}
           </p>
@@ -710,7 +769,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           </div>
         </GuideSection>
 
-        <GuideSection id="firefox" title={t.firefox.title} lead={t.firefox.lead(Boolean(FIREFOX_ADDON_URL))}>
+        <GuideSection id="firefox" title={t.firefox.title} lead={t.firefox.lead}>
           <Steps>
             {t.firefox.steps.map((step, i) => (
               <Step key={step.title} n={i + 1} title={step.title}>
@@ -737,8 +796,11 @@ export function InstallGuide({ locale }: { locale: Locale }) {
         <GuideSection id="update" title={t.update.title} lead={t.update.lead}>
           <p className="mt-4 text-[14px] text-fg-2">
             {t.update.latest(RELEASE.version, date)}
-            {RELEASE.notes ? <span className="text-muted"> {RELEASE.notes}</span> : null}
+            {notes ? <span className="text-muted"> {notes}</span> : null}
           </p>
+          <div className="mt-6 -mb-4">
+            <Note icon={ShieldCheck}>{t.update.backup}</Note>
+          </div>
           <Steps>
             {t.update.steps.map((step, i) => (
               <Step key={step.title} n={i + 1} title={step.title}>
@@ -747,7 +809,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
                     {(["chrome", "firefox"] as const).map((browser) => (
                       <ButtonLink key={browser} href={DOWNLOADS[browser]} download variant="secondary" size="sm">
                         <Download aria-hidden="true" />
-                        <span lang="en">{DOWNLOADS[browser].split("/").pop()}</span>
+                        {t.download[browser]}
                       </ButtonLink>
                     ))}
                   </p>
@@ -758,8 +820,8 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             ))}
           </Steps>
           <div className="mt-3 space-y-3">
+            <Note>{t.update.empty}</Note>
             <Note>{t.update.firefox}</Note>
-            <Note icon={ShieldCheck}>{t.update.backup}</Note>
           </div>
         </GuideSection>
 

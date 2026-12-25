@@ -116,7 +116,8 @@ export function VideoPlayer({
           {started ? null : (
             <>
               {poster && near ? (
-                // The first frame, drawn by the video's maker: decorative next to the labelled button.
+                // A frame of the film with the product in it. With reduced motion or data saver it is all that is seen until
+                // someone presses play. Decorative next to the labelled button.
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={poster} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
               ) : null}

@@ -124,27 +124,26 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
    * resized): columns reflow, so hold one post where it was on screen: the current one if it is in view,
    * else the first visible. It is held for a moment, while newly mounted posts report their real heights.
    */
-  const shown = useRef({ layout, colWidth, items });
+  const shown = useRef({ layout, colWidth, items, page: typeof window !== 'undefined' ? window.innerWidth : 0 });
   const hold = useRef<{ key: string; y: number; until: number } | null>(null);
   useLayoutEffect(() => {
     const prev = shown.current;
-    shown.current = { layout, colWidth, items };
+    shown.current = { layout, colWidth, items, page: window.innerWidth };
     const el = ref.current;
     if (!el) return;
     const scrolled = -el.getBoundingClientRect().top;
     if (prev.items === items && Math.abs(prev.colWidth - colWidth) > 0.5) {
-      // At the top of the list nothing has scrolled away: leave it there.
-      if (scrolled > 0) {
-        const { tops, hs } = prev.layout;
-        const from = scrolled + stickyBottom();
-        const inView = (i: number) => tops[i]! + hs[i]! > from && tops[i]! < scrolled + window.innerHeight;
-        let i = keepKey ? (keyIndex.get(keepKey) ?? -1) : -1;
-        if (i < 0 || !inView(i)) {
-          i = -1;
-          for (let k = 0; k < items.length; k++) if (inView(k) && (i < 0 || tops[k]! < tops[i]!)) i = k;
-        }
-        if (i >= 0) hold.current = { key: getKey(items[i]!), y: tops[i]! - scrolled, until: performance.now() + 400 };
+      const { tops, hs } = prev.layout;
+      const from = scrolled + stickyBottom();
+      const inView = (i: number) => tops[i]! + hs[i]! > from && tops[i]! < scrolled + window.innerHeight;
+      let i = keepKey ? (keyIndex.get(keepKey) ?? -1) : -1;
+      // At its top nothing has scrolled away: the list stays there, except for the post just opened or closed beside it.
+      const atTop = scrolled <= 0;
+      if (i < 0 || !inView(i) || (atTop && prev.page !== window.innerWidth)) {
+        i = -1;
+        if (!atTop) for (let k = 0; k < items.length; k++) if (inView(k) && (i < 0 || tops[k]! < tops[i]!)) i = k;
       }
+      if (i >= 0) hold.current = { key: getKey(items[i]!), y: tops[i]! - scrolled, until: performance.now() + 400 };
       // Posts whose height happens not to change never reach the ResizeObserver: read what is mounted now.
       if (!squareRatio) {
         for (const child of el.children) {

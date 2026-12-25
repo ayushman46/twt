@@ -44,7 +44,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
   const total = lib.counts.total;
   const run = view.kind === 'syncing' || view.kind === 'paused' ? view : null;
   const active = !!run;
-  const next = primaryAction(view, total > 0);
+  const next = primaryAction(view);
   const fix = syncFixText(view);
   const again = next.action === 'retry' || next.action === 'resume' || next.action === 'resumeImport';
 

@@ -30,6 +30,16 @@ export function importInterrupted(b: Backfill | null | undefined, source: Source
   return !!x?.startedAt && !x.completedAt;
 }
 
+/**
+ * The bookmarks have never been read to the end, so the next sync copies all of them (startSyncNow in the
+ * background makes it a full one). Goes by what was synced, never by what is in the library: sample posts,
+ * a restored backup or an import of likes put posts there without any bookmark sync.
+ * Libraries synced before imports were tracked have a last sync and no record: not a first import.
+ */
+export function needsFirstImport(last: LastSync, backfill: Backfill | null | undefined): boolean {
+  return importInterrupted(backfill, 'bookmark') || (!last.bookmark && !backfillComplete(backfill, 'bookmark'));
+}
+
 export function syncView(state: SyncState, last: LastSync, backfill: Backfill | null | undefined): SyncView {
   const { source, mode } = state;
   if (isSyncActive(state)) return { kind: state.status === 'paused' ? 'paused' : 'syncing', source, mode, found: state.found, added: state.added };
@@ -46,7 +56,8 @@ export function syncView(state: SyncState, last: LastSync, backfill: Backfill | 
 /** What the main Sync button does for a given status. */
 export type SyncAction = 'focus' | 'firstSync' | 'resumeImport' | 'retry' | 'resume' | 'sync';
 
-export function primaryAction(v: SyncView, hasData: boolean): { action: SyncAction; source: Source; mode: SyncMode } {
+/** `loaded: false`: storage has not been read yet, so a first import is not offered to someone who synced long ago. */
+export function primaryAction(v: SyncView & { loaded?: boolean; firstImport?: boolean }): { action: SyncAction; source: Source; mode: SyncMode } {
   switch (v.kind) {
     case 'syncing':
     case 'paused':
@@ -58,9 +69,8 @@ export function primaryAction(v: SyncView, hasData: boolean): { action: SyncActi
     case 'stopped':
       return { action: 'resume', source: v.source, mode: v.mode };
     case 'synced':
-      return { action: 'sync', source: 'bookmark', mode: 'quick' };
     case 'never':
-      return hasData ? { action: 'sync', source: 'bookmark', mode: 'quick' } : { action: 'firstSync', source: 'bookmark', mode: 'full' };
+      return v.loaded !== false && (v.firstImport || v.kind === 'never') ? { action: 'firstSync', source: 'bookmark', mode: 'full' } : { action: 'sync', source: 'bookmark', mode: 'quick' };
   }
 }
 

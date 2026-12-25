@@ -6,6 +6,8 @@ import { safeHref, type MdBlock, type MdInline } from '@/lib/ask';
 import { fmtShortDate } from '@/lib/format';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
+import { savedTimeKnown } from '../home/saved-time';
+import { PostDate } from '../PostDate';
 import { CategoryChip } from '../TweetCard';
 import { cn } from '../ui/primitives';
 
@@ -23,7 +25,7 @@ function PostPreview({ b }: { b: Bookmark }) {
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-fg">{b.author.name}</div>
           <div className="truncate text-[12px] text-muted">
-            @{b.author.handle} · {t('ask.savedWhen', { when: fmtShortDate(b.savedAt) })}
+            @{b.author.handle} · {savedTimeKnown(b) ? t('ask.savedWhen', { when: fmtShortDate(b.savedAt) }) : <PostDate b={b} />}
           </div>
         </div>
       </div>

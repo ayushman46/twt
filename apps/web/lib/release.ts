@@ -12,6 +12,8 @@ export interface ReleaseInfo {
   /** YYYY-MM-DD */
   released: string;
   notes: string;
+  /** The same in Hindi, when it was written (publish-downloads.mjs --notes-hi). */
+  notesHi?: string;
   downloads: { chrome: string; firefox: string };
   sha256: { chrome: string; firefox: string };
 }
@@ -26,6 +28,7 @@ function parse(raw: unknown): ReleaseInfo {
     typeof r.released === "string" &&
     /^\d{4}-\d{2}-\d{2}$/.test(r.released) &&
     typeof r.notes === "string" &&
+    (r.notesHi === undefined || typeof r.notesHi === "string") &&
     typeof r.downloads?.chrome === "string" &&
     typeof r.downloads?.firefox === "string" &&
     SHA256.test(r.sha256?.chrome ?? "") &&
@@ -35,6 +38,11 @@ function parse(raw: unknown): ReleaseInfo {
 }
 
 export const RELEASE: ReleaseInfo = parse(versionJson);
+
+/** What changed, in the page's language. Never English on a Hindi page: without a translation there is no note. */
+export function releaseNotes(locale: "en" | "hi"): string {
+  return (locale === "hi" ? RELEASE.notesHi : RELEASE.notes)?.trim() ?? "";
+}
 
 /** The release as the extension's update check reads it: download links are absolute. */
 export function releaseForApi(): ReleaseInfo {

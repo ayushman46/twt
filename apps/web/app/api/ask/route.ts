@@ -3,7 +3,7 @@ import { CORS_HEADERS, apiError, json, preflight, readJsonBody } from "@/lib/cor
 import { licenseFingerprint } from "@/lib/license";
 import { isAiConfigured } from "@/lib/llm";
 import { reserveQuota } from "@/lib/rate-limit";
-import { ClientGoneError } from "@/lib/server/ai-call";
+import { ClientGoneError, type AiCallContext } from "@/lib/server/ai-call";
 import { authorizePro } from "@/lib/server/pro-auth";
 
 export const runtime = "nodejs";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   }
 
   // 6. AI (NVIDIA API catalog by default)
-  const ctx = { user, client: request.signal };
+  const ctx: AiCallContext = { user, client: request.signal, kind: "interactive" };
   try {
     if (payload.mode === "translate") return json(await translatePost(payload, ctx));
     if (!payload.stream) return json(await answerQuestion(payload, ctx));

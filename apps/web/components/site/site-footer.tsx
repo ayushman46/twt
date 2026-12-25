@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Dictionary } from "@/lib/i18n/types";
 import type { Locale } from "@/lib/i18n/config";
+import { SUPPORT_EMAIL } from "@/lib/site";
 import { Wordmark } from "./logo";
 
 const linkClass = "inline-flex min-h-11 items-center text-[14px] sm:min-h-6 text-muted transition-colors duration-150 hover:text-fg";
@@ -14,7 +15,18 @@ export function SiteFooter({ locale, t, homeAria }: { locale: Locale; t: Diction
             <Wordmark />
           </Link>
           <p className="text-[13.5px] leading-relaxed text-muted">{t.tagline}</p>
-          {t.publisher ? <p className="text-[13px] leading-relaxed text-muted">{t.publisher}</p> : null}
+          {/* Who makes this and how to write to them privately: shown once lib/site.ts has the owner's real details. */}
+          {t.publisher || SUPPORT_EMAIL ? (
+            <p className="text-[13px] leading-relaxed text-muted" data-maker="">
+              {t.publisher}
+              {t.publisher && SUPPORT_EMAIL ? " · " : null}
+              {SUPPORT_EMAIL ? (
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="link-inline">
+                  {SUPPORT_EMAIL}
+                </a>
+              ) : null}
+            </p>
+          ) : null}
         </div>
         {t.columns.map((col) => (
           <nav key={col.title} aria-label={col.title}>

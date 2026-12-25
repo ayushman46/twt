@@ -1,15 +1,15 @@
-import { Brain, Check, FlaskConical } from 'lucide-react';
+import { Brain, Check, FlaskConical, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { rich, useT } from '@/i18n';
 import { navigate } from '@/hooks/route';
 import { loadDemoLibrary } from '@/lib/demo';
-import { nextDayStart, type RecallStats, type StreakInfo } from '@/lib/recall';
+import { nextDayStart, type RecallRating, type RecallStats, type StreakInfo } from '@/lib/recall';
 import type { Bookmark } from '@/lib/types';
 import { startSync, SyncButton } from '../SyncControl';
-import { Button, EmptyState, cn } from '../ui/primitives';
+import { Button, EmptyState, Kbd, cn } from '../ui/primitives';
 import { WeekDays } from './Week';
-import { countdown, postLine } from './shared';
+import { countdown, postLine, ratingLabel } from './shared';
 
 /** The last page of the day: what you went over, the week so far, and a way out. No confetti. */
 export function SessionDone({
@@ -25,6 +25,9 @@ export function SessionDone({
   extending,
   onExtend,
   onOpen,
+  lastRating,
+  onUndo,
+  keys,
 }: {
   /** The session was finished just now, on this screen. */
   celebrate: boolean;
@@ -40,6 +43,11 @@ export function SessionDone({
   extending: boolean;
   onExtend: () => void;
   onOpen: (id: string) => void;
+  /** The answer Undo would take back, while there is one. */
+  lastRating?: RecallRating;
+  onUndo: () => void;
+  /** One-key shortcuts are on. */
+  keys: boolean;
 }) {
   const t = useT();
   const cta = useRef<HTMLButtonElement>(null);
@@ -91,6 +99,11 @@ export function SessionDone({
         <Button variant="ghost" disabled={!canExtend} loading={extending} onClick={onExtend}>
           {t('recall.reviewMore', { count: 5 })}
         </Button>
+        {lastRating ? (
+          <Button variant="ghost" className="text-muted hover:text-fg max-sm:-ml-3.5" onClick={onUndo} aria-keyshortcuts={keys ? 'Z' : undefined}>
+            <Undo2 /> {t('recall.undoRating', { rating: ratingLabel(lastRating) })} {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">Z</Kbd> : null}
+          </Button>
+        ) : null}
       </div>
       <p className="mt-4 text-[13px] text-muted tabular-nums">
         {t('recall.nextSession', { time: countdown(nextDayStart(now) - now) })}
@@ -109,7 +122,7 @@ export function NoLibrary() {
       title={t('recall.emptyTitle')}
       action={
         <>
-          <SyncButton hasData={false} />
+          <SyncButton />
           <Button
             variant="ghost"
             loading={loading}

@@ -12,16 +12,22 @@ import { envInt, singleton } from "./state";
  *   - a short queue: a request that cannot start within AI_QUEUE_MS is turned
  *     away at once, with a Retry-After computed from the actual backlog;
  *   - fairness: whoever had the fewest calls in the last minute goes next, and
- *     nobody runs more than two at a time or queues more than two;
+ *     nobody runs more than two sorting batches at a time. A question or a
+ *     translation gets a third slot, so sorting never holds up its own user;
  *   - a circuit breaker: five failures in a row close the door for 10 s (then
- *     20, 40, 60), after which a single call tests the provider;
+ *     20, 40, 60), after which a single call tests the provider. Once that test
+ *     has hung for as long as the queue, callers are turned away at once;
  *   - when the provider answers 429, the door closes for as long as it asked.
  *
  * If Redis is configured but not answering, this instance's own limits apply.
  */
 
 const MINUTE_MS = 60_000;
+/** Of either kind. */
 const PER_USER_RUNNING = 2;
+/** Of both kinds together. */
+const PER_USER_TOTAL = 3;
+/** Of either kind. */
 const PER_USER_QUEUED = 2;
 const FAILURES_TO_OPEN = 5;
 const OPEN_MS = 10_000;
@@ -48,6 +54,9 @@ function spoken(seconds: number): string {
   if (seconds < 90) return `about ${seconds} seconds`;
   return `about ${Math.round(seconds / 60)} minutes`;
 }
+
+/** `batch`: sorting, which the extension does in the background. `interactive`: someone is waiting for the answer. */
+export type AiKind = "batch" | "interactive";
 
 export type AiOutcome =
   | { kind: "ok" }
@@ -81,6 +90,7 @@ export interface AiGateOptions {
 
 interface Waiter {
   user: string;
+  kind: AiKind;
   since: number;
   grant(slot: AiSlot): void;
   refuse(err: unknown): void;
@@ -88,7 +98,7 @@ interface Waiter {
 
 export class AiGate {
   private waiting: Waiter[] = [];
-  private running = new Map<string, number>();
+  private running = new Map<string, Record<AiKind, number>>();
   private runningTotal = 0;
   private starts: Array<{ t: number; user: string; id: string }> = [];
   private turnedAway = new Map<string, number>();
@@ -98,7 +108,8 @@ export class AiGate {
   private openMs = OPEN_MS;
   private limitedStreak = 0;
   private healthy = true;
-  private probing = false;
+  /** When the call that tests the provider began, or null. */
+  private probeStartedAt: number | null = null;
   private avgMs = 4_000;
   private pumping = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -106,9 +117,9 @@ export class AiGate {
   constructor(private readonly opts: AiGateOptions) {}
 
   /** Resolves with a slot, or rejects with `AiBusyError` (or the signal's reason) without ever waiting past the queue deadline. */
-  async acquire(user: string, signal?: AbortSignal): Promise<AiSlot> {
+  async acquire(user: string, signal?: AbortSignal, kind: AiKind = "batch"): Promise<AiSlot> {
     signal?.throwIfAborted();
-    const queued = this.waiting.filter((w) => w.user === user).length;
+    const queued = this.waiting.filter((w) => w.user === user && w.kind === kind).length;
     if (queued >= PER_USER_QUEUED) throw new AiBusyError(Math.max(2, Math.ceil(this.avgMs / 1000)), "user");
     if (this.estimate(user) > this.opts.queueMs) throw this.turnAway(user);
     if (this.waiting.length >= this.opts.maxQueue) {
@@ -126,6 +137,7 @@ export class AiGate {
       };
       const waiter: Waiter = {
         user,
+        kind,
         since: Date.now(),
         grant: (slot) => {
           leave();
@@ -169,10 +181,15 @@ export class AiGate {
     return this.recent(a.user) - this.recent(b.user) || a.since - b.since;
   }
 
+  private mayRun(w: Waiter): boolean {
+    const mine = this.running.get(w.user);
+    return !mine || (mine[w.kind] < PER_USER_RUNNING && mine.batch + mine.interactive < PER_USER_TOTAL);
+  }
+
   private next(): Waiter | undefined {
     let best: Waiter | undefined;
     for (const w of this.waiting) {
-      if ((this.running.get(w.user) ?? 0) >= PER_USER_RUNNING) continue;
+      if (!this.mayRun(w)) continue;
       if (!best || this.compare(w, best) < 0) best = w;
     }
     return best;
@@ -195,15 +212,20 @@ export class AiGate {
     return start + MINUTE_MS * (Math.floor(k / rpm) + 1) - now;
   }
 
+  /** No call can start until the test call ends, and it has already taken longer than anyone may queue. */
+  private probeStuck(now: number): boolean {
+    return !this.healthy && this.probeStartedAt !== null && now - this.probeStartedAt >= this.opts.queueMs;
+  }
+
   private waitFor(ahead: number, now: number): number {
     const over = this.runningTotal + ahead + 1 - this.opts.maxConcurrent;
     const slots = over > 0 ? (over / this.opts.maxConcurrent) * this.avgMs : 0;
-    return Math.max(slots, this.rpmWait(ahead, now), this.closedUntil - now, this.sharedFullUntil - now, 0);
+    return Math.max(slots, this.rpmWait(ahead, now), this.closedUntil - now, this.sharedFullUntil - now, this.probeStuck(now) ? this.openMs : 0);
   }
 
   private estimate(user: string, now = Date.now()): number {
     this.prune(now);
-    if (this.closedUntil - now > CLOSED_PATIENCE_MS) return Infinity;
+    if (this.closedUntil - now > CLOSED_PATIENCE_MS || this.probeStuck(now)) return Infinity;
     const mine = this.recent(user);
     return this.waitFor(this.waiting.filter((w) => this.recent(w.user) <= mine).length, now);
   }
@@ -250,7 +272,13 @@ export class AiGate {
           for (const w of [...this.waiting]) if (hopeless || w.since + this.opts.queueMs < closed) w.refuse(this.turnAway(w.user));
           return this.wakeIn(closed - now);
         }
-        if (this.runningTotal >= this.opts.maxConcurrent || (!this.healthy && this.probing)) return; // done() pumps again
+        if (!this.healthy && this.probeStartedAt !== null) {
+          // done() pumps again; until then, look once more when the test call has hung too long.
+          if (!this.probeStuck(now)) return this.wakeIn(this.probeStartedAt + this.opts.queueMs - now);
+          for (const w of [...this.waiting]) w.refuse(this.turnAway(w.user));
+          return;
+        }
+        if (this.runningTotal >= this.opts.maxConcurrent) return; // done() pumps again
         const rpmWait = this.rpmWait(0, now);
         if (rpmWait > 0) return this.wakeIn(rpmWait);
         if (!this.next()) return;
@@ -274,12 +302,14 @@ export class AiGate {
   }
 
   private start(waiter: Waiter, id: string, isShared: boolean): void {
-    const { user } = waiter;
+    const { user, kind } = waiter;
     const began = Date.now();
     const probe = !this.healthy;
-    if (probe) this.probing = true;
+    if (probe) this.probeStartedAt = began;
     this.starts.push({ t: began, user, id });
-    this.running.set(user, (this.running.get(user) ?? 0) + 1);
+    const mine = this.running.get(user) ?? { batch: 0, interactive: 0 };
+    mine[kind]++;
+    this.running.set(user, mine);
     this.runningTotal++;
     this.turnedAway.delete(user);
     let finished = false;
@@ -288,9 +318,8 @@ export class AiGate {
         if (finished) return;
         finished = true;
         this.runningTotal--;
-        const left = (this.running.get(user) ?? 1) - 1;
-        if (left > 0) this.running.set(user, left);
-        else this.running.delete(user);
+        mine[kind]--;
+        if (mine.batch + mine.interactive === 0) this.running.delete(user);
         const holdMs = this.learn(outcome, probe, Date.now() - began);
         void this.pump();
         if (!this.opts.shared) return;
@@ -302,7 +331,7 @@ export class AiGate {
   /** Update what we know about the provider. Returns how long other instances should hold off, too. */
   private learn(outcome: AiOutcome, probe: boolean, tookMs: number): number {
     const now = Date.now();
-    if (probe) this.probing = false;
+    if (probe) this.probeStartedAt = null;
     if (outcome.kind === "ok" || outcome.kind === "fail") this.avgMs += 0.2 * (tookMs - this.avgMs);
     switch (outcome.kind) {
       case "neutral":

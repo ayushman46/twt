@@ -1,29 +1,77 @@
 /**
  * Library actions as the UI performs them: change the data, say what happened (screen-reader
  * status and, where it matters, a toast with Undo), and remember how to reverse it for z / Ctrl+Z.
+ *
+ * Every change a person makes to the library goes through here. One that skipped it would leave
+ * Ctrl+Z reversing the action before it.
  */
 import { toast } from 'sonner';
 import { t } from '@/i18n';
+import { navigate, parseHash, scopeHash } from '@/hooks/route';
 import { announce, useUi } from '@/store/ui';
-import { addTags, addToCollection, deleteBookmarks, normalizeTag, removeFromCollection, removeTag, restoreBookmarks, setArchived, setRead, setStarred } from './actions';
-import type { Bookmark, Collection } from './types';
-import { popUndo, pushUndo, splitByPrevious, takeUndo, type UndoEntry } from './undo';
+import {
+  addTags,
+  addToCollection,
+  createCollection,
+  deleteBookmarks,
+  deleteCategory,
+  deleteCollection,
+  deleteTag,
+  normalizeTag,
+  removeFromCollection,
+  removeTag,
+  renameTag,
+  restoreBookmarks,
+  restoreCategories,
+  restoreCategory,
+  restoreCategoryFields,
+  restoreCollection,
+  restoreCollectionFields,
+  restoreTags,
+  setArchived,
+  setCategory,
+  setNote,
+  setRead,
+  setStarred,
+  uncreateCollection,
+  updateCategory,
+  updateCollection,
+  type CategoryChange,
+} from './actions';
+import { db } from './db';
+import type { Scope } from './query';
+import type { Bookmark, Category, Collection } from './types';
+import { peekUndo, popUndo, pushUndo, returnUndo, takeUndo, type UndoEntry } from './undo';
 
 /** Toasts that carry an action stay long enough to reach with the keyboard (Alt+T) or a screen reader. */
 export const ACTION_TOAST_MS = 10_000;
 
+/** Removing more posts than this at once asks first: two keys (Ctrl+A, D) must not empty a library. */
+export const ASK_BEFORE_REMOVING = 25;
+
 const ids = (posts: Pick<Bookmark, 'id'>[]) => posts.map((p) => p.id);
+
+/**
+ * Actions and undos run one after the other. A bulk change can take a second on a big library:
+ * Ctrl+Z pressed meanwhile waits for it and reverses it, not the action before it.
+ */
+let last: Promise<unknown> = Promise.resolve();
+function inOrder<T>(job: () => Promise<T>): Promise<T> {
+  const run = last.then(job);
+  last = run.catch(() => undefined);
+  return run;
+}
 
 /** The "… · Undo" toast of each undoable action still on screen, by undo entry id. */
 const undoToasts = new Map<number, string | number>();
 
-function record(label: string, touched: string[], run: () => Promise<unknown>, opts: { toast: boolean; description?: string }) {
+function record(label: string, touched: string[], run: () => Promise<number>, opts: { toast: boolean; description?: string }) {
   const entry = pushUndo({ label, ids: touched, run });
   if (opts.toast) {
     const toastId = toast.success(label, {
       description: opts.description,
       duration: ACTION_TOAST_MS,
-      action: { label: t('common.undo'), onClick: () => void runUndo(takeUndo(entry.id), { fromToast: true }) },
+      action: { label: t('common.undo'), onClick: () => void runUndo(() => takeUndo(entry.id), { fromToast: true }) },
       onDismiss: () => undoToasts.delete(entry.id),
       onAutoClose: () => undoToasts.delete(entry.id),
     });
@@ -31,32 +79,51 @@ function record(label: string, touched: string[], run: () => Promise<unknown>, o
   } else {
     announce(label);
   }
+  return entry;
 }
 
-async function runUndo(e: UndoEntry | undefined, { fromToast = false } = {}) {
-  if (!e) {
-    announce(t('ops.nothingToUndo'));
-    if (!fromToast) toast(t('ops.nothingToUndo'));
-    return;
-  }
-  // The action is being reversed (Ctrl+Z, z or the palette): its own toast must not stay behind offering an Undo that is already used up.
-  const shown = undoToasts.get(e.id);
-  if (shown !== undefined) {
-    undoToasts.delete(e.id);
-    toast.dismiss(shown);
-  }
-  await e.run();
-  const msg = t('ops.undone', { action: e.label });
-  if (fromToast) announce(msg);
-  else toast(msg);
-  // The toast that held the Undo button is gone (or focus was lost with the post): go back to the post it was about.
-  const lost = !document.activeElement || document.activeElement === document.body;
-  if ((fromToast || lost) && !useUi.getState().activeId) focusPost(e.ids, 30);
+function runUndo(take: () => UndoEntry | undefined, { fromToast = false } = {}) {
+  return inOrder(async () => {
+    const newest = peekUndo();
+    const e = take();
+    if (!e) {
+      announce(t('ops.nothingToUndo'));
+      if (!fromToast) toast(t('ops.nothingToUndo'));
+      return;
+    }
+    // The action is being reversed (Ctrl+Z, z or the palette): its own toast must not stay behind offering an Undo that is already used up.
+    const shown = undoToasts.get(e.id);
+    if (shown !== undefined) {
+      undoToasts.delete(e.id);
+      toast.dismiss(shown);
+    }
+    let restored: unknown;
+    try {
+      restored = await e.run();
+    } catch (err) {
+      console.error('[twtdash] undo failed', err);
+      returnUndo(e);
+      toast.error(t('recall.undoFailed'));
+      return;
+    }
+    if (restored === 0) {
+      // A newer action stands in the way: once that one is undone, this one can be.
+      if (e !== newest) returnUndo(e);
+      toast(t('ops.undoStale', { action: e.label }));
+      return;
+    }
+    const msg = t('ops.undone', { action: e.label });
+    if (fromToast) announce(msg);
+    else toast(msg);
+    // The toast that held the Undo button is gone (or focus was lost with the post): go back to the post it was about.
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if ((fromToast || lost) && !useUi.getState().activeId) focusPost(e.ids, 30);
+  });
 }
 
 /** z / Ctrl+Z: reverse the newest library action. */
 export function undoLast() {
-  return runUndo(popUndo());
+  return runUndo(popUndo);
 }
 
 /** Move keyboard focus to the card of the first of `postIds` that is on screen (retries while it mounts). */
@@ -75,69 +142,229 @@ export function focusPost(postIds: string[], tries = 8) {
   attempt(tries);
 }
 
+/** Leave the page of something that no longer exists. */
+function leave(scope: Scope, to: Scope) {
+  const route = parseHash(location.hash);
+  if (route.page === 'library' && route.scope.kind === scope.kind && route.scope.value === scope.value) navigate(scopeHash(to));
+}
+
+type FlagWriter = (ids: string[], on: boolean) => Promise<string[]>;
+
+/** Star, read, archive: only the posts that really changed count, and only they are changed back. */
+function flagPosts(write: FlagWriter, posts: Bookmark[], value: boolean, label: (count: number) => string, opts: (count: number) => { toast: boolean; description?: string }) {
+  return inOrder(async () => {
+    const changed = await write(ids(posts), value);
+    if (changed.length) record(label(changed.length), changed, async () => (await write(changed, !value)).length, opts(changed.length));
+  });
+}
+
 export async function starPosts(posts: Bookmark[], value = !posts.every((p) => p.starred)) {
-  if (!posts.length) return;
-  const { wasOn, wasOff } = splitByPrevious(posts, (p) => p.starred);
-  await setStarred(ids(posts), value);
-  record(t(value ? 'ops.starred' : 'ops.unstarred', { count: posts.length }), ids(posts), () => Promise.all([setStarred(wasOn, true), setStarred(wasOff, false)]), { toast: posts.length > 1 });
+  await flagPosts(setStarred, posts, value, (count) => t(value ? 'ops.starred' : 'ops.unstarred', { count }), (n) => ({ toast: n > 1 }));
 }
 
 export async function readPosts(posts: Bookmark[], value = !posts.every((p) => p.read)) {
-  if (!posts.length) return;
-  const { wasOn, wasOff } = splitByPrevious(posts, (p) => p.read);
-  await setRead(ids(posts), value);
-  record(t(value ? 'ops.read' : 'ops.unread', { count: posts.length }), ids(posts), () => Promise.all([setRead(wasOn, true), setRead(wasOff, false)]), { toast: posts.length > 1 });
+  await flagPosts(setRead, posts, value, (count) => t(value ? 'ops.read' : 'ops.unread', { count }), (n) => ({ toast: n > 1 }));
 }
 
-/** Archive always shows "Archived · Undo": the post leaves the view, so the change has to be visible. */
+/** Archive always shows "Archived · Undo" and where to look: the post leaves the view, so the change has to be visible. */
 export async function archivePosts(posts: Bookmark[], value = !posts.every((p) => p.archived)) {
-  if (!posts.length) return;
-  const { wasOn, wasOff } = splitByPrevious(posts, (p) => p.archived);
-  await setArchived(ids(posts), value);
-  record(t(value ? 'ops.archived' : 'ops.unarchived', { count: posts.length }), ids(posts), () => Promise.all([setArchived(wasOn, true), setArchived(wasOff, false)]), { toast: true });
+  await flagPosts(
+    setArchived,
+    posts,
+    value,
+    (count) => t(value ? 'ops.archived' : 'ops.unarchived', { count }),
+    () => ({ toast: true, description: value ? t('ops.archivedDesc') : undefined }),
+  );
 }
 
-export async function tagPosts(posts: Bookmark[], raw: string[]) {
-  const tags = [...new Set(raw.map(normalizeTag).filter(Boolean))];
-  if (!posts.length || !tags.length) return;
-  // Undo removes a tag only from posts that didn't already have it.
-  const added = tags.map((tag) => ({ tag, on: posts.filter((p) => !p.tags.includes(tag)).map((p) => p.id) }));
-  await addTags(ids(posts), tags);
-  const label = posts.length === 1 ? t('ops.tagAdded') : t('bulk.tagged', { count: posts.length });
-  record(label, ids(posts), () => Promise.all(added.map((a) => removeTag(a.on, a.tag))), { toast: posts.length > 1 });
+export function tagPosts(posts: Bookmark[], raw: string[]) {
+  return inOrder(async () => {
+    const tags = [...new Set(raw.map(normalizeTag).filter(Boolean))];
+    if (!posts.length || !tags.length) return;
+    const undo = await addTags(ids(posts), tags);
+    if (!undo.length) return;
+    const label = undo.length === 1 ? t('ops.tagAdded') : t('bulk.tagged', { count: undo.length });
+    record(label, ids(undo), () => restoreTags(undo), { toast: undo.length > 1 });
+  });
 }
 
-export async function untagPosts(posts: Bookmark[], tag: string) {
-  const had = posts.filter((p) => p.tags.includes(tag));
-  if (!had.length) return;
-  await removeTag(ids(had), tag);
-  record(t('ops.tagRemoved'), ids(had), () => addTags(ids(had), [tag]), { toast: false });
+export function untagPosts(posts: Bookmark[], tag: string) {
+  return inOrder(async () => {
+    const undo = await removeTag(ids(posts), tag);
+    if (undo.length) record(t('ops.tagRemoved'), ids(undo), () => restoreTags(undo), { toast: true });
+  });
 }
 
 /** Remove a tag from every post that has it, with Undo. */
-export async function deleteTagEverywhere(all: Bookmark[], tag: string) {
-  const had = all.filter((p) => p.tags.includes(tag));
-  await removeTag(ids(had), tag);
-  record(t('library.tagRemoved', { tag }), ids(had), () => addTags(ids(had), [tag]), { toast: true });
+export function deleteTagEverywhere(tag: string) {
+  return inOrder(async () => {
+    const undo = await deleteTag(tag);
+    if (undo.length) record(t('library.tagRemoved', { tag }), ids(undo), () => restoreTags(undo), { toast: true });
+  });
 }
 
-export async function addPostsToCollection(posts: Bookmark[], col: Pick<Collection, 'id' | 'name'>) {
-  if (!posts.length) return;
-  const fresh = posts.filter((p) => !p.collections.includes(col.id)).map((p) => p.id);
-  await addToCollection(ids(posts), col.id);
-  record(t('ops.addedTo', { count: posts.length, name: col.name }), ids(posts), () => removeFromCollection(fresh, col.id), { toast: true });
+/** Rename a tag, or merge it into one that exists: Undo separates the two again. */
+export function renameTagEverywhere(from: string, to: string) {
+  return inOrder(async () => {
+    const target = normalizeTag(to);
+    const undo = await renameTag(from, target);
+    if (!undo.length) return;
+    // Tag pages follow the rename there and back.
+    leave({ kind: 'tag', value: from }, { kind: 'tag', value: target });
+    record(
+      t('library.tagRenamed', { from, to: target }),
+      ids(undo),
+      async () => {
+        const n = await restoreTags(undo);
+        if (n && !(await db.bookmarks.where('tags').equals(target).count())) leave({ kind: 'tag', value: target }, { kind: 'tag', value: from });
+        return n;
+      },
+      { toast: true },
+    );
+  });
 }
 
-export async function removePostsFromCollection(posts: Bookmark[], col: Pick<Collection, 'id' | 'name'>) {
-  const inIt = posts.filter((p) => p.collections.includes(col.id)).map((p) => p.id);
-  if (!inIt.length) return;
-  await removeFromCollection(inIt, col.id);
-  record(t('ops.removedFrom', { name: col.name }), inIt, () => addToCollection(inIt, col.id), { toast: false });
+/** Sort posts into a category by hand. */
+export function categorizePosts(posts: Bookmark[], category: string, name: string) {
+  return inOrder(async () => {
+    if (!posts.length) return;
+    const changes = await setCategory(ids(posts), category);
+    if (!changes.length) return void toast(t('ops.alreadyIn', { name }));
+    record(t('ops.movedTo', { count: changes.length, name }), ids(changes), () => restoreCategories(changes), { toast: true });
+  });
+}
+
+/** "Sort again": `run` re-sorts the library in the background worker; `before` is the library as it was. Returns how many posts moved. */
+export function sortAgain(before: Bookmark[], run: () => Promise<number>) {
+  return inOrder(async () => {
+    const since = Date.now();
+    const updated = await run();
+    if (!updated) return 0;
+    const was = new Map(before.map((b) => [b.id, b]));
+    const changes: CategoryChange[] = [];
+    await db.bookmarks
+      .where('updatedAt')
+      .aboveOrEqual(since)
+      .each((b) => {
+        const old = was.get(b.id);
+        if (!old || old.categorySource === 'user' || b.categorySource === 'user') return;
+        if (old.category === b.category && old.categorySource === b.categorySource) return;
+        changes.push({ id: b.id, from: { category: old.category, categorySource: old.categorySource }, to: { category: b.category, categorySource: b.categorySource } });
+      });
+    record(t('settings.resorted', { count: updated }), ids(changes), () => restoreCategories(changes), { toast: true });
+    return updated;
+  });
+}
+
+export function addPostsToCollection(posts: Bookmark[], col: Pick<Collection, 'id' | 'name'>) {
+  return inOrder(async () => {
+    if (!posts.length) return;
+    const added = await addToCollection(ids(posts), col.id);
+    if (!added.length) return void toast(t('ops.alreadyIn', { name: col.name }));
+    record(t('ops.addedTo', { count: added.length, name: col.name }), added, async () => (await removeFromCollection(added, col.id)).length, { toast: true });
+  });
+}
+
+export function removePostsFromCollection(posts: Bookmark[], col: Pick<Collection, 'id' | 'name'>) {
+  return inOrder(async () => {
+    const removed = await removeFromCollection(ids(posts), col.id);
+    if (removed.length) record(t('ops.removedFrom', { name: col.name }), removed, async () => (await addToCollection(removed, col.id)).length, { toast: true });
+  });
+}
+
+/** Make a collection, with these posts in it. Undo takes back both. */
+export function newCollection(input: Parameters<typeof createCollection>[0], posts: Bookmark[] = []): Promise<Collection> {
+  return inOrder(async () => {
+    const col = await createCollection(input);
+    const added = await addToCollection(ids(posts), col.id);
+    record(
+      added.length ? t('ops.addedTo', { count: added.length, name: col.name }) : t('collection.created', { name: col.name }),
+      added,
+      async () => {
+        const n = await uncreateCollection(col.id, added);
+        if (n) leave({ kind: 'collection', value: col.id }, { kind: 'all' });
+        return n;
+      },
+      { toast: added.length > 0 },
+    );
+    return col;
+  });
+}
+
+export function editCollection(id: string, patch: Partial<Collection>) {
+  return inOrder(async () => {
+    const before = await updateCollection(id, patch);
+    if (before) record(t('collection.updated'), [], () => restoreCollectionFields(id, before, patch), { toast: true });
+  });
+}
+
+/** Delete a collection. The posts stay; Undo brings it back with everything that was in it. */
+export function removeCollection(id: string) {
+  return inOrder(async () => {
+    const gone = await deleteCollection(id);
+    if (!gone) return;
+    leave({ kind: 'collection', value: id }, { kind: 'all' });
+    record(t('collection.deleted', { name: gone.collection.name }), gone.ids, () => restoreCollection(gone), { toast: true, description: t('collection.deletedDesc') });
+  });
+}
+
+/** Rename a category or change its keywords. `label` says which. A new name is on screen already, so it gets no toast (Ctrl+Z works). */
+export function editCategory(id: string, patch: Partial<Category>, label: string) {
+  return inOrder(async () => {
+    const before = await updateCategory(id, patch);
+    if (before) record(label, [], () => restoreCategoryFields(id, before, patch), { toast: patch.name === undefined });
+  });
+}
+
+/** Delete a category; its posts move to Other. Undo brings back the category and its posts. */
+export function removeCategory(id: string, name: string) {
+  return inOrder(async () => {
+    const gone = await deleteCategory(id);
+    if (gone) record(t('settings.categoryDeleted', { name }), ids(gone.posts), () => restoreCategory(gone), { toast: true });
+  });
+}
+
+/** The note being written: it saves itself every moment, but it is one thing to undo. */
+let writing: { entry: number; id: string; before: string; now: string; at: number } | null = null;
+const SAME_EDIT_MS = 60_000;
+
+/** A post's note was stored: remember how it was. */
+export function noteStored(id: string, before: string, note: string) {
+  if (before === note) return;
+  if (writing && writing.id === id && peekUndo()?.id === writing.entry && Date.now() - writing.at < SAME_EDIT_MS) {
+    writing.now = note;
+    writing.at = Date.now();
+    return;
+  }
+  const edit = { entry: 0, id, before, now: note, at: Date.now() };
+  edit.entry = pushUndo({ label: t('ops.noteSaved'), ids: [id], run: async () => ((await setNote(id, edit.before, edit.now)) === undefined ? 0 : 1) }).id;
+  writing = edit;
+}
+
+export function saveNote(id: string, note: string) {
+  return inOrder(async () => {
+    const before = await setNote(id, note);
+    if (before !== undefined) noteStored(id, before, note);
+  });
 }
 
 /** Remove posts from twtdash (they stay bookmarked on X), with Undo. */
-export async function removePosts(postIds: string[]) {
-  const removed = await deleteBookmarks(postIds);
-  if (!removed.length) return;
-  record(t('menu.removed', { count: removed.length }), postIds, () => restoreBookmarks(removed), { toast: true, description: t('menu.removedDesc') });
+export function removePosts(postIds: string[]) {
+  return inOrder(async () => {
+    const removed = await deleteBookmarks(postIds);
+    if (!removed.length) return;
+    const undo = async () => {
+      await restoreBookmarks(removed);
+      return removed.length;
+    };
+    record(t('menu.removed', { count: removed.length }), ids(removed), undo, { toast: true, description: t('menu.removedDesc') });
+  });
+}
+
+/** Remove the selected posts. A large selection asks first (RemovePostsDialog); it stays selected until the answer is yes. */
+export function removeSelected(postIds: string[]) {
+  const ui = useUi.getState();
+  if (postIds.length > ASK_BEFORE_REMOVING) return ui.setRemoving(postIds);
+  void removePosts(postIds);
+  ui.clearSelection();
 }

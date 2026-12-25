@@ -11,7 +11,7 @@ declare module './types' {
 
 /** A post the user removed from twtdash while it stays saved on X: syncing must not bring it back. */
 export interface Dismissed {
-  /** Post id */
+  /** Post id, or the mark of a deleted X folder's collection (see dismissed.ts) */
   id: string;
   sources: Source[];
   /** Its position in X's bookmarks; a newer one means it was bookmarked again. */

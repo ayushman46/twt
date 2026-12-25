@@ -101,6 +101,8 @@ interface IngestOptions {
   source: Source;
   partial?: boolean;
   collectionId?: string;
+  /** Read from an X bookmark folder, whose order says nothing about when a post was bookmarked. */
+  fromFolder?: boolean;
   /** Real-time capture: the post was saved just now. */
   savedNow?: boolean;
   /** Also bring back posts the user had removed from twtdash (a Full resync they asked for). */
@@ -130,7 +132,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
   const keep = batch.map((item, i) => {
     const d = removedHere[i];
     if (!d?.sources.includes(opts.source)) return true;
-    const main = opts.source === 'bookmark' && !opts.collectionId;
+    const main = opts.source === 'bookmark' && !opts.collectionId && !opts.fromFolder;
     if (opts.savedNow || opts.restoreRemoved || rows[i]?.sources.includes(opts.source) || (main && savedAgain(d, item))) {
       back.push(d.id);
       return true;

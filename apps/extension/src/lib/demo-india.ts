@@ -7,6 +7,7 @@
  */
 import { classifyTweet, compileCategories } from './classify';
 import { defaultCategories } from './db';
+import { demoPicture } from './demo-images';
 import { computeFacets } from './facets';
 import { domainOf } from './parse';
 import type { Bookmark, Media, TweetData } from './types';
@@ -94,7 +95,7 @@ export function buildIndiaDemoPosts(): Bookmark[] {
     const createdAt = savedAt - Math.floor(rand() * 3 * DAY);
     const media: Media[] = Array.from({ length: s.photos ?? 0 }, (_, j): Media => ({
       type: 'photo',
-      url: `https://picsum.photos/seed/twtdash-in-${i}-${j}/1200/800.jpg`,
+      url: demoPicture(`in-${i}-${j}`),
       width: 1200,
       height: 800,
     }));

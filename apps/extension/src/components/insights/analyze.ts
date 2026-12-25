@@ -3,8 +3,11 @@
  * here, and a finding is only made when the numbers carry it. Calendar maths is in local time.
  */
 import { addDays, addMonths, addWeeks, addYears, differenceInCalendarDays, startOfDay, startOfMonth, startOfWeek, startOfYear, subDays, subMonths } from 'date-fns';
-import { savedTimeKnown } from '@/components/home/saved-time';
+import { clearPeak, RANK_MIN, whenCounter, type Ranked, type When } from '@/lib/habits';
+import { savedTimeKnown } from '@/lib/saved-time';
 import type { Bookmark, Facet } from '@/lib/types';
+
+export { leader, PART_ORDER, PARTS, WHEN_MIN, type Leader, type Part, type Ranked, type When } from '@/lib/habits';
 
 export type Range = '30d' | '90d' | '12m' | 'all';
 export type Unit = 'day' | 'week' | 'month' | 'year';
@@ -96,17 +99,9 @@ export type TimeFinding = { kind: 'thin' } | { kind: 'peak'; index: number; soFa
 /** The one period with the most saves, if there is one. The running period can only win outright. */
 export function timeFinding({ buckets }: Timeline): TimeFinding {
   const total = buckets.reduce((s, b) => s + b.count, 0);
-  if (total < 10 || buckets.length < 3) return { kind: 'thin' };
-  let index = 0;
-  let ties = 0;
-  buckets.forEach((b, i) => {
-    if (b.count > buckets[index]!.count) {
-      index = i;
-      ties = 0;
-    } else if (i !== index && b.count === buckets[index]!.count) ties++;
-  });
-  if (ties || buckets[index]!.count < 3) return { kind: 'even' };
-  return { kind: 'peak', index, soFar: buckets[index]!.partial };
+  if (total < RANK_MIN || buckets.length < 3) return { kind: 'thin' };
+  const index = clearPeak(buckets.map((b) => b.count));
+  return index === undefined ? { kind: 'even' } : { kind: 'peak', index, soFar: buckets[index]!.partial };
 }
 
 /** Saves per finished period. Undefined with fewer than two of them. */
@@ -118,89 +113,16 @@ export function usualRate({ buckets }: Timeline): number | undefined {
 
 /* ------------------------------------------------------------------ When */
 
-export type Part = 'morning' | 'afternoon' | 'evening' | 'night';
-/** Hours of each part. The small hours belong to the night before: 1 am on Monday is Sunday night. */
-export const PARTS: Record<Part, number[]> = {
-  morning: [5, 6, 7, 8, 9, 10, 11],
-  afternoon: [12, 13, 14, 15, 16],
-  evening: [17, 18, 19, 20],
-  night: [21, 22, 23, 0, 1, 2, 3, 4],
-};
-export const PART_ORDER: Part[] = ['morning', 'afternoon', 'evening', 'night'];
-const PART_OF = Array.from({ length: 24 }, (_, h) => PART_ORDER.find((p) => PARTS[p].includes(h))!);
-
-/** Fewer than this and any pattern in the week would be chance. */
-export const WHEN_MIN = 30;
-
-export interface When {
-  total: number;
-  /** [weekday, Monday = 0][hour] as the clock said. */
-  hours: number[][];
-  /** [weekday, Monday = 0][part], the small hours counted with the evening before. */
-  parts: Array<Record<Part, number>>;
-  finding: { kind: 'thin' } | { kind: 'cell'; day: number; part: Part; count: number } | { kind: 'day'; day: number; count: number } | { kind: 'part'; part: Part; count: number } | { kind: 'even' };
-}
-
-/** Whether the leader is ahead by more than the wobble you would expect between two such counts. */
-const ahead = (top: number, second: number) => top - second >= 1.5 * Math.sqrt(top + second);
-
 export function whenSaved(timed: readonly Bookmark[]): When {
-  const hours = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
-  const parts = Array.from({ length: 7 }, () => ({ morning: 0, afternoon: 0, evening: 0, night: 0 }));
-  /** The dates behind each day and part: one long evening is an event, not a habit. */
-  const dates = new Map<string, Set<number>>();
+  const { add, result } = whenCounter();
   for (const b of timed) {
     const at = new Date(b.savedAt);
-    const h = at.getHours();
-    const day = (at.getDay() + 6) % 7;
-    hours[day]![h]!++;
-    const part = PART_OF[h]!;
-    const own = h < 5 ? (day + 6) % 7 : day;
-    parts[own]![part]++;
-    const date = Math.floor((b.savedAt - at.getTimezoneOffset() * 60_000 - (h < 5 ? 86_400_000 : 0)) / 86_400_000);
-    for (const key of [`${own}`, part, `${own}${part}`]) {
-      let set = dates.get(key);
-      if (!set) dates.set(key, (set = new Set()));
-      set.add(date);
-    }
+    add(Math.floor((b.savedAt - at.getTimezoneOffset() * 60_000) / 86_400_000), at.getHours());
   }
-  const total = timed.length;
-  const base = { total, hours, parts };
-  if (total < WHEN_MIN) return { ...base, finding: { kind: 'thin' } };
-
-  type Row = { key: string; count: number; /** Its share of the week's hours. */ share: number };
-  const winner = (rows: Row[]): Row | undefined => {
-    const [a, b] = [...rows].sort((x, y) => y.count - x.count);
-    // Ahead of the next, more than its hours alone would give it, and on at least three dates.
-    return a && b && ahead(a.count, b.count) && a.count >= 1.3 * a.share * total && (dates.get(a.key)?.size ?? 0) >= 3 ? a : undefined;
-  };
-  const cells = parts.flatMap((row, d) => PART_ORDER.map((p) => ({ key: `${d}${p}`, count: row[p], share: PARTS[p].length / 168 })));
-  const cell = winner(cells);
-  if (cell) return { ...base, finding: { kind: 'cell', day: Number(cell.key[0]), part: cell.key.slice(1) as Part, count: cell.count } };
-  const day = winner(parts.map((row, d) => ({ key: `${d}`, count: PART_ORDER.reduce((s, p) => s + row[p], 0), share: 1 / 7 })));
-  if (day) return { ...base, finding: { kind: 'day', day: Number(day.key), count: day.count } };
-  const part = winner(PART_ORDER.map((p) => ({ key: p, count: parts.reduce((s, row) => s + row[p], 0), share: PARTS[p].length / 24 })));
-  if (part) return { ...base, finding: { kind: 'part', part: part.key as Part, count: part.count } };
-  return { ...base, finding: { kind: 'even' } };
+  return result();
 }
 
 /* --------------------------------------------------------------- Ranked */
-
-export interface Ranked {
-  key: string;
-  count: number;
-}
-
-export type Leader = { kind: 'thin' } | { kind: 'one'; top: Ranked } | { kind: 'two'; top: Ranked; second: Ranked } | { kind: 'even' };
-
-/** Who or what comes first in a list sorted by count: one name, a tie of two, or nobody. */
-export function leader(rows: readonly Ranked[], total: number): Leader {
-  if (total < 10) return { kind: 'thin' };
-  const [a, b, c] = rows;
-  if (!a || a.count < 3) return { kind: 'even' };
-  if (!b || a.count > b.count) return { kind: 'one', top: a };
-  return c && c.count === a.count ? { kind: 'even' } : { kind: 'two', top: a, second: b };
-}
 
 const sorted = (m: Map<string, number>): Ranked[] => [...m].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : 1));
 

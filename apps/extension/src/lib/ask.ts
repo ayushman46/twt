@@ -5,7 +5,7 @@
  *     (text, quotes, link titles, notes, tags, category, author) that handles
  *     Devanagari and other Indic scripts and drops English, Hindi and Hinglish
  *     stopwords, blended with the substring scanner used by search.
- *  2. The best ~12 posts (diversified) become numbered context for the model.
+ *  2. The best posts (at most 12, diversified) become numbered context for the model.
  *  3. The answer streams from NVIDIA with the user's own key ("byok") or from
  *     the hosted twtdash API ("pro"). Citations [n] are mapped back to posts
  *     and anything pointing outside the context is dropped.
@@ -36,8 +36,9 @@ import {
   type TranslateLanguageCode,
 } from '@twtdash/shared';
 import { browser } from 'wxt/browser';
-import { API_BASE, aiReady } from './ai-config';
+import { API_BASE, aiReady, whileAiAllowed } from './ai-config';
 import { AskError, toAskError } from './ai-errors';
+import { onWipe } from './wipe-signal';
 export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
 export { normalizeText, skeleton, stem } from './crossscript';
@@ -105,6 +106,45 @@ function stemOnce(token: string): string {
   }
   return s;
 }
+
+/**
+ * Words about the last answer, not about a topic: "translate that to Hindi", "make it shorter", "iska jawab chhota karo".
+ * Not stopwords: a first question about Hindi still searches for it. Only a follow-up made of nothing else counts.
+ */
+const ANSWER_WORDS = new Set(
+  [
+    'translate translated translation answer answers reply response make rewrite rephrase reword convert write say put turn change again more',
+    'short shorter shorten brief briefly long longer simple simpler simplify simply easy easier plain clear clearer detail details detailed elaborate expand',
+    'word words sentence sentences line lines paragraph paragraphs point points bullet bullets language version form format english hindi hinglish',
+    'tamil telugu bengali bangla marathi gujarati kannada malayalam punjabi urdu odia thanks thank ok okay',
+    'jawab jawaab iska iski iske isko ise uska uski uske usko anuvad likho likhiye likh likhkar badlo badal samjhao samjhaiye samjha bolo boliye',
+    'chhota chota chhote chote chhoti choti lamba lambe aasan asaan aasaan saral vistar shabd shabdon shabdo bhasha thoda thodi zyada phir dobara shukriya dhanyavad',
+    'हिंदी हिन्दी हिंग्लिश अंग्रेजी अंग्रेज़ी इंग्लिश तमिल तेलुगु बंगाली बांग्ला मराठी गुजराती कन्नड़ मलयालम पंजाबी उर्दू अनुवाद जवाब उत्तर',
+    'इसका इसकी इसके इसको इसे उसका उसकी उसके उसको उसे छोटा छोटे छोटी लंबा लम्बा आसान सरल विस्तार शब्द शब्दों वाक्य भाषा लिखो लिखें लिखिए लिखकर बदलो बदलें समझाओ समझाएं समझाइए',
+    'बोलो बनाओ बनाएं थोड़ा थोड़ी ज्यादा ज़्यादा फिर दोबारा धन्यवाद शुक्रिया',
+    'banao banaiye banado',
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .flatMap((w) => [normalizeText(w), stem(normalizeText(w))]),
+);
+
+/** "in 3 points", "5 lines": a small number says how long, not what about. */
+const isAnswerWord = (word: string) => ANSWER_WORDS.has(word) || ANSWER_WORDS.has(stem(word)) || /^\d{1,2}$/.test(word);
+
+/** Related English topic words, for Ask only: library search keeps to what was typed. */
+const RELATED = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const group of ['gym workout exercise fitness', 'diet nutrition protein fitness']) {
+    const list = group.split(' ').map((w) => stem(w));
+    for (const a of list) {
+      const set = map.get(a) ?? new Set<string>();
+      for (const b of list) if (b !== a) set.add(b);
+      map.set(a, set);
+    }
+  }
+  return map;
+})();
 
 /* ------------------------------------------------- Cross-language matching */
 
@@ -174,7 +214,7 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
     if (isStopword(s) || terms.includes(s)) continue;
     terms.push(s);
     words.push(tok);
-    alts.push([...new Set([...synonymsOf(s), ...synonymsOf(tok)])]);
+    alts.push([...new Set([...synonymsOf(s), ...synonymsOf(tok), ...(RELATED.get(s) ?? [])])]);
   }
   return { terms, words, alts, authors, since, until, recency, language: detectQuestionLanguage(question) };
 }
@@ -384,6 +424,8 @@ export function warmAskIndex(bookmarks: Bookmark[], categories?: Map<string, Cat
 export interface RankedPost {
   b: Bookmark;
   score: number;
+  /** How many of the question's terms the post has. Unset when the question had none. */
+  matched?: number;
 }
 
 export interface RankOptions {
@@ -410,6 +452,8 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   const recencyWeight = (b: Bookmark) => (q.recency ? 1 + 0.35 * Math.exp(-Math.max(0, now - b.savedAt) / (30 * DAY)) : 1);
 
   if (!q.terms.length && !q.authors.length) {
+    // No topic, person or time ("kya hai?"): everything would match, which answers nothing.
+    if (q.since === undefined && q.until === undefined && !q.recency) return [];
     // "What did I save this week?" → the window itself, newest first.
     return pool
       .map((b) => ({ b, score: (boost.has(b.id) ? 2 : 1) + b.savedAt / (now * 10 || 1) }))
@@ -469,7 +513,7 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
     }
     if (expansions.length) score *= 0.5 + matched / expansions.length;
     if (q.authors.includes(b.author.handle.toLowerCase())) score += maxIdf * 3;
-    if (score > 0 || boost.has(b.id) || opts.substring?.has(b.id)) scored.push({ b, score });
+    if (score > 0 || boost.has(b.id) || opts.substring?.has(b.id)) scored.push({ b, score, matched });
     top = Math.max(top, score);
   }
   const subWeight = 0.3 * (top || 1);
@@ -531,21 +575,45 @@ export interface Retrieval {
   context: Bookmark[];
   /** The question named a time window that holds no posts (the whole library was searched). */
   windowEmpty: boolean;
+  /** The question names no topic, person or time, and there is nothing to carry over. */
+  needsTopic: boolean;
+  /** Even the best post has fewer than half of the question's terms. */
+  weak: boolean;
+  /** The question a later follow-up goes back to: this one, or the one it followed when it names no topic itself. */
+  topic: string;
+}
+
+export interface PreviousTurn {
+  /** Its `Retrieval.topic`. */
+  question: string;
+  citedIds: string[];
+  /** The posts it was about, in [n] order. */
+  contextIds?: string[];
+  /** Carry the topic over only when the new question has none at all (one word may well be a new search). */
+  vagueOnly?: boolean;
 }
 
 /**
  * Full local retrieval for a question. A vague follow-up ("aur batao", "tell
  * me more") borrows the previous question's terms and favours what it cited.
+ * One about the answer itself ("translate that to Hindi") gets the same posts.
  */
 export function retrieveForQuestion(
   question: string,
   bookmarks: Bookmark[],
-  opts: RankOptions & { previous?: { question: string; citedIds: string[] }; substringSearch?: (text: string) => Map<string, number>; limit?: number } = {},
+  opts: RankOptions & { previous?: PreviousTurn; substringSearch?: (text: string) => Map<string, number>; limit?: number } = {},
 ): Retrieval {
   const now = opts.now ?? Date.now();
   let analysis = analyzeQuestion(question, now);
   let boostIds = opts.boostIds;
-  if (opts.previous && analysis.terms.length < 2 && !analysis.authors.length) {
+  let topic = question;
+  if (opts.previous?.contextIds?.length && analysis.terms.length && !analysis.authors.length && analysis.since === undefined && analysis.words.every(isAnswerWord)) {
+    const byId = new Map(bookmarks.map((b) => [b.id, b]));
+    const same = opts.previous.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+    if (same.length) return { analysis, ranked: same.map((b, i) => ({ b, score: same.length - i })), context: same.slice(0, ASK_LIMITS.posts), windowEmpty: false, needsTopic: false, weak: false, topic: opts.previous.question };
+  }
+  if (opts.previous && analysis.terms.length < (opts.previous.vagueOnly ? 1 : 2) && !analysis.authors.length && !(opts.previous.vagueOnly && (analysis.since !== undefined || analysis.recency))) {
+    if (!analysis.terms.length) topic = opts.previous.question;
     const prev = analyzeQuestion(opts.previous.question, now);
     const extra = prev.terms.map((t, i) => [t, prev.words[i]!, prev.alts[i]!] as const).filter(([t]) => !analysis.terms.includes(t));
     analysis = {
@@ -556,6 +624,7 @@ export function retrieveForQuestion(
       authors: analysis.authors.length ? analysis.authors : prev.authors,
       since: analysis.since ?? prev.since,
       until: analysis.until ?? prev.until,
+      recency: analysis.recency || prev.recency,
     };
     boostIds = [...(boostIds ?? []), ...opts.previous.citedIds];
   }
@@ -563,7 +632,9 @@ export function retrieveForQuestion(
   const ranked = rankBookmarks(analysis, bookmarks, { ...opts, substring, boostIds, now });
   const windowed = analysis.since !== undefined || analysis.until !== undefined;
   const windowEmpty = windowed && !bookmarks.some((b) => (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));
-  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty };
+  const needsTopic = !analysis.terms.length && !analysis.authors.length && !windowed && !analysis.recency;
+  const weak = !!ranked.length && !analysis.authors.length && analysis.terms.length > 1 && (ranked[0]!.matched ?? 0) < analysis.terms.length / 2;
+  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, needsTopic, weak, topic };
 }
 
 /* ------------------------------------------------------------- Context */
@@ -1041,6 +1112,13 @@ export function noMatchMessage(language: QuestionLanguage): string {
   return 'Nothing in your saved posts matches that. Try different words, or sync your latest bookmarks.';
 }
 
+/** Shown when a question names nothing to look for. */
+export function needTopicMessage(language: QuestionLanguage): string {
+  if (language === 'devanagari') return 'कोई विषय, किसी का नाम या समय बताएं, जैसे “निवेश” या “पिछला हफ्ता”।';
+  if (language === 'hinglish') return 'Koi topic, kisi ka naam ya time bataiye, jaise “investing” ya “pichhle hafte”.';
+  return 'Name a topic, a person or a time, for example “investing” or “last week”.';
+}
+
 /* -------------------------------------------------------- Suggestions */
 
 const TOPIC_WORDS: Record<string, { en: string; hi: string; hinglish: string }> = {
@@ -1194,6 +1272,7 @@ export function clearAskHistory(): void {
 /* ---------------------------------------------------------- Translation */
 
 const translationMemo = new Map<string, string>();
+onWipe(() => translationMemo.clear());
 
 function hashText(s: string): string {
   let h = 2166136261;
@@ -1274,7 +1353,8 @@ export function defaultTranslateTarget(text: string, remembered: TranslateLangua
 export async function translateText(text: string, target: TranslateLanguageCode, settings: Settings, opts: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<string> {
   if (!aiReady(settings)) throw new AskError('ask.error.setupTranslate', undefined, 'config');
   const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
-  const signal = withTimeout(opts.signal, 60_000);
+  const allowed = whileAiAllowed(settings, opts.signal);
+  const signal = withTimeout(allowed.signal, 60_000);
   const clipped = sliceText(text, ASK_LIMITS.translateChars);
   try {
     if (provider === 'byok') {
@@ -1287,6 +1367,10 @@ export async function translateText(text: string, target: TranslateLanguageCode,
     return data.text;
   } catch (err) {
     if (opts.signal?.aborted) throw err;
+    // AI was turned off, or the key removed, while this was on its way.
+    if (allowed.signal.aborted) throw new AskError('ask.error.setupTranslate', undefined, 'config');
     throw toAskError(err, settings.ai.model, provider, 'translate') ?? err;
+  } finally {
+    allowed.end();
   }
 }

@@ -2,12 +2,14 @@
  * Tag entry with suggestions (ARIA combobox + listbox). Typing filters your existing tags, with
  * counts. Enter or Tab takes the highlighted row: an existing tag when what you typed is that tag
  * or the start of it, otherwise "Create #x" (typing "ag" never turns into #rag). ↑/↓ move to any
- * other row; a comma adds exactly what you typed.
+ * other row; a comma, or leaving the field, adds exactly what you typed. Escape closes the list, then
+ * clears the field.
  */
 import { Plus } from 'lucide-react';
-import { forwardRef, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/i18n';
 import { normalizeTag } from '@/lib/actions';
+import { draftTag, splitTags } from '@/lib/drafts';
 import { fmtNumber } from '@/lib/format';
 import { useLibrary } from '@/hooks/library';
 import { cn } from './ui/primitives';
@@ -51,7 +53,11 @@ export function defaultOption(options: TagOption[], typed: string): number {
 interface Props {
   /** Tags to leave out (already on the post). */
   exclude: string[];
-  onPick: (tag: string) => void;
+  onPick: (tag: string) => unknown;
+  /** The post being tagged: a half-typed tag then survives a closed or reloaded tab. */
+  draftFor?: string;
+  /** The first Escape already closes whatever this is in: it cancels what was typed. */
+  escapeCancels?: boolean;
   /** Backspace in an empty field (remove the last tag). */
   onBackspaceEmpty?: () => void;
   label: string;
@@ -63,10 +69,12 @@ interface Props {
   side?: 'bottom' | 'top';
 }
 
-export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom' }, ref) {
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, escapeCancels, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom' }, ref) {
   const t = useT();
   const { tags } = useLibrary();
   const listId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => input.current!);
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -76,18 +84,43 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   const current = active >= 0 ? active : defaultOption(options, value);
   const optionId = (i: number) => `${listId}-o${i}`;
 
-  const pick = (o: TagOption | undefined) => {
-    if (!o) return;
-    onPick(o.tag);
-    setValue('');
+  /** What is in the field right now: leaving it can happen before the next render. */
+  const typed = useRef('');
+  const type = (text: string) => {
+    typed.current = text;
+    setValue(text);
     setActive(-1);
   };
+  const add = (picked: string[]) => {
+    type('');
+    void Promise.all(picked.map((tag) => onPick(tag))).then(
+      () => draftFor && !typed.current && draftTag(draftFor, ''),
+      () => undefined,
+    );
+  };
+  const pick = (o: TagOption | undefined) => o && add([o.tag]);
   const commitTyped = () => {
-    const parts = value.split(',').map(normalizeTag).filter(Boolean);
-    for (const p of parts) onPick(p);
-    setValue('');
-    setActive(-1);
+    if (typed.current.trim()) add(splitTags(typed.current));
   };
+  const cancel = () => {
+    type('');
+    if (draftFor) draftTag(draftFor, '');
+  };
+
+  const latest = useRef({ commitTyped, cancel, escapeCancels: escapeCancels || !shown });
+  latest.current = { commitTyped, cancel, escapeCancels: escapeCancels || !shown };
+  useEffect(() => {
+    // Escape cancels, and it has to say so before the panel or popover around the field takes the focus away.
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing && e.target === input.current && latest.current.escapeCancels) latest.current.cancel();
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => {
+      window.removeEventListener('keydown', onEscape, true);
+      // Another post, or the panel closed, with no blur first.
+      latest.current.commitTyped();
+    };
+  }, []);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // Typing here never triggers the library's single-key shortcuts. Escape goes on once the list is closed: the panel then leaves the field.
@@ -124,7 +157,7 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
       <div className="flex h-7 items-center gap-1.5">
         <Plus className="size-3.5 shrink-0 text-muted" aria-hidden />
         <input
-          ref={ref}
+          ref={input}
           role="combobox"
           aria-label={label}
           aria-expanded={shown}
@@ -136,12 +169,16 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
           spellCheck={false}
           value={value}
           onChange={(e) => {
-            setValue(e.target.value);
-            setActive(-1);
+            type(e.target.value);
+            if (draftFor) draftTag(draftFor, e.target.value);
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={() => {
+            setOpen(false);
+            // The field reads as a finished tag once it is left, so it is one. Not when only the window lost focus.
+            if (document.activeElement !== input.current) commitTyped();
+          }}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           className={cn(

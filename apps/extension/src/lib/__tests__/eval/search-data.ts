@@ -223,7 +223,8 @@ export const QUERIES: LabelledQuery[] = [
   L('hinglish', 'adrak', 'in-10'),
   L('hinglish', 'kisan', 'x-prati'),
   L('hinglish', 'mitra', 'x-mitra in-07', 'in-07'),
-  L('hinglish', 'mein bug', 'in-08'),
+  // "mein" is only "in": every post about a bug is right, the one with those very words first.
+  L('hinglish', 'mein bug', 'in-08 036 005', 'in-08'),
   L('hinglish', 'fayda', 'in-02 x-naukri-hi', 'in-02'),
   L('hinglish', 'ghar', 'in-11 x-karne'),
   L('hinglish', 'sarkari naukri', 'x-naukri-hi'),

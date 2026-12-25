@@ -263,7 +263,7 @@ function sse(data: unknown, event?: string): Uint8Array {
 export async function streamQuestion(req: AskApiRequest, client: AiCallContext, onNothingSent: () => Promise<void>): Promise<ReadableStream<Uint8Array>> {
   const model = getAskModel();
   const stopped = new AbortController();
-  const ctx: AiCallContext = { user: client.user, client: AbortSignal.any([client.client, stopped.signal]) };
+  const ctx: AiCallContext = { ...client, client: AbortSignal.any([client.client, stopped.signal]) };
   let opened: Awaited<ReturnType<typeof openWithAiSlot<Response>>>;
   try {
     const key = apiKey();

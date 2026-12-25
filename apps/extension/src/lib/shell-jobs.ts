@@ -1,5 +1,5 @@
 /** Background jobs of the dashboard shell (App.tsx), kept out of React so they can be tested. */
-import { AI_RUN_KEY, readLocal, type AiRunState } from './ai-config';
+import { AI_RUN_KEY, aiStoppedUntil, pauseAutoAi, readLocal, type AiRunState } from './ai-config';
 import type { LicenseInfo } from './storage';
 
 /** Let imports and typing settle before an automatic AI run. */
@@ -7,10 +7,25 @@ const SETTLE_MS = 2_500;
 /** Timers stand still while a laptop sleeps, so a long pause is looked at again this often. */
 const RECHECK_MAX_MS = 3_600_000;
 
-/** When the pause after a failed AI run ends, or null when there is none ahead. */
+/** When the pause after a failed or stopped AI run ends, or null when there is none ahead. */
 export function aiPausedUntil(now = Date.now()): number | null {
   const until = readLocal<AiRunState>(AI_RUN_KEY).blockedUntil;
-  return typeof until === 'number' && until > now ? until : null;
+  const blocked = typeof until === 'number' && until > now ? until : 0;
+  return Math.max(blocked, aiStoppedUntil(now) ?? 0) || null;
+}
+
+/** The AI run of this tab, kept here so any Stop button can end it. */
+let aiRun: AbortController | null = null;
+
+export function beginAiRun(): AbortSignal {
+  aiRun = new AbortController();
+  return aiRun.signal;
+}
+
+/** Stop: cancels what is on its way, in every tab, and keeps automatic runs off for a day. */
+export function stopAiRun(): void {
+  pauseAutoAi();
+  aiRun?.abort();
 }
 
 export interface AutoAiDeps {

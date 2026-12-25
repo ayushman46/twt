@@ -3,9 +3,12 @@ import { ArrowDown, ArrowUp, ChevronsUpDown, ImageOff, Play, Star } from 'lucide
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { SortKey } from '@/lib/query';
 import { useT } from '@/i18n';
-import { fmtCompact, fmtShortDate, mediaUrl } from '@/lib/format';
+import { fmtCompact, mediaUrl } from '@/lib/format';
+import { dateBasis, type DateBasis } from '@/lib/post-date';
 import type { Bookmark, Category, Collection, Media } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
+import { savedTimeKnown } from './home/saved-time';
+import { PostDate } from './PostDate';
 import { useUi } from '@/store/ui';
 import { AvatarSelect, CARD_LINES, CategoryChip, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, cardClick, isIndic, isLongPost, postHeading, postScale } from './TweetCard';
 import { Highlight, highlightRegex, postLang } from './TweetText';
@@ -97,6 +100,7 @@ function estimateCard(b: Bookmark, colWidth: number): number {
 export function MasonryGrid(p: LayoutProps) {
   const t = useT();
   const tabStop = useTabStop(p.items, p.focusId);
+  const dateBy = dateBasis(p.sort);
   const render = useCallback(
     (b: Bookmark, i: number) => (
       <TweetCard
@@ -111,12 +115,13 @@ export function MasonryGrid(p: LayoutProps) {
         current={p.openId === b.id}
         selectMode={p.selectMode}
         showSummary={p.showSummary}
+        dateBy={dateBy}
         onOpen={p.onOpen}
         onToggleSelect={p.onToggleSelect}
         onSearch={p.onSearch}
       />
     ),
-    [p.intro, p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.showSummary, p.onOpen, p.onToggleSelect, p.onSearch],
+    [p.intro, p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.showSummary, dateBy, p.onOpen, p.onToggleSelect, p.onSearch],
   );
   // 290: three columns in the sheet at 1440, two beside the docked reading pane.
   return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} label={t('layout.posts')} />;
@@ -133,6 +138,7 @@ interface RowProps {
   category?: Category;
   collections: Map<string, Collection>;
   re: RegExp | null;
+  dateBy: DateBasis;
   onOpen: (id: string) => void;
   onToggleSelect: (id: string, range?: boolean) => void;
 }
@@ -146,7 +152,7 @@ const rowCls = (selected: boolean, focused: boolean, current: boolean) =>
 const rowText = (b: Bookmark, t: ReturnType<typeof useT>) => b.text || b.summary || b.card?.title || b.article?.title || (b.media.length ? t('common.mediaPost') : '');
 
 /** A list row reads like a tile laid flat: the words, then who and where; a thumbnail on the right. */
-const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, selectMode, category, collections, re, onOpen, onToggleSelect }: RowProps) {
+const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, selectMode, category, collections, re, dateBy, onOpen, onToggleSelect }: RowProps) {
   const t = useT();
   const thumb = b.media[0]?.url ?? b.card?.image ?? b.quoted?.media[0]?.url;
   const headingId = `post-h-${b.id}`;
@@ -161,7 +167,7 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
       className={cn(rowCls(selected, focused, current), 'items-start gap-3 px-3 py-3')}
     >
       <h2 id={headingId} className="sr-only">
-        {postHeading(b, t)}
+        {postHeading(b, t, dateBy)}
       </h2>
       <div className="pt-0.5">
         <AvatarSelect b={b} selected={selected} selectMode={selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
@@ -175,9 +181,7 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
             {b.read ? null : <UnreadDot />}
             <span className="truncate font-medium text-fg-2">{b.author.name || `@${b.author.handle}`}</span>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
-            <time dateTime={new Date(b.createdAt).toISOString()} className="ml-0.5 shrink-0 whitespace-nowrap">
-              {fmtShortDate(b.createdAt)}
-            </time>
+            <PostDate b={b} by={dateBy} className="ml-0.5 shrink-0 whitespace-nowrap" />
           </span>
           <CollectionChip ids={b.collections} collections={collections} className="h-5 @max-[620px]:hidden" />
           <RemovedFromXChip b={b} className="@max-[620px]:hidden" />
@@ -204,7 +208,7 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
 });
 
 /** Compact density: one 36px line per post (checkbox or avatar, author, text, category, date). */
-const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, current, selectMode, category, re, onOpen, onToggleSelect }: RowProps) {
+const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, current, selectMode, category, re, dateBy, onOpen, onToggleSelect }: RowProps) {
   const t = useT();
   const headingId = `post-h-${b.id}`;
   return (
@@ -218,7 +222,7 @@ const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, cur
       className={cn(rowCls(selected, focused, current), 'h-9 items-center gap-2.5 rounded-lg px-2')}
     >
       <h2 id={headingId} className="sr-only">
-        {postHeading(b, t)}
+        {postHeading(b, t, dateBy)}
       </h2>
       <span aria-hidden className="grid w-1.5 shrink-0 place-items-center">
         {b.read ? null : <UnreadDot />}
@@ -238,9 +242,7 @@ const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, cur
         ) : null}
       </span>
       <CategoryChip category={category} className="hidden h-5 w-36 @min-[700px]:inline-flex" />
-      <time dateTime={new Date(b.createdAt).toISOString()} className="w-16 shrink-0 text-right text-[12px] text-muted tabular-nums">
-        {fmtShortDate(b.createdAt)}
-      </time>
+      <PostDate b={b} by={dateBy} className="w-16 shrink-0 text-right text-[12px] text-muted tabular-nums" />
     </div>
   );
 });
@@ -260,6 +262,7 @@ export function ListLayout(p: LayoutProps) {
   const tabStop = useTabStop(p.items, p.focusId);
   const compact = p.density === 'compact';
   const Row = compact ? CompactRow : ListRow;
+  const dateBy = dateBasis(p.sort);
   const render = useCallback(
     (b: Bookmark) => (
       <Row
@@ -272,11 +275,12 @@ export function ListLayout(p: LayoutProps) {
         category={p.categoryMap.get(b.category)}
         collections={p.collectionMap}
         re={re}
+        dateBy={dateBy}
         onOpen={p.onOpen}
         onToggleSelect={p.onToggleSelect}
       />
     ),
-    [Row, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.categoryMap, p.collectionMap, re, p.onOpen, p.onToggleSelect],
+    [Row, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.categoryMap, p.collectionMap, re, dateBy, p.onOpen, p.onToggleSelect],
   );
   // Rows span the toolbar's width: avatars start on its left edge and thumbnails, likes and dates end on its right edge
   // (the hover fill bleeds into the gutter). The text itself stops at a comfortable reading width.
@@ -309,9 +313,10 @@ const SORT_COLUMNS = {
   likes: ['likes', 'likes-asc'],
   views: ['views', 'views-asc'],
   saved: ['saved', 'saved-asc'],
+  posted: ['newest', 'oldest'],
 } as const satisfies Record<string, readonly [SortKey, SortKey]>;
 
-const ASCENDING: ReadonlySet<SortKey> = new Set(['author', 'likes-asc', 'views-asc', 'saved-asc']);
+const ASCENDING: ReadonlySet<SortKey> = new Set(['author', 'likes-asc', 'views-asc', 'saved-asc', 'oldest']);
 
 const TH = 'z-10 bg-bg shadow-[inset_0_-1px_0_var(--line-strong)]';
 
@@ -444,6 +449,8 @@ export function TableLayout(p: LayoutProps) {
   const thStyle = { top: stickyTop };
   const full = fit === 'full';
   const slim = fit === 'slim';
+  // The date column is the date the rows are ordered by, like the dates on tiles and in the list.
+  const dateBy = dateBasis(p.sort);
   // `clip`, not `hidden`: a scroll container here would stop the header from sticking to the page.
   return (
     <div ref={boxRef} data-table-box className="overflow-clip">
@@ -499,7 +506,7 @@ export function TableLayout(p: LayoutProps) {
                 <SortHeader column="views" label={t('layout.views')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-2 py-1')} />
               </>
             ) : null}
-            <SortHeader column="saved" label={t('layout.saved')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-3 py-1')} />
+            <SortHeader column={dateBy} label={t(dateBy === 'saved' ? 'layout.saved' : 'layout.posted')} sort={p.sort} onSort={p.onSort} align="right" style={thStyle} className={cn(th, 'px-3 py-1')} />
           </tr>
         </thead>
         <tbody ref={bodyRef}>
@@ -550,7 +557,10 @@ export function TableLayout(p: LayoutProps) {
                     <td className="tabular px-2 text-right text-muted">{b.metrics.views ? fmtCompact(b.metrics.views) : '—'}</td>
                   </>
                 ) : null}
-                <td className="px-3 text-right whitespace-nowrap text-muted">{fmtShortDate(b.savedAt)}</td>
+                <td className="px-3 text-right whitespace-nowrap text-muted">
+                  {/* X did not say when this one was saved: under "Saved", a made-up time would be worse than none. */}
+                  {dateBy === 'saved' && !savedTimeKnown(b) ? '—' : <PostDate b={b} by={dateBy} />}
+                </td>
               </tr>
             );
           })}

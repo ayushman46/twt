@@ -222,7 +222,7 @@ export function ShelfView({ route }: { route: Route }) {
                 {t('shelf.browse')}
               </Button>
             ) : (
-              <SyncButton hasData={false} />
+              <SyncButton />
             )
           }
         >
@@ -255,7 +255,7 @@ export function ShelfView({ route }: { route: Route }) {
         aria-label={t('shelf.searchLabel')}
         title={t('shelf.searchPlaceholder')}
         spellCheck={false}
-        className={cn('pr-9 pl-8 [&::-webkit-search-cancel-button]:hidden', !stacked && 'h-8')}
+        className="h-9 border-transparent bg-tile pr-9 pl-8 hover:bg-tile-hover focus:bg-panel [&::-webkit-search-cancel-button]:hidden"
       />
       <div className="absolute top-1/2 right-1.5 -translate-y-1/2">
         {search ? (
@@ -357,9 +357,16 @@ export function ShelfView({ route }: { route: Route }) {
             icon={<SearchX />}
             title={t('shelf.nothingTitle')}
             action={
-              <Button variant="secondary" onClick={clear}>
-                {t('shelf.clearFilters')}
-              </Button>
+              <>
+                <Button variant="secondary" onClick={clear}>
+                  {t('shelf.clearFilters')}
+                </Button>
+                {query ? (
+                  <Button variant="ghost" className="max-w-full" onClick={() => searchLibrary(query)}>
+                    <Search /> <span className="min-w-0 truncate">{t('shelf.searchLibrary', { query })}</span>
+                  </Button>
+                ) : null}
+              </>
             }
           >
             {query ? (filter === 'all' ? t('shelf.nothingWords') : t('shelf.nothingQuery')) : t('shelf.nothingKind')}

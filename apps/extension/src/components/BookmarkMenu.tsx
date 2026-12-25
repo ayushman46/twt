@@ -2,8 +2,7 @@ import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalL
 import { cloneElement, useRef, useState, type KeyboardEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { toast } from 'sonner';
 import { catName, t, useT } from '@/i18n';
-import { setCategory } from '@/lib/actions';
-import { addPostsToCollection, archivePosts, readPosts, removePosts, removePostsFromCollection, starPosts } from '@/lib/library-ops';
+import { addPostsToCollection, archivePosts, categorizePosts, readPosts, removePosts, removePostsFromCollection, starPosts } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useUi } from '@/store/ui';
@@ -23,19 +22,14 @@ export async function deleteWithUndo(ids: string[]) {
 
 export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: string }) {
   useT();
-  const { categories } = useLibrary();
+  const { categories, byId } = useLibrary();
+  const posts = ids.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
   return (
     <>
       {categories
         .filter((c) => c.enabled)
         .map((c) => (
-          <MenuItem
-            key={c.id}
-            onSelect={() => {
-              void setCategory(ids, c.id);
-              toast.success(t('menu.movedTo', { name: catName(c) }));
-            }}
-          >
+          <MenuItem key={c.id} onSelect={() => void categorizePosts(posts, c.id, catName(c))}>
             <span className="grid w-4 place-items-center text-[16px] text-muted">
               <CategoryGlyph category={c} />
             </span>

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { setArchived } from '../actions';
 import { db } from '../db';
 import {
   DAY_MS,
@@ -20,6 +21,7 @@ import {
   fmtCountdown,
   fmtInterval,
   getRecallSummary,
+  isPlayable,
   markDayComplete,
   markRestDay,
   nextDayStart,
@@ -415,6 +417,24 @@ describe('sessions (IndexedDB + storage)', () => {
     expect((await db.bookmarks.get(id))!.read).toBe(1);
     await undoReview(g);
     expect((await db.bookmarks.get(id))!.read).toBe(0);
+  });
+
+  it('a post taken out of the archive by hand is new to Recall again, a mastered one stays retired', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const [out, known, twice] = s.ids as [string, string, string];
+    await review(out, 'notUseful', { now: NOW, tz: IST });
+    await review(known, 'mastered', { now: NOW + 1000, tz: IST });
+    await setArchived([out, known], true);
+    await setArchived([out, known], false);
+    expect(await db.recall.get(out)).toBeUndefined();
+    expect(await db.recall.get(known)).toMatchObject({ state: 'done', lastRating: 'mastered' });
+    expect(isPlayable(await db.bookmarks.get(out), await db.recall.get(out))).toBe(true);
+
+    // Undo in Recall still gives back the schedule the post had.
+    const before = await review(twice, 'good', { now: NOW + 2000, tz: IST });
+    const r = await review(twice, 'notUseful', { now: NOW + 3000, tz: IST });
+    await undoReview(r);
+    expect(await db.recall.get(twice)).toEqual(before.card);
   });
 
   it('undoing an older review keeps the ones given after it', async () => {

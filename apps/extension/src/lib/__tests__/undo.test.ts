@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearUndo, popUndo, pushUndo, splitByPrevious, takeUndo, undoSize } from '@/lib/undo';
+import { clearUndo, popUndo, pushUndo, returnUndo, takeUndo, undoSize } from '@/lib/undo';
 import { rangeIds } from '@/store/ui';
 
 describe('undo stack', () => {
@@ -28,13 +28,13 @@ describe('undo stack', () => {
     expect(popUndo()?.label).toBe('39');
   });
 
-  it('splits a mixed selection by its previous value, so undo restores each post exactly', () => {
-    const posts = [
-      { id: 'a', starred: 1 },
-      { id: 'b', starred: 0 },
-      { id: 'c', starred: 0 },
-    ];
-    expect(splitByPrevious(posts, (p) => p.starred)).toEqual({ wasOn: ['a'], wasOff: ['b', 'c'] });
+  it('puts an entry that could not run back in its place, by age', () => {
+    const a = pushUndo({ label: 'a', ids: [], run: () => 0 });
+    pushUndo({ label: 'b', ids: [], run: () => undefined });
+    takeUndo(a.id);
+    returnUndo(a);
+    expect(popUndo()?.label).toBe('b');
+    expect(popUndo()?.label).toBe('a');
   });
 });
 

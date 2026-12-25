@@ -11,8 +11,12 @@ import { indexPosts, markWords, search, type Term } from "./demo/search";
  * twtdash's search, running on 24 of its sample posts. The server renders the
  * first query and its results, so the page is complete without JavaScript and
  * nothing moves when it loads. The sheet has a fixed height: results change,
- * the page around them never does.
+ * the page around them does not. Longer lists scroll inside it; on phones,
+ * where that would trap the thumb, three posts show and a button opens the rest.
  */
+
+/** Posts a phone shows before "Show all". */
+const FEW = 3;
 
 function Marked({ text, terms }: { text: string; terms: Term[] }) {
   return markWords(text, terms).map((run, i) => (run.hit ? <mark key={i}>{run.text}</mark> : run.text));
@@ -44,25 +48,27 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
   const [query, setQuery] = useState(t.initial);
   const [category, setCategory] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [all, setAll] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   const names = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c.name])), [categories]);
   const index = useMemo(() => indexPosts(DEMO_POSTS, names), [names]);
   const found = useMemo(() => search(DEMO_POSTS, index, query), [index, query]);
   const terms = found.terms;
+  const partial = !category && found.partial;
   const results = useMemo(() => (category ? DEMO_POSTS.filter((p) => p.category === category) : found.posts), [category, found]);
   const others = useMemo(() => otherWords(results.flatMap((p) => [p.text, p.title ?? ""]), terms), [results, terms]);
 
-  const type = (value: string) => {
+  const show = (value: string, id: string | null) => {
     setLive(true);
-    setCategory(null);
+    setAll(false);
     setQuery(value);
-  };
-  const pick = (id: string | null) => {
-    setLive(true);
-    setQuery("");
     setCategory(id);
+    list.current?.scrollTo(0, 0);
   };
+  const type = (value: string) => show(value, null);
+  const pick = (id: string | null) => show("", id);
 
   const count = t.count.replace("{n}", String(results.length)).replace("{total}", String(DEMO_POSTS.length));
   const also = others.length ? t.also.replace("{words}", others.map((w) => `“${w}”`).join(", ")) : "";
@@ -91,7 +97,7 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
         })}
       </div>
 
-      <div className="sheet flex h-[668px] flex-col overflow-hidden sm:h-[624px] lg:h-[560px]">
+      <div className="sheet flex flex-col overflow-hidden max-sm:min-h-[732px] sm:h-[624px] lg:h-[560px]">
         <form role="search" onSubmit={(e) => e.preventDefault()} className="relative shrink-0 border-b border-line">
           <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted sm:left-5" aria-hidden="true" />
           <input
@@ -142,48 +148,68 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
           </div>
         </div>
 
+        {/* Always there, so that a screen reader hears the sentence when it appears. */}
+        <div role="status" className="shrink-0 px-4 sm:px-5">
+          {partial ? <p className="pt-1 text-[13px] leading-5 text-fg-2">{t.partial}</p> : null}
+        </div>
+
         {results.length ? (
-          <ul className="mt-3 columns-1 gap-3 px-3 pb-3 sm:columns-2 sm:px-4 xl:columns-3">
-            {results.map((p) => {
-              const short = p.text.length < 90;
-              const tags = terms.length ? p.tags.filter((tag) => markWords(tag, terms).some((run) => run.hit)) : [];
-              return (
-                <li key={p.id} className="mb-3 break-inside-avoid rounded-xl bg-tile p-4 max-sm:nth-[n+4]:hidden">
-                  <p
-                    lang={p.lang}
-                    className={clsx("whitespace-pre-line text-fg max-sm:line-clamp-3", short ? "text-[18px] font-medium leading-[26px] tracking-[-0.01em]" : "text-[15px] leading-[23px]")}
-                  >
-                    <Marked text={p.text} terms={terms} />
-                  </p>
-                  {p.title ? (
-                    <p className="mt-2 truncate text-[13px] text-muted">
-                      <Marked text={p.title} terms={terms} />
+          <div ref={list} tabIndex={0} role="region" aria-label={count} className="mt-3 min-h-0 flex-1 overflow-hidden focus-visible:outline-offset-[-3px] sm:overflow-y-auto">
+            <ul className="columns-1 gap-3 px-3 pb-3 sm:columns-2 sm:px-4 xl:columns-3">
+              {results.map((p) => {
+                const short = p.text.length < 90;
+                const tags = terms.length ? p.tags.filter((tag) => markWords(tag, terms).some((run) => run.hit)) : [];
+                return (
+                  <li key={p.id} className={clsx("mb-3 break-inside-avoid rounded-xl bg-tile p-4", all || "max-sm:nth-[n+4]:hidden")}>
+                    <p
+                      lang={p.lang}
+                      className={clsx("whitespace-pre-line text-fg max-sm:line-clamp-3", short ? "text-[18px] font-medium leading-[26px] tracking-[-0.01em]" : "text-[15px] leading-[23px]")}
+                    >
+                      <Marked text={p.text} terms={terms} />
                     </p>
-                  ) : null}
-                  <p className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted">
-                    <span className="flex min-w-0 items-center gap-2 text-fg-2">
-                      <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-panel-3 text-[8.5px] font-medium">
-                        {initials(p.name)}
+                    {p.title ? (
+                      <p className="mt-2 truncate text-[13px] text-muted">
+                        <Marked text={p.title} terms={terms} />
+                      </p>
+                    ) : null}
+                    <p className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted">
+                      <span className="flex min-w-0 items-center gap-2 text-fg-2">
+                        <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-panel-3 text-[8.5px] font-medium">
+                          {initials(p.name)}
+                        </span>
+                        <span className="truncate">
+                          <Marked text={p.name} terms={terms} />
+                        </span>
                       </span>
-                      <span className="truncate">
-                        <Marked text={p.name} terms={terms} />
+                      <span className="shrink-0">
+                        {tags.length ? <Marked text={`#${tags[0]} · `} terms={terms} /> : null}
+                        <Marked text={names[p.category] ?? ""} terms={terms} />
                       </span>
-                    </span>
-                    <span className="shrink-0">
-                      {tags.length ? <Marked text={`#${tags[0]} · `} terms={terms} /> : null}
-                      <Marked text={names[p.category] ?? ""} terms={terms} />
-                    </span>
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : (
           <div className="flex flex-1 flex-col justify-center px-6 pb-16 sm:px-12">
             <p className="max-w-lg text-balance text-[21px] font-medium leading-snug text-fg [overflow-wrap:anywhere]">{t.none.replace("{query}", query.trim())}</p>
             <p className="mt-2 text-[15px] text-muted">{t.noneHint}</p>
           </div>
         )}
+        {!all && results.length > FEW ? (
+          <button
+            type="button"
+            onClick={() => {
+              setAll(true);
+              // The button goes away: carry on from the posts, not from the top of the page.
+              list.current?.focus({ preventScroll: true });
+            }}
+            className="needs-js h-12 shrink-0 border-t border-line text-[14px] font-medium text-fg transition-colors duration-150 hover:bg-panel-2 focus-visible:outline-offset-[-3px] sm:hidden"
+          >
+            {t.showAll.replace("{n}", String(results.length))}
+          </button>
+        ) : null}
       </div>
     </div>
   );

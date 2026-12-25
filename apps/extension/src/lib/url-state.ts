@@ -2,7 +2,8 @@
  * The library's search and sort live in the address: `#/library/all?q=agents&sort=likes`.
  *
  * The address is the state: a library link without `q` shows that view unfiltered. Typing rewrites
- * the current history entry (`replaceState`), so Back never steps through keystrokes. Each library
+ * the current history entry (`replaceState`), so Back never steps through keystrokes; following an
+ * author or a hashtag is a step of its own (`followSearch`). Each library
  * entry also remembers its scroll position in `history.state`, so coming Back to it (or reloading)
  * shows the same search at the same place. The sort order is a preference: a link that does not
  * name one keeps the order in use.
@@ -68,7 +69,7 @@ export function writeLibraryAddress(address: LibraryAddress) {
   const url = withLibraryAddress(location.hash, address);
   const prev = savedEntry();
   if (prev && prev.q === address.q && prev.sort === address.sort && url === location.hash) return;
-  replaceEntry({ ...address, path: hashPath(location.hash), y: prev?.y ?? window.scrollY }, url);
+  replaceEntry({ ...address, path: hashPath(location.hash), y: prev?.y ?? 0 }, url);
 }
 
 /** Remember how far this library entry is scrolled. */
@@ -77,6 +78,14 @@ export function saveLibraryScroll() {
   if (!entry || !isLibraryHash(location.hash)) return;
   const y = Math.round(window.scrollY);
   if (y !== entry.y) replaceEntry({ ...entry, y });
+}
+
+/** Show this search in the view we are in, as a new history entry: Back returns to the search, the place and the post it was followed from. */
+export function followSearch(address: LibraryAddress) {
+  // The position is saved a moment after scrolling stops: don't lose it by leaving sooner.
+  saveLibraryScroll();
+  const hash = withLibraryAddress(location.hash, address);
+  if (hash !== location.hash) location.hash = hash;
 }
 
 let pendingScroll: number | null = null;
@@ -94,6 +103,8 @@ export function takePendingScroll(): number | null {
  * `preferLink` is for a link opened again on top of the entry it already made.
  */
 export function readLibraryEntry({ preferLink = false } = {}): { q: string; sort?: SortKey } | null {
+  // Only the entry being opened may move the page: a position nobody took must not reach the next view.
+  pendingScroll = null;
   if (!isLibraryHash(location.hash)) return null;
   const link = readLibraryAddress(location.hash);
   const entry = savedEntry();

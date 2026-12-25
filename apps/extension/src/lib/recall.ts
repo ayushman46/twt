@@ -743,9 +743,10 @@ export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | 
     const [card, session, rawStats] = await Promise.all([db.recall.get(r.id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
     const stats = normalizeStats(rawStats);
     if (!card || card.lastReviewedAt !== r.card.lastReviewedAt || card.reviews !== r.card.reviews) return { session, stats };
+    // First: leaving the archive clears a "Not useful" schedule, and the one put back below must stay.
+    if (r.rating === 'notUseful' && prevArchived === 0) await setArchived([r.id], false);
     if (prevCard) await db.recall.put(prevCard);
     else await db.recall.delete(r.id);
-    if (r.rating === 'notUseful' && prevArchived === 0) await setArchived([r.id], false);
     if (r.rating !== 'notUseful' && prevRead === 0) await setRead([r.id], false);
 
     let next = session;

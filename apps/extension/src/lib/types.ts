@@ -152,6 +152,8 @@ export interface Collection {
   description?: string;
   /** Linked X bookmark folder id, when imported from X Premium folders. */
   xFolderId?: string;
+  /** The folder's name on X, as last seen. `name` follows it until the user picks their own. */
+  xFolderName?: string;
   createdAt: number;
   order: number;
 }

@@ -10,12 +10,16 @@ import Dexie from 'dexie';
 import { useEffect, useState } from 'react';
 import { readLocal, writeLocal } from '@/lib/ai-config';
 import { db } from '@/lib/db';
+import { DEMO_PREFIX } from '@/lib/demo';
 
 export interface PopupStats {
   /** Every post, archived ones included. */
   total: number;
   /** What Library shows: everything not archived. */
   library: number;
+  /** Sample posts among them. */
+  samples: number;
+  /** Not archived, like the sidebar's counts. */
   unread: number;
   starred: number;
   /** Biggest categories, with what it takes to draw them before the database has answered. */
@@ -42,7 +46,7 @@ export function cachedStats(): PopupStats | null {
   const v = readLocal<PopupStats>(POPUP_STATS_KEY);
   if (!isCount(v.total) || !isCount(v.library) || !isCount(v.unread) || !isCount(v.starred) || !Array.isArray(v.top)) return null;
   const top = v.top.filter((x): x is TopCategory => !!x && typeof x.id === 'string' && typeof x.name === 'string' && isCount(x.count)).slice(0, TOP);
-  return { total: v.total, library: v.library, unread: v.unread, starred: v.starred, top };
+  return { total: v.total, library: v.library, samples: isCount(v.samples) ? v.samples : 0, unread: v.unread, starred: v.starred, top };
 }
 
 /**
@@ -51,13 +55,23 @@ export function cachedStats(): PopupStats | null {
  */
 export async function countStats(previous: PopupStats | null, publish: (s: PopupStats) => void): Promise<PopupStats> {
   const stats = await db.transaction('r', [db.bookmarks, db.categories], async () => {
-    const [total, library, unread, starred] = await Promise.all([
+    const posts = db.bookmarks;
+    const [total, library, samples, archived, unreadAll, starredAll] = await Promise.all([
       db.bookmarks.count(),
       db.bookmarks.where('[archived+category]').between([0, Dexie.minKey], [0, Dexie.maxKey]).count(),
-      db.bookmarks.where('read').equals(0).count(),
-      db.bookmarks.where('starred').equals(1).count(),
+      posts.where('id').startsWith(DEMO_PREFIX).count(),
+      posts.where('archived').equals(1).primaryKeys(),
+      posts.where('read').equals(0).count(),
+      posts.where('starred').equals(1).count(),
     ]);
-    const totals: PopupStats = { total, library, unread, starred, top: total ? (previous?.top ?? []) : [] };
+    let unread = unreadAll;
+    let starred = starredAll;
+    if (archived.length) {
+      const gone = new Set(archived);
+      const kept = async (index: 'read' | 'starred', value: 0 | 1) => (await posts.where(index).equals(value).primaryKeys()).filter((id) => !gone.has(id)).length;
+      [unread, starred] = await Promise.all([kept('read', 0), kept('starred', 1)]);
+    }
+    const totals: PopupStats = { total, library, samples, unread, starred, top: total ? (previous?.top ?? []) : [] };
     publish(totals);
     if (!total) return totals;
     const enabled = (await db.categories.toArray()).filter((c) => c.enabled);

@@ -4,12 +4,11 @@ import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
 import { send } from '@/lib/messages';
 import { backfillItem, isSyncActive, syncStateItem, type SyncMode } from '@/lib/storage';
-import { backfillComplete, importInterrupted, primaryAction } from '@/lib/sync-status';
-import { sendErrorText, syncActionLabel, syncNeedsAttention, syncResult, syncStatusText } from '@/lib/sync-text';
+import { backfillComplete, primaryAction } from '@/lib/sync-status';
+import { sendErrorText, syncActionLabel, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useSyncView } from '@/hooks/sync';
-import { fmtShortDate } from '@/lib/format';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
 
@@ -77,9 +76,8 @@ export function watchSyncResults() {
 const HEIGHT = { sm: 'h-8', md: 'h-9', lg: 'h-11' } as const;
 
 /** The other kinds of sync: quick, full, and importing likes. */
-function SyncMenuContent({ hasData, align, side }: { hasData: boolean; align?: 'start' | 'end'; side?: 'top' | 'bottom' }) {
-  const { backfill } = useSyncView();
-  const firstImport = importInterrupted(backfill, 'bookmark') || !hasData;
+function SyncMenuContent({ align, side }: { align?: 'start' | 'end'; side?: 'top' | 'bottom' }) {
+  const { firstImport } = useSyncView();
   return (
     <MenuContent className="w-72" align={align} side={side}>
       {/* Until the first import is complete the main button already does the only bookmark sync there is. */}
@@ -117,12 +115,12 @@ function SyncMenuContent({ hasData, align, side }: { hasData: boolean; align?: '
  * Syncing in one 28px line, for the sidebar's footer: the state in words (press it for the other kinds
  * of sync) and an icon that syncs now. For "synced" and "not synced yet"; anything else needs SyncButton.
  */
-export function SyncStatusMenu({ hasData, className }: { hasData: boolean; className?: string }) {
+export function SyncStatusMenu({ className }: { className?: string }) {
   useT();
   useEffect(watchSyncResults, []);
   const view = useSyncView();
   const total = useLibrary().counts.total;
-  const { action, source, mode } = primaryAction(view, hasData);
+  const { action, source, mode } = primaryAction(view);
   const label = syncActionLabel(action, view);
   const btn = 'h-7 rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active';
   return (
@@ -134,11 +132,11 @@ export function SyncStatusMenu({ hasData, className }: { hasData: boolean; class
       </Tip>
       <Menu>
         <MenuTrigger asChild>
-          <button type="button" aria-label={`${view.loaded ? syncStatusText(view, total) : ''} ${t('sync.moreOptions')}`.trim()} className={cn(btn, 'min-w-0 px-1.5 data-[state=open]:bg-active')}>
+          <button type="button" aria-label={`${view.loaded ? syncStatusText(view, total) : ''} ${t('sync.moreOptions')}`.trim()} className={cn(btn, 'min-w-0 px-1 data-[state=open]:bg-active')}>
             <LastSynced short className="block truncate text-inherit" />
           </button>
         </MenuTrigger>
-        <SyncMenuContent hasData={hasData} align="start" side="top" />
+        <SyncMenuContent align="start" side="top" />
       </Menu>
     </div>
   );
@@ -152,12 +150,10 @@ export function SyncStatusMenu({ hasData, className }: { hasData: boolean; class
 export function SyncButton({
   className,
   size = 'sm',
-  hasData,
   quiet,
 }: {
   className?: string;
   size?: 'sm' | 'md' | 'lg';
-  hasData: boolean;
   /**
    * Bordered instead of filled, for a routine sync of a library that is already up to date:
    * the filled ink button is kept for the one thing a screen most wants done. A sync that failed,
@@ -168,7 +164,7 @@ export function SyncButton({
   useT();
   useEffect(watchSyncResults, []);
   const view = useSyncView();
-  const { action, source, mode } = primaryAction(view, hasData);
+  const { action, source, mode } = primaryAction(view);
   const side = cn('w-8 rounded-l-none px-0', HEIGHT[size]);
   const main = 'min-w-0 flex-1 rounded-r-none';
 
@@ -207,14 +203,14 @@ export function SyncButton({
             <ChevronDown />
           </Button>
         </MenuTrigger>
-        <SyncMenuContent hasData={hasData} />
+        <SyncMenuContent />
       </Menu>
     </div>
   );
 }
 
 /** The true state of syncing in one line: never "Synced" for a run that stopped, failed or didn't finish. */
-/** `short`: "Synced 2h" for the sidebar's footer; the full wording stays in the tooltip and for screen readers. */
+/** `short`: "Synced 2h" or "2 घंटे पहले" for the sidebar's footer; the full wording stays in the tooltip and for screen readers. */
 export function LastSynced({ className, short }: { className?: string; short?: boolean }) {
   useT();
   const view = useSyncView();
@@ -228,7 +224,7 @@ export function LastSynced({ className, short }: { className?: string; short?: b
       title={text}
       className={cn('text-[12px]', view.kind === 'failed' ? 'text-bad' : syncNeedsAttention(view) ? 'text-fg-2' : 'text-muted', className)}
     >
-      {short && view.kind === 'synced' ? t('sync.syncedShort', { when: fmtShortDate(view.at) }) : text}
+      {short ? syncStatusShort(view, total) : text}
     </span>
   );
 }

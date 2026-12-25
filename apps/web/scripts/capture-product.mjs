@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Regenerate the product images the website shows (hero, benefit rows, the
- * India section and the share card) from the real dashboard.
+ * Regenerate the pictures of the product on the website (features and the India
+ * section) from the real dashboard.
  *
- *   node apps/web/scripts/capture-product.mjs [--skip-build] [--only=library,search] [--offline]
+ *   node apps/web/scripts/capture-product.mjs [--skip-build] [--only=library,shelf-hi] [--out=<folder>]
  *
  * What it does:
  *   1. builds the extension's preview harness (the real dashboard with a fake
@@ -13,8 +13,12 @@
  *      ("wide") and a narrow window ("narrow", shown to phones);
  *   4. writes WebP files to apps/web/public/media/product/
  *        <shot>-<wide|narrow>-<dark|light>-<1x|2x>.webp
- *      plus lib/product-shots.json (pixel sizes, read by components/landing/product-shot.tsx)
- *      and assets/og-product.png (the screenshot inside the Open Graph image).
+ *      plus lib/product-shots.json (pixel sizes, read by components/landing/product-shot.tsx).
+ *
+ * A picture is only taken when the screen passes the checks in product-shots.mjs:
+ * cards are there, none is cut off, covered or overlapping, and every photo has
+ * loaded. A shot that fails writes nothing (the old files stay), the other shots
+ * go on, and the script ends with exit code 1 and the reasons.
  *
  * Nothing is drawn by hand: every pixel is the app rendering its own sample
  * posts. The only change made for the camera is hiding the "You're exploring
@@ -25,9 +29,10 @@
  * Options:
  *   --skip-build   reuse the last preview build in the scratch folder
  *   --only=a,b     capture only these shots (the manifest keeps the others)
- *   --offline      don't fetch the sample photos (picsum.photos); neutral placeholders are drawn instead
+ *   --out=<folder> write the images and the manifest there, not into the site (for a trial run)
  * Environment:
  *   CAPTURE_SCRATCH  scratch folder for the build and browser profile (default: <tmp>/twtdash-capture)
+ *   CAPTURE_PORT     first port to try for the preview server (default: 5380)
  *   CHROME_PATH      Chrome executable (default: the Windows install path)
  *
  * Dependencies are borrowed: puppeteer-core from apps/extension, sharp from apps/web (it ships with Next.js).
@@ -38,22 +43,25 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { emptyShare, FORMATS, hasRightMargin, layoutProblems, MAX_EMPTY, readLayout, SHOTS, THEMES, watchLayout } from "./product-shots.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const webRoot = resolve(here, "..");
 const extRoot = resolve(webRoot, "../extension");
-const outDir = join(webRoot, "public/media/product");
-const manifestFile = join(webRoot, "lib/product-shots.json");
-const ogFile = join(webRoot, "assets/og-product.png");
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
+const trial = args.find((a) => a.startsWith("--out="))?.slice(6);
+const outDir = trial ? resolve(trial) : join(webRoot, "public/media/product");
+const manifestFile = trial ? join(outDir, "product-shots.json") : join(webRoot, "lib/product-shots.json");
 const only = args
   .find((a) => a.startsWith("--only="))
   ?.slice(7)
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+const unknown = only?.filter((name) => !SHOTS.some((s) => s.name === name)) ?? [];
+if (unknown.length) throw new Error(`No such shot: ${unknown.join(", ")}. There are ${SHOTS.map((s) => s.name).join(", ")}.`);
 
 const scratch = process.env.CAPTURE_SCRATCH || join(tmpdir(), "twtdash-capture");
 mkdirSync(scratch, { recursive: true });
@@ -65,50 +73,32 @@ const puppeteer = createRequire(join(extRoot, "package.json"))("puppeteer-core")
 const sharp = createRequire(join(webRoot, "package.json"))("sharp");
 const { buildPreview, serveStatic } = await import(pathToFileURL(join(extRoot, "bench/e2e/lib/server.mjs")).href);
 
-/** What the "search" capture has typed into the search bar. */
-const SEARCH_QUERY = "free";
-
-/**
- * The screens the site shows. `clip: "main"` keeps only the content column
- * (no sidebar) in the wide capture, so the UI stays readable in a half-width slot.
- */
-const SCREENS = [
-  { name: "library", hash: "#/library/all" },
-  { name: "search", hash: `#/library/all?q=${encodeURIComponent(SEARCH_QUERY)}`, clip: "main" },
-  { name: "category", hash: "#/library/category/ai", clip: "main" },
-  { name: "recall", hash: "#/recall", clip: "main" },
-  { name: "shelf", hash: "#/shelf", clip: "main" },
-];
-/** Every screen in English and again with the interface in Hindi ("<name>-hi"), plus the India section's image. */
-const SHOTS = [
-  ...SCREENS,
-  ...SCREENS.map((s) => ({ ...s, name: `${s.name}-hi`, lang: "hi" })),
-  // Hindi interface, searching for posts written in Hindi (the `lang:` operator).
-  { name: "india-hi", hash: `#/library/all?q=${encodeURIComponent("lang:hi")}`, lang: "hi", clip: "main" },
-];
-const FORMATS = {
-  wide: { width: 1280, height: 800 },
-  narrow: { width: 430, height: 640 },
-};
 /**
  * Clipped shots sit in a slot about 780px wide. The window is resized until the
  * content column is that wide (whatever the sidebar is doing at that size), so
  * the UI is shown at close to its real size instead of being shrunk to fit.
  */
 const CLIPPED_COLUMN = { width: 788, height: 760 };
-const THEMES = ["dark", "light"];
-/** Hosts the sample library loads photos from. Everything else off-machine is blocked. */
-const PHOTO_HOSTS = /(^|\.)picsum\.photos$/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function placeholderSvg(theme) {
-  const fill = theme === "dark" ? "#222226" : "#ebebe7";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="100%" height="100%" fill="${fill}"/></svg>`;
+/** Wait until nothing is wrong with the screen and it has stopped moving. A busy machine can take seconds to lay a wall out again. */
+async function settled(page, shot) {
+  const deadline = Date.now() + 15_000;
+  let before = "";
+  let problems = [];
+  while (Date.now() < deadline) {
+    await sleep(300);
+    const layout = await page.evaluate(readLayout);
+    problems = layoutProblems(layout, shot);
+    const now = JSON.stringify(layout);
+    if (!problems.length && now === before) return;
+    before = now;
+  }
+  throw new Error(problems.length ? [...new Set(problems)].slice(0, 6).join("; ") : "the screen never stopped moving");
 }
 
-async function capture(browser, base, shot, format, theme) {
-  const page = await browser.newPage();
+async function capture(page, base, shot, format, theme) {
   const clipped = Boolean(shot.clip) && format === "wide";
   let { width, height } = clipped ? { width: CLIPPED_COLUMN.width + 272, height: CLIPPED_COLUMN.height } : FORMATS[format];
   await page.setViewport({ width, height, deviceScaleFactor: 2 });
@@ -120,10 +110,7 @@ async function capture(browser, base, shot, format, theme) {
   page.on("request", (req) => {
     const url = new URL(req.url());
     if (url.protocol === "data:" || url.protocol === "blob:" || ["127.0.0.1", "localhost"].includes(url.hostname)) return void req.continue();
-    if (req.resourceType() === "image") {
-      if (!flag("offline") && PHOTO_HOSTS.test(url.hostname)) return void req.continue();
-      return void req.respond({ status: 200, contentType: "image/svg+xml", body: placeholderSvg(theme) });
-    }
+    // The sample library brings its own pictures: nothing needs another machine.
     return void req.abort("blockedbyclient");
   });
   // Settings live in the preview's storage shim (apps/extension/preview/browser-shim.ts).
@@ -156,11 +143,8 @@ async function capture(browser, base, shot, format, theme) {
     }
   }
   await page.evaluate(() => document.fonts.ready);
-  await page
-    .waitForFunction(() => [...document.images].every((img) => img.complete), { timeout: 20_000 })
-    .catch(() => console.warn(`  ! ${shot.name} ${format} ${theme}: some images had not loaded after 20 s`));
   await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
-  await sleep(600);
+  await settled(page, shot);
 
   let clip;
   if (clipped) {
@@ -173,9 +157,18 @@ async function capture(browser, base, shot, format, theme) {
     const y = Math.max(0, Math.round(box.y));
     clip = { x, y, width: Math.min(width - x, Math.round(box.width)), height: height - y };
   }
-  const png = await page.screenshot({ type: "png", ...(clip ? { clip } : {}) });
-  await page.close();
-  return Buffer.from(png);
+  // Without captureBeyondViewport: false, a clipped screenshot resizes the page while it is being taken.
+  // The card wall then lays itself out for that other size, and is photographed cut off, overlapping or empty.
+  await page.evaluate(watchLayout);
+  const png = Buffer.from(await page.screenshot({ type: "png", captureBeyondViewport: false, ...(clip ? { clip } : {}) }));
+  const moved = await page.evaluate(() => window.__moved);
+  if (moved) throw new Error(`the screen moved while it was photographed (${moved})`);
+  // The last word belongs to the picture itself: what the browser laid out isn't always what it painted.
+  const { data, info } = await sharp(png).removeAlpha().greyscale().raw().toBuffer({ resolveWithObject: true });
+  const empty = emptyShare(data, info.width, info.height);
+  if (empty > MAX_EMPTY) throw new Error(`blank: ${Math.round(empty * 100)}% of the picture's height is one empty band`);
+  if (clipped && !hasRightMargin(data, info.width, info.height)) throw new Error("clipped: something in the picture runs into its right edge");
+  return png;
 }
 
 async function writeVariants(name, format, theme, png) {
@@ -192,7 +185,7 @@ async function writeVariants(name, format, theme, png) {
 
 const built = buildPreview({ skip: flag("skip-build"), quiet: true });
 console.log(built.skipped ? `Using the preview build in ${built.outDir}` : `Built the preview in ${(built.ms / 1000).toFixed(1)} s`);
-const server = await serveStatic(built.outDir, 5380, 5389);
+const server = await serveStatic(built.outDir, Number(process.env.CAPTURE_PORT) || 5380);
 const userDataDir = mkdtempSync(join(scratch, "profile-"));
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -202,7 +195,6 @@ const browser = await puppeteer.launch({
 });
 
 mkdirSync(outDir, { recursive: true });
-mkdirSync(dirname(ogFile), { recursive: true });
 let manifest = {};
 try {
   manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
@@ -210,21 +202,29 @@ try {
   // First run: start a new manifest.
 }
 
+const failures = [];
 try {
   for (const shot of SHOTS) {
     if (only && !only.includes(shot.name)) continue;
     console.log(shot.name);
-    const sizes = {};
+    const taken = [];
     for (const format of Object.keys(FORMATS)) {
       for (const theme of THEMES) {
-        const png = await capture(browser, server.url, shot, format, theme);
-        sizes[format] = await writeVariants(shot.name, format, theme, png);
-        if (shot.name === "library" && format === "wide" && theme === "dark") {
-          // Satori (next/og) reads PNG, not WebP.
-          await sharp(png).resize({ width: 1280 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toFile(ogFile);
+        const page = await browser.newPage();
+        try {
+          taken.push({ format, theme, png: await capture(page, server.url, shot, format, theme) });
+        } catch (err) {
+          failures.push(`${shot.name}-${format}-${theme}: ${err.message}`);
+          console.error(`  ! ${failures.at(-1)}`);
+        } finally {
+          await page.close();
         }
       }
     }
+    // All four or none: a shot must not mix an old look with a new one.
+    if (taken.length < Object.keys(FORMATS).length * THEMES.length) continue;
+    const sizes = {};
+    for (const { format, theme, png } of taken) sizes[format] = await writeVariants(shot.name, format, theme, png);
     manifest[shot.name] = sizes;
   }
 } finally {
@@ -242,3 +242,7 @@ try {
 const ordered = Object.fromEntries(SHOTS.filter((s) => manifest[s.name]).map((s) => [s.name, manifest[s.name]]));
 writeFileSync(manifestFile, `${JSON.stringify(ordered, null, 2)}\n`);
 console.log(`Wrote ${manifestFile}`);
+if (failures.length) {
+  console.error(`\n${failures.length} captures failed; their shots were not written:\n  ${failures.join("\n  ")}`);
+  process.exitCode = 1;
+}

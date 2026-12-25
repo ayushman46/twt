@@ -1,6 +1,8 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { db, ensureCategories, uid } from '@/lib/db';
+import { localizeDemoPictures } from '@/lib/demo-images';
+import { undismissFolders } from '@/lib/dismissed';
 import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
 import type { Message, MessageMap, MessageType, SyncPing, SyncPong, SyncTask } from '@/lib/messages';
@@ -31,6 +33,7 @@ export default defineBackground(() => {
     const s = await syncStateItem.getValue();
     if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped');
     await mergeDuplicateFolders();
+    await localizeDemoPictures();
   });
 
   browser.runtime.onStartup.addListener(async () => {
@@ -85,7 +88,7 @@ const handlers: Handlers = {
     if (msg.source === 'like' && !inRun && !(await getSettings()).captureLikes) return { count: 0, added: 0, updated: 0 };
     let collectionId: string | undefined;
     if (msg.folderId) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
-    const res = await ingestTweets(msg.tweets, { source: msg.source, collectionId, restoreRemoved: inRun && state.restoreRemoved });
+    const res = await ingestTweets(msg.tweets, { source: msg.source, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
     if (inRun) {
       await withSyncState(async () => {
@@ -379,6 +382,7 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
     restoreRemoved: complete && requested === 'full' && source === 'bookmark',
   };
   await syncStateItem.setValue(state);
+  if (state.restoreRemoved) await undismissFolders();
   if (!complete) {
     const b = await backfillItem.getValue();
     if (!b[source]?.startedAt) await patchBackfill(source, { startedAt: now });

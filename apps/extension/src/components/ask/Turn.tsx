@@ -1,16 +1,18 @@
 import { AI_MODELS, detectQuestionLanguage } from '@twtdash/shared';
-import { ArrowRight, Check, ChevronDown, Copy, Crown, KeyRound, RotateCcw, Search } from 'lucide-react';
+import { Check, ChevronDown, Copy, Crown, KeyRound, RotateCcw, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
-import { navigate, searchLibrary } from '@/hooks/route';
-import { answerToClipboard, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
-import { fmtRelative, fmtShortDate } from '@/lib/format';
+import { navigate } from '@/hooks/route';
+import { answerToClipboard, needTopicMessage, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
+import { fmtRelative } from '@/lib/format';
 import { proPrice } from '@/lib/pricing';
+import type { AiErrorCode } from '@/lib/ai-config';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
+import { PostDate } from '../PostDate';
 import { Button, cn } from '../ui/primitives';
 import { Citation, Markdown, linkHosts, postText, type RenderCtx } from './Answer';
 import type { Turn } from './store';
@@ -51,7 +53,9 @@ function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: strin
           <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={16} />
             <span className="truncate">{b.author.name || b.author.handle}</span>
-            <span className="shrink-0 tabular-nums">· {fmtShortDate(b.savedAt)}</span>
+            <span className="shrink-0 tabular-nums">
+              · <PostDate b={b} />
+            </span>
           </span>
         </span>
       </button>
@@ -66,20 +70,50 @@ function Working({ turn }: { turn: Turn }) {
     <div>
       <p role="status" className="flex min-h-6 items-center gap-2 text-[13px] text-muted">
         <Search aria-hidden className="size-3.5" />
-        {turn.status === 'searching' ? t('ask.searching', { count: lib.counts.total }) : t('ask.reading', { count: turn.contextIds.length })}
+        {turn.status === 'searching' ? t('ask.searching', { count: lib.counts.total }) : t('ask.reading', { count: turn.retry?.reading ?? turn.contextIds.length })}
       </p>
-      <div aria-hidden className="mt-4 space-y-3">
-        <div className="skeleton h-3.5 w-[92%] rounded" />
-        <div className="skeleton h-3.5 w-[78%] rounded" />
-        <div className="skeleton h-3.5 w-[56%] rounded" />
-      </div>
+      {/* On a retry the previous answer stays in view instead. */}
+      {turn.retry ? null : (
+        <div aria-hidden className="mt-4 space-y-3">
+          <div className="skeleton h-3.5 w-[92%] rounded" />
+          <div className="skeleton h-3.5 w-[78%] rounded" />
+          <div className="skeleton h-3.5 w-[56%] rounded" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The way out of an error only the user can fix. */
+function FixButton({ code }: { code?: AiErrorCode }) {
+  const t = useT();
+  return code === 'auth' || code === 'config' ? (
+    <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/ai')}>
+      <KeyRound /> {t('ask.openAiSettings')}
+    </Button>
+  ) : code === 'license' ? (
+    <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/plan')}>
+      <Crown /> {t('ask.checkPlan')}
+    </Button>
+  ) : null;
+}
+
+/** Under an answer whose retry came to nothing. */
+function RetryFailed({ retry }: { retry: NonNullable<Turn['retry']> }) {
+  const t = useT();
+  const why = retry.errorKey ? t(retry.errorKey, retry.errorVars) : retry.error;
+  return (
+    <div role="alert" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-tile px-4 py-3">
+      <p className="min-w-[200px] flex-1 text-[13px] leading-5 text-fg-2">
+        <span className="font-medium text-fg">{t('ask.retryFailed')}</span> {why}
+      </p>
+      <FixButton code={retry.errorCode} />
     </div>
   );
 }
 
 function Failed({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
   const t = useT();
-  const code = turn.errorCode;
   return (
     <div role="alert">
       <p className="text-body text-fg">{turn.errorKey ? t(turn.errorKey, turn.errorVars) : turn.error}</p>
@@ -87,15 +121,7 @@ function Failed({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
         <Button size="sm" variant="outline" onClick={onRetry}>
           <RotateCcw /> {t('ask.tryAgain')}
         </Button>
-        {code === 'auth' || code === 'config' ? (
-          <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/ai')}>
-            <KeyRound /> {t('ask.openAiSettings')}
-          </Button>
-        ) : code === 'license' ? (
-          <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/plan')}>
-            <Crown /> {t('ask.checkPlan')}
-          </Button>
-        ) : null}
+        <FixButton code={turn.errorCode} />
       </div>
     </div>
   );
@@ -167,6 +193,33 @@ function Sources({ cited, uncited, onOpen }: { cited: Numbered[]; uncited: Numbe
   );
 }
 
+const FIRST_MATCHES = 8;
+
+/** Answers without AI: the best matches, and the rest of them right here. (The library's search needs every word, so it would show others.) */
+function Matches({ matches, weak, onOpen }: { matches: Bookmark[]; weak?: boolean; onOpen: (id: string) => void }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const more = matches.length > FIRST_MATCHES;
+  return (
+    <>
+      <p className="mb-1 text-[13px] text-muted">
+        {weak ? t('ask.matchesWeak') : t('ask.matchesIntro')}
+        {more ? <span className="tabular-nums"> · {t('ask.found', { count: matches.length })}</span> : null}
+      </p>
+      <ul>
+        {(all ? matches : matches.slice(0, FIRST_MATCHES)).map((b) => (
+          <PostRow key={b.id} b={b} onOpen={onOpen} />
+        ))}
+      </ul>
+      {more ? (
+        <Button size="sm" variant="ghost" className="mt-1 -ml-3" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? t('sidebar.showFewer') : t('ask.showAll', { count: matches.length })}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 /** A question and what came back. */
 export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
   const t = useT();
@@ -186,6 +239,7 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
   const cited = turn.citedIds.map((id) => numbered.find((x) => x.b.id === id)).filter((x): x is Numbered => !!x);
   const uncited = numbered.filter((x) => !turn.citedIds.includes(x.b.id));
   const matches = turn.matchIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+  const working = turn.status === 'searching' || turn.status === 'thinking';
   const finished = turn.status === 'done' || turn.status === 'stopped';
 
   return (
@@ -198,42 +252,27 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
       <div className="mt-4">
         {turn.windowEmpty && turn.status !== 'searching' ? <p className="mb-3 text-[13px] leading-5 text-muted">{t('ask.windowEmpty')}</p> : null}
 
-        {turn.status === 'searching' || turn.status === 'thinking' ? (
-          <Working turn={turn} />
-        ) : turn.status === 'error' ? (
+        {working ? <Working turn={turn} /> : turn.retry?.failed ? <RetryFailed retry={turn.retry} /> : null}
+
+        {working && !turn.retry ? null : turn.status === 'error' ? (
           <Failed turn={turn} onRetry={() => onRetry(turn)} />
         ) : turn.mode === 'matches' ? (
           <>
             {matches.length ? (
-              <>
-                <p className="mb-1 text-[13px] text-muted">
-                  {t('ask.matchesIntro')}
-                  {turn.matchTotal && turn.matchTotal > matches.length ? <span className="tabular-nums"> · {t('ask.found', { count: turn.matchTotal })}</span> : null}
-                </p>
-                <ul>
-                  {matches.map((b) => (
-                    <PostRow key={b.id} b={b} onOpen={onOpen} />
-                  ))}
-                </ul>
-                {turn.matchTotal && turn.matchTotal > matches.length && turn.matchQuery ? (
-                  <Button size="sm" variant="ghost" className="mt-1 -ml-3" onClick={() => searchLibrary(turn.matchQuery!)}>
-                    {t('ask.seeAll', { count: turn.matchTotal })} <ArrowRight />
-                  </Button>
-                ) : null}
-              </>
+              <Matches matches={matches} weak={turn.weak} onOpen={onOpen} />
             ) : (
               <p dir="auto" className="text-body text-fg-2">
                 {/* No AI is answering here, so this is the app speaking: in the reader's UI language (English UI still mirrors a Hindi or Hinglish question). */}
-                {getLocale() === 'en' ? noMatchMessage(detectQuestionLanguage(turn.question)) : t('ask.noMatch')}
+                {getLocale() === 'en' ? (turn.needsTopic ? needTopicMessage : noMatchMessage)(detectQuestionLanguage(turn.question)) : t(turn.needsTopic ? 'ask.needTopic' : 'ask.noMatch')}
               </p>
             )}
-            <GetAnswers settings={settings} />
+            {turn.needsTopic ? null : <GetAnswers settings={settings} />}
           </>
         ) : (
-          <div className="text-[15px] leading-[26px] text-fg">
+          <div className={cn('text-[15px] leading-[26px] text-fg', working && 'mt-4')}>
             <Markdown blocks={blocks} ctx={ctx} streaming={streaming} />
             {turn.status === 'stopped' ? <p className="mt-3 text-[13px] leading-5 text-muted">{t('ask.stopped')}</p> : null}
-            {turn.interrupted ? (
+            {turn.interrupted && !working ? (
               <div role="alert" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-tile py-3 pr-3 pl-4">
                 <p className="min-w-[200px] flex-1 text-[13px] leading-5 text-fg-2">{t('ask.interrupted')}</p>
                 <Button size="sm" variant="secondary" onClick={() => onRetry(turn)}>

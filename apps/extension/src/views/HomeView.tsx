@@ -122,13 +122,15 @@ export function HomeView({ settings }: { settings: Settings }) {
       <Page className="@container">
         <PageHeader
           title={t('nav.home')}
+          // The title is one short word: on a phone its room goes to Sync, whose menu arrow was cut off.
+          className="max-sm:[&>div:last-child]:max-w-[80%]"
           // Below lg the sidebar (with its search and Sync) is behind the menu button, so the bar offers both.
           actions={
             <div className="flex items-center gap-1.5 lg:hidden">
               <Button size="icon" variant="ghost" onClick={() => setPaletteOpen(true)} aria-label={t('sidebar.search')}>
                 <Search />
               </Button>
-              <SyncButton hasData quiet />
+              <SyncButton quiet />
             </div>
           }
         />

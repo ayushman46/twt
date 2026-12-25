@@ -5,6 +5,7 @@ import { runAiCategorization, testApiKey } from '../ai';
 import { AI_RUN_KEY, writeLocal } from '../ai-config';
 import { askAi, retrieveForQuestion, translateText } from '../ask';
 import { db, ensureCategories } from '../db';
+import { en } from '@/i18n/en';
 import { DEFAULT_SETTINGS, settingsItem, type Settings } from '../storage';
 import type { Bookmark } from '../types';
 
@@ -73,5 +74,43 @@ describe('no AI request contains a note, a tag or a collection', () => {
     const body = JSON.stringify(buildAskRequest({ question: 'q', posts: [{ id: 'p1', author: '@a', text: 'gardening', note: NOTE, tags: [TAG] }], model: 'm' }));
     expect(body).toContain('gardening');
     expect(body).not.toMatch(PRIVATE);
+  });
+});
+
+describe('what is sent is what twtdash says', () => {
+  const rich = {
+    ...post, media: [{ type: 'photo' }], links: [{ url: 'https://l.example/x', display: 'l.example/x', domain: 'l.example' }],
+    card: { title: 'CARDTITLE' }, quoted: { author: { name: 'Q', handle: 'q' }, text: 'QUOTEDTEXT' },
+  } as unknown as Bookmark;
+
+  it('sorting: also category keywords, link titles, quoted posts and media', async () => {
+    await settingsItem.setValue(BYOK);
+    await db.bookmarks.put(rich);
+    await db.categories.update('dev', { keywords: 'MYKEYWORD' });
+    await runAiCategorization();
+    for (const word of ['MYKEYWORD', 'CARDTITLE', 'QUOTEDTEXT', 'l.example/x', '1 image', 'p1']) expect(sent.join()).toContain(word);
+    for (const said of ['ID', 'text', 'author', 'links', 'link titles', 'quoted post', 'media', 'names', 'descriptions', 'keywords']) expect(en['settings.aiSentSort']).toContain(said);
+  });
+
+  it('Ask: no more than 12 posts, and three earlier exchanges', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...rich, id: `m${i}`, text: `gardening number ${i} about ${'abcdefghijklmnopqrstuvwxyzABCD'[i]}x`, author: { id: `a${i}`, name: `A${i}`, handle: `a${i}`, avatar: '', verified: false } }));
+    const history = Array.from({ length: 5 }, (_, i) => ({ question: `EARLIER${i}`, answer: 'x' }));
+    await askAi({ question: 'gardening', context: retrieveForQuestion('gardening', many).context, settings: BYOK, history });
+    expect(sent.join().match(/<post n=/g)!.length).toBe(12);
+    expect(sent.join().match(/EARLIER/g)!.length).toBe(3);
+    expect(sent.join()).not.toMatch(/1 image/);
+    expect(en['settings.aiSentAsk']).toMatch(/up to three earlier.*up to 12 posts/);
+  });
+
+  it('a translation on its way ends when the key is removed', async () => {
+    await settingsItem.setValue(BYOK);
+    let calls = 0;
+    vi.stubGlobal('fetch', (_u: string, init: RequestInit) => {
+      calls++;
+      void settingsItem.setValue(DEFAULT_SETTINGS);
+      return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason as Error), { once: true }));
+    });
+    await expect(translateText('hello', 'hi', BYOK)).rejects.toMatchObject({ key: 'ask.error.setupTranslate' });
+    expect(calls).toBe(1);
   });
 });

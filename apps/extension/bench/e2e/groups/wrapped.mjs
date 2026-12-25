@@ -108,6 +108,69 @@ export async function run({ base, suite }) {
     });
     await page.close();
     suite.untrack(ctx);
+
+    /** Every slide's words, and what the share image draws. */
+    const story = async (p) => {
+      await p.evaluateOnNewDocument(() => {
+        window.__drawn = [];
+        const real = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (text, ...a) {
+          window.__drawn.push(text);
+          return real.call(this, text, ...a);
+        };
+      });
+      await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      await p.goto('about:blank');
+      await openApp(p, base, { hash: '#/wrapped' });
+      await p.waitForSelector(PICKER);
+      const words = [];
+      for (let i = 0; i < 10; i++) {
+        words.push(await p.$eval('main [role="group"]', (e) => e.textContent));
+        if (await p.$('main figure img')) break;
+        await p.keyboard.press('ArrowRight');
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await p.waitForSelector('main figure img', { timeout: 15_000 });
+      return { words: words.join('\n'), drawn: (await p.evaluate(() => window.__drawn)).join('\n') };
+    };
+    const whenOnInsights = async (p) => {
+      await p.goto('about:blank');
+      await openApp(p, base, { hash: '#/insights' });
+      await p.waitForSelector('main [role=radio]');
+      await p.evaluate(() => [...document.querySelectorAll('main [role=radio]')].find((b) => b.offsetWidth && /all time/i.test(b.textContent)).click());
+      await p.waitForSelector('[data-insight=when] h2');
+      return p.$eval('[data-insight=when] h2', (e) => e.textContent);
+    };
+
+    await suite.check('saves spread over the day: Wrapped says what Insights says, and the image names no hour', async () => {
+      const c = suite.track(await newPage(browser, { label: 'wrapped:even' }));
+      await openApp(c.page, base, { hash: '#/home' });
+      const spread = demo.map((b, i) => ({ ...b, savedAt: new Date(2026, 9, 1 + (i % 28), (i * 5) % 24).getTime(), capturedAt: new Date(2026, 11, 1).getTime(), archived: 0 }));
+      await idbPut(c.page, 'bookmarks', spread);
+      const title = await whenOnInsights(c.page);
+      assertEq(title, 'No day or time of day stands out', 'Insights');
+      const { words, drawn } = await story(c.page);
+      assert(words.includes(title), 'Wrapped does not say the same');
+      assert(!/Your hour is|are for saving|Night Owl/.test(words), 'Wrapped claims a pattern');
+      assert(!/peak hour/.test(drawn) && /accounts saved/.test(drawn), 'the image claims an hour');
+      await c.page.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('posts without a save time: no year, hour, streak or biggest day is made up', async () => {
+      const c = suite.track(await newPage(browser, { label: 'wrapped:undated' }));
+      await openApp(c.page, base, { hash: '#/home' });
+      const ran = Date.now() - 60_000;
+      await idbPut(c.page, 'bookmarks', demo.map(({ sortIndex: _, ...b }, i) => ({ ...b, savedAt: ran - 1 - i, capturedAt: ran, archived: 0 })));
+      const { words, drawn } = await story(c.page);
+      assertEq((await picker(c.page)).value, 'all', 'period shown');
+      assert(words.includes(`X didn’t say when ${demo.length} posts were saved`), 'it does not say so');
+      const made = /Your hour|are for saving|Night Owl|Early Bird|Weekend Scholar|in a row|biggest day|biggest month|a day\.|a week\.|days with a save/.exec(words);
+      assert(!made, `made up: ${made}`);
+      assert(!/peak hour|day streak/.test(drawn), 'the image claims a time');
+      await c.page.close();
+      suite.untrack(c);
+    });
   } finally {
     await close();
   }

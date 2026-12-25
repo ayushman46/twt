@@ -2,9 +2,10 @@ import 'fake-indexeddb/auto';
 import { API_PATHS, CATEGORIZE_LIMITS, type CategorizeApiRequest } from '@twtdash/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runAiCategorization } from '../ai';
-import { AI_RUN_KEY, pendingAiCount, writeLocal } from '../ai-config';
+import { AI_RUN_KEY, aiStoppedUntil, pendingAiCount, resumeAutoAi, writeLocal } from '../ai-config';
 import { db, ensureCategories } from '../db';
 import { isCurated } from '../ingest';
+import { aiPausedUntil, beginAiRun, stopAiRun } from '../shell-jobs';
 import { DEFAULT_SETTINGS, settingsItem, type Settings } from '../storage';
 import type { Bookmark } from '../types';
 
@@ -345,5 +346,78 @@ describe('with the user’s own key', () => {
     vi.stubGlobal('fetch', f);
     expect(await settle(runAiCategorization())).toMatchObject({ code: 'network' });
     expect(f.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('ending a run', () => {
+  const OFF: Array<[string, Settings, Settings]> = [
+    ['AI is turned off', BYOK, { ...BYOK, ai: { ...BYOK.ai, provider: 'off' } }],
+    ['the key is removed', BYOK, { ...BYOK, ai: { ...BYOK.ai, provider: 'off', apiKey: '' } }],
+    ['the key is replaced', BYOK, { ...BYOK, ai: { ...BYOK.ai, apiKey: 'nvapi-y' } }],
+    ['the license is removed', PRO, { ...PRO, license: null }],
+    ['the license lapses', PRO, { ...PRO, license: { ...PRO.license!, status: 'expired' } }],
+  ];
+  for (const [name, before, after] of OFF) {
+    it(`${name}: the requests on their way are cancelled and no other leaves`, async () => {
+      await settingsItem.setValue(before);
+      await db.bookmarks.bulkAdd(Array.from({ length: 200 }, (_, i) => post(i)));
+      let calls = 0;
+      let cancelled = 0;
+      vi.stubGlobal('fetch', (_u: string, init: RequestInit) => {
+        if (++calls === 2) void settingsItem.setValue(after);
+        return new Promise((_, reject) => init.signal!.addEventListener('abort', () => (cancelled++, reject(init.signal!.reason as Error)), { once: true }));
+      });
+      expect(await settle(runAiCategorization())).toEqual({ done: 0, total: 200, failed: 0, stopped: true });
+      expect([calls, cancelled]).toEqual([2, 2]);
+    });
+  }
+
+  it('a setting that does not change who gets the posts leaves the run alone', async () => {
+    await db.bookmarks.bulkAdd(Array.from({ length: 60 }, (_, i) => post(i)));
+    server((c, n) => {
+      if (n === 1) void settingsItem.setValue({ ...PRO, theme: 'dark', license: { ...PRO.license!, validatedAt: 9 } });
+      return ok(c, n);
+    });
+    expect(await settle(runAiCategorization())).toEqual({ done: 60, total: 60, failed: 0 });
+  });
+
+  it('Stop keeps what is sorted, and nothing starts by itself for a day', async () => {
+    await db.bookmarks.bulkAdd(Array.from({ length: 100 }, (_, i) => post(i)));
+    const s = server((c, n) => {
+      if (n === 3) stopAiRun();
+      return ok(c, n);
+    });
+    const p = (await settle(runAiCategorization({ signal: beginAiRun() }))) as { done: number; stopped?: true };
+    expect(p.stopped).toBe(true);
+    const sent = s.calls.length;
+    expect(sent).toBeLessThanOrEqual(4);
+    expect(await sorted()).toBe(p.done);
+    expect(await pendingAiCount()).toBe(0);
+    expect(aiPausedUntil()).toBe(aiStoppedUntil());
+    // Also not a second tab's automatic run that was waiting for this one.
+    expect(await settle(runAiCategorization({ auto: true }))).toEqual({ done: 0, total: 0, failed: 0 });
+    expect(s.calls).toHaveLength(sent);
+    expect(await pendingAiCount(Date.now() + 86_400_001)).toBe(100 - p.done);
+    // "Organize now" carries on, and lifts the pause.
+    expect(await settle(runAiCategorization())).toMatchObject({ done: 100 - p.done });
+    expect(aiStoppedUntil()).toBeNull();
+  });
+
+  it('Stop in another tab ends the run here', async () => {
+    const win = new EventTarget();
+    vi.stubGlobal('window', win);
+    await db.bookmarks.bulkAdd(Array.from({ length: 100 }, (_, i) => post(i)));
+    const s = server((c, n) => {
+      if (n === 1) {
+        writeLocal(AI_RUN_KEY, { stoppedUntil: Date.now() + 86_400_000 });
+        win.dispatchEvent(Object.assign(new Event('storage'), { key: AI_RUN_KEY }));
+      }
+      return ok(c, n);
+    });
+    expect(await settle(runAiCategorization())).toMatchObject({ stopped: true });
+    expect(s.calls).toHaveLength(2);
+    expect(aiStoppedUntil()).not.toBeNull();
+    resumeAutoAi();
+    expect(aiStoppedUntil()).toBeNull();
   });
 });

@@ -28,6 +28,8 @@ interface UiState {
   shortcutsOpen: boolean;
   collectionDialog: { open: boolean; editId?: string; addIds?: string[] };
   renameTag: string | null;
+  /** Posts waiting for "Remove 120 posts?" to be answered. */
+  removing: string[] | null;
   /** Set by t / n / m; the detail panel or the bulk bar picks it up and clears it. */
   editor: { intent: EditorIntent; target: 'detail' | 'bulk'; at: number } | null;
   /** Text for the app-wide screen-reader status region. */
@@ -48,6 +50,7 @@ interface UiState {
   openCollectionDialog: (opts?: { editId?: string; addIds?: string[] }) => void;
   closeCollectionDialog: () => void;
   setRenameTag: (tag: string | null) => void;
+  setRemoving: (ids: string[] | null) => void;
   requestEditor: (intent: EditorIntent, target: 'detail' | 'bulk') => void;
   clearEditor: () => void;
   setAi: (patch: Partial<AiState>) => void;
@@ -66,6 +69,7 @@ export const useUi = create<UiState>((set) => ({
   shortcutsOpen: false,
   collectionDialog: { open: false },
   renameTag: null,
+  removing: null,
   editor: null,
   liveMessage: '',
   ai: { running: false, done: 0, total: 0, failed: 0 },
@@ -94,6 +98,7 @@ export const useUi = create<UiState>((set) => ({
   openCollectionDialog: (opts) => set({ collectionDialog: { open: true, ...opts } }),
   closeCollectionDialog: () => set({ collectionDialog: { open: false } }),
   setRenameTag: (renameTag) => set({ renameTag }),
+  setRemoving: (removing) => set({ removing }),
   requestEditor: (intent, target) => set({ editor: { intent, target, at: Date.now() } }),
   clearEditor: () => set({ editor: null }),
   setAi: (patch) => set((s) => ({ ai: { ...s.ai, ...patch } })),

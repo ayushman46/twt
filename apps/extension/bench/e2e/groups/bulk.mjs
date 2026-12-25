@@ -20,6 +20,30 @@ async function barButton(page, iconName) {
   return el;
 }
 
+async function ctrlZ(page) {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.down('Control');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Control');
+}
+
+/** Buttons of the bulk bar whose centre is under something else. */
+const covered = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-bulk] button')]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !b.contains(hit);
+      })
+      .map((b) => b.getAttribute('aria-label') || b.textContent),
+  );
+const toastsAtRest = (page) =>
+  page.waitForFunction(() => {
+    const l = [...document.querySelectorAll('[data-sonner-toast]')];
+    return l.length > 0 && l.every((el) => el.dataset.mounted === 'true' && el.getAnimations().length === 0);
+  }, { timeout: 5000 });
+
 export async function run({ base, suite }) {
   const { browser, close } = await launch('bulk');
   try {
@@ -36,6 +60,23 @@ export async function run({ base, suite }) {
       assert(!(await page.$('[data-detail]')), 'detail panel opened in select mode');
       const barText = await page.$eval(BAR, (e) => e.textContent);
       assert(/3/.test(barText), `bar text "${barText.slice(0, 60)}"`);
+    });
+
+    await suite.check('the Undo toast sits above the bulk bar and covers none of its buttons (desktop, laptop, phone)', async () => {
+      const problems = [];
+      for (const [width, height] of [[1440, 900], [1366, 768], [390, 844]]) {
+        await page.setViewport({ width, height });
+        await (await barButton(page, 'star')).click();
+        await toastsAtRest(page);
+        await sleep(200);
+        const hidden = await covered(page);
+        if (hidden.length) problems.push(`${width}px: ${hidden.join(', ')}`);
+        await (await barButton(page, 'star')).click();
+        await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.starred === 0));
+      }
+      await page.setViewport({ width: 1440, height: 900 });
+      assertEq(problems.join(' | '), '', 'covered buttons');
+      await dismissToasts(page);
     });
 
     await suite.check('bulk star / unstar', async () => {
@@ -74,6 +115,25 @@ export async function run({ base, suite }) {
       assert(cat, `menu item "${label}" is not a category`);
       await items[2].click();
       await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.category === cat.id && r.find((b) => b.id === id)?.categorySource === 'user'));
+    });
+
+    await suite.check('Ctrl+Z after a bulk category change puts every category back, not the action before it', async () => {
+      const pick = (r) => ids.map((id) => r.find((b) => b.id === id)).map((b) => [b.id, b.category, b.categorySource, b.starred]);
+      await (await barButton(page, 'star')).click();
+      await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.starred === 1));
+      const before = pick(await idbAll(page, 'bookmarks'));
+      await (await barButton(page, 'layers')).click();
+      await page.waitForSelector('[role="menu"] [role="menuitem"]', { timeout: 3000 });
+      const items = await page.$$('[role="menu"] [role="menuitem"]');
+      await items[5].click();
+      await waitIdb(page, 'bookmarks', (r) => JSON.stringify(pick(r)) !== JSON.stringify(before));
+      await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      await ctrlZ(page);
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].some((el) => /Undone: Moved/.test(el.textContent)), { timeout: 3000 });
+      assertEq(JSON.stringify(pick(await idbAll(page, 'bookmarks'))), JSON.stringify(before), 'categories after Ctrl+Z');
+      await ctrlZ(page);
+      await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.starred === 0));
+      await dismissToasts(page);
     });
 
     await suite.check('bulk collection → "New collection…" creates it with the posts', async () => {
@@ -135,6 +195,52 @@ export async function run({ base, suite }) {
       await clickToastAction(page, L.undo);
       await waitIdb(page, 'bookmarks', (r) => del.every((id) => r.some((b) => b.id === id)));
       assertEq(await stableCount(page), total, 'count after undo');
+    });
+
+    await suite.check('removing a large selection asks once; Escape keeps posts and selection, Ctrl+Z brings all back', async () => {
+      await dismissToasts(page);
+      const total = await readCount(page);
+      assert(total > 25, `demo library too small: ${total}`);
+      await keys(page, 'j');
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      await page.waitForSelector(BAR, { timeout: 3000 });
+      await keys(page, 'd');
+      await page.waitForSelector('[role="dialog"] [data-confirm]', { timeout: 3000 });
+      assert(new RegExp(`\\b${total}\\b`).test(await page.$eval('[role="dialog"]', (e) => e.textContent)), 'the question does not say how many');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      assertEq(await readCount(page), total, 'count after Escape');
+      assert(await page.$(BAR), 'selection lost although nothing was removed');
+      await (await barButton(page, 'trash')).click();
+      await page.waitForSelector('[role="dialog"] [data-confirm]', { timeout: 3000 });
+      await page.click('[role="dialog"] [data-confirm]');
+      await waitIdb(page, 'bookmarks', (r) => r.filter((b) => !b.archived).length === 0);
+      await page.waitForFunction((bar) => !document.querySelector(bar) && !document.querySelector('[role="dialog"]'), { timeout: 3000 }, BAR);
+      await ctrlZ(page);
+      await waitIdb(page, 'bookmarks', (r) => r.filter((b) => !b.archived).length === total);
+      assertEq(await stableCount(page), total, 'count after undo');
+    });
+
+    await suite.check('in Archive the bar moves posts back to the library', async () => {
+      await dismissToasts(page);
+      const two = await page.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.getAttribute('data-id')));
+      for (const id of two) await page.$eval(`main article[data-id="${id}"] button[role="checkbox"]`, (b) => b.click());
+      await (await barButton(page, 'archive')).click();
+      await waitIdb(page, 'bookmarks', (r) => two.every((id) => r.find((b) => b.id === id)?.archived === 1));
+      // It says where they went, and that place is in the sidebar.
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].some((el) => /Find it under Archive/.test(el.textContent)), { timeout: 3000 });
+      await page.waitForFunction((sel) => !!document.querySelector(`aside nav button:has(${sel})`), { timeout: 3000 }, icon('archive'));
+      await page.$eval(`aside nav button:has(${icon('archive')})`, (b) => b.click());
+      await page.waitForFunction(() => location.hash === '#/library/archived', { timeout: 3000 });
+      await page.waitForSelector(`main article[data-id="${two[0]}"]`, { timeout: 3000 });
+      for (const id of two) await page.$eval(`main article[data-id="${id}"] button[role="checkbox"]`, (b) => b.click());
+      await (await barButton(page, 'archive-restore')).click();
+      await waitIdb(page, 'bookmarks', (r) => two.every((id) => r.find((b) => b.id === id)?.archived === 0));
+      await page.evaluate(() => (location.hash = '#/library/all'));
+      await page.waitForSelector(`main article[data-id="${two[0]}"]`, { timeout: 3000 });
+      await dismissToasts(page);
     });
 
     await suite.check('table header checkbox selects all rows', async () => {

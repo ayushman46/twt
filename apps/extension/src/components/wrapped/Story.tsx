@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { Tip } from '@/components/ui/overlays';
 import { PageHeader, Select, cn } from '@/components/ui/primitives';
 import { useT, type MessageKey } from '@/i18n';
-import { WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
+import { hasStreak, WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { useUi } from '@/store/ui';
 import { KEYFRAMES, useFillHeight, useReducedMotion } from './shared';
 import { AuthorsSlide, CategoriesSlide, EmptySlide, IntroSlide, PersonaSlide, ShareSlide, StreakSlide, TotalSlide, WhenSlide } from './slides';
@@ -29,9 +29,10 @@ function buildSlides(s: WrappedStats): SlideDef[] {
     { id: 'categories', title: 'wrapped.slide.categories', ms: 8000 },
   ];
   if (s.authors.length) out.push({ id: 'authors', title: 'wrapped.slide.authors', ms: 7500 });
+  // Too few known save times to say when: no slide about it.
+  if (s.when.finding.kind !== 'thin') out.push({ id: 'when', title: 'wrapped.slide.when', ms: 8000 });
   out.push(
-    { id: 'when', title: 'wrapped.slide.when', ms: 8000 },
-    { id: 'streak', title: 'wrapped.slide.streak', ms: 7500 },
+    { id: 'streak', title: hasStreak(s) ? 'wrapped.slide.streak' : 'wrapped.slide.opened', ms: 7500 },
     { id: 'persona', title: 'wrapped.slide.persona', ms: 11000 },
     { id: 'share', title: 'wrapped.slide.share', ms: 0 },
   );
@@ -192,6 +193,8 @@ export function Story({
 
       <div className="relative z-10 mx-auto w-full max-w-[1240px] px-5 sm:px-8">
         <PageHeader
+          // Nothing scrolls in here: the bar stands where every other page's does, without the sticky offset.
+          className="static"
           title={t('nav.wrapped')}
           actions={
             <>

@@ -3,7 +3,7 @@
  * twtdash website check: a re-runnable end-to-end QA pass over the marketing
  * site and the hosted API.
  *
- *   node tests/site-check.mjs [baseUrl]        (default http://localhost:3302)
+ *   node tests/site-check.mjs [baseUrl] [--only=pages,downloads,video]   (default http://localhost:3302, every stage)
  *
  * Run it against a production build (`npx next build && npx next start -p 3302`).
  * Exit code is 1 when any check fails. Results: tests/results/site-check.json.
@@ -52,13 +52,17 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MIN_DETAIL, sharpShare } from "../scripts/product-shots.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const extensionRequire = createRequire(resolve(here, "../../extension/package.json"));
+const sharp = createRequire(resolve(here, "../package.json"))("sharp");
 const puppeteer = extensionRequire("puppeteer-core");
 const AXE_SOURCE = readFileSync(extensionRequire.resolve("axe-core/axe.min.js"), "utf8");
 
-const BASE = (process.argv[2] || "http://localhost:3302").replace(/\/+$/, "");
+/** --only=pages,downloads runs just those stages (see main) and leaves tests/results alone. */
+const ONLY = (process.argv.find((a) => a.startsWith("--only="))?.slice(7) ?? "").split(",").filter(Boolean);
+const BASE = (process.argv.slice(2).find((a) => !a.startsWith("--")) || "http://localhost:3302").replace(/\/+$/, "");
 const ORIGIN = new URL(BASE).origin;
 const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const CONCURRENCY = Math.max(1, Number(process.env.SITE_CHECK_CONCURRENCY) || 4);
@@ -817,6 +821,51 @@ async function checkDownloads(browser) {
       await context.close();
     }
   }
+  // “Download for Chrome” on the home page leads to a button that downloads, and so does the header's on the guide.
+  for (const home of ["/", "/hi"]) {
+    const ctx = { page: home, viewport: "desktop" };
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await newPage(context);
+      await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
+      const cta = 'main a[href$="/install#chrome"], main a[href^="https://chromewebstore"]';
+      if (!(await page.$eval(cta, (a) => a.getAttribute("href"))).startsWith("https:")) {
+        await page.click(cta);
+        await page.waitForFunction(() => location.hash === "#chrome" && document.querySelector("#chrome a[download]"), { timeout: 10_000 });
+        // The page scrolls there smoothly, and the site header's button goes quiet once this one is in view: judge the end state.
+        await page
+          .waitForFunction(
+            () => {
+              const top = document.querySelector("#chrome a[download]").getBoundingClientRect().top;
+              const still = top === window.__top;
+              window.__top = top;
+              return still && top > 56 && top < innerHeight && document.querySelector("header:not(main header) a[download]")?.className.includes("bg-panel");
+            },
+            { timeout: 8_000, polling: 300 },
+          )
+          .catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 300));
+        const landed = await page.evaluate(() => {
+          const button = document.querySelector("#chrome a[download]");
+          const r = button.getBoundingClientRect();
+          const ground = getComputedStyle(button).backgroundColor;
+          const header = [...document.querySelectorAll("header:not(main header) a")].find((a) => /\.zip$|\/install#chrome$/.test(a.getAttribute("href") ?? ""));
+          return {
+            inView: r.top > 56 && r.bottom < innerHeight,
+            filled: ground === getComputedStyle(document.querySelector("main .bg-ink")).backgroundColor,
+            header: header && { href: header.getAttribute("href"), download: header.hasAttribute("download"), filled: getComputedStyle(header).backgroundColor === ground },
+            checksum: document.querySelector("#verify details")?.open,
+          };
+        });
+        check(group, "“Download for Chrome” lands on a filled download button", landed.inView && landed.filled && landed.checksum === false, landed, ctx);
+        check(group, "the header's button on the guide downloads the zip, and stays quiet", landed.header?.href === expected[0] && landed.header.download && !landed.header.filled, landed, ctx);
+      }
+    } catch (err) {
+      check(group, "download path run", false, String(err?.stack ?? err), ctx);
+    } finally {
+      await context.close();
+    }
+  }
   for (const file of expected) {
     const res = await fetch(`${BASE}${file}`);
     const type = res.headers.get("content-type") || "";
@@ -1330,6 +1379,27 @@ async function checkLiveSearch(browser) {
         await replace("naukri");
         const cross = await state();
         check(group, "“naukri” finds the hiring posts and marks the word", cross.cards === 2 && cross.marks.includes("hiring"), cross, ctx);
+        await replace("jobs in bangalore");
+        const loose = await state();
+        check(group, "a phrase: marks no “in”, and says when no post has every word", loose.cards > 0 && !loose.marks.includes("in") && /No post contains all|ये सारे शब्द नहीं/.test(loose.text), loose, ctx);
+        check(group, "a phrase: same page height", loose.height === first.height, [first.height, loose.height], ctx);
+        await replace("a");
+        const reach = await page.evaluate(async () => {
+          const shown = () => [...document.querySelectorAll(".demo li")].filter((li) => li.getClientRects().length).length;
+          const total = document.querySelectorAll(".demo li").length;
+          const before = shown();
+          const more = [...document.querySelectorAll(".demo button")].find((b) => b.className.includes("sm:hidden") && b.getClientRects().length);
+          const sheet = document.querySelector(".demo .sheet").getBoundingClientRect();
+          const buttonInside = !more || more.getBoundingClientRect().bottom <= sheet.bottom + 1;
+          more?.click();
+          await new Promise((r) => setTimeout(r, 200));
+          const list = document.querySelector(".demo [role=region]");
+          list.scrollTo(0, list.scrollHeight);
+          await new Promise((r) => setTimeout(r, 50));
+          const end = Math.max(...[...document.querySelectorAll(".demo li")].map((li) => li.getBoundingClientRect().bottom));
+          return { total, before, after: shown(), button: more?.textContent ?? null, buttonInside, reached: end <= list.getBoundingClientRect().bottom + 1 };
+        });
+        check(group, "every result can be reached: a button on phones, scrolling elsewhere", reach.total > 3 && reach.after === reach.total && reach.reached && reach.buttonInside && (viewport === "phone") === !!reach.button, reach, ctx);
         await replace("zzzz");
         const none = await state();
         check(group, "no match: says so, with no posts left behind", none.cards === 0 && none.text.includes("zzzz"), none, ctx);
@@ -1439,6 +1509,13 @@ async function checkVideo(browser) {
       }
     }
   }
+  const still = VIDEO_FILE.replace(/\.mp4$/, "-poster.webp");
+  if (present && existsSync(still)) {
+    // With reduced motion or data saver this picture is all of the film that is seen.
+    const { data, info } = await sharp(still).resize({ width: 1280 }).removeAlpha().greyscale().raw().toBuffer({ resolveWithObject: true });
+    const share = sharpShare(data, info.width, info.height);
+    record(group, "the film's still shows the product, not a blur", share >= MIN_DETAIL ? "pass" : "warn", `only ${Math.round(share * 100)}% of it is sharp: export another second (video/launch/render.mjs)`);
+  }
   if (!present) record(group, "launch video checks", "warn", "public/media/twtdash-launch.mp4 is not there yet: only its absence was checked");
 }
 
@@ -1534,35 +1611,44 @@ async function main() {
     const version = await browser.version();
     console.log(`site-check ${BASE} · ${version}`);
 
-    const combos = [];
-    for (const spec of PAGES) for (const scheme of SCHEMES) for (const viewport of Object.keys(VIEWPORTS)) combos.push([spec, scheme, viewport]);
-    let done = 0;
-    await pool(combos, CONCURRENCY, async ([spec, scheme, viewport]) => {
-      await checkPageCombo(browser, spec, scheme, viewport);
-      done++;
-      process.stdout.write(`\r  page matrix ${done}/${combos.length}`);
-    });
-    process.stdout.write("\n");
-
-    await checkLinks();
-    await checkSiteFiles(browser);
-    console.log("  functional checks…");
-    await checkPricing(browser);
-    await checkIndiaDetection(browser);
-    await checkLanguageSwitch(browser);
-    await checkFaq(browser);
-    await checkMobileMenu(browser);
-    await checkDownloads(browser);
-    console.log("  landing, video and trust checks…");
-    await checkLanding(browser);
-    await checkLiveSearch(browser);
-    await checkVideo(browser);
-    await checkTrust(browser);
-    console.log("  API checks…");
-    await checkApi();
+    const stages = {
+      pages: async () => {
+        const combos = [];
+        for (const spec of PAGES) for (const scheme of SCHEMES) for (const viewport of Object.keys(VIEWPORTS)) combos.push([spec, scheme, viewport]);
+        let done = 0;
+        await pool(combos, CONCURRENCY, async ([spec, scheme, viewport]) => {
+          await checkPageCombo(browser, spec, scheme, viewport);
+          done++;
+          process.stdout.write(`\r  page matrix ${done}/${combos.length}`);
+        });
+        process.stdout.write("\n");
+        // The crawl reads the links that the page matrix collected.
+        await checkLinks();
+      },
+      files: () => checkSiteFiles(browser),
+      pricing: () => checkPricing(browser),
+      india: () => checkIndiaDetection(browser),
+      language: () => checkLanguageSwitch(browser),
+      faq: () => checkFaq(browser),
+      menu: () => checkMobileMenu(browser),
+      downloads: () => checkDownloads(browser),
+      landing: () => checkLanding(browser),
+      search: () => checkLiveSearch(browser),
+      video: () => checkVideo(browser),
+      trust: () => checkTrust(browser),
+      api: () => checkApi(),
+    };
+    const unknown = ONLY.filter((name) => !stages[name]);
+    if (unknown.length) throw new Error(`No such stage: ${unknown.join(", ")}. There are ${Object.keys(stages).join(", ")}.`);
+    for (const [name, run] of Object.entries(stages)) {
+      if (ONLY.length && !ONLY.includes(name)) continue;
+      console.log(`  ${name}…`);
+      await run();
+    }
 
     const durationMs = Date.now() - started;
     summary = printReport(durationMs);
+    if (ONLY.length) return;
     mkdirSync(RESULTS_DIR, { recursive: true });
     writeFileSync(
       join(RESULTS_DIR, "site-check.json"),

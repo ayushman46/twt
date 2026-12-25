@@ -4,7 +4,7 @@
  * in both themes.
  */
 import { launch, newPage } from '../lib/browser.mjs';
-import { assert } from '../lib/oracle.mjs';
+import { assert, assertEq } from '../lib/oracle.mjs';
 import { idbAll } from '../lib/ui.mjs';
 
 export const name = 'popup';
@@ -26,7 +26,7 @@ export async function run({ base, suite, opts = {} }) {
       const ctx = suite.track(await newPage(browser, { theme, viewport: { width: 520, height: 760 }, label: `popup:${theme}` }));
       const { page } = ctx;
       await suite.check(`popup renders counts, search and actions (${theme})`, async () => {
-        await page.goto(`${base}?popup`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${base}?popup&sync=never`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.querySelector('#root')?.textContent?.match(/\d/), { timeout: 30_000 });
         await sleep(600);
         const info = await page.evaluate(() => {
@@ -43,6 +43,15 @@ export async function run({ base, suite, opts = {} }) {
         assert(info.hasSearch, 'popup has no search input');
         assert(info.buttons >= 3, 'popup is missing its actions');
         return { data: { buttons: info.buttons } };
+      });
+
+      await suite.check(`popup says the posts are samples and offers the first sync (${theme})`, async () => {
+        await page.waitForSelector('#root [data-samples]');
+        assert(/sample data/i.test(await page.$eval('#root [data-samples]', (e) => e.textContent)), 'no word about sample data');
+        const text = await page.$eval('#root', (e) => e.innerText);
+        assert(/Sync bookmarks/.test(text), 'the first sync is called something else');
+        assert(!/Full resync/.test(text), 'Full resync is offered before anything was synced');
+        assertEq(await page.$eval('#root input', (e) => e.placeholder), 'Search your bookmarks…', 'search field');
       });
 
       await suite.check(`popup content fits its frame (${theme})`, async () => {

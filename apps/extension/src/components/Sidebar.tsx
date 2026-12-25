@@ -32,10 +32,11 @@ import {
   Star,
   Sun,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { fmtCompact } from '@/lib/format';
 import type { Scope } from '@/lib/query';
+import { stopAiRun } from '@/lib/shell-jobs';
 import { viewerItem } from '@/lib/storage';
 import { loggedOutOfX, primaryAction, type SyncView } from '@/lib/sync-status';
 import { syncActionLabel } from '@/lib/sync-text';
@@ -275,6 +276,33 @@ const FACET_ICONS: Partial<Record<Facet, ReactNode>> = {
   article: <FileText />,
 };
 
+/** Whether a scrolling list goes on below its edge: it fades out there instead of cutting a row in half. */
+function useMoreBelow(): [(el: HTMLElement | null) => void, boolean] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!el) return;
+    const check = () => setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    // The window, the footer or a folded section changes what fits.
+    const sizes = new ResizeObserver(check);
+    const watch = () => {
+      sizes.disconnect();
+      for (const x of [el, ...el.children]) sizes.observe(x);
+    };
+    watch();
+    const kids = new MutationObserver(watch);
+    kids.observe(el, { childList: true });
+    return () => {
+      el.removeEventListener('scroll', check);
+      sizes.disconnect();
+      kids.disconnect();
+    };
+  }, [el]);
+  return [setEl, more];
+}
+
 /** Section header action. Always visible (touch has no hover), quieter until hovered or focused. */
 function SectionAction({ label, onClick, icon }: { label: string; onClick: () => void; icon: ReactNode }) {
   return (
@@ -295,10 +323,10 @@ function SectionAction({ label, onClick, icon }: { label: string; onClick: () =>
 const syncNeedsRow = (view: SyncView) => view.kind !== 'synced' && view.kind !== 'never';
 
 /** Sync as one icon for the rail: the same action and wording as the split button in SyncControl ("Resume import", "Try again"…). */
-function RailSync({ hasData }: { hasData: boolean }) {
+function RailSync() {
   const t = useT();
   const view = useSyncView();
-  const { action, source, mode } = primaryAction(view, hasData);
+  const { action, source, mode } = primaryAction(view);
   const busy = action === 'focus';
   const label = busy ? `${syncActionLabel(action, view)} · ${t('sync.goToXTab')}` : syncActionLabel(action, view);
   return (
@@ -410,6 +438,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
   const rail = railPref && !drawer;
   const setRail = setSidebarRail;
   const isPro = settings.license?.status === 'active';
+  const [navRef, moreBelow] = useMoreBelow();
   const syncState = useSyncState();
   const syncView = useSyncView();
   // An empty library's page already carries the one primary "Sync bookmarks": the sidebar shows Sync (and the Pro row) once there is
@@ -433,12 +462,15 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
   const shownCats = showEmpty || !withCount.length ? cats : withCount;
   const authors = lib.authors.slice(0, showAllAuthors ? 20 : 6);
 
+  // Once something is archived, Archive is in plain sight: "Archived" must not look like "gone".
+  const archive: NavEntry = { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' };
   const primary: NavEntry[] = [
     { key: 'home', icon: <House />, name: t('nav.home'), active: route.page === 'home', hash: '#/home' },
     { key: 'all', icon: <Layers />, name: t('sidebar.library'), count: n(lib.counts.all), active: isScope({ kind: 'all' }), hash: '#/library/all' },
     { key: 'unread', icon: <Inbox />, name: t('nav.unread'), count: n(lib.counts.unread), active: isScope({ kind: 'unread' }), hash: '#/library/unread' },
     { key: 'starred', icon: <Star />, name: t('nav.starred'), count: n(lib.counts.starred), active: isScope({ kind: 'starred' }), hash: '#/library/starred' },
     ...(lib.counts.likes ? [{ key: 'likes', icon: <Heart />, name: t('nav.likes'), count: n(lib.counts.likes), active: isScope({ kind: 'likes' }), hash: '#/library/likes' }] : []),
+    ...(lib.counts.archived ? [archive] : []),
   ];
   const discover: NavEntry[] = [
     { key: 'recall', icon: <Brain />, name: t('nav.recall'), active: route.page === 'recall', hash: '#/recall', intent: loadRecall },
@@ -446,7 +478,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
     { key: 'ask', icon: <MessagesSquare />, name: t('sidebar.ask'), active: route.page === 'ask', hash: '#/ask', intent: loadAsk },
   ];
   const more: NavEntry[] = [
-    { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' },
+    ...(lib.counts.archived ? [] : [archive]),
     { key: 'insights', icon: <ChartColumn />, name: t('nav.insights'), active: route.page === 'insights', hash: '#/insights', intent: loadInsights },
     { key: 'wrapped', icon: <Gift />, name: t('nav.wrapped'), active: route.page === 'wrapped', hash: '#/wrapped', intent: loadWrapped },
   ];
@@ -487,7 +519,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
           </RovingGroup>
         </nav>
         <div className="flex w-full flex-col items-center gap-0.5 pt-2 pb-3">
-          {showSync ? <RailSync hasData={hasData} /> : null}
+          {showSync ? <RailSync /> : null}
           <Tip label={settingsTip} side="right">
             <button
               type="button"
@@ -536,7 +568,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
           </span>
         </button>
       </div>
-      <nav className="scroll-area flex-1 px-2.5 pt-px pb-4">
+      <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area flex-1 px-2.5 pt-px pb-6', moreBelow && 'fade-below')}>
         <RovingGroup className="space-y-px">{navItems(primary)}</RovingGroup>
         {lib.partial ? (
           <div className="flex h-7 items-center gap-2.5 px-2 text-[12px] text-muted">
@@ -546,6 +578,10 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         <RovingGroup label={t('sidebar.discover')} className="space-y-px pt-4">
           {navItems(discover)}
         </RovingGroup>
+        {/* Before the long lists, or it is out of sight under them. Opened by default in the phone drawer (there is no rail or Ctrl K there), and while one of its screens is on. */}
+        <Section id="more" key={drawer || more.some((it) => it.active) ? 'open' : 'more'} title={t('common.more')} folded={!drawer && !more.some((it) => it.active)}>
+          {navItems(more)}
+        </Section>
 
         <Section id="collections" title={t('common.collections')} action={<SectionAction label={t('sidebar.newCollection')} onClick={() => openCollectionDialog()} icon={<Plus />} />}>
           {lib.collections.map((c) => (
@@ -646,10 +682,6 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
             </div>
           </Section>
         ) : null}
-        {/* Opened by default in the phone drawer (there is no rail or Ctrl K there), and while one of its screens is on. */}
-        <Section id="more" key={drawer || more.some((it) => it.active) ? 'open' : 'more'} title={t('common.more')} folded={!drawer && !more.some((it) => it.active)}>
-          {navItems(more)}
-        </Section>
       </nav>
 
       <div className="mx-2.5 shrink-0 space-y-px border-t border-line pt-1.5 pb-2.5">
@@ -660,6 +692,9 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
               <span className="tabular text-muted">
                 {aiState.done}/{aiState.total}
               </span>
+              <button type="button" onClick={stopAiRun} aria-label={t('settings.stopSorting')} className="-my-1 -mr-1 rounded-md px-1.5 py-1 font-medium text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active">
+                {t('ask.stop')}
+              </button>
             </div>
             <div className="mt-1.5 h-0.5 overflow-hidden rounded-full bg-active">
               <div className="h-full rounded-full bg-ink transition-[width] duration-150" style={{ width: `${aiState.total ? (aiState.done / aiState.total) * 100 : 0}%` }} />
@@ -675,12 +710,12 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         {showSync && syncNeedsRow(syncView) ? (
           <div className="space-y-2 px-2 pt-1 pb-2">
             <LastSynced className="block leading-[18px]" />
-            <SyncButton hasData={hasData} className="w-full" />
+            <SyncButton className="w-full" />
           </div>
         ) : null}
 
         <div className="flex items-center gap-0.5">
-          {showSync && !syncNeedsRow(syncView) ? <SyncStatusMenu hasData={hasData} className="min-w-0 flex-1" /> : <span className="flex-1" />}
+          {showSync && !syncNeedsRow(syncView) ? <SyncStatusMenu className="min-w-0 flex-1" /> : <span className="flex-1" />}
           <Tip label={settingsTip}>
             <button
               type="button"

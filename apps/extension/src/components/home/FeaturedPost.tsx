@@ -10,7 +10,7 @@ import { StarButton, UnreadDot } from '@/components/TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from '@/components/TweetParts';
 import { TweetText } from '@/components/TweetText';
 import { Button, cn } from '@/components/ui/primitives';
-import { savedTimeKnown } from './saved-time';
+import { savedTimeKnown } from '@/lib/saved-time';
 
 /** The shorter the post, the larger it is set. Indian scripts need more leading at every size. */
 function textSize(b: Bookmark): string {
@@ -43,13 +43,14 @@ export function FeaturedPost({
   const media = b.media.slice(0, 1);
   const name = b.author.name || `@${b.author.handle}`;
   return (
-    <section aria-labelledby="home-featured" className="pt-4 @4xl:pt-8">
+    // With room, the buttons share the heading's line: they stay under the pointer however tall the next post is.
+    <section aria-labelledby="home-featured" className="grid pt-4 @3xl:grid-cols-[minmax(0,1fr)_auto] @3xl:items-center @3xl:gap-x-6 @4xl:pt-8">
       <h2 id="home-featured" className="text-[13px] leading-5 text-muted">
         <span className="font-medium text-fg-2">{t('home.featured')}</span>
         {savedTimeKnown(b) ? <span> · {t('home.savedWhen', { when: fmtRelative(b.savedAt) })}</span> : null}
       </h2>
 
-      <div key={b.id} className={cn('mt-4 grid animate-fade-in gap-6', media.length && '@3xl:grid-cols-[minmax(0,1fr)_minmax(0,340px)] @3xl:gap-10')}>
+      <div key={b.id} className={cn('mt-4 grid min-w-0 animate-fade-in content-start gap-6 @3xl:col-span-2 @3xl:row-start-2 @3xl:min-h-[200px]', media.length && '@3xl:grid-cols-[minmax(0,1fr)_minmax(0,300px)] @3xl:gap-10')}>
         <div className="min-w-0 max-w-[720px]">
           {b.text ? (
             // The mouse can press the words themselves; the keyboard has the Open button below.
@@ -77,20 +78,20 @@ export function FeaturedPost({
             {category ? <span className="shrink-0 truncate">· {catName(category)}</span> : null}
           </div>
         </div>
-        {media.length ? <MediaGrid media={media} compact className="self-start border-0" /> : null}
+        {media.length ? <MediaGrid media={media} compact className="self-start border-0 @3xl:max-h-[200px]!" /> : null}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-1.5 max-sm:gap-0 max-sm:[&>button+button]:px-2">
+      <div className="mt-5 flex flex-wrap items-center gap-1.5 @3xl:col-start-2 @3xl:row-start-1 @3xl:mt-0 @3xl:-mr-2 max-sm:gap-0 max-sm:[&>button+button]:px-2">
         <Button size="sm" data-resurface data-id={b.id} aria-current={active || undefined} onClick={() => onOpen(b.id)} className="mr-1">
           {t('home.open')}
         </Button>
         {position > 1 ? (
           <Button size="sm" variant="ghost" data-home-shuffle title={t('home.anotherOf', { count: fmtNumber(position) })} onClick={onNext}>
-            <Shuffle /> {t('home.another')}
+            <Shuffle className="max-sm:hidden" /> {t('home.another')}
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" data-home-dismiss title={t('home.dismissHint')} onClick={onDismiss}>
-          <X /> {t('home.dismiss')}
+          <X className="max-sm:hidden" /> {t('home.dismiss')}
         </Button>
         <StarButton b={b} />
       </div>

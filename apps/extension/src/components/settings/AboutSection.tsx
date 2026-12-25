@@ -2,10 +2,10 @@ import { BRAND, UPDATE_HELP_URL } from '@twtdash/shared';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { fmtDate } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
-import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, EMPTY_UPDATE_STATE, updateStateItem, type UpdateState } from '@/lib/update-check';
+import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, EMPTY_UPDATE_STATE, notesIn, updateStateItem, type UpdateState } from '@/lib/update-check';
 import { Button, cn } from '@/components/ui/primitives';
 import { Group, openTab, Row, ROW, Section, SwitchRow, type Update } from './parts';
 
@@ -42,6 +42,8 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
   const t = useT();
   const version = currentVersion();
   const newer = availableUpdate(updateState, version);
+  const locale = useLocale();
+  const notes = newer ? notesIn(newer, locale) : undefined;
   const [checking, setChecking] = useState(false);
   return (
     <Section title={t('settings.about')}>
@@ -54,7 +56,7 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
             description={
               <>
                 <span className="block">{[`${t('settings.version')} ${version}`, newer.released ? t('settings.updateReleased', { date: fmtDate(new Date(`${newer.released}T00:00:00`), { dateStyle: 'medium' }) }) : null].filter(Boolean).join(' · ')}</span>
-                {newer.notes ? <span className="mt-1 block text-fg-2">{newer.notes}</span> : null}
+                {notes ? <span className="mt-1 block text-fg-2">{notes}</span> : null}
               </>
             }
           >

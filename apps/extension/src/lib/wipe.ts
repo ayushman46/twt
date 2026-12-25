@@ -9,8 +9,8 @@ import { invalidateCategories } from './ingest';
 import { recallPrefsItem, recallSessionItem, recallStatsItem } from './recall';
 import { overlayStringsItem } from '@/i18n/overlay-en';
 import { backfillItem, isSyncActive, lastSyncItem, settingsItem, syncStateItem, unseenItem, viewerItem } from './storage';
-import { clearUndoEverywhere } from './undo';
 import { updateStateItem } from './update-check';
+import { announceWipe, sweep } from './wipe-signal';
 
 /** sessionStorage key for a one-off message the dashboard shows after it reloads (set once the wipe is done). */
 export const FLASH_KEY = 'twtdash:flash';
@@ -20,24 +20,8 @@ export interface WipeOptions {
   includeSettings?: boolean;
 }
 
-/** localStorage/sessionStorage keys that hold library-derived data (Ask answers, translations, AI sorting progress). */
-const DATA_KEY = /^twtdash:(ask:|tr:|ai-run$|home$|popup-stats$)/;
 /** Every twtdash key (preferences like the sidebar layout or voice language). */
 const ANY_KEY = /^twtdash:/;
-
-function sweep(store: Storage | undefined, re: RegExp) {
-  if (!store) return;
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i);
-      if (k && re.test(k)) keys.push(k);
-    }
-    for (const k of keys) store.removeItem(k);
-  } catch {
-    /* storage blocked: nothing to remove */
-  }
-}
 
 export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
   // A running sync would write posts straight back: stop it first.
@@ -54,7 +38,8 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
     await db.categories.bulkAdd(defaultCategories());
   });
   invalidateCategories();
-  clearUndoEverywhere();
+  // Undo, the Ask conversation and saved answers, here and in other open tabs.
+  announceWipe();
 
   await Promise.all([
     recallSessionItem.removeValue(),
@@ -66,11 +51,9 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
     backfillItem.removeValue(),
   ]);
 
-  const re = opts.includeSettings ? ANY_KEY : DATA_KEY;
-  sweep(globalThis.localStorage, re);
-  sweep(globalThis.sessionStorage, re);
-
   if (opts.includeSettings) {
+    sweep(globalThis.localStorage, ANY_KEY);
+    sweep(globalThis.sessionStorage, ANY_KEY);
     await Promise.all([settingsItem.removeValue(), recallPrefsItem.removeValue(), updateStateItem.removeValue(), overlayStringsItem.removeValue()]);
     // The NVIDIA permission was granted for the key; give it back too.
     try {

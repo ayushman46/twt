@@ -65,7 +65,7 @@ const SYNONYM_SOURCE: Array<[string, string]> = [
   ['सेहत sehat स्वास्थ्य', 'health fitness'],
   ['व्यायाम कसरत kasrat vyayam', 'exercise workout'],
   ['फ़िटनेस फिटनेस', 'fitness'],
-  ['नींद neend', 'sleep'],
+  ['नींद neend nind', 'sleep'],
   ['खाना भोजन khana', 'food nutrition diet'],
   ['डिज़ाइन डिजाइन', 'design'],
   ['डिज़ाइनर', 'designer'],
@@ -78,7 +78,7 @@ const SYNONYM_SOURCE: Array<[string, string]> = [
   ['ख़बर खबर ख़बरें न्यूज़ khabar', 'news'],
   ['खेल khel', 'sport sports'],
   ['फ़िल्म फिल्म', 'film movie'],
-  ['संगीत गाना gaana', 'music song'],
+  ['संगीत गाना gaana gana gane', 'music song'],
   ['यात्रा yatra safar', 'travel trip'],
   ['व्यापार बिज़नेस कारोबार vyapar dhandha', 'business'],
   ['कंपनी', 'company'],
@@ -275,6 +275,12 @@ const SEARCH_SOURCE: Array<[string, string]> = [
   ['सड़क sadak', 'road'],
   ['समाचार samachar', 'news'],
   ['आदत aadat', 'habit'],
+  // Cities by their old and new names.
+  ['बेंगलुरु बेंगलूरु बैंगलोर bangalore', 'bengaluru'],
+  ['मुंबई बॉम्बे बंबई bombay', 'mumbai'],
+  ['गुड़गांव गुरुग्राम gurgaon', 'gurugram'],
+  ['कोलकाता कलकत्ता calcutta', 'kolkata'],
+  ['चेन्नई मद्रास madras', 'chennai'],
 ];
 
 /** A way to write a word: any word made of `base` plus one of `tails`. */
@@ -290,8 +296,30 @@ const HINDI_PLURAL = new Set(['', 'ें', 'ों', 'ां', 'ओं', 'ए�
 const HINDI_AA = new Set(['ा', 'े', 'ों', 'ाओं', 'ाएं']);
 const HINDI_II = new Set(['ी', 'ियां', 'ियों']);
 
+/** Hindi endings in Latin letters: kitaben, kitabein, kitabon; gaane, gaanon, bhashayen; kahaniyan, kahaniyon. */
+const HINGLISH: Array<[end: RegExp, cut: number, tails: string[]]> = [
+  // Four letters is too short for these: "dave" is a name, not a form of "dava".
+  [/^.{4,}a$/, 1, ['a', 'e', 'on', 'aon', 'aen', 'ayen']],
+  [/^.{3,}i$/, 0, ['', 'yan', 'yaan', 'yon']],
+  [/^.{3,}[^aeiou]$/, 0, ['', 'en', 'ein', 'on']],
+];
+/** The Hindi words of the dictionary in Latin letters. Only these take the endings: "golden" is no form of "gold". */
+const HINGLISH_FORMS = new Map<string, WordForm>();
+
+function hinglishForm(w: string): WordForm {
+  let form = HINGLISH_FORMS.get(w);
+  if (!form) {
+    const [, cut, tails] = HINGLISH.find(([end]) => end.test(w)) ?? [null, 0, ['']];
+    const base = w.slice(0, w.length - cut);
+    HINGLISH_FORMS.set(w, (form = { base, tails: new Set([...tails, ...[...PLURAL].map((s) => w.slice(base.length) + s)]) }));
+  }
+  return form;
+}
+
 /** A dictionary word with its plural and oblique forms. */
 function wordForm(w: string): WordForm {
+  const hinglish = HINGLISH_FORMS.get(w);
+  if (hinglish) return hinglish;
   if (/^[a-z]/.test(w)) return w.length > 3 && w.endsWith('y') && !/[aeiou]y$/.test(w) ? { base: w.slice(0, -1), tails: PLURAL_Y } : { base: w, tails: PLURAL };
   if (w.length > 3 && w.endsWith('ा')) return { base: w.slice(0, -1), tails: HINDI_AA };
   if (w.length > 3 && w.endsWith('ी')) return { base: w.slice(0, -1), tails: HINDI_II };
@@ -316,9 +344,14 @@ const EQUIVALENTS = (() => {
     const b = english.split(' ');
     for (const x of a) {
       for (const y of b) (link(x, y), link(y, x));
-      // The same Hindi word in the other script: "neend" ↔ नींद.
-      for (const y of a) if (latin(x) !== latin(y)) link(x, y);
+      // The same Hindi word in the other script, or spelt another way in Latin letters: "neend" ↔ नींद, "nind".
+      for (const y of a) if (latin(x) || latin(y)) link(x, y);
+      if (latin(x)) hinglishForm(x);
     }
+  }
+  // "kitaben" is looked up like "kitab", unless it is a word of its own here.
+  for (const [w, { base, tails }] of HINGLISH_FORMS) {
+    for (const tail of tails) if (!map.has(base + tail)) map.set(base + tail, map.get(w)!);
   }
   return map;
 })();

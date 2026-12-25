@@ -1,15 +1,15 @@
 import { Trash } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { t, useT, type MessageKey } from '@/i18n';
-import { COLLECTION_COLORS, createCollection, deleteCollection, normalizeTag, renameTag, updateCollection } from '@/lib/actions';
-import { addPostsToCollection } from '@/lib/library-ops';
+import { COLLECTION_COLORS, normalizeTag } from '@/lib/actions';
+import { editCollection, newCollection, removeCollection, removePosts, renameTagEverywhere } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
-import { navigate, parseHash, scopeHash } from '@/hooks/route';
+import { navigate, scopeHash } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { COLLECTION_ICONS, DEFAULT_COLLECTION_ICON, collectionIconId } from './CollectionGlyph';
+import { ConfirmDialog } from './settings/parts';
 import { Dialog, LazyTip } from './ui/overlays';
 import { Button, Input, Kbd, cn } from './ui/primitives';
 
@@ -95,16 +95,11 @@ export function CollectionDialog() {
   const submit = async () => {
     if (!name.trim()) return;
     if (editing) {
-      await updateCollection(editing.id, { name: name.trim(), icon, description });
-      toast.success(t('collection.updated'));
+      await editCollection(editing.id, { name: name.trim(), icon, description });
     } else {
-      const col = await createCollection({ name, icon, emoji: '', color: COLLECTION_COLORS[0]!, description });
-      if (state.addIds?.length) {
-        const posts = state.addIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
-        await addPostsToCollection(posts, col);
-      } else {
-        navigate(scopeHash({ kind: 'collection', value: col.id }));
-      }
+      const posts = (state.addIds ?? []).map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+      const col = await newCollection({ name, icon, emoji: '', color: COLLECTION_COLORS[0]!, description }, posts);
+      if (!state.addIds?.length) navigate(scopeHash({ kind: 'collection', value: col.id }));
     }
     close();
   };
@@ -124,9 +119,7 @@ export function CollectionDialog() {
               size="sm"
               className="-ml-2"
               onClick={async () => {
-                await deleteCollection(editing.id);
-                toast(t('collection.deleted', { name: editing.name }), { description: t('collection.deletedDesc') });
-                navigate('#/library/all');
+                await removeCollection(editing.id);
                 close();
               }}
             >
@@ -180,6 +173,7 @@ export function RenameTagDialog() {
   useT();
   const tag = useUi((s) => s.renameTag);
   const setRenameTag = useUi((s) => s.setRenameTag);
+  const { bookmarks } = useLibrary();
   const [value, setValue] = useState('');
   const formId = useId();
   const inputId = useId();
@@ -188,14 +182,13 @@ export function RenameTagDialog() {
   }, [tag]);
   const next = normalizeTag(value);
   const valid = !!next && next !== tag;
+  // The new name is a tag already: the two become one, and that is worth knowing before.
+  const merges = useMemo(() => (tag && valid ? bookmarks.filter((b) => b.tags.includes(next)).length : 0), [bookmarks, tag, valid, next]);
 
   const submit = async () => {
     if (!tag || !valid) return;
-    await renameTag(tag, next);
     setRenameTag(null);
-    toast.success(t('library.tagRenamed', { from: tag, to: next }));
-    const route = parseHash(location.hash);
-    if (route.page === 'library' && route.scope.kind === 'tag' && route.scope.value === tag) navigate(scopeHash({ kind: 'tag', value: next }));
+    await renameTagEverywhere(tag, next);
   };
 
   return (
@@ -203,7 +196,7 @@ export function RenameTagDialog() {
       open={!!tag}
       onOpenChange={(o) => !o && setRenameTag(null)}
       title={t('library.renameTag')}
-      description={t('library.renameTagDesc', { tag: tag ?? '' })}
+      description={<span aria-live="polite">{merges ? t('library.mergeTagDesc', { tag: next, count: merges }) : t('library.renameTagDesc', { tag: tag ?? '' })}</span>}
       className="max-w-md"
       footer={
         <div className="ml-auto flex gap-2">
@@ -211,7 +204,7 @@ export function RenameTagDialog() {
             {t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} variant="primary" disabled={!valid}>
-            {t('library.renameTagAction')}
+            {merges ? t('library.mergeTagAction') : t('library.renameTagAction')}
           </Button>
         </div>
       }
@@ -229,6 +222,29 @@ export function RenameTagDialog() {
         <Input id={inputId} data-autofocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} maxLength={60} autoComplete="off" spellCheck={false} />
       </form>
     </Dialog>
+  );
+}
+
+/** Asked once before a large selection goes. The selection stays until the answer is yes. */
+export function RemovePostsDialog() {
+  useT();
+  const removing = useUi((s) => s.removing);
+  const setRemoving = useUi((s) => s.setRemoving);
+  const clearSelection = useUi((s) => s.clearSelection);
+  if (!removing) return null;
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && setRemoving(null)}
+      title={t('bulk.removeTitle', { count: removing.length })}
+      body={t('bulk.removeBody')}
+      confirmLabel={t('common.remove')}
+      destructive
+      onConfirm={async () => {
+        await removePosts(removing);
+        clearSelection();
+      }}
+    />
   );
 }
 

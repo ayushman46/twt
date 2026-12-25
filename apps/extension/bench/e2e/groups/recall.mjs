@@ -2,7 +2,7 @@
 import { launch } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clippedText, idbAll, openApp, overflowReport, settle } from '../lib/ui.mjs';
+import { clickText, clippedText, idbAll, openApp, overflowReport, settle } from '../lib/ui.mjs';
 import { demoPage, detailOpen } from './shared.mjs';
 
 export const name = 'recall';
@@ -54,6 +54,30 @@ export async function run({ base, suite }) {
       await page.waitForFunction((f) => document.querySelector('main article[aria-roledescription]')?.getAttribute('aria-label') === f, { timeout: 5000 }, first);
     });
 
+    await suite.check('Ctrl+Z reverses the newest thing done: the answer first, then the star before it', async () => {
+      const starred = () => page.$eval('main button[aria-pressed]:has(svg.lucide-star)', (b) => b.getAttribute('aria-pressed'));
+      const ctrlZ = async () => {
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.keyboard.down('Control');
+        await page.keyboard.press('z');
+        await page.keyboard.up('Control');
+      };
+      await answerable(page);
+      const was = await starred();
+      await page.click('main button[aria-pressed]:has(svg.lucide-star)');
+      const turned = (v) => page.waitForFunction((x) => document.querySelector('main button[aria-pressed]:has(svg.lucide-star)')?.getAttribute('aria-pressed') === x, { timeout: 5000 }, v);
+      await turned(was === 'true' ? 'false' : 'true');
+      await page.keyboard.press('2');
+      await waitProgress(page, 1);
+      await answerable(page);
+      await ctrlZ();
+      await waitProgress(page, 0);
+      await answerable(page);
+      await turned(was === 'true' ? 'false' : 'true');
+      await ctrlZ();
+      await turned(was);
+    });
+
     await suite.check('S skips without counting it', async () => {
       const body = () => page.$eval('main article[aria-roledescription]', (a) => a.textContent);
       const before = await body();
@@ -80,6 +104,27 @@ export async function run({ base, suite }) {
       assertEq(await progress(page), 0, 'typing 2 in a note answered the post');
     });
 
+    await suite.check('a note survives a reload right after the last key', async () => {
+      await answerable(page);
+      await sleep(250);
+      await page.keyboard.press('n');
+      await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', { timeout: 3000 });
+      await page.keyboard.down('Control');
+      await page.keyboard.press('End');
+      await page.keyboard.up('Control');
+      await page.keyboard.type(' last words');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await answerable(page);
+      const deadline = Date.now() + 8000;
+      let notes = [];
+      while (Date.now() < deadline) {
+        notes = (await idbAll(page, 'bookmarks')).map((b) => b.note).filter(Boolean);
+        if (notes.some((n) => n.endsWith('last words'))) break;
+        await sleep(150);
+      }
+      assert(notes.some((n) => n.endsWith('last words')), `the note was lost: ${JSON.stringify(notes)}`);
+    });
+
     await suite.check('finishing shows the end screen with what was read, and a post opens from it', async () => {
       const max = Number(await page.$eval('main [role="progressbar"]', (p) => p.getAttribute('aria-valuemax')));
       for (let i = 0; i < max; i++) {
@@ -98,12 +143,45 @@ export async function run({ base, suite }) {
       assert(!(await detailOpen(page)), 'post still open');
     });
 
+    await suite.check('the last answer can be undone from the end screen, by mouse', async () => {
+      await clickText(page, 'main section button', /^Undo “/);
+      await page.waitForSelector('main article[aria-roledescription]', { timeout: 5000 });
+      await answerable(page);
+      await sleep(200);
+      await page.keyboard.press('2');
+      await page.waitForSelector('#recall-done-title', { timeout: 8000 });
+    });
+
     await suite.check('the end screen survives a reload', async () => {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#recall-done-title', { timeout: 15_000 });
     });
     await page.close();
     suite.untrack(ctx);
+
+    await suite.check('1366x768: "Not useful" twice in a row by mouse, and the bar’s Undo stays clear of the message', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', viewport: { width: 1366, height: 768 }, label: 'recall:toast' });
+      await c.page.evaluate(() => localStorage.clear());
+      await reopen(c.page, base);
+      await c.page.waitForSelector('main article[aria-roledescription]');
+      const box = await c.page.$eval('main [role="group"] button:nth-of-type(4)', (b) => b.getBoundingClientRect().toJSON());
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await c.page.mouse.click(x, y);
+      await c.page.waitForSelector('[data-sonner-toast]', { timeout: 5000 });
+      await sleep(500);
+      const covered = await c.page.evaluate(() =>
+        [...document.querySelectorAll('main [role="group"] button, main button[aria-keyshortcuts="Z"], main [data-page-bar] button')].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[data-sonner-toast]');
+        }).map((b) => b.textContent || b.getAttribute('aria-label')),
+      );
+      assertEq(covered.join(), '', 'covered buttons');
+      await answerable(c.page);
+      await c.page.mouse.click(x, y);
+      await waitProgress(c.page, 2);
+      await c.page.close();
+      suite.untrack(c);
+    });
 
     await suite.check('one-key shortcuts off: digits do nothing, keycaps are gone, buttons still answer', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/recall', label: 'recall:keys-off' });

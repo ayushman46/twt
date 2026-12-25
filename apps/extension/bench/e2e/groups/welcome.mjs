@@ -95,6 +95,17 @@ export async function run({ base, suite }) {
           assertEq(await readCount(page), rows.filter((b) => !b.archived).length, 'count pill');
         });
 
+        await suite.check('sample data asks no other site for anything, and its pictures load (skeptic-5)', async () => {
+          await page.waitForFunction(() => document.querySelector('main img[src^="/demo/"]'), { timeout: 8000 });
+          for (const hash of ['#/library/all', '#/shelf', '#/home']) {
+            await setHash(page, hash);
+            await settle(page);
+            const broken = await page.$$eval('main img', (l) => l.filter((i) => i.complete && !i.naturalWidth).map((i) => i.src));
+            assertEq(broken.join(), '', `broken pictures on ${hash}`);
+          }
+          assertEq([...ctx.log.external].join(), '', 'other hosts asked');
+        });
+
         await suite.check('"Remove sample data" (banner) empties the library', async () => {
           const ok = await page.evaluate(() => {
             const btn = document.querySelector('main [data-demo-banner] [data-action="remove-demo"]');

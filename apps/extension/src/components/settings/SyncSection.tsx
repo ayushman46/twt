@@ -4,27 +4,42 @@ import { rich, useT } from '@/i18n';
 import { db } from '@/lib/db';
 import { fmtLongDate } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
-import { syncRunText } from '@/lib/sync-text';
+import { syncFixText, syncRunText } from '@/lib/sync-text';
+import { useSyncView } from '@/hooks/sync';
 import { startSync } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
 import { Group, Row, Section, SwitchRow, type Update } from './parts';
 
 export function SyncSection({ settings, update }: { settings: Settings; update: Update }) {
   const t = useT();
+  const view = useSyncView();
+  const interrupted = view.kind === 'interrupted' && view.source === 'bookmark';
+  const firstLabel = t(interrupted ? 'sync.resumeImport' : 'sync.syncBookmarks');
   const runs = useLiveQuery(() => db.syncRuns.orderBy('startedAt').reverse().limit(8).toArray(), []) ?? [];
   return (
     <Section title={t('settings.sync')} description={t('settings.syncDesc')}>
       <Group title={t('settings.syncNow')}>
-        <Row id="sync-quick" label={t('sync.quick')} description={t('sync.quickDesc')}>
-          <Button variant="primary" size="sm" onClick={() => void startSync('bookmark', 'quick')}>
-            <RefreshCw /> {t('sync.quick')}
-          </Button>
-        </Row>
-        <Row id="sync-full" label={t('sync.full')} description={t('sync.fullDesc')}>
-          <Button variant="outline" size="sm" aria-label={`${t('settings.start')}: ${t('sync.full')}`} onClick={() => void startSync('bookmark', 'full')}>
-            {t('settings.start')}
-          </Button>
-        </Row>
+        {/* Until every bookmark has been read once there is only one bookmark sync, and it is not a matter of seconds. */}
+        {view.firstImport ? (
+          <Row id="sync-quick" label={firstLabel} description={interrupted ? syncFixText(view) : t('sync.firstDesc')}>
+            <Button variant="primary" size="sm" onClick={() => void startSync('bookmark', 'full')}>
+              <RefreshCw /> {firstLabel}
+            </Button>
+          </Row>
+        ) : (
+          <>
+            <Row id="sync-quick" label={t('sync.quick')} description={t('sync.quickDesc')}>
+              <Button variant="primary" size="sm" onClick={() => void startSync('bookmark', 'quick')}>
+                <RefreshCw /> {t('sync.quick')}
+              </Button>
+            </Row>
+            <Row id="sync-full" label={t('sync.full')} description={t('sync.fullDesc')}>
+              <Button variant="outline" size="sm" aria-label={`${t('settings.start')}: ${t('sync.full')}`} onClick={() => void startSync('bookmark', 'full')}>
+                {t('settings.start')}
+              </Button>
+            </Row>
+          </>
+        )}
         <Row id="sync-likes" label={t('sync.importLikes')} description={t('sync.importLikesDesc')}>
           <Button variant="outline" size="sm" aria-label={`${t('settings.start')}: ${t('sync.importLikes')}`} onClick={() => void startSync('like', 'full')}>
             {t('settings.start')}

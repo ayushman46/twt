@@ -166,6 +166,23 @@ export function parseDate(v: string): number | undefined {
 /** Words that join terms rather than being searched for ("llm and rag", "क्रिकेट या फ़ुटबॉल"). */
 export const JOINERS = new Set(['and', 'or', '&', '|', 'और', 'या']);
 
+/**
+ * Words that only hold a phrase together, in English, Hinglish and Hindi ("jobs in bangalore", "UPSC ki taiyari").
+ * Next to any other word they are not searched for or highlighted: a post without "ki" is as good a match.
+ * Leave out words people look for in their own right, or that are also a name: it (IT jobs), us (US visa),
+ * who (WHO), pe (PE ratio), main.
+ */
+export const FILLERS: ReadonlySet<string> = new Set(
+  [
+    'a an the in on at to of for from by with is are how what',
+    'aur ya ka ke ki ko ne se me mein par wala wali wale vala vali vale hai hain kya kaise liye',
+    'का के की को ने से में मे पर वाला वाली वाले है हैं क्या कैसे लिए लिये',
+  ].flatMap((line) => line.split(' ').map(foldText)),
+);
+
+/** Is there nothing to look for in this word when the search has others? */
+export const isFiller = (word: string) => tokenize(word).every((t) => JOINERS.has(t) || FILLERS.has(t));
+
 /** Uppercase OR (or |) between two terms means "either". */
 const isOr = (w: string) => w === 'OR' || w === '|';
 
@@ -398,8 +415,11 @@ export function parseQuery(raw: string): ParsedQuery {
     }
   }
   q.text = words.join(' ');
-  // "llm and rag", "a OR b": the joiner is never something to highlight.
-  const terms = q.highlight.filter((w) => !JOINERS.has(w.toLowerCase()));
+  // `"deep work" in`: with a phrase to look for, a lone "in" is no word to look for as well.
+  if (q.phrases.length && words.every(isFiller)) q.text = '';
+  // "llm and rag", "jobs in pune": the words in between are never something to highlight, unless quoted.
+  const typed = new Set(tokens.filter((t) => t.kind === 'word').map((t) => t.m[0]));
+  const terms = q.highlight.filter((w) => !(typed.has(w) && isFiller(w)));
   if (terms.length) q.highlight = terms;
   return q;
 }

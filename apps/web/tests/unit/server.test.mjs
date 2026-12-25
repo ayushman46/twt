@@ -183,6 +183,38 @@ describe("AI gate", () => {
     for (const s of await Promise.all(queued)) await s.done(ok);
   });
 
+  it("a question gets through while the user's own two sorting batches run", async () => {
+    const g = gate();
+    const sorting = [await g.acquire("a"), await g.acquire("a")];
+    const third = g.acquire("a").catch((e) => e); // a third batch does wait
+    const question = await g.acquire("a", undefined, "interactive");
+    expect(g.stats).toMatchObject({ running: 3, queued: 1, users: 1 });
+    await expect(g.acquire("a", undefined, "interactive")).rejects.toBeInstanceOf(AiBusyError); // three in all
+    await question.done(ok);
+    expect(await third).toBeInstanceOf(AiBusyError);
+    for (const s of sorting) await s.done(ok);
+    expect(g.stats).toEqual({ running: 0, queued: 0, users: 0 });
+  });
+
+  it("once the test call hangs, everyone hears so at once, with a realistic wait", async () => {
+    vi.useFakeTimers();
+    const g = gate({ queueMs: 10_000 });
+    for (let i = 0; i < 5; i++) await (await g.acquire(`u${i}`)).done({ kind: "fail" });
+    await vi.advanceTimersByTimeAsync(10_001);
+    const probe = await g.acquire("x");
+    await vi.advanceTimersByTimeAsync(9_000);
+    let refused;
+    g.acquire("y").catch((e) => (refused = e)); // still hopeful: a healthy test call takes seconds
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refused).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(refused).toMatchObject({ retryAfterSeconds: 20, reason: "capacity" });
+    await expect(g.acquire("z")).rejects.toMatchObject({ retryAfterSeconds: 20 });
+    expect(g.refusal("w").retryAfterSeconds).toBeGreaterThanOrEqual(20);
+    await probe.done(ok); // slow, but it worked
+    await (await g.acquire("z")).done(ok);
+  });
+
   it("a full queue makes room for a newcomer by dropping the heaviest user", async () => {
     const g = gate({ maxConcurrent: 1, maxQueue: 2, queueMs: 5_000 });
     g.avgMs = 100;
@@ -553,6 +585,22 @@ describe("routes", () => {
     await sleep(50);
     expect(aiGate().stats.running).toBe(0);
     expect(nvidia.stats.active).toBe(0);
+  });
+
+  it("a question and a translation are answered while two batches are being sorted", async () => {
+    const categorize = (await import("@/app/api/categorize/route")).POST;
+    const { POST } = await import("@/app/api/ask/route");
+    const { aiGate } = await import("@/lib/server/ai-gate");
+    nvidia.state.latencyMs = 3_000;
+    const sorting = ["1", "2"].map((id) => categorize(post({ categories: [{ id: "other", name: "Other" }], tweets: [{ id, author: "a", text: "x" }] })));
+    while (nvidia.stats.active < 2) await sleep(10);
+    nvidia.state.latencyMs = 20;
+    const t = Date.now();
+    expect((await POST(post(ask))).status).toBe(200);
+    expect((await POST(post({ mode: "translate", text: "hello", target: "hi" }))).status).toBe(200);
+    expect(Date.now() - t).toBeLessThan(1_500);
+    expect(aiGate().stats.running).toBe(2);
+    await Promise.all(sorting);
   });
 
   it("a client that disconnects frees the slot (categorize)", async () => {

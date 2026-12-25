@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Dictionary } from "@/lib/i18n/types";
 import { installLabels } from "@/lib/install-cta";
-import { installHref } from "@/lib/site";
+import { DOWNLOADS, installHref, storeLive } from "@/lib/site";
 import { HEAD_SCRIPT } from "@/lib/head-script";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
@@ -24,7 +24,7 @@ export function SiteShell({ dict, children }: { dict: Dictionary; children: Reac
       >
         {dict.shell.skipToContent}
       </a>
-      <SiteHeader locale={dict.locale} t={header} chromeHref={installHref("chrome", dict.locale)} />
+      <SiteHeader locale={dict.locale} t={header} chromeHref={installHref("chrome", dict.locale)} chromeZip={storeLive("chrome") ? null : DOWNLOADS.chrome} />
       <main id="main" className="flex-1">
         {children}
       </main>

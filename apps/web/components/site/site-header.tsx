@@ -56,8 +56,21 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
   );
 }
 
-export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: HeaderCopy; chromeHref: string }) {
+export function SiteHeader({
+  locale,
+  t,
+  chromeHref,
+  chromeZip,
+}: {
+  locale: Locale;
+  t: HeaderCopy;
+  chromeHref: string;
+  /** The file itself, while there is no store listing. */
+  chromeZip: string | null;
+}) {
   const pathname = usePathname();
+  // “Download for Chrome” leads to the install guide. On the guide itself there is nowhere left to go: it downloads.
+  const download = chromeZip !== null && pathname === t.installGuide.href;
   const [scrolled, setScrolled] = useState(false);
   // One ink button per screen: the header's stays quiet while the page's own install button is in view.
   const [quiet, setQuiet] = useState(true);
@@ -169,7 +182,7 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
           </div>
           {/* Phones can't install extensions: the header CTA starts at md, and the menu links to the guide instead. */}
           <div className="hidden md:block">
-            <ButtonLink href={chromeHref} size="sm" variant={quiet ? "secondary" : "primary"}>
+            <ButtonLink href={download ? chromeZip : chromeHref} download={download || undefined} size="sm" variant={quiet ? "secondary" : "primary"}>
               {t.cta}
             </ButtonLink>
           </div>

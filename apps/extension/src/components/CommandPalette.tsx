@@ -39,6 +39,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
+import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
 import { foldText } from '@/lib/query';
 import { searchIndex } from '@/lib/scan-search';
@@ -343,7 +344,7 @@ export function CommandPalette() {
               value: `post:${b.id}`,
               label: `@${b.author.handle} — ${(b.text || b.card?.title || t('common.mediaPost')).replace(/\s+/g, ' ').slice(0, 140)}`,
               icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
-              hint: fmtShortDate(b.createdAt),
+              hint: fmtShortDate(postDate(b).at),
               run: act(() => ui.openDetail(b.id)),
             }));
 

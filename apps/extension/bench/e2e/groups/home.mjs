@@ -57,8 +57,40 @@ export async function run({ base, suite }) {
       assertEq(await featured(page), second, 'featured after reload');
     });
 
+    await suite.check('390 px: the featured post’s buttons fit one line and Sync shows its menu arrow', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', viewport: { width: 390, height: 844 }, label: 'home:phone' });
+      try {
+        await c.page.waitForSelector('[data-home-dismiss]');
+        const r = await c.page.evaluate(() => {
+          const row = document.querySelector('[data-home-dismiss]').parentElement;
+          const sync = [...document.querySelectorAll('[data-page-bar] [data-sync] button')].at(-1);
+          const box = sync.closest('[data-page-bar] > div').getBoundingClientRect();
+          return { tops: new Set([...row.children].map((b) => Math.round(b.getBoundingClientRect().y + b.offsetHeight / 2))).size, cut: Math.max(0, sync.getBoundingClientRect().right - box.right) };
+        });
+        assertEq(r.tops, 1, 'lines of buttons');
+        assert(r.cut < 1, `Sync arrow cut by ${r.cut}px`);
+      } finally {
+        await c.page.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      }
+    });
+
+    await suite.check('show another stays under the pointer, post after post', async () => {
+      const at = () => page.$eval('[data-home-shuffle]', (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)}`; });
+      const start = await at();
+      const box = await page.$eval('[data-home-shuffle]', (e) => e.getBoundingClientRect().toJSON());
+      for (let i = 0; i < 8; i++) {
+        const id = await featured(page);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await featuredIs(page, id, true);
+        assertEq(await at(), start, `button after click ${i + 1}`);
+      }
+    });
+
     await suite.check('dismiss hides the post, undo brings it back, and a dismissal outlives a reload', async () => {
       const id = await featured(page);
+      assertEq(await page.$eval('[data-home-dismiss]', (e) => e.textContent.trim()), 'Hide from Home', 'the button says what it does');
       await page.click('[data-home-dismiss]');
       await featuredIs(page, id, true);
       await clickToastAction(page);

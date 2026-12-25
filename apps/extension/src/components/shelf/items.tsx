@@ -43,28 +43,29 @@ function Title({ r, className, children }: { r: Resource; className?: string; ch
   );
 }
 
-const Dot = () => (
-  <span aria-hidden className="text-faint">
+const Dot = ({ className }: { className?: string }) => (
+  <span aria-hidden className={cn('text-faint', className)}>
     ·
   </span>
 );
 
 /** Where it lives, how many saved posts link to it, when it was last saved. */
-function Meta({ r, actions, lead, site = true, end, className }: ItemProps & { lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
+function Meta({ r, actions, lead, site = true, end, surface = 'bg-bg', className }: ItemProps & { /** What the copy button covers the row with: the cell's own background. */ surface?: string; lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
   return (
-    <div className={cn('flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', className)}>
+    <div className={cn('relative flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', className)}>
       {lead ? (
         <>
-          <span className="truncate">{lead}</span>
+          <span className="min-w-0 truncate">{lead}</span>
           <Dot />
         </>
       ) : null}
       {site ? (
         <>
-          <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className="relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline">
+          {/* Next to a name, the site gives way first, and on a phone altogether. */}
+          <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className={cn('relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline', lead && 'shrink-[1000] max-sm:hidden')}>
             {r.domain}
           </button>
-          <Dot />
+          <Dot className={lead ? 'max-sm:hidden' : undefined} />
         </>
       ) : null}
       <PostsButton r={r} actions={actions} />
@@ -72,16 +73,14 @@ function Meta({ r, actions, lead, site = true, end, className }: ItemProps & { l
       <time dateTime={new Date(r.lastSavedAt).toISOString()} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
         {fmtShortDate(r.lastSavedAt)}
       </time>
-      <LazyTip label={t('common.copyLink')}>
-        <button
-          type="button"
-          onClick={() => void copyText(r.url)}
-          aria-label={t('shelf.copyLinkTo', { title: r.title })}
-          className={cn('relative z-10 -my-1 grid size-6 shrink-0 place-items-center rounded-md text-muted transition-[opacity,color] duration-150 hover:bg-hover hover:text-fg pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', end && 'sm:order-first')}
-        >
-          <Copy className="size-3.5" />
-        </button>
-      </LazyTip>
+      {/* Over the end of the row, not in it: hidden, it must not take width from the names. */}
+      <span className={cn('absolute right-0 bottom-0 z-10 -mb-0.5 rounded-md transition-opacity duration-150 pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', surface, end && 'sm:static sm:order-first sm:-my-1 sm:shrink-0 sm:bg-transparent')}>
+        <LazyTip label={t('common.copyLink')}>
+          <button type="button" onClick={() => void copyText(r.url)} aria-label={t('shelf.copyLinkTo', { title: r.title })} className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
+            <Copy className="size-3.5" />
+          </button>
+        </LazyTip>
+      </span>
     </div>
   );
 }
@@ -193,7 +192,7 @@ function CourseItem({ r, actions }: ItemProps) {
       </button>
       <Title r={r} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-semibold" />
       <Blurb r={r} lines="line-clamp-2" />
-      <Meta r={r} actions={actions} site={false} className="mt-auto pt-3" />
+      <Meta r={r} actions={actions} site={false} surface="bg-tile-hover" className="mt-auto pt-3" />
     </article>
   );
 }

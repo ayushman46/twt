@@ -236,12 +236,18 @@ export function fmtLongDate(ms: number): string {
 
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
 
+/** Punjabi: one and many. */
+const PA_AGO = { second: ['ਸਕਿੰਟ', 'ਸਕਿੰਟ'], minute: ['ਮਿੰਟ', 'ਮਿੰਟ'], hour: ['ਘੰਟਾ', 'ਘੰਟੇ'], day: ['ਦਿਨ', 'ਦਿਨ'], month: ['ਮਹੀਨਾ', 'ਮਹੀਨੇ'], year: ['ਸਾਲ', 'ਸਾਲ'] } as const;
+
 function relative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
   if (getLocale() === 'hi' && unit in HI_UNIT) {
     // "5 महीने पहले", "1 साल पहले" (CLDR says "5 माह पहले", "1 वर्ष पहले").
     const n = Math.abs(value);
     return `${fmtNumber(n)} ${HI_UNIT[unit as keyof typeof HI_UNIT].oblique} ${value < 0 || Object.is(value, -0) ? 'पहले' : 'में'}`;
   }
+  // Chrome ships no Punjabi for this: Intl answers "-2 h".
+  const pa = getLocale() === 'pa' && value <= 0 ? PA_AGO[unit as keyof typeof PA_AGO] : undefined;
+  if (pa) return `${fmtNumber(-value)} ${value === -1 ? pa[0] : pa[1]} ਪਹਿਲਾਂ`;
   const loc = getFormatLocale();
   let f = relativeFormats.get(loc);
   if (!f) {
@@ -283,6 +289,16 @@ export function fmtAgo(ms: number, now = Date.now()): string {
   if (diff < 60_000) return t('time.justNow');
   if (diff < 3_600_000) return relative(-Math.floor(diff / 60_000), 'minute');
   return relative(-Math.floor(diff / 3_600_000), 'hour');
+}
+
+/** fmtAgo where there is room for two or three words: "20 hours ago", never "yesterday at 12:28 PM". */
+export function fmtAgoShort(ms: number, now = Date.now()): string {
+  const diff = now - ms;
+  // Just now, in the future, or long ago: fmtAgo is short enough.
+  if (diff < 60_000 || diff >= 30 * DAY) return fmtAgo(ms, now);
+  if (diff < 3_600_000) return relative(-Math.floor(diff / 60_000), 'minute');
+  if (diff < DAY) return relative(-Math.floor(diff / 3_600_000), 'hour');
+  return relative(-Math.floor(diff / DAY), 'day');
 }
 
 export function fmtDuration(ms?: number): string {

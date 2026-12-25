@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { catName, t as tr, useLocale, useT, type MessageKey } from '@/i18n';
 import { fmtCompact, fmtNumber } from '@/lib/format';
-import { buildShareText, shareIntentUrl, whatsappShareUrl, WRAPPED_SITE, type WrappedStats } from '@/lib/wrapped';
+import { buildShareText, hasStreak, shareIntentUrl, whatsappShareUrl, WRAPPED_SITE, type WrappedStats } from '@/lib/wrapped';
 import { factText, fmtHour, personaLine, personaName, shareDraftsText } from '@/lib/wrapped-text';
 import { Menu, MenuContent, MenuItem, MenuTrigger, Switch } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
@@ -400,8 +400,9 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
   // Key numbers: three columns between two hairlines -------------------------
   const tiles: Array<{ value: string; label: string }> = [
     { value: compactNumber(s.total), label: tr('wrapped.cardPostsSaved', { count: s.total }) },
-    { value: s.streak ? String(s.streak.days) : '—', label: tr('wrapped.cardDayStreak') },
-    { value: s.busiestHour ? fmtHour(s.busiestHour.hour) : '—', label: tr('wrapped.peakHour') },
+    // A streak or an hour goes on the card only when the dates carry it; otherwise a plain count.
+    hasStreak(s) && s.streak!.days > 1 ? { value: String(s.streak!.days), label: tr('wrapped.cardDayStreak') } : { value: compactNumber(s.categoryCount), label: tr('wrapped.cardTopics', { count: s.categoryCount }) },
+    s.when.hour !== undefined ? { value: fmtHour(s.when.hour), label: tr('wrapped.peakHour') } : { value: compactNumber(s.authorCount), label: tr('wrapped.cardAccounts', { count: s.authorCount }) },
   ];
   const tileH = story ? 220 : 200;
   const drawTiles = (y: number) => {

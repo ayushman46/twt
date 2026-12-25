@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { addTags, deleteBookmarks, removeTag, renameTag, setCategory, setNote, setStarred } from '../actions';
+import { addTags, deleteBookmarks, deleteCollection, removeTag, renameTag, setCategory, setNote, setStarred } from '../actions';
 import { db, ensureCategories } from '../db';
 import { ingestTweets, invalidateCategories, recategorizeAll, removeSource, resetOrderCursor } from '../ingest';
 import { DEFAULT_SETTINGS, IDLE_SYNC, settingsItem, syncStateItem } from '../storage';
@@ -221,6 +221,17 @@ describe('the background', () => {
     const cols = await db.collections.toArray();
     expect(cols.map((c) => c.name)).toEqual(['Recipes']);
     expect((await get(1)).collections).toEqual([cols[0]!.id]);
+  });
+
+  it('a deleted X folder stays deleted while its posts are still saved (x-folder-edits-revert)', async () => {
+    const bg = await startBackground();
+    const folders = () => bg.call({ type: 'capture/folders', folders: [{ id: '77', name: 'Recipes' }] });
+    await folders();
+    await deleteCollection((await db.collections.toArray())[0]!.id);
+    await folders();
+    await bg.call({ type: 'capture/timeline', source: 'bookmark', op: 'BookmarkFolderTimeline', tweets: [item(1)], entryCount: 3, folderId: '77' });
+    expect(await db.collections.count()).toBe(0);
+    expect((await get(1)).collections).toEqual([]);
   });
 
   it('an update joins duplicates an earlier version made', async () => {

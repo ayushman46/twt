@@ -646,3 +646,50 @@ describe('suggestQuestions', () => {
     expect(s[0]!.text).toBe('मैंने AI के बारे में क्या सेव किया?');
   });
 });
+
+describe('questions without a topic, and follow-ups', () => {
+  const ask = (q: string, previous?: Parameters<typeof retrieveForQuestion>[2] extends infer O | undefined ? (O extends { previous?: infer P } ? P : never) : never) => retrieveForQuestion(q, library, { categories, now: NOW, previous });
+  const last = { question: 'What did I save about AI?', citedIds: ['agents'], contextIds: ['agents', 'rag', 'agents-old'] };
+
+  it('names nothing: asks for a topic instead of returning the whole library', () => {
+    for (const q of ['kya hai?', 'tell me more', 'क्या है?']) expect(ask(q)).toMatchObject({ needsTopic: true, ranked: [], context: [] });
+    expect(ask('latest posts').ranked).toHaveLength(library.length);
+    expect(ask('What did I save this week?')).toMatchObject({ needsTopic: false });
+    expect(ask('quantum knitting')).toMatchObject({ needsTopic: false, ranked: [] });
+  });
+
+  it('"tell me more" goes on with the topic, also the second time', () => {
+    const previous = { question: 'protein', citedIds: ['protein'], contextIds: ['protein'], vagueOnly: true };
+    const r = ask('tell me more', previous);
+    expect(r.ranked[0]!.b.id).toBe('protein');
+    expect(r.ranked.length).toBeLessThan(library.length);
+    expect(r.topic).toBe('protein');
+    expect(ask('aur batao', { ...previous, question: r.topic }).ranked[0]!.b.id).toBe('protein');
+  });
+
+  it('without AI a new one-word search is not mixed with the last one', () => {
+    const r = ask('cricket', { question: 'protein', citedIds: ['protein'], vagueOnly: true });
+    expect(r.ranked.map((x) => x.b.id)).not.toContain('protein');
+  });
+
+  it('a question about the answer itself keeps its posts, in the same order', () => {
+    for (const q of ['translate that to Hindi', 'thanks, translate that answer to Hindi', 'make it shorter', 'explain it in simpler words', 'iska Hindi mein batao', 'इसे हिंदी में बताओ', 'in 3 points please']) {
+      expect(ask(q, last).context.map((b) => b.id), q).toEqual(last.contextIds);
+    }
+    expect(ask('Hindi').analysis.terms).toEqual(['hindi']);
+    expect(ask('what about cricket matches in Hindi', last).context[0]!.id).toMatch(/cricket/);
+  });
+
+  it('"gym diet tips" finds the health posts; a poor match says so', () => {
+    const tips = bm('tips', 'System design interview tips', { handle: 'arch' });
+    const r = retrieveForQuestion('gym diet tips', [...library, tips], { categories, now: NOW });
+    expect(r.ranked[0]!.b.id).toBe('protein');
+    expect(r.weak).toBe(false);
+    expect(retrieveForQuestion('quantum knitting tips', [...library, tips], { categories, now: NOW })).toMatchObject({ weak: true });
+    expect(ask('cricket match').weak).toBe(false);
+  });
+
+  it('asks the AI for the language the question names', () => {
+    expect(JSON.stringify(buildAskRequest({ question: 'translate that to Hindi', posts: [], model: DEFAULT_AI_MODEL }))).toContain('If it asks for another language');
+  });
+});

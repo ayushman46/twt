@@ -1,0 +1,189 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { db } from '../db';
+import { draftTag, editNote, recoverDrafts, type NoteEditing } from '../drafts';
+import { ingestTweets } from '../ingest';
+import { undoLast } from '../library-ops';
+import { normalizeTweet } from '../parse';
+import { storeNote } from '../store-note';
+import { clearUndo } from '../undo';
+import { DATA_KEY } from '../wipe-signal';
+import { cardTweet } from './fixtures';
+
+/** A minimal Storage for node. */
+class MemoryStorage {
+  m = new Map<string, string>();
+  get length() {
+    return this.m.size;
+  }
+  key = (i: number) => [...this.m.keys()][i] ?? null;
+  getItem = (k: string) => this.m.get(k) ?? null;
+  setItem = (k: string, v: string) => void this.m.set(k, v);
+  removeItem = (k: string) => void this.m.delete(k);
+}
+
+let store: MemoryStorage;
+let id: string;
+const row = async () => (await db.bookmarks.get(id))!;
+const note = async () => (await row()).note;
+const open = async (): Promise<NoteEditing> => editNote(id, await row());
+/** What a page that closed left in localStorage: the same drafts, under another page's name. */
+const closePage = () => {
+  const left = [...store.m].map(([k, v]) => {
+    const d = JSON.parse(v) as { page: string };
+    return [k.replace(d.page, 'gone'), JSON.stringify({ ...d, page: 'gone' })] as const;
+  });
+  store.m = new Map(left);
+};
+
+beforeEach(async () => {
+  fakeBrowser.reset();
+  clearUndo();
+  store = new MemoryStorage();
+  vi.stubGlobal('localStorage', store);
+  await db.bookmarks.clear();
+  const t = normalizeTweet(cardTweet)!;
+  id = t.id;
+  await ingestTweets([{ tweet: t }], { source: 'bookmark' });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('the note of an open post', () => {
+  it('is stored, and its draft goes', async () => {
+    const e = await open();
+    e.change('call the CA');
+    expect(store.length).toBe(1);
+    expect(DATA_KEY.test(store.key(0)!)).toBe(true);
+    expect(await e.save()).toBe(true);
+    expect(await note()).toBe('call the CA');
+    expect(store.length).toBe(0);
+    expect(await e.save()).toBe(false);
+  });
+
+  it('shows what another tab wrote, when nothing is unsaved here', async () => {
+    const e = await open();
+    await storeNote(id, 'written in tab B', ['']);
+    e.sync(await row());
+    expect(e.getText()).toBe('written in tab B');
+    e.change('written in tab B, and here');
+    await e.save();
+    expect(await note()).toBe('written in tab B, and here');
+  });
+
+  it('keeps both texts when the other one has not been shown yet, once', async () => {
+    const e = await open();
+    await storeNote(id, 'long note from tab B', ['']);
+    e.change('ok');
+    await e.save();
+    expect(await note()).toBe('long note from tab B\n\nok');
+    expect(e.getText()).toBe('long note from tab B\n\nok');
+    e.change(`${e.getText()} then`);
+    await e.save();
+    expect(await note()).toBe('long note from tab B\n\nok then');
+  });
+
+  it('keeps what is typed while a save that finds another text is on its way', async () => {
+    const e = await open();
+    await storeNote(id, 'theirs', ['']);
+    e.change('mine');
+    const saving = e.save();
+    e.change('mine too');
+    await saving;
+    expect(await note()).toBe('theirs\n\nmine too');
+    expect(e.getText()).toBe('theirs\n\nmine too');
+  });
+
+  it('clearing a note never clears words that were not shown', async () => {
+    await storeNote(id, 'old');
+    const e = await open();
+    await storeNote(id, 'old, and new from tab B');
+    e.change('');
+    await e.save();
+    expect(await note()).toBe('old, and new from tab B');
+    expect(e.getText()).toBe('old, and new from tab B');
+  });
+
+  it('is not put back to an older version that arrives late', async () => {
+    const e = await open();
+    e.change('one');
+    await e.save();
+    const older = { note: 'one', updatedAt: (await row()).updatedAt - 5 };
+    e.change('one two');
+    await e.save();
+    e.sync(older);
+    expect(e.getText()).toBe('one two');
+  });
+
+  it('survives a failed write, and the next save stores it', async () => {
+    const e = await open();
+    const fail = vi.spyOn(db.bookmarks, 'where').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    e.change('do not lose me');
+    expect(await e.save()).toBe(false);
+    expect(fail).toHaveBeenCalled();
+    expect(store.length).toBe(1);
+    // Leaving the post and coming back shows the words, not the stored note.
+    expect((await open()).getText()).toBe('do not lose me');
+    expect(await e.save()).toBe(true);
+    expect(await note()).toBe('do not lose me');
+  });
+
+  it('can still be undone', async () => {
+    await storeNote(id, 'before');
+    const e = await open();
+    e.change('after');
+    await e.save();
+    vi.stubGlobal('document', { activeElement: {}, body: {} });
+    await undoLast();
+    expect(await note()).toBe('before');
+  });
+});
+
+describe('words a closed page left behind', () => {
+  it('a note is stored at the next start', async () => {
+    await storeNote(id, 'saved part');
+    const e = await open();
+    e.change('saved part LASTWORDS');
+    closePage();
+    await recoverDrafts();
+    expect(await note()).toBe('saved part LASTWORDS');
+    expect(store.length).toBe(0);
+  });
+
+  it('an old draft never replaces a newer note, and is not added twice', async () => {
+    const e = await open();
+    e.change('draft');
+    closePage();
+    const again = new Map(store.m);
+    await storeNote(id, 'newer note');
+    await recoverDrafts();
+    expect(await note()).toBe('newer note\n\ndraft');
+    store.m = again;
+    await recoverDrafts();
+    expect(await note()).toBe('newer note\n\ndraft');
+  });
+
+  it('half-typed tags are added to the post they were typed on', async () => {
+    draftTag(id, 'Recipe ideas, diwa');
+    closePage();
+    await recoverDrafts();
+    expect((await row()).tags).toEqual(expect.arrayContaining(['recipe ideas', 'diwa']));
+    expect(store.length).toBe(0);
+  });
+
+  it('waits while the page that is typing is still open', async () => {
+    const waiting: Array<() => Promise<void>> = [];
+    vi.stubGlobal('navigator', { locks: { request: (_: string, run: () => Promise<void>) => (waiting.push(run), Promise.resolve()) } });
+    store.setItem('twtdash:draft:tag:x:other', JSON.stringify({ kind: 'tag', page: 'other', id, text: 'half' }));
+    await recoverDrafts();
+    expect((await row()).tags).not.toContain('half');
+    await waiting[0]!();
+    expect((await row()).tags).toContain('half');
+  });
+});

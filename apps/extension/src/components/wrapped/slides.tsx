@@ -8,8 +8,10 @@ import { ShareStudio } from '@/components/ShareCard';
 import { startSync } from '@/components/SyncControl';
 import { Button, Kbd, cn } from '@/components/ui/primitives';
 import { catName, rich, t } from '@/i18n';
+import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { fmtCompact, fmtDate, fmtNumber } from '@/lib/format';
-import { storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
+import { leader, PART_ORDER, RANK_MIN, type Part, type When } from '@/lib/habits';
+import { hasStreak, storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedAuthor, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { dayDate, factText, fmtHour, personaLine, personaName, personaWhy, weekdayName } from '@/lib/wrapped-text';
 import { bucketLabel, CountUp, delay, periodLabel, periodPhrase, useNarrow } from './shared';
 
@@ -24,6 +26,11 @@ const kicker = 'text-[14px] leading-6 text-muted sm:text-[16px]';
 const numeral = 'font-semibold tracking-[-0.055em] tabular-nums text-fg';
 /** Slide headline: one colour (fg), no accent words. */
 const headline = 'text-[clamp(32px,min(6cqw,9.5cqh),64px)] leading-[1.04] font-semibold tracking-[-0.04em] text-balance text-fg';
+
+/** The same words as Insights for posts X gave no save time for. */
+const undatedText = (s: WrappedStats) => (s.undated ? t(s.period === 'all' ? 'wrapped.undatedAll' : 'insights.undated', { count: s.undated }) : null);
+
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
 export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: boolean; handle?: string | null }) {
   const big = s.period === 'year' ? s.label : periodLabel(s.period);
@@ -53,8 +60,13 @@ export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: b
           </span>
         ))}
       </p>
+      {s.undated ? (
+        <p className="wr-in mt-3 max-w-[560px] text-[13px] leading-5 text-muted" style={delay(400, reduced)}>
+          {undatedText(s)}
+        </p>
+      ) : null}
       <p className="wr-in mt-8 inline-flex items-center gap-2 text-[13px] text-muted" style={delay(480, reduced)}>
-        {rich(t('wrapped.introBegin'), { k: (k) => <Kbd spoken>{k}</Kbd> })}
+        {TOUCH ? t('wrapped.introBeginTouch') : rich(t('wrapped.introBegin'), { k: (k) => <Kbd spoken>{k}</Kbd> })}
       </p>
     </div>
   );
@@ -62,7 +74,9 @@ export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: b
 
 export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
   const buckets = s.timeline.buckets;
-  const peak = buckets.reduce((best, b, i) => (b.count > buckets[best]!.count ? i : best), 0);
+  const peak = s.peak.bucket;
+  /** Every post here has a save time, or enough of them do for a chart to be about this library. */
+  const dated = s.timed === s.total || s.timed >= RANK_MIN;
   const change = s.previous?.change;
   const perDay = s.perDay >= 10 ? fmtNumber(Math.round(s.perDay)) : s.perDay >= 1 ? s.perDay.toFixed(1) : null;
   const perWeek = (s.perDay * 7).toFixed(1).replace(/\.0$/, '');
@@ -80,19 +94,19 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
         <span className="text-[clamp(26px,min(4.6cqw,6.5cqh),48px)] font-semibold tracking-[-0.03em] text-muted">{t('wrapped.totalUnit', { count: s.total })}</span>
       </div>
       <div className="wr-in mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-fg-2 sm:text-[16px]" style={delay(200, reduced)}>
-        <span>{perDay ? t('wrapped.perDay', { n: perDay }) : t('wrapped.perWeek', { n: perWeek })}</span>
+        {s.timed === s.total ? <span>{perDay ? t('wrapped.perDay', { n: perDay }) : t('wrapped.perWeek', { n: perWeek })}</span> : null}
         {change !== undefined && change !== null && s.previous ? (
           <span className="inline-flex items-center gap-1 text-[14px] text-muted tabular-nums">
             {s.yearFinished && s.period === 'year'
               ? t('wrapped.vsPrevYear', { arrow: change >= 0 ? '↑' : '↓', pct: Math.abs(Math.round(change * 100)), year: s.previous.label })
               : t('wrapped.vsPrev', { arrow: change >= 0 ? '↑' : '↓', pct: Math.abs(Math.round(change * 100)), period: s.period })}
           </span>
-        ) : s.previous && s.previous.total === 0 && s.total > 0 ? (
+        ) : s.previous && s.previous.total === 0 && !s.undated ? (
           <span className="text-[14px] text-muted">{s.yearFinished && s.period === 'year' ? t('wrapped.nothingPrevYear', { year: s.previous.label }) : t('wrapped.nothingPrev', { period: s.period })}</span>
         ) : null}
       </div>
 
-      {buckets.length > 1 ? (
+      {buckets.length > 1 && dated ? (
         <figure className="wr-in mt-8" style={delay(300, reduced)}>
           <div className="h-[clamp(96px,calc(17cqh+24px),184px)]">
             <ColumnChart
@@ -100,14 +114,14 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
               grow={!reduced}
               height="fill"
               peak={peak}
-              label={t('wrapped.chartAria', { unit, label: bucketLabel(buckets[peak]!, unit), count: buckets[peak]!.count })}
+              label={peak === undefined ? t('insights.timeUnit', { unit }) : t('wrapped.chartAria', { unit, label: bucketLabel(buckets[peak]!, unit), count: buckets[peak]!.count })}
               data={buckets.map((b) => ({ key: b.key, label: bucketLabel(b, unit), full: bucketLabel(b, unit), value: b.count }))}
             />
           </div>
           <figcaption className="mt-4 text-[14px] text-muted">
-            {unit === 'day'
+            {unit === 'day' && peak !== undefined
               ? rich(t('wrapped.biggestDay', { date: bucketLabel(buckets[peak]!, unit), count: buckets[peak]!.count }), { b: strong })
-              : s.busiestMonth
+              : unit !== 'day' && s.peak.month && s.busiestMonth
                 ? rich(
                     t('wrapped.biggestMonth', {
                       month: fmtDate(Date.UTC(s.busiestMonth.year, s.busiestMonth.month, 1), { month: 'long', year: s.busiestMonth.year === s.year ? undefined : 'numeric', timeZone: 'UTC' }),
@@ -115,7 +129,9 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
                     }),
                     { b: strong },
                   )
-                : null}
+                : s.timed >= RANK_MIN
+                  ? t('insights.timeEven', { unit: unit === 'day' ? 'day' : 'month' })
+                  : null}
           </figcaption>
         </figure>
       ) : null}
@@ -126,6 +142,8 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
 export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
   // "Other" is never the headline: it is what could not be sorted, not an interest.
   const top = topInterest(s);
+  const lead = leader(s.categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID), s.total);
+  const leads = lead.kind === 'one' ? [lead.top.id] : lead.kind === 'two' ? [lead.top.id, lead.second.id] : [];
   const max = s.categories[0]!.share || 1;
   return (
     <div className="flex flex-col">
@@ -133,9 +151,15 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
         {t('wrapped.catsKicker')}
       </p>
       <h2 className={cn(headline, 'wr-in mt-2')} style={delay(80, reduced)}>
-        {top ? rich(t(top.share >= 0.3 ? 'wrapped.catsMostly' : 'wrapped.catsLedBy', { name: catName(top) }), { a: (x) => x }) : t('wrapped.catsMixed')}
+        {top && lead.kind === 'one'
+          ? rich(t(top.share >= 0.3 ? 'wrapped.catsMostly' : 'wrapped.catsLedBy', { name: catName(top) }), { a: (x) => x })
+          : lead.kind === 'two'
+            ? t('insights.topicTwo', { a: catName(lead.top), b: catName(lead.second), count: lead.top.count })
+            : lead.kind === 'thin'
+              ? t('insights.topicThin', { count: s.total })
+              : t('wrapped.catsMixed')}
       </h2>
-      {top ? (
+      {top && lead.kind === 'one' ? (
         <p className="wr-in mt-3 text-[14px] text-muted tabular-nums sm:text-[16px]" style={delay(160, reduced)}>
           {t('wrapped.catsShare', { pct: Math.round(top.share * 100), count: s.categoryCount })}
         </p>
@@ -150,7 +174,7 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
             </div>
             <div className="col-start-2 row-start-2 mt-2 h-1.5 overflow-hidden rounded-full bg-tile sm:col-start-3 sm:row-start-1 sm:mt-0">
               <div
-                className={cn('h-full origin-left rounded-full [animation:wr-grow-x_.5s_ease-out_both]', c.id === top?.id ? 'bg-accent' : 'bg-fg/30')}
+                className={cn('h-full origin-left rounded-full [animation:wr-grow-x_.5s_ease-out_both]', leads.includes(c.id) ? 'bg-accent' : 'bg-fg/30')}
                 style={{ width: `${Math.max(3, (c.share / max) * 100)}%`, ...delay(340 + i * 80, reduced) }}
               />
             </div>
@@ -162,9 +186,58 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
   );
 }
 
+function AuthorRows({ authors, from, reduced }: { authors: WrappedAuthor[]; /** Rank of the first row; none when nobody leads. */ from?: number; reduced: boolean }) {
+  return (
+    <ol className="mt-7 grid gap-x-8 sm:mt-8 sm:grid-cols-2">
+      {authors.map((a, i) => (
+        <li key={a.handle} className="wr-in flex min-h-[52px] items-center gap-3 py-2" style={delay(260 + i * 80, reduced)}>
+          {from ? <span className="w-5 text-[13px] text-muted tabular-nums">{i + from}</span> : null}
+          <Avatar src={a.avatar} name={a.name} handle={a.handle} size={32} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-medium text-fg">{a.name || a.handle}</div>
+            <div className="truncate text-[12px] text-muted">@{a.handle}</div>
+          </div>
+          <span className="text-[14px] font-medium text-fg tabular-nums">{fmtNumber(a.count)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function AuthorsSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
-  const [top, ...rest] = s.authors;
-  if (!top) return null;
+  const lead = leader(s.authors, s.total);
+  const nameOf = (a: WrappedAuthor) => a.name || a.handle;
+  if (lead.kind !== 'one') {
+    // Two level at the top are both named; a wider tie names nobody.
+    const two = lead.kind === 'two' ? [lead.top, lead.second] : [];
+    return (
+      <div className="flex flex-col">
+        <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
+          {t('wrapped.slide.authors')}
+        </p>
+        {two.length ? (
+          <div className="wr-in mt-6 flex items-center gap-3" style={delay(60, reduced)}>
+            {two.map((a) => (
+              <Avatar key={a.handle} src={a.avatar} name={a.name} handle={a.handle} size={60} className="shrink-0" />
+            ))}
+          </div>
+        ) : null}
+        <h2 className="wr-in mt-4 text-[clamp(26px,min(4.6cqw,7cqh),48px)] leading-[1.12] font-semibold tracking-[-0.035em] text-balance text-fg" style={delay(100, reduced)}>
+          {two.length
+            ? t('insights.personTwo', { a: nameOf(two[0]!), b: nameOf(two[1]!), count: two[0]!.count })
+            : t(lead.kind === 'thin' ? 'insights.personThin' : 'insights.personEven', { count: s.total, people: s.authorCount })}
+        </h2>
+        <AuthorRows authors={s.authors.slice(two.length)} from={two.length ? 3 : undefined} reduced={reduced} />
+        {two.length ? (
+          <p className="wr-in mt-5 text-[13px] text-muted" style={delay(640, reduced)}>
+            {t('wrapped.authorsTotal', { count: s.authorCount })}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+  const top = lead.top;
+  const rest = s.authors.slice(1);
   return (
     <div className="flex flex-col">
       <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
@@ -173,28 +246,14 @@ export function AuthorsSlide({ s, reduced }: { s: WrappedStats; reduced: boolean
       <div className="wr-in mt-6 flex items-center gap-4 sm:gap-6" style={delay(100, reduced)}>
         <Avatar src={top.avatar} name={top.name} handle={top.handle} size={80} className="shrink-0 max-sm:!size-[60px] max-sm:!text-[24px]" />
         <div className="min-w-0">
-          <h2 className="truncate text-[clamp(28px,min(5.4cqw,8.5cqh),56px)] leading-[1.1] font-semibold tracking-[-0.035em] text-fg">{top.name || top.handle}</h2>
+          <h2 className="truncate text-[clamp(28px,min(5.4cqw,8.5cqh),56px)] leading-[1.1] font-semibold tracking-[-0.035em] text-fg">{nameOf(top)}</h2>
           <div className="mt-1 truncate text-[14px] text-muted sm:text-[16px]">@{top.handle}</div>
         </div>
       </div>
       <p className="wr-in mt-5 text-[14px] text-fg-2 sm:text-[16px]" style={delay(180, reduced)}>
         {rich(top.count > s.total * 0.6 ? t('wrapped.authorsShareMost', { count: top.count, pct: Math.round((top.count / s.total) * 100) }) : t('wrapped.authorsShare', { count: top.count, every: Math.round(s.total / top.count) }), { b: (x) => <span className="font-semibold text-fg tabular-nums">{x}</span> })}
       </p>
-      {rest.length ? (
-        <ol className="mt-7 grid gap-x-8 sm:mt-8 sm:grid-cols-2">
-          {rest.map((a, i) => (
-            <li key={a.handle} className="wr-in flex min-h-[52px] items-center gap-3 py-2" style={delay(260 + i * 80, reduced)}>
-              <span className="w-5 text-[13px] text-muted tabular-nums">{i + 2}</span>
-              <Avatar src={a.avatar} name={a.name} handle={a.handle} size={32} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[14px] font-medium text-fg">{a.name || a.handle}</div>
-                <div className="truncate text-[12px] text-muted">@{a.handle}</div>
-              </div>
-              <span className="text-[14px] font-medium text-fg tabular-nums">{fmtNumber(a.count)}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      {rest.length ? <AuthorRows authors={rest} from={2} reduced={reduced} /> : null}
       <p className="wr-in mt-5 text-[13px] text-muted" style={delay(640, reduced)}>
         {t('wrapped.authorsTotal', { count: s.authorCount })}
       </p>
@@ -202,19 +261,13 @@ export function AuthorsSlide({ s, reduced }: { s: WrappedStats; reduced: boolean
   );
 }
 
-function timeOfDayLine(h: number): string {
-  if (h >= 5 && h < 12) return t('wrapped.morning');
-  if (h >= 12 && h < 17) return t('wrapped.afternoon');
-  if (h >= 17 && h < 22) return t('wrapped.evening');
-  return t('wrapped.night');
-}
-
 /** Hours with a label under the chart: midnight, 6 AM, noon, 6 PM. */
 const HOUR_TICKS = [0, 6, 12, 18];
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+/** Weekday of a Monday-first index, 0 = Sunday. */
+const sundayFirst = (i: number) => (i + 1) % 7;
 
 /** One small column chart with a muted title; the peak is in the accent. */
-function Bars({ title, values, peak, label, full, tick, aria, reduced, className }: { title: string; values: number[]; peak: number; label: (i: number) => string; full?: (i: number) => string; tick: (i: number) => boolean; aria: string; reduced: boolean; className?: string }) {
+function Bars({ title, values, peak, label, full, tick, aria, reduced, className }: { title: string; values: number[]; /** The column the slide talks about, if any. */ peak?: number; label: (i: number) => string; full?: (i: number) => string; tick: (i: number) => boolean; aria: string; reduced: boolean; className?: string }) {
   // Long tick labels ("दोपहर 12") would touch on a phone: keep every other one there.
   const narrow = useNarrow();
   const ticks = values.map((_, i) => i).filter(tick);
@@ -238,27 +291,44 @@ function Bars({ title, values, peak, label, full, tick, aria, reduced, className
   );
 }
 
+/** Insights' own sentence for what stands out, or the hour itself when one leads. */
+function whenHeadline(w: When): ReactNode {
+  const f = w.finding;
+  if (w.hour !== undefined) return rich(t('wrapped.yourHour', { hour: fmtHour(w.hour) }), { a: (x) => <span className="whitespace-nowrap">{x}</span> });
+  if (f.kind === 'cell') return t('insights.whenCell', { day: weekdayName(sundayFirst(f.day)), part: f.part });
+  if (f.kind === 'day') return t('insights.whenDay', { day: weekdayName(sundayFirst(f.day)) });
+  if (f.kind === 'part') return t('insights.whenPart', { part: f.part });
+  return t('insights.whenEven');
+}
+
+const partLine = (p: Part) => t(`wrapped.${p}`);
+
 export function WhenSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
-  const peak = s.busiestHour!;
-  const day = s.busiestWeekday!;
-  const week = WEEK_ORDER.map((d) => s.weekdays[d]!);
+  const w = s.when;
+  const f = w.finding;
+  const byHour = s.hours;
+  // Counted like Insights: 1 am on Monday belongs to Sunday night.
+  const byDay = w.parts.map((row) => PART_ORDER.reduce((n, p) => n + row[p], 0));
+  const dayFull = (i: number) => weekdayName(sundayFirst(i));
   return (
     <div className="flex flex-col">
       <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
         {t('wrapped.whenKicker')}
       </p>
       <h2 className={cn(headline, 'wr-in mt-2')} style={delay(80, reduced)}>
-        {rich(t('wrapped.yourHour', { hour: fmtHour(peak.hour) }), { a: (x) => <span className="whitespace-nowrap">{x}</span> })}
+        {whenHeadline(w)}
       </h2>
-      <p className="wr-in mt-3 text-[14px] text-fg-2 sm:text-[16px]" style={delay(160, reduced)}>
-        {timeOfDayLine(peak.hour)}
-      </p>
+      {f.kind === 'part' ? (
+        <p className="wr-in mt-3 text-[14px] text-fg-2 sm:text-[16px]" style={delay(160, reduced)}>
+          {partLine(f.part)}
+        </p>
+      ) : null}
       <div className="wr-in mt-8 grid grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)] gap-6 sm:mt-10 sm:gap-12" style={delay(240, reduced)}>
-        <Bars title={t('wrapped.byHour')} values={s.hours} peak={peak.hour} label={fmtHour} tick={(h) => HOUR_TICKS.includes(h)} aria={t('wrapped.clockAria', { hour: fmtHour(peak.hour) })} reduced={reduced} />
-        <Bars title={t('wrapped.byDay')} values={week} peak={WEEK_ORDER.indexOf(day.day)} label={(i) => weekdayName(WEEK_ORDER[i]!, 'narrow')} full={(i) => weekdayName(WEEK_ORDER[i]!)} tick={() => true} aria={t('wrapped.weekAria', { day: weekdayName(day.day) })} reduced={reduced} />
+        <Bars title={t('wrapped.byHour')} values={byHour} peak={w.hour} label={fmtHour} tick={(h) => HOUR_TICKS.includes(h)} aria={w.hour === undefined ? t('wrapped.byHour') : t('wrapped.clockAria', { hour: fmtHour(w.hour) })} reduced={reduced} />
+        <Bars title={t('wrapped.byDay')} values={byDay} peak={w.day} label={(i) => weekdayName(sundayFirst(i), 'narrow')} full={dayFull} tick={() => true} aria={w.day === undefined ? t('wrapped.byDay') : t('wrapped.weekAria', { day: dayFull(w.day) })} reduced={reduced} />
       </div>
       <p className="wr-in mt-5 text-[14px] text-muted" style={delay(320, reduced)}>
-        {rich(t('wrapped.dayLine', { day: weekdayName(day.day), count: day.count }), { b: (x) => <span className="font-medium text-fg">{x}</span> })}
+        {f.kind === 'cell' || f.kind === 'day' || f.kind === 'part' ? t('insights.whenShare', { count: f.count, total: w.total }) : t('insights.whenEvenBody', { count: w.total })}
       </p>
     </div>
   );
@@ -278,33 +348,53 @@ export function StreakSlide({ s, reduced }: { s: WrappedStats; reduced: boolean 
   const days = s.streak?.days ?? 0;
   const dots = Math.min(days, 28);
   const liked = s.mostLiked;
+  const known = hasStreak(s);
+  const opened = `${Math.round(s.readShare * 100)}%`;
   return (
     <div className="flex flex-col">
-      <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
-        {t('wrapped.streakKicker')}
-      </p>
-      <div className="wr-in mt-3 flex flex-wrap items-baseline gap-x-5" style={delay(80, reduced)}>
-        <span className={cn(numeral, 'text-[clamp(80px,min(21cqw,25cqh),208px)] leading-[0.9]')}>
-          <CountUp value={days} reduced={reduced} duration={1000} />
-        </span>
-        <span className="text-[clamp(26px,min(4.6cqw,6.5cqh),48px)] font-semibold tracking-[-0.03em] text-muted">{t('wrapped.streakUnit', { count: days })}</span>
-      </div>
-      <p className="wr-in mt-4 text-[14px] text-fg-2 sm:text-[16px]" style={delay(160, reduced)}>
-        {days > 1
-          ? rich(t('wrapped.streakRange', { start: dayDate(s.streak!.start), end: dayDate(s.streak!.end) }), { b: (x) => <span className="font-medium text-fg">{x}</span> })
-          : t('wrapped.streakNone')}
-      </p>
-      {days > 1 ? (
-        <div className="wr-in mt-5 flex max-w-[600px] flex-wrap items-center gap-1.5" aria-hidden style={delay(220, reduced)}>
-          {Array.from({ length: dots }, (_, i) => (
-            <span key={i} className="size-3 rounded-[3px] bg-fg/25 [animation:wr-dot_.35s_ease-out_both] sm:size-3.5" style={delay(260 + i * 30, reduced)} />
-          ))}
-          {days > dots ? <span className="ml-1.5 text-[12px] font-medium text-muted tabular-nums">+{days - dots}</span> : null}
-        </div>
-      ) : null}
+      {known ? (
+        <>
+          <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
+            {t('wrapped.streakKicker')}
+          </p>
+          <div className="wr-in mt-3 flex flex-wrap items-baseline gap-x-5" style={delay(80, reduced)}>
+            <span className={cn(numeral, 'text-[clamp(80px,min(21cqw,25cqh),208px)] leading-[0.9]')}>
+              <CountUp value={days} reduced={reduced} duration={1000} />
+            </span>
+            <span className="text-[clamp(26px,min(4.6cqw,6.5cqh),48px)] font-semibold tracking-[-0.03em] text-muted">{t('wrapped.streakUnit', { count: days })}</span>
+          </div>
+          <p className="wr-in mt-4 text-[14px] text-fg-2 sm:text-[16px]" style={delay(160, reduced)}>
+            {days > 1
+              ? rich(t('wrapped.streakRange', { start: dayDate(s.streak!.start), end: dayDate(s.streak!.end) }), { b: (x) => <span className="font-medium text-fg">{x}</span> })
+              : t('wrapped.streakNone')}
+          </p>
+          {days > 1 ? (
+            <div className="wr-in mt-5 flex max-w-[600px] flex-wrap items-center gap-1.5" aria-hidden style={delay(220, reduced)}>
+              {Array.from({ length: dots }, (_, i) => (
+                <span key={i} className="size-3 rounded-[3px] bg-fg/25 [animation:wr-dot_.35s_ease-out_both] sm:size-3.5" style={delay(260 + i * 30, reduced)} />
+              ))}
+              {days > dots ? <span className="ml-1.5 text-[12px] font-medium text-muted tabular-nums">+{days - dots}</span> : null}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <p className={cn(kicker, 'wr-in')} style={delay(0, reduced)}>
+            {t('wrapped.slide.opened')}
+          </p>
+          <div className="wr-in mt-3 flex flex-wrap items-baseline gap-x-5" style={delay(80, reduced)}>
+            <span className={cn(numeral, 'text-[clamp(80px,min(21cqw,25cqh),208px)] leading-[0.9]')}>{opened}</span>
+            <span className="text-[clamp(26px,min(4.6cqw,6.5cqh),48px)] font-semibold tracking-[-0.03em] text-muted">{t('wrapped.opened')}</span>
+          </div>
+        </>
+      )}
       <dl className="mt-10 flex flex-wrap items-end gap-x-14 gap-y-6">
-        <Fact value={`${Math.round(s.readShare * 100)}%`} label={t('wrapped.opened')} style={delay(420, reduced)} />
-        <Fact value={fmtNumber(s.activeDays)} label={t('wrapped.activeDays')} style={delay(500, reduced)} />
+        {known ? (
+          <>
+            <Fact value={opened} label={t('wrapped.opened')} style={delay(420, reduced)} />
+            <Fact value={fmtNumber(s.activeDays)} label={t('wrapped.activeDays')} style={delay(500, reduced)} />
+          </>
+        ) : null}
         {liked && liked.likes > 0 ? (
           <Fact
             value={fmtCompact(liked.likes)}
@@ -393,6 +483,7 @@ export function EmptySlide({ s, counts, libraryEmpty, onPeriod }: { s: WrappedSt
       <p className="wr-in mt-4 max-w-[540px] text-[14px] leading-relaxed text-muted sm:text-[16px]">
         {libraryEmpty ? t('wrapped.emptyBody') : t('wrapped.emptySaved', { count: s.total, when: periodPhrase(s), min: WRAPPED_MIN_POSTS })}
       </p>
+      {!libraryEmpty && s.undated && s.period !== 'all' ? <p className="wr-in mt-3 max-w-[540px] text-[13px] leading-5 text-muted">{undatedText(s)}</p> : null}
       <div className="wr-in mt-8 flex flex-wrap gap-2 [&_svg]:stroke-[1.75]">
         {alt ? (
           <Button variant="primary" onClick={() => onPeriod(alt)}>

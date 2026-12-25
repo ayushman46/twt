@@ -71,7 +71,7 @@ try {
     await page.evaluate(() => document.querySelector('[data-demo-banner]')?.remove());
     try {
       if (setup === 'detail') {
-        await page.evaluate(() => document.querySelector('main article[data-id]')?.click());
+        await page.evaluate(() => document.querySelector('main [data-id]')?.click());
         await sleep(700);
       } else if (setup === 'palette') {
         await page.keyboard.down('Control');
@@ -82,7 +82,7 @@ try {
         await sleep(500);
       } else if (setup === 'search') {
         await page.keyboard.press('/');
-        await page.keyboard.type('agents', { delay: 20 });
+        await page.keyboard.type('padhai', { delay: 20 });
         await sleep(900);
       } else if (setup === 'recall') {
         await page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => /start/i.test(b.textContent ?? ''))?.click());
@@ -91,7 +91,16 @@ try {
     } catch (err) {
       console.warn(`[capture] ${name}: setup "${setup}" failed: ${err.message}`);
     }
-    await page.screenshot({ path: join(OUT, `${name}.png`) });
+    // Tall footage: only the sheet, and only as far as there are posts, so a scrolling camera never runs into blank space.
+    const clip = height > 1080 ? await page.evaluate(() => {
+      const posts = [...document.querySelectorAll('main [data-id]')].map((e) => e.getBoundingClientRect());
+      if (!posts.length) return null;
+      const column = new Map();
+      for (const r of posts) column.set(Math.round(r.left), Math.max(column.get(Math.round(r.left)) ?? 0, r.bottom));
+      const left = Math.min(...posts.map((r) => r.left)) - 16, right = Math.max(...posts.map((r) => r.right)) + 16;
+      return { x: left, y: 0, width: right - left, height: Math.min(innerHeight - 24, ...column.values()) };
+    }) : null;
+    await page.screenshot({ path: join(OUT, `${name}.png`), ...(clip ? { clip } : {}) });
     console.log(`[capture] ${name}`);
     await page.close();
   }

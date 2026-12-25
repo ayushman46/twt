@@ -276,7 +276,7 @@ describe('helpers', () => {
     expect(cleanCardTitle('View Transition API - Web APIs | MDN', { subtype: 'mdn', domain: 'developer.mozilla.org' }).title).toBe('View Transition API');
     expect(cleanCardTitle('grid-template-columns - CSS: Cascading Style Sheets | MDN', { subtype: 'mdn', domain: 'developer.mozilla.org' }).title).toBe('grid-template-columns');
     expect(cleanCardTitle('example/pg-schema-diff: Diff two Postgres schemas', { subtype: 'github', domain: 'github.com' })).toEqual({ title: 'example/pg-schema-diff', description: 'Diff two Postgres schemas' });
-    expect(classifyUrl('https://www.amazon.in/dp/1492180742')?.title).toBe('Amazon link');
+    expect(classifyUrl('https://www.amazon.in/dp/1492180742')?.title).toBeUndefined();
   });
 });
 
@@ -360,6 +360,29 @@ describe('buildShelf', () => {
     expect(typeOf('This changed my mornings', 'https://www.amazon.in/dp/0735211299')).toBe('book');
   });
 
+  it('names a bare Amazon link after the one book its post names, else plainly', async () => {
+    const titleOf = (text: string, url = 'https://www.amazon.in/dp/0735211299', more: Partial<Bookmark> = {}) => buildShelf([bm({ text, urls: [url], ...more })]).resources[0]!.title;
+    expect(titleOf('Just finished “Deep Work”. Go read it.')).toBe('Deep Work');
+    expect(titleOf('"The Mom Test" by Rob Fitzpatrick is short and useful')).toBe('The Mom Test');
+    expect(titleOf('Must read: The Psychology of Money by Morgan Housel')).toBe('The Psychology of Money');
+    expect(titleOf('My book of the month: Deep Work by Cal Newport', 'https://amzn.to/3bookY')).toBe('Deep Work');
+    // Several books, a quote, a thread, or no name at all: no guess.
+    expect(titleOf('Read “Deep Work” and then read “Working”')).toBe('Book on Amazon');
+    expect(titleOf('“Discipline is freedom”, says every coach')).toBe('Book on Amazon');
+    expect(titleOf('Great thread by Paul Graham')).toBe('Book on Amazon');
+    expect(titleOf('This changed my mornings')).toBe('Book on Amazon');
+    expect(titleOf('Best kurta I bought this year', 'https://amzn.to/3mixer')).toBe('Product on Amazon');
+    // The address and the preview card know better.
+    expect(titleOf('Reading “Deep Work”', 'https://www.amazon.in/Atomic-Habits/dp/0735211299')).toBe('Atomic Habits');
+    expect(titleOf('Reading “Deep Work”', undefined, { card: { url: 'https://www.amazon.in/dp/0735211299', title: 'Amazon.in: Atomic Habits : Books' } })).toBe('Atomic Habits');
+    await setLocale('hi');
+    try {
+      expect(titleOf('This changed my mornings')).toBe('Amazon पर किताब');
+    } finally {
+      await setLocale('en');
+    }
+  });
+
   it('files news stories about jobs and courses as articles', () => {
     for (const url of [
       'https://economictimes.indiatimes.com/jobs/hr-policies-trends/tcs-layoffs-explained/articleshow/123456789.cms',
@@ -428,6 +451,18 @@ describe('sort, filter, export, library query', () => {
     expect(filterResources(shelf.resources, 'type:courses')).toHaveLength(1);
     expect(filterResources(shelf.resources, 'rust nothing-matches')).toHaveLength(0);
     expect(filterResources(shelf.resources, '')).toHaveLength(3);
+  });
+
+  it('finds a link by what its posts said, after links that match by themselves', () => {
+    const said = bm({ text: 'Free course: a complete roadmap to learn data engineering in 2026', tags: ['upskill'], note: 'for the हिन्दी batch', urls: ['https://www.coursera.org/learn/abc-xyz'] });
+    const titled = bm({ text: 'nice', urls: ['https://example.com/a-data-engineering-guide'] });
+    const { resources } = buildShelf([titled, said, bm({ text: 'other', urls: ['https://github.com/a/b'] })]);
+    const urls = (q: string) => filterResources(resources, q).map((r) => r.url);
+    expect(resources[0]!.url).toContain('github');
+    expect(urls('data engineering')).toEqual(['https://example.com/a-data-engineering-guide', 'https://coursera.org/learn/abc-xyz']);
+    expect(filterResources([...resources].reverse(), 'data engineering').map((r) => r.domain)).toEqual(['example.com', 'coursera.org']);
+    for (const q of ['roadmap', '"free course"', 'upskill', 'हिंदी', 'coursera roadmap']) expect(urls(q), q).toEqual(['https://coursera.org/learn/abc-xyz']);
+    expect(urls('roadmap site:example.com')).toEqual([]);
   });
 
   it('builds precise library queries', () => {

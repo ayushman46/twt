@@ -13,7 +13,7 @@
  */
 import { equivalentsOf, latinPattern, sameSound, soundOf, type Sound, type WordForm } from './crossscript';
 import { perfStat } from './perf';
-import { JOINERS, oneEditApart } from './query';
+import { FILLERS, JOINERS, oneEditApart } from './query';
 import { FIELDS, foldText, isShort, isWordAt, postText, quality, tokenize, type PostText } from './search-text';
 import type { Bookmark } from './types';
 
@@ -111,7 +111,8 @@ function latinAlikes(view: View, t: string): WordForm[] {
 }
 
 function termOf(view: View, t: string): Term {
-  const alts = equivalentsOf(t);
+  // A form that starts with the word as typed is found by looking for that ("kitab" → kitaben).
+  const alts = equivalentsOf(t).filter((a) => !a.base.startsWith(t));
   // A Hindi word the dictionary has is complete there.
   if (!alts.length && /^[\u0900-\u097f]{3,30}$/.test(t)) return { t, alts: latinAlikes(view, t) };
   if (!/^[a-z]{4,30}$/.test(t)) return { t, alts };
@@ -222,13 +223,16 @@ interface Scored {
 /** Words that must all match, or a choice between them: "react OR vue tutorial" is [[react], [vue]] and [[tutorial]]. */
 type Group = Scored[][];
 
-/** The words of a search in groups. OR (or |) joins the words on either side of it; one that joins nothing is dropped. */
-function groupsOf(text: string): string[][][] {
+/**
+ * The words of a search in groups. OR (or |) joins the words on either side of it; one that joins nothing is dropped,
+ * and so are words like "in" and "ki" (`FILLERS`), unless there is nothing else to look for.
+ */
+function groupsOf(text: string, skipFillers = true): string[][][] {
   const items: Array<'or' | string[]> = [];
   for (const w of text.split(/\s+/)) {
     if (w === 'OR' || w === '|') items.push('or');
     else {
-      const words = tokenize(w).filter((t) => !JOINERS.has(t));
+      const words = tokenize(w).filter((t) => !JOINERS.has(t) && !(skipFillers && FILLERS.has(t)));
       if (words.length) items.push(words);
     }
   }
@@ -243,6 +247,7 @@ function groupsOf(text: string): string[][][] {
     }
   }
   if (groups.length) return groups;
+  if (skipFillers) return groupsOf(text, false);
   // Only joiners: "and" is then the word being looked for.
   return tokenize(text).map((t) => [[t]]);
 }
@@ -361,8 +366,10 @@ export class SearchIndex {
     for (const t of new Set(words.flat(2))) byWord.set(t, { t, scores: scoreTerm(view, termOf(view, t)) });
     const groups: Group[] = words.map((g) => g.map((alt) => alt.map((t) => byWord.get(t)!)));
 
-    collect(view, groups, out);
-    if (!out.size) findFixed(view, groups, byWord, out);
+    // As typed, with the words that are not searched for: a post with that very phrase comes first.
+    const phrase = groups.every((g) => g.length === 1) ? tokenize(text).join(' ') : '';
+    collect(view, groups, phrase, out);
+    if (!out.size) findFixed(view, groups, byWord, phrase, out);
     if (!out.size && byWord.size > 1) {
       const all = [...byWord.values()];
       for (let i = 0; i < view.list.length; i++) {
@@ -384,9 +391,8 @@ export class SearchIndex {
 }
 
 /** Posts with at least one alternative of every group, best first by score; having more than one alternative ranks higher. */
-function collect(view: View, groups: Group[], out: SearchHits) {
-  const plain = groups.every((g) => g.length === 1) ? groups.flat(2) : null;
-  const together = plain && plain.length > 1 ? plain.map((p) => p.t).join(' ') : '';
+function collect(view: View, groups: Group[], phrase: string, out: SearchHits) {
+  const together = phrase.includes(' ') ? phrase : '';
   for (let i = 0; i < view.list.length; i++) {
     let sum = 0;
     let exact = true;
@@ -438,7 +444,7 @@ function collect(view: View, groups: Group[], out: SearchHits) {
  * Nothing matched. If that is because of a word that is nowhere in the library, look for words one slip
  * away from it: a letter wrong, missing, extra or two swapped, with the first letter right.
  */
-function findFixed(view: View, groups: Group[], byWord: Map<string, Scored>, out: SearchHits) {
+function findFixed(view: View, groups: Group[], byWord: Map<string, Scored>, phrase: string, out: SearchHits) {
   if (byWord.size > 8) return;
   const corrections: Correction[] = [];
   const fixed = new Map<Scored, Scored>();
@@ -456,7 +462,7 @@ function findFixed(view: View, groups: Group[], byWord: Map<string, Scored>, out
     fixed.set(word, { t, scores });
   }
   if (!corrections.length) return;
-  collect(view, groups.map((g) => g.map((alt) => alt.map((w) => fixed.get(w) ?? w))), out);
+  collect(view, groups.map((g) => g.map((alt) => alt.map((w) => fixed.get(w) ?? w))), phrase, out);
   out.translated.clear();
   if (out.size) out.corrections = corrections;
 }

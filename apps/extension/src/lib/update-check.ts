@@ -18,6 +18,8 @@ export interface VersionInfo {
   /** ISO date, e.g. "2026-11-03". */
   released?: string;
   notes?: string;
+  /** The same in Hindi, when the release has it. */
+  notesHi?: string;
   downloads?: { chrome?: string; firefox?: string };
 }
 
@@ -96,6 +98,7 @@ export function parseVersionInfo(json: unknown): VersionInfo | null {
   const info: VersionInfo = { version: String(o.version).trim().replace(/^v/i, '') };
   if (typeof o.released === 'string' && /^\d{4}-\d{2}-\d{2}/.test(o.released)) info.released = o.released.slice(0, 10);
   if (typeof o.notes === 'string' && o.notes.trim()) info.notes = o.notes.trim().slice(0, 500);
+  if (typeof o.notesHi === 'string' && o.notesHi.trim()) info.notesHi = o.notesHi.trim().slice(0, 500);
   const d = o.downloads;
   if (d && typeof d === 'object' && !Array.isArray(d)) {
     const chrome = httpsUrl((d as Record<string, unknown>).chrome);
@@ -103,6 +106,11 @@ export function parseVersionInfo(json: unknown): VersionInfo | null {
     if (chrome || firefox) info.downloads = { ...(chrome ? { chrome } : {}), ...(firefox ? { firefox } : {}) };
   }
   return info;
+}
+
+/** What changed, in the app's language. In a language it was not written in there is no note, not an English one. */
+export function notesIn(info: VersionInfo, locale: string): string | undefined {
+  return locale === 'hi' ? info.notesHi : locale === 'en' ? info.notes : undefined;
 }
 
 /** The newer version, if the last check found one. */

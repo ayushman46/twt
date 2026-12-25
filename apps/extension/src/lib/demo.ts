@@ -3,6 +3,7 @@
  * syncing. Every person and post here is fictional.
  */
 import { db } from './db';
+import { demoPicture } from './demo-images';
 import { buildIndiaDemoPosts } from './demo-india';
 import { ingestTweets } from './ingest';
 import { domainOf } from './parse';
@@ -113,9 +114,9 @@ export async function loadDemoLibrary(): Promise<number> {
     const id = `${DEMO_PREFIX}${String(i + 1).padStart(3, '0')}`;
     const media: Media[] = (s.media ?? []).map((type, j) => ({
       type,
-      url: `https://picsum.photos/seed/twtdash-${i}-${j}/1200/${type === 'video' ? 675 : 800}.jpg`,
+      url: demoPicture(`${i}-${j}`),
       width: 1200,
-      height: type === 'video' ? 675 : 800,
+      height: 800,
       durationMs: type === 'video' ? 42_000 : undefined,
     }));
     const likes = Math.floor(Math.pow(rand(), 2.4) * 18_000) + 12;
@@ -130,7 +131,7 @@ export async function loadDemoLibrary(): Promise<number> {
       links: [...(s.extra ?? []), ...(s.link ? [s.link.url] : [])].map((url) => ({ url, display: url.replace('https://', '').slice(0, 28) + '…', domain: domainOf(url) })),
       hashtags: [],
       mentions: [],
-      card: s.link ? { url: s.link.url, title: s.link.title, description: s.link.description, image: s.link.image ? `https://picsum.photos/seed/twtdash-card-${i}/1200/628.jpg` : undefined, domain: domainOf(s.link.url) } : undefined,
+      card: s.link ? { url: s.link.url, title: s.link.title, description: s.link.description, image: s.link.image ? demoPicture(`card-${i}`) : undefined, domain: domainOf(s.link.url) } : undefined,
       poll: s.poll ? { options: s.poll.map((label) => ({ label, votes: Math.floor(rand() * 900) + 20 })) } : undefined,
       metrics: { likes, retweets: Math.floor(likes * 0.12), replies: Math.floor(likes * 0.04), quotes: Math.floor(likes * 0.01), views: likes * (30 + Math.floor(rand() * 40)), bookmarks: Math.floor(likes * 0.3) },
       isReply: false,

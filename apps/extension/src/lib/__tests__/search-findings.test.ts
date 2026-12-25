@@ -314,3 +314,105 @@ describe('changing libraries', () => {
     expect(ix.search('post').size).toBe(0);
   });
 });
+
+describe('words that only hold a phrase together', () => {
+  const list = [
+    bm('upsc', 'UPSC की तैयारी सुबह दो घंटे'),
+    bm('ki', 'Zindagi ki kitaab ka naya panna'),
+    bm('sip', 'SIP ke 5 fayde'),
+    bm('ipl', 'IPL final tonight'),
+    bm('toss', 'Won the toss again'),
+    bm('jobs', 'Jobs board for designers'),
+    bm('blr', 'Hiring in Bengaluru'),
+    bm('both', 'Remote jobs, or in Bengaluru'),
+    bm('in', 'Investing in index funds is interesting'),
+    bm('how', 'How to write tools'),
+  ];
+  const same = (a: string, b: string) => {
+    const [x, y] = [find(list, a), find(list, b)];
+    expect([...x.keys()].sort(), a).toEqual([...y.keys()].sort());
+    expect(x.partial, a).toBe(y.partial);
+    return x;
+  };
+
+  it.each([
+    ['UPSC ki taiyari', 'upsc taiyari', ['upsc']],
+    ['upsc ki', 'upsc', ['upsc']],
+    ['यूपीएससी की तैयारी में', 'upsc taiyari', ['upsc']],
+    ['sip ke fayde', 'sip fayde', ['sip']],
+    ['jobs in bangalore', 'jobs bangalore', ['both']],
+    ['what is a sip', 'sip', ['sip']],
+  ])('"%s" is as good a match as "%s"', (a, b, want) => {
+    const hits = same(a, b);
+    expect([...hits.keys()]).toEqual(want);
+    expect(hits.partial).toBe(false);
+  });
+
+  it('never matches on them when no post has every other word', () => {
+    const hits = same('ipl ka toss', 'ipl toss');
+    expect([...hits.keys()].sort()).toEqual(['ipl', 'toss']);
+    expect(hits.partial).toBe(true);
+    expect([...find(list, 'how to paint in bengaluru').keys()].sort()).toEqual(['blr', 'both']);
+  });
+
+  it('searches for them when there is nothing else, or when they are quoted', () => {
+    expect(ranked(list, 'ki')[0]).toBe('ki');
+    expect([...find(list, 'how to').keys()]).toEqual(['how']);
+    expect(run(list, '"how to"')).toEqual(['how']);
+    expect(run(list, '"the toss" in')).toEqual(['toss']);
+    expect(parseQuery('"the toss" in').text).toBe('');
+  });
+
+  it('puts the phrase as typed first', () => {
+    const two = [bm('far', 'Funds for beginners: which index?'), bm('near', 'More on index funds for beginners')];
+    expect(ranked(two, 'index funds for beginners')).toEqual(['near', 'far']);
+  });
+
+  it('works on either side of OR', () => {
+    expect([...find(list, 'the toss OR in ipl').keys()].sort()).toEqual(['ipl', 'toss']);
+    expect([...find(list, 'toss OR in').keys()]).toEqual(['toss']);
+  });
+
+  it('highlights only the words that count', () => {
+    expect(parseQuery('jobs in bangalore').highlight).toEqual(['jobs', 'bangalore']);
+    expect(parseQuery('UPSC ki taiyari').highlight).toEqual(['UPSC', 'taiyari']);
+    expect(parseQuery('नींद की आदत').highlight).toEqual(['नींद', 'आदत']);
+    expect(parseQuery('"how to" sleep in').highlight).toEqual(['how to', 'sleep']);
+    expect(parseQuery('how to').highlight).toEqual(['how', 'to']);
+  });
+
+  it('keeps words people look for in their own right', () => {
+    const own = [bm('it', 'IT jobs in Pune'), bm('other', 'Design jobs')];
+    expect([...find(own, 'IT jobs').keys()]).toEqual(['it']);
+  });
+});
+
+describe('Hindi words in Latin letters, however they are spelt', () => {
+  it.each([
+    ['kitaben', 'kitab', 'किताब'],
+    ['kitabein', 'kitaab', 'किताबें'],
+    ['kitabon', 'kitab', 'किताब'],
+    ['gaane', 'gaana', 'गाने'],
+    ['gane', 'gaane', 'गाना'],
+    ['nind', 'neend', 'नींद'],
+    ['kahaniyan', 'kahani', 'कहानी'],
+  ])('"%s" finds "%s" and "%s"', (q, latin, deva) => {
+    const list = [bm('typed', `x ${q} x`), bm('latin', `x ${latin} x`), bm('deva', `x ${deva} x`), bm('no', 'x golden kitten x')];
+    const got = ranked(list, q);
+    expect(got[0]).toBe('typed');
+    expect([...got].sort()).toEqual(['deva', 'latin', 'typed']);
+    expect(find([list[0]!], latin).has('typed')).toBe(true);
+  });
+
+  it('gives those endings to no English word', () => {
+    expect([...find([bm('gold', 'गोल्ड'), bm('dava', 'दवा')], 'golden')]).toEqual([]);
+    expect(equivalentsOf('dave')).toEqual([]);
+  });
+
+  it('knows cities by both names', () => {
+    for (const [a, b] of [['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['gurgaon', 'gurugram'], ['bangalore', 'बेंगलुरु'], ['मुंबई', 'bombay']] as const) {
+      expect([...find([bm('x', `in ${a} now`)], b).keys()], `${b} → ${a}`).toEqual(['x']);
+      expect([...find([bm('x', `in ${b} now`)], a).keys()], `${a} → ${b}`).toEqual(['x']);
+    }
+  });
+});

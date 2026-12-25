@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { whenSaved } from '@/components/insights/analyze';
 import type { Bookmark, Facet } from '../types';
 import {
   PERSONAS,
@@ -7,6 +8,7 @@ import {
   computeWrapped,
   countByPeriod,
   daysFromCivil,
+  hasStreak,
   hourLabel,
   pickPersona,
   shareIntentUrl,
@@ -113,10 +115,10 @@ describe('computeWrapped — empty and tiny libraries', () => {
     expect(s.mix.text).toBe(1);
   });
 
-  it('skips posts with a broken savedAt', () => {
-    const s = computeWrapped([bm(NaN), bm(Date.UTC(2026, 0, 5))], { period: 'all', now: NOW, timeZone: UTC });
-    expect(s.total).toBe(1);
-    expect(s.libraryTotal).toBe(2);
+  it('counts a post with a broken savedAt for all time, as undated', () => {
+    const list = [bm(NaN), bm(Date.UTC(2026, 0, 5))];
+    expect(computeWrapped(list, { period: 'all', now: NOW, timeZone: UTC })).toMatchObject({ total: 2, timed: 1, undated: 1, libraryTotal: 2, activeDays: 1 });
+    expect(computeWrapped(list, { period: 'year', now: NOW, timeZone: UTC }).total).toBe(1);
   });
 });
 
@@ -349,14 +351,15 @@ describe('computeWrapped — rankings and ties', () => {
 });
 
 describe('personas', () => {
-  const base: PersonaFeatures = { total: 200, perDay: 1, readShare: 0.3, nightShare: 0.1, morningShare: 0.1, weekendShare: 0.28, categoryShares: { other: 1 } };
+  const base: PersonaFeatures = { total: 200, perDay: 1, readShare: 0.3, nightShare: 0.1, morningShare: 0.1, weekendShare: 0.28, habit: { night: false, morning: false, weekend: false }, categoryShares: { other: 1 } };
+  const habit = { night: true, morning: true, weekend: true };
   const cases: Array<[PersonaId, Partial<PersonaFeatures>]> = [
     ['fresh', { total: 3 }],
     ['hoarder', { total: 4000, perDay: 11, readShare: 0.02, categoryShares: { dev: 0.3, finance: 0.3, health: 0.4 } }],
-    ['night-owl', { nightShare: 0.45 }],
-    ['early-bird', { morningShare: 0.42 }],
+    ['night-owl', { nightShare: 0.45, habit }],
+    ['early-bird', { morningShare: 0.42, habit }],
     ['completionist', { readShare: 0.9 }],
-    ['weekend', { weekendShare: 0.62 }],
+    ['weekend', { weekendShare: 0.62, habit }],
     ['prompt', { categoryShares: { ai: 0.55, dev: 0.05, other: 0.4 } }],
     ['builder', { categoryShares: { dev: 0.35, ai: 0.15, tools: 0.1, other: 0.4 } }],
     ['aesthete', { categoryShares: { design: 0.4, other: 0.6 } }],
@@ -439,6 +442,92 @@ describe('personas', () => {
   });
 });
 
+describe('posts X gave no save time for', () => {
+  // What lib/ingest stores then: times counting down from the moment of the import (01:20 local, a Monday).
+  const ran = Date.UTC(2026, 5, 15, 1, 20);
+  const now = ran + 3_600_000;
+  const undated = (n: number) => Array.from({ length: n }, (_, i) => bm(ran - 1 - i, { capturedAt: ran, author: author(i % 3 ? 'top' : `u${i}`) }));
+
+  it('makes no claim about when from them', () => {
+    const s = computeWrapped(undated(64), { period: 'all', now, timeZone: UTC });
+    expect(s).toMatchObject({ total: 64, timed: 0, undated: 64, busiestHour: null, busiestWeekday: null, busiestDay: null, busiestMonth: null, streak: null, activeDays: 0, firstSaveEver: null, firstSaveLabel: null, nightShare: 0, perDay: 0 });
+    expect(s.when.finding.kind).toBe('thin');
+    expect(s.persona.id).not.toBe('night-owl');
+    expect(hasStreak(s)).toBe(false);
+    expect(s.allFacts.map((f) => f.id).filter((id) => ['big-day', 'weekday', 'night', 'first', 'growth'].includes(id))).toEqual([]);
+    // Who and what are still known.
+    expect(s.authors[0]).toMatchObject({ handle: 'top', count: 42 });
+  });
+
+  it('counts them under all time only, so the default period is not a year they were not saved in', () => {
+    const list = [...undated(64), bm(Date.UTC(2026, 2, 3))];
+    expect(countByPeriod(list, now, UTC)).toEqual({ year: 1, '12m': 1, '30d': 0, all: 65 });
+    expect(wrappedYears(list, now, UTC)).toEqual([{ year: 2026, count: 1 }]);
+    expect(computeWrapped(list, { period: 'year', now, timeZone: UTC })).toMatchObject({ total: 1, undated: 64 });
+    // January opens on last year only for posts known to be from it.
+    const jan = Date.UTC(2027, 0, 1, 1);
+    const newYear = Array.from({ length: 20 }, (_, i) => bm(jan - 2 * 3_600_000 - i, { capturedAt: jan }));
+    expect(computeWrapped(newYear, { period: 'year', now: jan, timeZone: UTC }).year).toBe(2027);
+  });
+});
+
+describe('Wrapped and Insights say the same about when', () => {
+  const day = 86_400_000;
+  const insights = (list: Bookmark[]) => whenSaved(list);
+  // No timeZone: Insights reads the clock of this machine.
+  const wrapped = (list: Bookmark[]) => computeWrapped(list, { period: 'all', now: NOW });
+  const local = (d: number, h: number, m = 0) => new Date(2026, 0, 1 + d, h, m).getTime();
+
+  it.each([
+    ['spread over every hour', Array.from({ length: 96 }, (_, i) => bm(local(i, (i * 5) % 24)))],
+    ['every night', Array.from({ length: 60 }, (_, i) => bm(local(i, 23, i % 50)))],
+    ['Thursdays', Array.from({ length: 60 }, (_, i) => bm(local(i % 3 ? i - (i % 7) : i, (i * 7) % 24)))],
+    ['too few', Array.from({ length: 20 }, (_, i) => bm(local(i, 1)))],
+    ['one long night', Array.from({ length: 60 }, (_, i) => bm(local(40, 1, i % 59)))],
+  ])('%s', (_name, list) => {
+    expect(wrapped(list).when).toEqual(insights(list));
+  });
+
+  it('gives an hour, a weekday fact or a night owl only when that stands out', () => {
+    // 31% between 11 PM and 5 AM, and one hour barely ahead: what an even spread looks like.
+    const even = Array.from({ length: 64 }, (_, i) => bm(NOW - i * 3 * day - ((i * 7) % 24) * 3_600_000, { category: 'other' }));
+    const s = wrapped([...even, bm(new Date(2026, 1, 3, 1).getTime()), bm(new Date(2026, 1, 9, 1).getTime())]);
+    expect(s.busiestHour!.count).toBeGreaterThan(0);
+    expect(s.when.finding).toEqual({ kind: 'even' });
+    expect([s.when.hour, s.when.day, s.when.part]).toEqual([undefined, undefined, undefined]);
+    expect(s.persona.id).not.toBe('night-owl');
+    expect(s.allFacts.map((f) => f.id)).not.toContain('night');
+    expect(s.allFacts.map((f) => f.id)).not.toContain('weekday');
+
+    const owl = wrapped(Array.from({ length: 60 }, (_, i) => bm(local(i, 23, i % 50), { category: 'other' })));
+    expect(owl.when).toMatchObject({ part: 'night', hour: 23 });
+    expect(owl.persona.id).toBe('night-owl');
+    // One long night is an event, not a habit.
+    const binge = wrapped(Array.from({ length: 60 }, (_, i) => bm(local(40, 1, i % 59), { category: 'other' })));
+    expect(binge.persona.id).not.toBe('night-owl');
+    expect(binge.persona.id).not.toBe('weekend');
+  });
+
+  it('needs well over a quarter of saves at night for the night owl', () => {
+    const f: PersonaFeatures = { total: 200, perDay: 1, readShare: 0.3, nightShare: 0.31, morningShare: 0.1, weekendShare: 0.28, habit: { night: true, morning: false, weekend: false }, categoryShares: { other: 1 } };
+    expect(pickPersona(f).id).not.toBe('night-owl');
+    expect(pickPersona({ ...f, nightShare: 0.41 }).id).toBe('night-owl');
+  });
+
+  it('names no month, day, topic or account that only ties for first', () => {
+    const list = Array.from({ length: 24 }, (_, i) => bm(local((i % 4) * 31, 12, i), { category: i % 2 ? 'ai' : 'design', author: author(i % 2 ? 'dan' : 'leo') }));
+    const s = wrapped(list);
+    expect(s.peak).toEqual({ month: false, day: false, bucket: undefined });
+    expect(s.allFacts.map((f) => f.id)).not.toContain('big-day');
+    expect(s.allFacts.map((f) => f.id)).not.toContain('author');
+    expect(mostlyCategory(s)).toBeNull();
+    const clear = wrapped([...list, bm(local(31, 9), { category: 'ai', author: author('dan') })]);
+    expect(clear.peak).toMatchObject({ month: true, day: true });
+    expect(clear.allFacts.map((f) => f.id)).toContain('author');
+    expect(mostlyCategory(clear)?.id).toBe('ai');
+  });
+});
+
 describe('uncategorised saves and lopsided shares', () => {
   const at = Date.UTC(2026, 2, 3, 9);
   const lib = (n: number, patch: (i: number) => Partial<Bookmark>) => computeWrapped(Array.from({ length: n }, (_, i) => bm(at + i * 86_400_000, patch(i))), { period: 'year', now: NOW, timeZone: IST });
@@ -484,7 +573,7 @@ describe('fun facts and sharing', () => {
       list.push(
         bm(d.getTime() + 10 * 3_600_000, {
           author: i % 4 === 0 ? author('karpathy', 'Andrej Karpathy') : author(`a${i}`),
-          category: i % 2 ? 'ai' : 'learning',
+          category: i % 3 ? 'ai' : 'learning',
           metrics: { likes: i * 1000, retweets: 0, replies: 0, quotes: 0, views: i * 10_000, bookmarks: 0 },
         }),
       );

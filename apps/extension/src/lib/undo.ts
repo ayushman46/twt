@@ -1,3 +1,5 @@
+import { onWipe } from './wipe-signal';
+
 /**
  * Undo stack for library actions (star, read, archive, tags, collections, delete).
  * `z` / Ctrl+Z pops the newest entry; a toast's Undo button takes its own entry.
@@ -8,6 +10,7 @@ export interface UndoEntry {
   label: string;
   /** Post ids the action touched, so focus can return to one of them. */
   ids: string[];
+  /** Puts things back. 0 means there was nothing left to put back: something else changed it since. */
   run: () => Promise<unknown> | unknown;
 }
 
@@ -35,6 +38,16 @@ export function takeUndo(id: number): UndoEntry | undefined {
   return e;
 }
 
+/** The newest entry, left where it is. */
+export function peekUndo(): UndoEntry | undefined {
+  return stack[stack.length - 1];
+}
+
+/** Put an entry that could not run back in its place, by age. */
+export function returnUndo(e: UndoEntry) {
+  stack = [...stack.filter((x) => x.id < e.id), e, ...stack.filter((x) => x.id > e.id)].slice(-LIMIT);
+}
+
 export function undoSize(): number {
   return stack.length;
 }
@@ -43,29 +56,5 @@ export function clearUndo() {
   stack = [];
 }
 
-/** Other dashboard tabs hold their own stacks. */
-const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('twtdash:undo');
-if (channel) {
-  channel.onmessage = (e) => {
-    if (e.data === 'clear') clearUndo();
-  };
-  // Node (tests): don't keep the process alive.
-  (channel as { unref?: () => void }).unref?.();
-}
-
 /** After "Delete everything": no Undo, in any open tab, may write old posts back. */
-export function clearUndoEverywhere() {
-  clearUndo();
-  channel?.postMessage('clear');
-}
-
-/**
- * Groups ids by their previous boolean value so an undo can restore a mixed selection exactly:
- * starring 3 posts where 1 was already starred un-stars only the other 2.
- */
-export function splitByPrevious<T extends { id: string }>(items: T[], get: (x: T) => unknown): { wasOn: string[]; wasOff: string[] } {
-  const wasOn: string[] = [];
-  const wasOff: string[] = [];
-  for (const x of items) (get(x) ? wasOn : wasOff).push(x.id);
-  return { wasOn, wasOff };
-}
+onWipe(clearUndo);

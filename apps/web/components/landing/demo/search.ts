@@ -1,4 +1,4 @@
-import { ALIASES, LISTED, SOUNDS } from "./aliases";
+import { ALIASES, FILLERS, LISTED, SOUNDS } from "./aliases";
 import type { DemoPost } from "./posts";
 
 /**
@@ -6,8 +6,8 @@ import type { DemoPost } from "./posts";
  * (apps/extension/src/lib/scan-search.ts and crossscript.ts) for the 24 posts
  * in posts.ts. Same rules: every word must match; a word as typed ranks above
  * the same word in Hindi, Hinglish or English, which ranks above a fragment
- * and a category name; only when nothing matches is a word taken for a typing
- * slip. Left out: operators (from:, OR, quotes). tests/demo-search.mjs runs
+ * and a category name; words like "in" and "ki" count only when there are no
+ * others; only when nothing matches is a word taken for a typing slip. Left out: operators (from:, OR, quotes). tests/demo-search.mjs runs
  * both side by side and fails when the results or their order differ.
  */
 
@@ -200,12 +200,17 @@ function toTerm(text: string, latin: string[]): Term {
   return { text, alts: [...alts] };
 }
 
-export function toTerms(query: string, entries: Entry[] = []): Term[] {
-  const all = fold(query)
+const tokenize = (query: string) =>
+  fold(query)
     .split(/[\s,]+/)
     .map((t) => t.replace(/^[^\p{L}\p{N}#@$]+|[^\p{L}\p{M}\p{N}+#]+$/gu, ""))
     .filter(Boolean);
-  const words = all.filter((t) => !JOINERS.has(t));
+
+export function toTerms(query: string, entries: Entry[] = []): Term[] {
+  const all = tokenize(query);
+  const joined = all.filter((t) => !JOINERS.has(t));
+  const told = joined.filter((t) => !FILLERS.includes(t));
+  const words = told.length ? told : joined;
   const latin = /[\u0900-\u097f]/.test(query) ? [...new Set(entries.flatMap((e) => e.fields.flatMap(([f]) => f.match(WORDS) ?? [])))].filter((w) => /^[a-z]{4,}$/.test(w)) : [];
   return [...new Set(words.length ? words : all)].map((w) => toTerm(w, latin));
 }
@@ -316,14 +321,15 @@ function nearestWords(entries: Entry[], typed: string): string[] {
 
 /**
  * Posts matching every word, best first; failing that, with a mistyped word
- * put right; failing that, posts matching any of the words. `terms` are the
- * words to mark in them.
+ * put right; failing that, posts matching any of the words (`partial`).
+ * `terms` are the words to mark in them.
  */
-export function search(posts: DemoPost[], index: Map<string, Entry>, query: string): { posts: DemoPost[]; terms: Term[] } {
+export function search(posts: DemoPost[], index: Map<string, Entry>, query: string): { posts: DemoPost[]; terms: Term[]; partial?: boolean } {
   const entries = posts.map((p) => index.get(p.id)!);
   const terms = toTerms(query, entries);
   if (!terms.length) return { posts, terms };
-  const together = terms.length > 1 ? terms.map((t) => t.text).join(" ") : "";
+  const typed = tokenize(query);
+  const together = typed.length > 1 ? typed.join(" ") : "";
 
   const ranked = (scores: number[][], any = false) =>
     posts
@@ -353,7 +359,8 @@ export function search(posts: DemoPost[], index: Map<string, Entry>, query: stri
     );
     if (fixed.length) return { posts: fixed, terms: terms.map((t) => ({ text: t.text, alts: fixes.get(t) ?? t.alts })) };
   }
-  return { posts: terms.length > 1 ? ranked(scores, true) : [], terms };
+  const some = terms.length > 1 ? ranked(scores, true) : [];
+  return { posts: some, terms, partial: some.length > 0 };
 }
 
 /** Splits text into runs, marking the words that match any of the terms. */

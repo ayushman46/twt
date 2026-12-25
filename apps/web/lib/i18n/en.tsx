@@ -80,7 +80,7 @@ export const en: Dictionary = {
   },
   footer: {
     tagline: BRAND.tagline,
-    publisher: PUBLISHER_NAME ? `twtdash is published by ${PUBLISHER_NAME}.` : undefined,
+    publisher: PUBLISHER_NAME ? `Made by ${PUBLISHER_NAME}` : undefined,
     columns: [
       {
         title: "Product",
@@ -129,9 +129,11 @@ export const en: Dictionary = {
     all: "All posts",
     count: "{n} of {total} posts",
     also: "also matching {words}",
+    partial: "No post contains all of these words, so these match some of them.",
+    showAll: "Show all {n} posts",
     none: "No sample post mentions “{query}”.",
     noneHint: "These are only 24 made-up posts. In twtdash you search your own.",
-    caption: "Try it: this is twtdash’s own search and sorting, running here on 24 sample posts by made-up people.",
+    caption: "“Padhai” is Hindi for study, and twtdash finds the English posts too. This is its own search and sorting, running here on 24 sample posts by made-up people.",
   },
   send: {
     text: "twtdash installs in a desktop browser, so open it on your laptop or PC.",
@@ -187,13 +189,13 @@ export const en: Dictionary = {
         shot: "recall",
         title: "It brings the good ones back",
         body: "Recall shows you a few saved posts a day and spaces them out, so you read what you saved and remember it. It takes about five minutes.",
-        alt: "twtdash Recall: today’s first saved post shown large, with its author, date and picture, and a progress bar that reads 1 of 10.",
+        alt: "twtdash Recall: today’s first saved post shown large, with how long ago it was saved and its picture, under a progress bar that reads 1 of 10.",
       },
       {
         shot: "shelf",
         title: "It pulls out every link",
         body: "The repos, papers, videos, courses, books and tools inside your bookmarks, collected on one shelf and grouped by type.",
-        alt: "twtdash Shelf: the links found inside saved posts, with a count of links and posts, tabs for articles, books, apps and tools, code, research, courses and videos, a search box and an Export button.",
+        alt: "twtdash Shelf: the links found inside saved posts, grouped under headings such as Articles, each with its title, source and date. Above them are a search box and an “All kinds” menu.",
       },
     ],
     more: {
@@ -220,7 +222,7 @@ export const en: Dictionary = {
       { query: "upsc", lang: "en", post: "in-03" },
     ],
     shotAlt:
-      "twtdash with the interface in Hindi, showing saved posts written in Hindi: an IPL post filed under Sports and a UPSC post under Learning, with counts such as 8.6 हज़ार and 4.6 लाख.",
+      "twtdash with the interface in Hindi and a search for posts written in Hindi: an IPL post filed under Sports, a UPSC post filed under Learning, and a ginger tea recipe with its pictures.",
     points: [
       { title: "The whole app in हिन्दी", body: () => "Every screen, menu and message, not just the front page." },
       { title: "Lakh and crore", body: () => "Counts read the way you say them." },
@@ -286,12 +288,12 @@ export const en: Dictionary = {
         },
         {
           when: "If you turn on AI sorting",
-          what: "The posts being sorted: text, author, links and link titles, any quoted post and media descriptions. Also the names and descriptions of your categories.",
+          what: "The posts being sorted: ID, text, author, links and link titles, any quoted post and a short description of the media. Also the names, descriptions and keywords of your categories.",
           where: "NVIDIA: straight from your browser with your own free key, or through the twtdash API with Pro",
         },
         {
           when: "If you use Ask",
-          what: "Your question, earlier turns of that conversation and the matching posts: the same details, plus their category and the date you saved them.",
+          what: "Your question, up to three earlier questions and answers from the same chat, and up to 12 matching posts: ID, text, author, link titles, any quoted post, category and the date you saved them.",
           where: "NVIDIA, the same way",
         },
         { when: "If you translate a post", what: "The text of that post", where: "NVIDIA, the same way" },
@@ -430,12 +432,12 @@ export const en: Dictionary = {
       {
         id: "mobile",
         q: "Can I use it on my phone?",
-        text: "Not today. twtdash is an extension for desktop browsers: Chrome, Edge, Brave, Arc, Opera and Firefox on your laptop or PC. Open this page on your computer to install it. Posts you bookmark in the X app on your phone show up there too.",
+        text: "Not today. twtdash is an extension for desktop browsers: Chrome, Edge, Brave, Arc, Opera and Firefox on your laptop or PC. Open this page on your computer to install it. Bookmarks you make in the X app are added the next time you click Sync in twtdash on your computer.",
         a: (
           <>
             Not today. twtdash is an extension for desktop browsers: Chrome, Edge, Brave, Arc, Opera and Firefox on your
-            laptop or PC. Open this page on your computer to install it. Posts you bookmark in the X app on your phone show up
-            there too.
+            laptop or PC. Open this page on your computer to install it. Bookmarks you make in the X app are added the next time
+            you click Sync in twtdash on your computer.
           </>
         ),
       },
@@ -486,15 +488,19 @@ export const en: Dictionary = {
       },
       {
         q: "What is the refund policy for Pro?",
-        text: "If Pro isn’t right for you, contact us within 14 days of your purchase for a full refund. You can cancel anytime and keep Pro until the end of the period you have paid for.",
+        text: "If Pro isn’t right for you, contact us within 14 days of your purchase or of a renewal charge for a full refund of that payment. You can cancel anytime and keep Pro until the end of the period you have paid for.",
         a: (
           <>
             If Pro isn’t right for you, contact us {CONTACT.kind === "email" ? "at" : "on"}{" "}
             <a href={CONTACT.href} className={link}>
               {CONTACT.label}
             </a>{" "}
-            within 14 days of your purchase for a full refund. You can cancel anytime and keep Pro until the end of the period
-            you’ve paid for.
+            within 14 days of your purchase or of a renewal charge for a full refund of that payment. You can cancel anytime
+            and keep Pro until the end of the period you’ve paid for. The full wording is in the{" "}
+            <Link href="/terms#refunds" className={link}>
+              terms
+            </Link>
+            .
           </>
         ),
       },

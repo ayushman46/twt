@@ -52,6 +52,68 @@ export async function run({ base, suite, opts = {} }) {
     if (!values) return;
     const routes = routeList(values);
 
+    // The frame around every screen: sidebar and page bar.
+    const frame = suite.track(await newPage(browser, { label: 'routes:frame' }));
+    await suite.check('sidebar: More is in reach and no row is sliced at the edge (D5)', async () => {
+      const { page } = frame;
+      await openApp(page, base, { hash: '#/home' });
+      const read = () =>
+        page.$eval('aside nav', (nav) => {
+          const more = [...nav.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent.trim() === 'More');
+          const edge = nav.getBoundingClientRect().bottom;
+          return { scrolls: nav.scrollHeight - nav.clientHeight > 1, mask: getComputedStyle(nav).maskImage, moreVisible: !!more && more.getBoundingClientRect().bottom < edge, last: edge - nav.lastElementChild.getBoundingClientRect().bottom };
+        });
+      const top = await read();
+      assert(top.scrolls, 'the list should be longer than the sidebar here');
+      assert(top.moreVisible, 'More is below the fold');
+      assert(top.mask !== 'none', 'the list ends without a sign that it goes on');
+      await page.$eval('aside nav', (nav) => nav.scrollTo(0, nav.scrollHeight));
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('aside nav')).maskImage === 'none', { timeout: 3000 });
+      const end = await read();
+      assert(end.last >= 0, `the last row is cut by ${-end.last}px`);
+    });
+    await suite.check('page bar: the same title line and search field on every screen (D8)', async () => {
+      const { page } = frame;
+      const tops = {};
+      for (const h of ['home', 'library/all', 'shelf', 'recall', 'insights', 'wrapped']) {
+        await setHash(page, `#/${h}`);
+        await page.waitForSelector('main [data-page-bar] h1');
+        tops[h] = Math.round(await page.$eval('main [data-page-bar] h1', (e) => e.getBoundingClientRect().top));
+      }
+      assertEq(new Set(Object.values(tops)).size, 1, `title top per screen ${JSON.stringify(tops)}`);
+      const field = async (h) => {
+        await setHash(page, h);
+        const el = await page.waitForSelector('main input[type="search"]');
+        return el.evaluate((e) => { const c = getComputedStyle(e); return `${e.getBoundingClientRect().height} ${c.backgroundColor} ${c.borderTopColor}`; });
+      };
+      assertEq(await field('#/shelf'), await field('#/library/all'), 'search field height, fill and border');
+    });
+    await suite.check('Hindi: the sidebar says how long ago the sync was, in full (H5, H10)', async () => {
+      const { page } = frame;
+      const KEY = '__twtdash_preview_storage';
+      const before = await page.evaluate((k) => localStorage.getItem(k), KEY);
+      await page.evaluate((k) => {
+        const v = JSON.parse(localStorage.getItem(k) ?? '{}');
+        localStorage.setItem(k, JSON.stringify({ ...v, settings: { ...v.settings, language: 'hi' } }));
+      }, KEY);
+      try {
+        await openApp(page, base, { query: 'sync=synced', hash: '#/home' });
+        await page.waitForFunction(() => document.documentElement.lang === 'hi');
+        const s = await page.$eval('aside [data-sync-status]', (e) => ({ text: e.textContent, cut: e.scrollWidth > e.clientWidth }));
+        assertEq(s.text, '2 घंटे पहले', 'sidebar status');
+        assert(!s.cut, 'the status is cut off');
+        // H10: the notice on Home ends its sentences the Hindi way, not with a full stop here and a danda there.
+        await openApp(page, base, { query: 'sync=failed', hash: '#/home' });
+        const notice = await page.$eval('main [data-sync-notice] > span', (e) => e.textContent);
+        assert(notice.includes('कहा। ') && !notice.includes('.'), `mixed sentence endings: "${notice}"`);
+      } finally {
+        // The checks below share this profile and expect English and no sync.
+        await page.evaluate((k, v) => (v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)), KEY, before);
+      }
+    });
+    await frame.page.close();
+    suite.untrack(frame);
+
     for (const theme of themes) {
       for (const vp of viewports) {
         const ctx = suite.track(await newPage(browser, { viewport: vp, theme, label: `routes:${theme}/${vp}` }));

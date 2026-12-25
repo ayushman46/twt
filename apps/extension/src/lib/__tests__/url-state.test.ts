@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { hashPath, isLibraryHash, readLibraryAddress, withLibraryAddress } from '../url-state';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { postEntry, postHidden, postPopped, postShown } from '../post-history';
+import { followSearch, hashPath, isLibraryHash, readLibraryAddress, readLibraryEntry, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '../url-state';
 
 describe('library search in the address', () => {
   it('writes the search and a non-default sort as the hash query', () => {
@@ -35,5 +36,106 @@ describe('library search in the address', () => {
     expect(isLibraryHash('#/library')).toBe(true);
     expect(isLibraryHash('#/ask?q=a')).toBe(false);
     expect(isLibraryHash('#/home')).toBe(false);
+  });
+});
+
+/** The parts of a browser's session history these modules use. Moving to another entry is up to the test (`go`). */
+function fakeBrowserHistory(hash: string) {
+  const entries: Array<{ state: unknown; hash: string }> = [{ state: null, hash }];
+  let at = 0;
+  const push = (state: unknown, hash: string) => {
+    entries.splice(++at, entries.length, { state, hash });
+  };
+  const loc = {
+    get hash() {
+      return entries[at]!.hash;
+    },
+    set hash(h: string) {
+      push(null, h);
+    },
+  };
+  const back = vi.fn();
+  vi.stubGlobal('location', loc);
+  vi.stubGlobal('window', { scrollY: 0, addEventListener: () => undefined, removeEventListener: () => undefined });
+  vi.stubGlobal('history', {
+    get state() {
+      return entries[at]!.state;
+    },
+    scrollRestoration: 'auto',
+    replaceState: (state: unknown, _: string, url?: string) => (entries[at] = { state, hash: url ?? entries[at]!.hash }),
+    pushState: (state: unknown) => push(state, entries[at]!.hash),
+    back,
+  });
+  return { entries, back, go: (d: number) => (at += d), scrollTo: (y: number) => ((globalThis as unknown as { window: { scrollY: number } }).window.scrollY = y) };
+}
+
+describe('Back in the library', () => {
+  let h: ReturnType<typeof fakeBrowserHistory>;
+  beforeEach(() => {
+    h = fakeBrowserHistory('#/library/all?q=design');
+    writeLibraryAddress({ q: 'design', sort: 'saved' });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('following an author is a step, and Back has the search and the place', () => {
+    h.scrollTo(900);
+    followSearch({ q: 'from:"leo"', sort: 'saved' });
+    expect(h.entries).toHaveLength(2);
+    expect(readLibraryEntry()).toEqual({ q: 'from:"leo"', sort: undefined });
+    // The new results start at the top, whatever the old ones were scrolled to.
+    writeLibraryAddress({ q: 'from:"leo"', sort: 'saved' });
+    expect(readLibraryEntry()?.q).toBe('from:"leo"');
+    expect(takePendingScroll()).toBeNull();
+    h.go(-1);
+    expect(readLibraryEntry()).toEqual({ q: 'design', sort: 'saved' });
+    expect(takePendingScroll()).toBe(900);
+  });
+
+  it('a scroll position nobody took does not reach the next view', () => {
+    h.scrollTo(560);
+    saveLibraryScroll();
+    readLibraryEntry();
+    location.hash = '#/library/starred';
+    readLibraryEntry();
+    expect(takePendingScroll()).toBeNull();
+  });
+
+  it('a post over the page is one step, however many posts j / k walk through; closing it takes the step back', () => {
+    postShown('1', false);
+    postShown('2', false);
+    expect(h.entries).toHaveLength(2);
+    expect(postEntry()).toEqual({ id: '2', step: true });
+    expect(readLibraryEntry()?.q).toBe('design');
+    postHidden();
+    expect(h.back).toHaveBeenCalledTimes(1);
+    h.go(-1);
+    expect(postPopped(null, false)).toBeNull();
+    expect(postEntry()).toBeNull();
+    // Forward shows it again.
+    h.go(1);
+    expect(postPopped(null, false)).toBe('2');
+  });
+
+  it('a post opened while the last one is still closing gets its own step', () => {
+    postShown('1', false);
+    postHidden();
+    postShown('2', false);
+    h.go(-1);
+    expect(postPopped('2', false)).toBeUndefined();
+    expect(postEntry()).toEqual({ id: '2', step: true });
+    expect(h.entries).toHaveLength(2);
+  });
+
+  it('a post beside the page adds no step, and Back from an author finds it again', () => {
+    postShown('1', true);
+    expect(h.entries).toHaveLength(1);
+    followSearch({ q: 'from:"leo"', sort: 'saved' });
+    // Another view keeps a docked post open.
+    expect(postPopped('1', true)).toBeUndefined();
+    h.go(-1);
+    expect(postPopped(null, true)).toBe('1');
+    postHidden();
+    expect(postEntry()).toBeNull();
+    expect(h.back).not.toHaveBeenCalled();
   });
 });

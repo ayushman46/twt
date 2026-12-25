@@ -26,7 +26,7 @@ import {
 } from '@twtdash/shared';
 import { mergeAiTags } from './actions';
 import { db } from './db';
-import { AI_RUN_KEY, AiError, aiReady, aiSetup, API_BASE, fingerprint, isSkipped, readLocal, writeLocal, type AiRunState } from './ai-config';
+import { AI_RUN_KEY, AiError, aiReady, aiSetup, aiStoppedUntil, API_BASE, fingerprint, isSkipped, readLocal, resumeAutoAi, whileAiAllowed, writeLocal, type AiRunState } from './ai-config';
 import { AskError, toAskError } from './ai-errors';
 import { getSettings, type LicenseInfo } from './storage';
 import type { Bookmark, Category } from './types';
@@ -136,6 +136,8 @@ export interface AiProgress {
   done: number;
   total: number;
   failed: number;
+  /** Ended early: Stop was pressed, or AI was turned off or its key removed. */
+  stopped?: true;
 }
 
 export interface AiRunOptions {
@@ -143,6 +145,8 @@ export interface AiRunOptions {
   ids?: string[];
   /** Re-process posts that already have AI results. */
   force?: boolean;
+  /** Started by the app, not by a person: does nothing after Stop was pressed. */
+  auto?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: AiProgress) => void;
 }
@@ -168,8 +172,34 @@ const RERUN_TTL_MS = 7 * DAY_MS;
  * (error, closed browser) and the next one carries on without repeating work.
  * One run at a time across all dashboard tabs: a second tab waits, then finds
  * the work done.
+ *
+ * Sending ends at once, waiting runs included, when AI is turned off, the key
+ * or license is removed or replaced, or Stop is pressed, in this tab or another.
  */
 export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiProgress> {
+  const settings = await getSettings();
+  if (!aiReady(settings)) throw new AskError('app.aiSetup', undefined, 'config');
+  const elsewhere = new AbortController();
+  const before = aiStoppedUntil();
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== AI_RUN_KEY) return;
+    const until = aiStoppedUntil();
+    if (until !== null && until !== before) elsewhere.abort();
+  };
+  const tab = typeof window === 'undefined' ? undefined : window;
+  tab?.addEventListener('storage', onStorage);
+  const allowed = whileAiAllowed(settings, opts.signal ? AbortSignal.any([opts.signal, elsewhere.signal]) : elsewhere.signal);
+  try {
+    return await oneAtATime({ ...opts, signal: allowed.signal });
+  } finally {
+    allowed.end();
+    tab?.removeEventListener('storage', onStorage);
+  }
+}
+
+type ActiveRun = AiRunOptions & { signal: AbortSignal };
+
+async function oneAtATime(opts: ActiveRun): Promise<AiProgress> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   if (!locks) return run(opts);
   let started = false;
@@ -179,7 +209,7 @@ export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiPr
       return run(opts);
     });
   } catch (err) {
-    if (!started && opts.signal?.aborted) return { done: 0, total: 0, failed: 0 };
+    if (!started && opts.signal.aborted) return { done: 0, total: 0, failed: 0, stopped: true };
     throw err;
   }
 }
@@ -195,7 +225,12 @@ async function currentCategories(): Promise<AiCategoryInput[]> {
   return categories;
 }
 
-async function run(opts: AiRunOptions): Promise<AiProgress> {
+async function run(opts: ActiveRun): Promise<AiProgress> {
+  if (opts.signal.aborted) return { done: 0, total: 0, failed: 0, stopped: true };
+  if (opts.auto) {
+    // Stop may have been pressed in another tab while this run waited its turn.
+    if (aiStoppedUntil() !== null) return { done: 0, total: 0, failed: 0 };
+  } else resumeAutoAi();
   const settings = await getSettings();
   if (!aiReady(settings)) throw new AskError('app.aiSetup', undefined, 'config');
   const { model, summaries } = settings.ai;
@@ -215,7 +250,7 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
   const saveState = (patch: Partial<AiRunState>) => {
     const entries = Object.entries(skip);
     const kept = entries.length > MAX_SKIPPED ? entries.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX_SKIPPED) : entries;
-    writeLocal(AI_RUN_KEY, { ...state, rerun, skip: Object.fromEntries(kept), ...patch });
+    writeLocal(AI_RUN_KEY, { ...state, rerun, skip: Object.fromEntries(kept), stoppedUntil: readLocal<AiRunState>(AI_RUN_KEY).stoppedUntil, ...patch });
   };
   saveState({});
 
@@ -242,8 +277,8 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
   /** Wakes a waiting worker when the user stops the run or the other worker hits a dead end. */
   const halt = new AbortController();
   const onStop = () => halt.abort();
-  opts.signal?.addEventListener('abort', onStop, { once: true });
-  if (opts.signal?.aborted) halt.abort();
+  opts.signal.addEventListener('abort', onStop, { once: true });
+  if (opts.signal.aborted) halt.abort();
   /** A "slow down" is meant for all of this user's requests, so both workers wait. */
   let pausedUntil = 0;
   let useless = 0;
@@ -264,7 +299,7 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
     // Read for every batch: a run can take minutes, and categories may be edited or deleted meanwhile.
     const categories = await currentCategories();
     const tweets = posts.map(toAiTweet);
-    const limit = (ms: number) => (opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+    const limit = (ms: number) => AbortSignal.any([opts.signal, AbortSignal.timeout(ms)]);
     if (provider === 'pro') return callPro(settings.license!, categories, tweets, summaries, limit(PRO_TIMEOUT_MS));
     return requestCategorization({ apiKey: settings.ai.apiKey.trim(), model, categories, tweets, summaries, signal: limit(BYOK_TIMEOUT_MS) }).then((r) => r.results);
   };
@@ -276,7 +311,7 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
       // Look again right before sending: posts may be gone, or sorted already.
       const posts = (await db.bookmarks.bulkGet(ids)).filter(needsAi);
       if (attempt === 1) progress.total -= ids.length - posts.length;
-      if (!posts.length) return;
+      if (!posts.length || halt.signal.aborted) return;
       const sent = posts.map((b) => b.id);
       try {
         const results = await send(posts);
@@ -291,7 +326,7 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
         if (useless >= MAX_USELESS) throw new AskError('app.aiUnreadable', undefined, 'other');
         return;
       } catch (err) {
-        if (opts.signal?.aborted) return;
+        if (opts.signal.aborted) return;
         if (!(err instanceof AiCallError)) throw err;
         if (err.kind === 'refusal') return giveUp(sent);
         if (err.kind === 'truncated' || err.kind === 'invalid_output') {
@@ -320,12 +355,12 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
       for (let ids = queue.shift(); ids && !halt.signal.aborted; ids = queue.shift()) await runBatch(ids);
     } catch (err) {
       // The first failure ends the run. The other worker's request in flight still finishes and is saved.
-      if (!opts.signal?.aborted && !halt.signal.aborted) failure = { err };
+      if (!opts.signal.aborted && !halt.signal.aborted) failure = { err };
       halt.abort();
     }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
-  opts.signal?.removeEventListener('abort', onStop);
+  opts.signal.removeEventListener('abort', onStop);
 
   if (failure) {
     const err = toAskError(failure.err, model, provider) ?? new AskError('ask.error.generic', undefined, 'other');
@@ -333,10 +368,9 @@ async function run(opts: AiRunOptions): Promise<AiProgress> {
     saveState({ failures, blockedSetup: setup, blockedUntil: Date.now() + cooldown(err, failures) });
     throw err;
   }
-  if (!opts.signal?.aborted) {
-    if (opts.force && !opts.ids) rerun = undefined;
-    saveState({ failures: 0, blockedUntil: 0 });
-  }
+  if (opts.signal.aborted) return { ...progress, stopped: true };
+  if (opts.force && !opts.ids) rerun = undefined;
+  saveState({ failures: 0, blockedUntil: 0 });
   return progress;
 }
 

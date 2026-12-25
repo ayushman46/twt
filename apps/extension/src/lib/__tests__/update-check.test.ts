@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VERSION_URL } from '@twtdash/shared';
-import { CHECK_EVERY_MS, EMPTY_UPDATE_STATE, STARTUP_SPREAD_MS, availableUpdate, checkForUpdate, updateCheckDue, compareVersions, isNewer, markUpdateNoticed, parseVersion, parseVersionInfo, updateStateItem } from '../update-check';
+import { CHECK_EVERY_MS, EMPTY_UPDATE_STATE, STARTUP_SPREAD_MS, availableUpdate, checkForUpdate, notesIn, updateCheckDue, compareVersions, isNewer, markUpdateNoticed, parseVersion, parseVersionInfo, updateStateItem } from '../update-check';
 
 describe('version comparison', () => {
   it('parses plain dotted versions, with or without a leading v', () => {
@@ -35,6 +35,13 @@ describe('version endpoint reply', () => {
     ).toEqual({ version: '1.0.1', released: '2026-11-03', notes: 'Faster search', downloads: { chrome: 'https://twtdash.vercel.app/dl/chrome.zip' } });
     expect(parseVersionInfo({ version: '1.0.2', downloads: { chrome: 'http://insecure.example/x.zip' } })).toEqual({ version: '1.0.2' });
     for (const bad of [null, [], 'x', 1, {}, { version: 'soon' }, { version: 101 }]) expect(parseVersionInfo(bad)).toBeNull();
+  });
+
+  it('shows release notes in the language they were written in, and none otherwise', () => {
+    const info = parseVersionInfo({ version: '1.1.0', notes: 'Faster search', notesHi: ' तेज़ सर्च ' })!;
+    expect(info.notesHi).toBe('तेज़ सर्च');
+    expect([notesIn(info, 'en'), notesIn(info, 'hi'), notesIn(info, 'ta')]).toEqual(['Faster search', 'तेज़ सर्च', undefined]);
+    expect(notesIn(parseVersionInfo({ version: '1.1.0', notes: 'Faster search' })!, 'hi')).toBeUndefined();
   });
 
   it('availableUpdate returns the latest only when newer than this build', () => {

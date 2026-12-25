@@ -1,10 +1,12 @@
 import { Dialog as D } from 'radix-ui';
 import { Archive, ArchiveRestore, ChevronDown, ChevronUp, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, Plus, Star, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
-import { setNote, setRead } from '@/lib/actions';
+import { setRead } from '@/lib/actions';
+import { editNote } from '@/lib/drafts';
 import { archivePosts, readPosts, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
-import { fmtCompact, fmtLongDate, fmtNumber, fmtShortDate } from '@/lib/format';
+import { fmtCompact, fmtLongDate, fmtNumber } from '@/lib/format';
+import { pageOf, postHidden, postPopped, postShown } from '@/lib/post-history';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
@@ -14,6 +16,8 @@ import { BookmarkMenu, CategoryMenuItems, CollectionMenuItems, copyText } from '
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
+import { PostDate } from './PostDate';
+import { savedTimeKnown } from './home/saved-time';
 import { TagCombobox } from './TagCombobox';
 import { Metrics, RemovedFromXChip, popIcon } from './TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
@@ -52,7 +56,8 @@ function TagEditor({ b, inputRef }: { b: Bookmark; inputRef: RefObject<HTMLInput
         exclude={b.tags}
         label={t('detail.addTag')}
         placeholder={b.tags.length ? t('detail.addTag') : t('detail.addTags')}
-        onPick={(tag) => void tagPosts([b], [tag])}
+        draftFor={b.id}
+        onPick={(tag) => tagPosts([b], [tag])}
         onBackspaceEmpty={() => b.tags.length && void untagPosts([b], b.tags[b.tags.length - 1]!)}
       />
     </div>
@@ -61,18 +66,20 @@ function TagEditor({ b, inputRef }: { b: Bookmark; inputRef: RefObject<HTMLInput
 
 function NoteEditor({ b, textareaRef }: { b: Bookmark; textareaRef: RefObject<HTMLTextAreaElement | null> }) {
   const t = useT();
-  const [value, setValue] = useState(b.note);
-  const timer = useRef<number | undefined>(undefined);
-  const pending = useRef<{ id: string; note: string } | null>(null);
-  const save = () => {
-    window.clearTimeout(timer.current);
-    const p = pending.current;
-    pending.current = null;
-    if (p) void setNote(p.id, p.note).then(() => announce(t('ops.noteSaved'), 900));
-  };
-  useEffect(() => setValue(b.note), [b.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Closing the panel (or moving to the next post) mid-typing still saves the note.
-  useEffect(() => () => save(), [b.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One per post (the pane renders this with a key), so words can never be saved to another one.
+  const [note] = useState(() => editNote(b.id, b));
+  const value = useSyncExternalStore(note.subscribe, note.getText);
+  // Written elsewhere (another tab, a restored backup): show it, unless there are unsaved words here.
+  useEffect(() => note.sync(b), [note, b.note, b.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Closing the panel, moving to the next post or leaving the page mid-typing still saves the note.
+  useEffect(() => {
+    const save = () => void note.save();
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [note]);
   return (
     <Textarea
       ref={textareaRef}
@@ -81,14 +88,8 @@ function NoteEditor({ b, textareaRef }: { b: Bookmark; textareaRef: RefObject<HT
       rows={3}
       placeholder={t('detail.notePlaceholder')}
       className="block min-h-[72px] border-transparent bg-tile text-[14px] leading-[22px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px]"
-      onChange={(e) => {
-        const v = e.target.value;
-        setValue(v);
-        pending.current = { id: b.id, note: v };
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(save, 400);
-      }}
-      onBlur={save}
+      onChange={(e) => note.change(e.target.value)}
+      onBlur={() => void note.save()}
       // Letters typed here are words, never shortcuts. Escape goes on to the panel, which leaves the field.
       onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
     />
@@ -102,7 +103,7 @@ function MiniRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[12px] text-muted">
-          <span className="font-medium text-fg-2">{b.author.name}</span> · {fmtShortDate(b.createdAt)}
+          <span className="font-medium text-fg-2">{b.author.name}</span> · <PostDate b={b} />
         </div>
         <div lang={b.text ? postLang(b.lang) : undefined} dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
       </div>
@@ -161,6 +162,31 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const collectionsMenu = useRef<HTMLDivElement>(null);
   /** The collection menu was opened with `m`: put the keyboard on its first item, as a key press on the button would. */
   const focusCollections = useRef(false);
+
+  // Back closes the panel over the page, and brings back the post you followed an author from (lib/post-history).
+  const inHistory = useRef<{ id?: string; docked: boolean } | null>(null);
+  useEffect(() => {
+    const was = inHistory.current;
+    inHistory.current = { id: b?.id, docked };
+    // Just mounted: a post still open from the screen before is about to close, and one brought back by the address is there already.
+    if (!was || (was.id === b?.id && was.docked === docked)) return;
+    if (b) postShown(b.id, docked);
+    else if (was.id) postHidden();
+  }, [b?.id, docked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const page = pageOf(location.hash);
+    const onPop = () => {
+      if (pageOf(location.hash) !== page) return;
+      const id = postPopped(useUi.getState().activeId, docked);
+      if (id !== undefined) openDetail(id);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [docked, openDetail]);
+  // A post that is gone (removed, or an old history entry) is not open.
+  useEffect(() => {
+    if (activeId && !b && !lib.loading && !lib.partial) openDetail(null);
+  }, [activeId, b, lib.loading, lib.partial, openDetail]);
 
   // Mark as read after a moment on the post.
   useEffect(() => {
@@ -463,16 +489,18 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
             </Field>
 
             <Field label={t('common.tags')} id="detail-f-tags">
-              <TagEditor b={b} inputRef={tagRef} />
+              <TagEditor key={b.id} b={b} inputRef={tagRef} />
             </Field>
 
             <Field label={t('common.note')} id="detail-f-note" htmlFor="detail-note">
               <NoteEditor key={b.id} b={b} textareaRef={noteRef} />
             </Field>
 
-            <Field label={t('library.filterSaved')} id="detail-f-saved">
-              <p className="py-1 text-[13px] leading-5 text-fg">{savedText(b, t)}</p>
-            </Field>
+            {savedTimeKnown(b) ? (
+              <Field label={t('library.filterSaved')} id="detail-f-saved">
+                <p className="py-1 text-[13px] leading-5 text-fg">{savedText(b, t)}</p>
+              </Field>
+            ) : null}
           </div>
 
           {related.author.length ? (

@@ -1,7 +1,8 @@
 import { ExternalLink, Pencil, Star, StickyNote } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@/i18n';
-import { setNote, setStarred } from '@/lib/actions';
+import { editNote } from '@/lib/drafts';
+import { starPosts } from '@/lib/library-ops';
 import { fmtLongDate, fmtShortDate } from '@/lib/format';
 import { recallReasons } from '@/lib/recall';
 import type { Bookmark, Category, RecallCard } from '@/lib/types';
@@ -12,66 +13,70 @@ import { ArticleCard, LinkPreview, PollView, QuotedPost } from '../TweetParts';
 import { TweetText } from '../TweetText';
 import { Tip } from '../ui/overlays';
 import { Button, Kbd, Textarea, cn } from '../ui/primitives';
+import { savedTimeKnown } from '../home/saved-time';
 import { savedAgo } from './shared';
+
+/** The open note field. It shares the reading pane's editor, so words survive a closed tab and never overwrite another tab's. */
+function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => void }) {
+  const t = useT();
+  const [note] = useState(() => editNote(b.id, b));
+  const value = useSyncExternalStore(note.subscribe, note.getText);
+  const box = useRef<HTMLDivElement>(null);
+  // The field opens below the post, behind the answers when the post is long: bring all of it into view.
+  // (Braces on purpose: Chrome's scrollIntoView returns a promise, which must not become the effect's cleanup.)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  useEffect(() => note.sync(b), [note, b.note, b.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Answering, or leaving the screen or the page, mid-sentence still keeps what was typed.
+  useEffect(() => {
+    const save = () => void note.save();
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [note]);
+  return (
+    <div className="mt-6 scroll-mt-24 scroll-mb-40" ref={box}>
+      <Textarea
+        autoFocus
+        rows={3}
+        value={value}
+        aria-label={t('recall.noteLabel')}
+        placeholder={t('recall.notePlaceholder')}
+        onChange={(e) => note.change(e.target.value)}
+        onBlur={() => {
+          void note.save();
+          close(false);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+            e.preventDefault();
+            void note.save();
+            close(true);
+          }
+        }}
+        className="text-[15px] leading-[23px]"
+      />
+      <div className="mt-1.5 text-[12px] text-muted">{t('recall.noteHint')}</div>
+    </div>
+  );
+}
 
 function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean; setEditing: (v: boolean) => void; keys: boolean }) {
   const t = useT();
-  const [value, setValue] = useState(b.note);
-  const timer = useRef<number | undefined>(undefined);
-  /** Typed but not stored yet. */
-  const pending = useRef<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  // The field opens below the post, behind the answers when the post is long: bring all of it into view.
-  useEffect(() => {
-    if (editing) box.current?.scrollIntoView({ block: 'nearest' });
-  }, [editing]);
-  const flush = () => {
-    window.clearTimeout(timer.current);
-    if (pending.current === null) return;
-    const v = pending.current;
-    pending.current = null;
-    void setNote(b.id, v.trim() ? v : '');
-  };
-  useEffect(() => {
-    if (!editing) setValue(b.note);
-  }, [b.note, editing]);
-  // Answering, or leaving the screen, mid-sentence still keeps what was typed.
-  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (editing) {
     return (
-      <div className="mt-6 scroll-mt-24 scroll-mb-40" ref={box}>
-        <Textarea
-          autoFocus
-          rows={3}
-          value={value}
-          aria-label={t('recall.noteLabel')}
-          placeholder={t('recall.notePlaceholder')}
-          onChange={(e) => {
-            const v = e.target.value;
-            setValue(v);
-            pending.current = v;
-            window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(flush, 500);
-          }}
-          onBlur={() => {
-            flush();
-            setEditing(false);
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
-              e.preventDefault();
-              flush();
-              setEditing(false);
-              requestAnimationFrame(() => button.current?.focus());
-            }
-          }}
-          className="text-[15px] leading-[23px]"
-        />
-        <div className="mt-1.5 text-[12px] text-muted">{t('recall.noteHint')}</div>
-      </div>
+      <NoteField
+        b={b}
+        close={(refocus) => {
+          setEditing(false);
+          if (refocus) requestAnimationFrame(() => button.current?.focus());
+        }}
+      />
     );
   }
   if (b.note.trim()) {
@@ -134,14 +139,15 @@ export function RecallPost({
   const t = useT();
   const reasons = useMemo(() => recallReasons(b, card, now), [b, card, now]);
   // Why it is back. Being starred shows on the star itself, "new" says nothing the reader needs.
-  const why = [savedAgo(b.savedAt, now), ...reasons.filter((r) => r === 'again' || r === 'due' || r === 'unopened').map((r) => t(`recall.reason.${r}`)), ...(card?.reviews ? [t('recall.seen', { count: card.reviews })] : [])];
+  const dated = savedTimeKnown(b);
+  const why = [...(dated ? [savedAgo(b.savedAt, now)] : []), ...reasons.filter((r) => r === 'again' || r === 'due' || r === 'unopened').map((r) => t(`recall.reason.${r}`)), ...(card?.reviews ? [t('recall.seen', { count: card.reviews })] : [])];
   const wordless = !b.text && !b.media.length && !b.card && !b.article && !b.quoted && !b.poll;
   const iconBtn = 'grid size-9 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
   const name = b.author.name || b.author.handle;
 
   return (
     <>
-      <p className="text-[13px] leading-5 text-muted" title={t('recall.savedOn', { date: fmtLongDate(b.savedAt) })}>
+      <p className="text-[13px] leading-5 text-muted" title={dated ? t('recall.savedOn', { date: fmtLongDate(b.savedAt) }) : undefined}>
         {why.join(' · ')}
       </p>
 
@@ -175,7 +181,7 @@ export function RecallPost({
         <CategoryChip category={category} className="max-sm:hidden" />
         <div className="-mr-2 flex shrink-0 items-center">
           <Tip label={b.starred ? t('common.unstar') : t('common.star')}>
-            <button type="button" onClick={() => void setStarred([b.id], !b.starred)} className={iconBtn} aria-label={t('common.star')} aria-pressed={!!b.starred}>
+            <button type="button" onClick={() => void starPosts([b], !b.starred)} className={iconBtn} aria-label={t('common.star')} aria-pressed={!!b.starred}>
               <Star className={cn('size-4', b.starred && 'fill-amber-400 text-amber-400')} />
             </button>
           </Tip>
@@ -187,7 +193,7 @@ export function RecallPost({
         </div>
       </footer>
 
-      <Note b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />
+      <Note key={b.id} b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />
     </>
   );
 }

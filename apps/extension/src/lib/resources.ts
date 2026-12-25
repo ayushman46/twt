@@ -12,6 +12,7 @@
  */
 import { getLocale, t, type MessageKey } from '@/i18n/core';
 import { fmtDate } from './format';
+import { foldText, postText } from './search-text';
 import type { Author, Bookmark } from './types';
 
 export type ResourceType = 'repo' | 'paper' | 'video' | 'article' | 'tool' | 'book' | 'course' | 'podcast' | 'docs' | 'dataset' | 'job' | 'other';
@@ -770,10 +771,10 @@ const amazon: Handler = (n) => {
     if (fromQuery && ASIN_RE.test(fromQuery.toUpperCase())) asin = fromQuery.toUpperCase();
   }
   if (!asin) return mk(n, 'other', 'amazon', pathKey(n), { title: slugTitle(segs) ?? 'Amazon' });
-  return mk(n, 'book', 'amazon', `asin:${asin}`, { url: `https://${n.host}/dp/${asin}`, id: asin, title: (slug && prettySlug(slug)) ?? 'Amazon link' });
+  return mk(n, 'book', 'amazon', `asin:${asin}`, { url: `https://${n.host}/dp/${asin}`, id: asin, title: (slug && prettySlug(slug)) || undefined });
 };
 
-const amazonShort: Handler = (n) => (n.segs.length ? mk(n, 'book', 'amazon-short', pathKey(n), { title: 'Amazon link' }) : null);
+const amazonShort: Handler = (n) => (n.segs.length ? mk(n, 'book', 'amazon-short', pathKey(n), {}) : null);
 
 /* ---- registry ---- */
 
@@ -1265,8 +1266,37 @@ function cleanDescription(d: string | undefined): string | undefined {
   return s.length > 320 ? s.slice(0, 317).trimEnd() + '…' : s;
 }
 
+const isAmazon = (c: Classified) => /^amazon(?:-short)?$|^product$/.test(c.subtype) && /(?:^|\.)(?:amazon|amzn|a\.co)(?:\.|$)/.test(c.domain);
+
+const NAME = String.raw`\p{Lu}[\p{L}.'’-]*`;
+const BOOK_WORD = String.raw`\b(?:read|reading|re-?reading|book|books|novel|memoir|finished|recommend|called|titled)\b`;
+/** “Deep Work” by Cal Newport; just finished "Deep Work". */
+const QUOTED_TITLE = new RegExp(String.raw`(?:(${BOOK_WORD})[^“"\n.!?]{0,24})?(?:“([^”\n]{2,90})”|"([^"\n]{2,90})")(\s*,?\s+by\s+${NAME})?`, 'giu');
+/** Deep Work by Cal Newport: capitalised words, small ones only in between. */
+const TITLE_BY = new RegExp(String.raw`((?:\p{Lu}[\p{L}\d'’-]*|\d+)(?::?\s+(?:\p{Lu}[\p{L}\d'’-]*|\d+|of|the|a|an|and|to|in|for|on|with|from|how|is|&)){0,9})\s*,?\s+by\s+${NAME}\s+${NAME}`, 'gu');
+const LEAD_IN = /^(?:(?:must[- ]read|just|currently|now|re-?reading|reading|read|finished|started|loved|bought|book|books?|review|recommend(?:ed)?)\s*:?\s+)+/i;
+
+const NOT_A_TITLE = /^(?:a|an|another|this|the|one|great|written|recommended|threads?|posts?|articles?|essays?|books?|reviews?)$/i;
+
+/** The one book a post names, in a form that is hard to mistake. Undefined when it names none, or several. */
+export function bookTitleIn(text: string): string | undefined {
+  const found = new Set<string>();
+  for (const m of text.matchAll(QUOTED_TITLE)) {
+    const title = (m[2] ?? m[3])!.trim().replace(/[,.;:]+$/, '');
+    if ((m[1] || m[4]) && /^[\p{Lu}\p{Lo}\d]/u.test(title)) found.add(title);
+  }
+  if (!found.size) {
+    for (const m of text.matchAll(TITLE_BY)) {
+      const title = m[1]!.replace(LEAD_IN, '').trim();
+      if (title.length > 2 && !NOT_A_TITLE.test(title)) found.add(title);
+    }
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 function derivedTitle(c: Classified): string {
   if (c.title) return c.title;
+  if (isAmazon(c)) return t(c.type === 'book' ? 'shelf.bookOnAmazon' : 'shelf.productOnAmazon');
   return `${c.domain}${(() => {
     try {
       const p = new URL(c.url).pathname;
@@ -1345,8 +1375,16 @@ function hitsFor(b: Bookmark): Hit[] {
     });
   }
 
+  for (const h of hits) h.c = refine(h, b.text);
+  // A bare Amazon address names nothing; the post often does. Only when it can only mean this link.
+  const books = hits.filter((h) => h.c.type === 'book');
+  const only = books.length === 1 && !books[0]!.title && !books[0]!.c.title && isAmazon(books[0]!.c) ? books[0]! : undefined;
+  const named = only && bookTitleIn(b.text);
+  if (named) {
+    only.title = named;
+    only.titleRank = 0.8;
+  }
   for (const h of hits) {
-    h.c = refine(h, b.text);
     if (!h.title) {
       h.title = derivedTitle(h.c);
       h.titleRank = h.c.title ? 1 : 0.5;
@@ -1394,6 +1432,9 @@ interface Agg {
 
 const emptyCounts = (): Record<ResourceType, number> => ({ repo: 0, paper: 0, video: 0, article: 0, tool: 0, book: 0, course: 0, podcast: 0, docs: 0, dataset: 0, job: 0, other: 0 });
 
+/** The posts each resource came from, for searching by what they said. */
+const sharedIn = new WeakMap<Resource, Bookmark[]>();
+
 /** Extract, dedupe and aggregate every resource across the library. */
 export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchived?: boolean } = {}): Shelf {
   const t0 = performance.now();
@@ -1416,7 +1457,10 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
         }
         if (!a.description && h.description) a.description = h.description;
         if (!a.image && h.image) a.image = h.image;
-        if (a.c.type === 'tool' && a.c.subtype === 'product' && h.c.type === 'book') a.c = h.c;
+        if (a.c.type === 'tool' && a.c.subtype === 'product' && h.c.type === 'book') {
+          a.c = h.c;
+          if (a.titleRank <= 0.5) a.title = derivedTitle(h.c);
+        }
         if (b.savedAt < a.first) a.first = b.savedAt;
         if (b.savedAt > a.last) a.last = b.savedAt;
       }
@@ -1451,6 +1495,7 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
       sharers,
     };
     counts[r.type]++;
+    sharedIn.set(r, a.posts);
     resources.push(r);
     byKey.set(r.key, r);
   }
@@ -1528,8 +1573,9 @@ export function sortResources(list: readonly Resource[], sort: ShelfSort): Resou
 }
 
 /**
- * Filter by type and a search query. Words must all match (title,
- * description, domain, URL, sharers); supports `from:@handle`,
+ * Filter by type and a search query. Words must all match: links whose own
+ * title, description, site or sharers do come first, then those found only
+ * through the posts that shared them, each in the order given. Supports `from:@handle`,
  * `site:`/`domain:` and `type:` operators and "quoted phrases".
  */
 export function filterResources(list: readonly Resource[], query: string, type: ResourceType | 'all' = 'all'): Resource[] {
@@ -1539,7 +1585,7 @@ export function filterResources(list: readonly Resource[], query: string, type: 
   let qType: ResourceType | null = null;
   const re = /(-?)(\w+):("[^"]*"|\S+)|"([^"]*)"|(\S+)/g;
   let m: RegExpExecArray | null;
-  const q = query.toLowerCase();
+  const q = foldText(query);
   while ((m = re.exec(q))) {
     if (m[2]) {
       const v = m[3]!.replace(/^"|"$/g, '');
@@ -1553,25 +1599,45 @@ export function filterResources(list: readonly Resource[], query: string, type: 
   }
   const t = qType ?? (type === 'all' ? null : type);
   if (!t && !words.length && !from.length && !sites.length) return list.slice();
-  return list.filter((r) => {
+  const byPost: Resource[] = [];
+  const own = list.filter((r) => {
     if (t && r.type !== t) return false;
     if (sites.length && !sites.every((s) => r.domain === s || r.domain.endsWith('.' + s) || r.domain.includes(s))) return false;
     if (from.length && !from.every((f) => r.sharers.some((s) => s.handle.toLowerCase() === f || s.handle.toLowerCase().startsWith(f)))) return false;
     if (words.length) {
       const h = haystackOf(r);
-      for (const w of words) if (!h.includes(w)) return false;
+      const rest = words.filter((w) => !h.includes(w));
+      if (rest.length) {
+        const said = postTextOf(r);
+        if (rest.every((w) => said.includes(w))) byPost.push(r);
+        return false;
+      }
     }
     return true;
   });
+  return byPost.length ? [...own, ...byPost] : own;
 }
 
 const haystacks = new WeakMap<Resource, string>();
 
-/** Lowercased search text for a resource (built lazily, on first search). */
+const postTexts = new WeakMap<Resource, string>();
+const POSTS_SEARCHED = 40;
+
+/** What the posts that shared a link say, with their tags and notes: the same text the library search reads. */
+function postTextOf(r: Resource): string {
+  let s = postTexts.get(r);
+  if (s === undefined) {
+    s = (sharedIn.get(r) ?? []).slice(0, POSTS_SEARCHED).map((b) => postText(b).all).join('\n');
+    postTexts.set(r, s);
+  }
+  return s;
+}
+
+/** Folded search text for a resource (built lazily, on first search). */
 function haystackOf(r: Resource): string {
   let h = haystacks.get(r);
   if (h === undefined) {
-    h = `${r.title}\n${r.description ?? ''}\n${r.domain}\n${r.url}\n${r.kind}\n${RESOURCE_META[r.type].label}\n${r.sharers.map((x) => `@${x.handle} ${x.name}`).join(' ')}`.toLowerCase();
+    h = foldText(`${r.title}\n${r.description ?? ''}\n${r.domain}\n${r.url}\n${r.kind}\n${RESOURCE_META[r.type].label}\n${r.sharers.map((x) => `@${x.handle} ${x.name}`).join(' ')}`);
     haystacks.set(r, h);
   }
   return h;

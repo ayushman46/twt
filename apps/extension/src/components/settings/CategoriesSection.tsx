@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { catName, useT } from '@/i18n';
-import { createCategory, deleteCategory, updateCategory } from '@/lib/actions';
+import { createCategory, updateCategory } from '@/lib/actions';
+import { editCategory, removeCategory, sortAgain } from '@/lib/library-ops';
 import { fmtNumber } from '@/lib/format';
 import { send } from '@/lib/messages';
 import type { Category } from '@/lib/types';
@@ -62,14 +63,11 @@ function CategoryRow({
   const saveName = () => {
     const next = name.trim();
     if (!next) setName(shownName);
-    else if (next !== shownName) void updateCategory(c.id, { name: next });
+    else if (next !== shownName) void editCategory(c.id, { name: next }, t('settings.categoryRenamed', { from: shownName, to: next }));
   };
   const saveKeywords = () => {
     if (keywords === c.keywords) return;
-    void updateCategory(c.id, { keywords }).then(() => {
-      onChanged();
-      toast.success(t('settings.keywordsSaved'));
-    });
+    void editCategory(c.id, { keywords }, t('settings.keywordsSaved')).then(onChanged);
   };
 
   return (
@@ -181,10 +179,7 @@ function CategoryRow({
           body={t('settings.deleteCategoryBody', { count })}
           confirmLabel={t('common.delete')}
           destructive
-          onConfirm={async () => {
-            await deleteCategory(c.id);
-            toast(t('settings.categoryDeleted', { name: shownName }));
-          }}
+          onConfirm={() => removeCategory(c.id, shownName)}
         />
       ) : null}
     </div>
@@ -209,9 +204,9 @@ export function CategoriesSection() {
   const resort = async () => {
     setBusy(true);
     try {
-      const r = await send('library/recategorize', { keepAi });
+      const updated = await sortAgain(lib.bookmarks, async () => (await send('library/recategorize', { keepAi })).updated);
       setDirty(false);
-      toast.success(r.updated ? t('settings.resorted', { count: r.updated }) : t('settings.alreadySorted'));
+      if (!updated) toast.success(t('settings.alreadySorted'));
     } catch {
       toast.error(t('settings.resortFailed'));
     } finally {

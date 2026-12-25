@@ -1,7 +1,8 @@
 /** Layouts 1–4, full-text search, every documented operator (checked against the data), quick filters and sorting. */
 import { launch } from '../lib/browser.mjs';
+import { sleep } from '../lib/env.mjs';
 import { assert, assertEq, expectCount, haystack, phraseText } from '../lib/oracle.mjs';
-import { currentLayout, icon, idbAll, keys, readCount, renderedIds, setHash, settle } from '../lib/ui.mjs';
+import { clickText, currentLayout, icon, idbAll, keys, readCount, renderedIds, setHash, settle } from '../lib/ui.mjs';
 import { demoPage, search, stableCount } from './shared.mjs';
 
 export const name = 'library';
@@ -18,6 +19,7 @@ export async function run({ base, suite }) {
     const { page } = ctx;
     const rows = await idbAll(page, 'bookmarks');
     const live = rows.filter((b) => !b.archived);
+    const byIdLive = (id) => live.find((b) => b.id === id);
 
     // ---------------------------------------------------------------- layouts
     const layouts = [
@@ -129,6 +131,20 @@ export async function run({ base, suite }) {
       assert(!bad.length, `results without "${word}": ${bad.join(', ')}`);
       const marks = await page.$$eval('main mark', (l) => l.length);
       assert(marks > 0, 'search term is not highlighted');
+    });
+
+    await suite.check('"ki" and "in" change nothing next to other words, and are not highlighted', async () => {
+      for (const [q, plain] of [['UPSC ki taiyari', 'upsc taiyari'], ['jobs in bangalore', 'jobs bangalore']]) {
+        const want = await search(page, plain);
+        const ids = (await renderedIds(page)).sort().join();
+        assert(want > 0, `nothing for ${plain}`);
+        assertEq(await search(page, q), want, `results for ${q}`);
+        assertEq((await renderedIds(page)).sort().join(), ids, `posts for ${q}`);
+        const marks = await page.$$eval('main mark', (l) => l.map((m) => m.textContent.toLowerCase()));
+        assert(!marks.some((m) => m === 'ki' || m === 'in'), `highlighted: ${marks.join(', ')}`);
+      }
+      assertEq(await search(page, 'UPSC ki taiyari'), 1, 'only the UPSC post');
+      assert(!(await page.$eval('main', (m) => m.innerText)).includes('No post contains all'), 'called a partial match');
     });
 
     await suite.check('exclusion "-word" hides every post containing that word (not words it is part of)', async () => {
@@ -458,6 +474,223 @@ export async function run({ base, suite }) {
       await page.waitForSelector('[role="menuitemradio"]', { timeout: 3000 });
       await (await page.$$('[role="menuitemradio"]'))[0].click();
       await keys(page, '1');
+    });
+
+    // -------------------------------------------- selection, keyboard place, dates, tiles
+    const blur = () => page.evaluate(() => document.activeElement?.blur());
+    const selected = () => page.$$eval('main [data-id] [role="checkbox"][aria-checked="true"]', (l) => l.map((e) => e.closest('[data-id]').dataset.id));
+    const focusedPost = () => page.evaluate(() => {
+      const el = document.activeElement?.closest?.('main [data-id]');
+      return el ? { id: el.dataset.id, top: Math.round(el.getBoundingClientRect().top), bottom: Math.round(el.getBoundingClientRect().bottom), y: Math.round(scrollY) } : null;
+    });
+
+    await suite.check('a new search drops the selected posts it hides, so D removes the focused post and not hidden ones', async () => {
+      await search(page, 'design');
+      const ids = await renderedIds(page);
+      await page.keyboard.press('Enter');
+      await sleep(120);
+      await keys(page, 'x', 'j', 'x');
+      await page.waitForFunction(() => document.querySelectorAll('main [data-id] [role="checkbox"][aria-checked="true"]').length === 2, { timeout: 3000 });
+      const picked = await selected();
+      // Narrowed to one of the two: that one stays selected, the other does not.
+      const one = byIdLive(picked[0]);
+      await search(page, `design from:${one.author.handle}`);
+      await sleep(700);
+      const left = (await renderedIds(page)).filter((id) => picked.includes(id));
+      assertEq((await selected()).sort().join(), left.sort().join(), 'selection after narrowing');
+      await search(page, 'python');
+      const now = await renderedIds(page);
+      assert(now.length && !now.some((id) => picked.includes(id)), 'pick another word: the results overlap');
+      assertEq((await selected()).length, 0, 'ticks');
+      await sleep(700);
+      assert(!(await page.evaluate(() => /\b\d+ selected\b/.test(document.querySelector('main').innerText))), 'the bulk bar still counts hidden posts');
+      await page.keyboard.press('Enter');
+      await sleep(120);
+      const target = (await focusedPost()).id;
+      await page.keyboard.press('d');
+      await page.waitForFunction((id) => !document.querySelector(`main [data-id="${id}"]`), { timeout: 3000 }, target);
+      const after = await idbAll(page, 'bookmarks');
+      assert(picked.every((id) => after.some((b) => b.id === id)), 'a hidden post was removed');
+      assert(!after.some((b) => b.id === target), 'the focused post was not removed');
+      assert(ids.length > 1, 'not enough posts');
+      await clickText(page, '[data-sonner-toaster] button', /^Undo$/);
+      // Undo puts focus back on the post a moment after it returns.
+      await page.waitForSelector(`main [data-id="${target}"]`, { timeout: 3000 });
+      await sleep(400);
+      await search(page, '');
+      assertEq(await stableCount(page), live.length, 'after Undo');
+    });
+
+    await suite.check('starring inside Unread does not shrink a selection in use', async () => {
+      await setHash(page, '#/library/unread');
+      await blur();
+      await keys(page, 'j', 'x', 'j', 'x');
+      await page.waitForFunction(() => /\b2 selected\b/.test(document.querySelector('main').innerText), { timeout: 3000 });
+      await keys(page, 's');
+      await sleep(400);
+      assertEq((await selected()).length, 2, 'selected after S');
+      await keys(page, 's');
+      await sleep(300);
+      await page.keyboard.press('Escape');
+      await setHash(page, '#/library/all');
+    });
+
+    await suite.check('with no current post, J starts at the post on screen: after Back and after scrolling, in every layout', async () => {
+      await blur();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      for (const layout of ['1', '2', '3', '4']) {
+        await keys(page, layout);
+        await settle(page);
+        const deep = await page.evaluate(() => Math.min(900, document.documentElement.scrollHeight - innerHeight));
+        await page.evaluate((y) => window.scrollTo(0, y), deep);
+        await page.waitForFunction((y) => history.state?.twtdash?.y === y, { timeout: 3000 }, deep);
+        await setHash(page, '#/insights');
+        await page.goBack();
+        await page.waitForFunction((y) => location.hash === '#/library/all' && Math.abs(scrollY - y) <= 2, { timeout: 5000 }, deep);
+        await settle(page);
+        await page.keyboard.press('j');
+        await sleep(200);
+        const at = await focusedPost();
+        assert(at && at.bottom > 60 && at.top < 900, `layout ${layout}: focus at ${JSON.stringify(at)}`);
+        assert(deep < 200 || Math.abs(at.y - deep) < 450, `layout ${layout}: J jumped from y=${deep} to y=${at.y}`);
+      }
+      await keys(page, '1');
+      // From the top, the first J is still the first post.
+      await setHash(page, '#/library/unread');
+      await blur();
+      await page.keyboard.press('j');
+      await sleep(150);
+      assertEq((await focusedPost()).id, (await renderedIds(page))[0], 'first J in a new view');
+      await setHash(page, '#/library/all');
+    });
+
+    await suite.check('one date per post: tiles, list and table agree, and dates follow the order shown', async () => {
+      const dates = () => page.$$eval('main [data-id] time[datetime]:not([data-id] [data-id] time)', (l) => l.filter((e) => e.dataset.date).map((e) => ({ id: e.closest('[data-id]').dataset.id, at: Date.parse(e.dateTime), text: e.textContent, by: e.dataset.date, title: e.title })));
+      const seen = {};
+      for (const key of ['1', '2', '3']) {
+        await keys(page, key);
+        await settle(page);
+        for (const d of await dates()) {
+          assertEq(d.at, byIdLive(d.id).savedAt, `layout ${key}: date of ${d.id}`);
+          assertEq(d.text, (seen[d.id] ??= d.text), `layout ${key}: text of ${d.id}`);
+          assert(/^Saved .*, posted /.test(d.title), `tooltip "${d.title}"`);
+        }
+      }
+      const sortBy = async (sort) => {
+        // The order is a preference: a link without one keeps it, so it is set and put back by name.
+        await page.evaluate((s) => { location.hash = `#/library/all?sort=${s}`; }, sort);
+        await sleep(300);
+        await settle(page);
+      };
+      await sortBy('newest');
+      for (const key of ['3', '1']) {
+        await keys(page, key);
+        await settle(page);
+        const l = await dates();
+        assert(l.length > 5, 'no dates');
+        assert(l.every((d) => d.by === 'posted' && d.at === byIdLive(d.id).createdAt), `layout ${key}: posted dates`);
+        assert(l.every((d, i) => !i || l[i - 1].at >= d.at), `layout ${key}: dates out of order`);
+      }
+      await sortBy('saved');
+      assertEq(await page.evaluate(() => location.hash), '#/library/all', 'address');
+    });
+
+    await suite.check('Clear filters keeps the words typed, also the hidden ones', async () => {
+      await search(page, 'design -css cat:design');
+      await blur();
+      await page.$eval('main [role="search"] button:has(svg.lucide-sliders-horizontal)', (b) => b.click());
+      await clickText(page, '[data-radix-popper-content-wrapper] button', /^Clear filters$/);
+      await page.waitForFunction(() => document.querySelector('main input[type=search]')?.value === 'design -css', { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await search(page, '');
+    });
+
+    await suite.check('gallery: the title counts the posts it shows, and a line leads to the rest', async () => {
+      await blur();
+      await keys(page, '4');
+      await page.waitForSelector('main [data-gallery-note]', { timeout: 3000 });
+      const media = live.filter((b) => b.media?.length).length;
+      assertEq(await readCount(page), media, 'count');
+      const text = await page.$eval('main [data-count]', (e) => e.textContent);
+      assertEq(text, `${media} of ${live.length}`, 'title');
+      await page.click('main [data-gallery-note] button');
+      await page.waitForFunction(() => document.querySelector('main article[data-id]'), { timeout: 3000 });
+      assert(!(await page.$('main [data-gallery-note]')), 'the note stays in the grid');
+      assertEq(await readCount(page), live.length, 'count in the grid');
+    });
+
+    await suite.check('opening a post from the top of the list keeps its tile in place, and closing brings it back', async () => {
+      await setHash(page, '#/library/all');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page);
+      const low = await page.$$eval('main article[data-id]', (l) => l.map((e) => ({ id: e.dataset.id, top: e.getBoundingClientRect().top })).filter((p) => p.top > 300 && p.top < 700));
+      assert(low.length > 1, 'no lower tiles on the first screen');
+      for (const p of low) {
+        const top = () => page.$eval(`main article[data-id="${p.id}"]`, (e) => e.getBoundingClientRect().top);
+        await page.$eval(`main article[data-id="${p.id}"]`, (e) => e.click());
+        await page.waitForSelector('aside[data-reading-pane]', { timeout: 3000 });
+        await sleep(600);
+        const open = await top();
+        // Where the page would have to scroll above its top to hold the tile, the tile can only move up.
+        const y = await page.evaluate(() => scrollY);
+        assert(Math.abs(open - p.top) < 50 || (y === 0 && open < p.top), `${p.id} moved from ${Math.round(p.top)} to ${Math.round(open)} (y=${y})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+        await sleep(600);
+        assert(Math.abs((await top()) - p.top) < 50, `${p.id} is at ${Math.round(await top())} after closing, was ${Math.round(p.top)}`);
+      }
+      await blur();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    });
+
+    await suite.check('category names are whole at 1440 and 1920, and the author keeps room', async () => {
+      const before = page.viewport();
+      for (const width of [1440, 1920]) {
+        await page.setViewport({ width, height: 900 });
+        await sleep(400);
+        const cut = await page.$$eval('main article footer span.truncate', (l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+        const bad = cut.filter((name) => width === 1440 || name !== 'Culture & Entertainment');
+        assertEq(bad.join(', '), '', `cut at ${width}`);
+        const names = await page.$$eval('main article footer button[data-author]', (l) => l.map((e) => e.clientWidth));
+        assert(Math.min(...names) >= 40, `author squeezed to ${Math.min(...names)}px at ${width}`);
+      }
+      await page.setViewport(before);
+      await settle(page);
+      assertEq(await page.evaluate(() => scrollY), 0, 'resizing the window scrolled a list that was at its top');
+    });
+
+    await suite.check('the filter row fades where it goes on, a mouse wheel moves it, and the tiles keep a 16px distance', async () => {
+      const row = 'main [role="toolbar"][aria-label="Quick filters"]';
+      const state = () => page.$eval(row, (e) => ({ more: e.dataset.more ?? '', masked: getComputedStyle(e).maskImage !== 'none', left: e.scrollLeft, overflow: e.scrollWidth - e.clientWidth, bottom: e.getBoundingClientRect().bottom }));
+      const s = await state();
+      assert(s.overflow > 0 && s.more === 'right' && s.masked, JSON.stringify(s));
+      const first = await page.$eval('main [data-id]', (e) => e.getBoundingClientRect().top);
+      assert(Math.abs(first - s.bottom - 16) <= 1, `gap ${first - s.bottom}`);
+      const box = await (await page.$(row)).boundingBox();
+      await page.mouse.move(box.x + 200, box.y + box.height / 2);
+      await page.mouse.wheel({ deltaY: 120 });
+      await page.waitForFunction((sel) => document.querySelector(sel).dataset.more === 'left right', { timeout: 3000 }, row);
+      assertEq(await page.evaluate(() => scrollY), 0, 'the page scrolled too');
+      await page.mouse.wheel({ deltaY: 4000 });
+      await page.waitForFunction((sel) => document.querySelector(sel).dataset.more === 'left', { timeout: 3000 }, row);
+      await page.mouse.wheel({ deltaY: 300 });
+      await page.waitForFunction(() => scrollY > 100, { timeout: 3000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.mouse.move(5, 5);
+    });
+
+    await suite.check('an empty Archive says how posts get there, with its own icon and no filters', async () => {
+      await setHash(page, '#/library/archived');
+      assertEq(await stableCount(page), 0, 'archived posts in the sample');
+      const text = await page.$eval('main', (m) => m.innerText);
+      assert(/Press E on a post/.test(text), text.slice(0, 300));
+      assert(await page.$(`main ${icon('archive')}`), 'no archive icon');
+      assert(!(await page.$(`main ${icon('search-x')}`)), 'failed-search icon');
+      assert(!(await page.$('main [aria-label="Quick filters"]')), 'filters over nothing');
+      await search(page, 'zzzz');
+      assert(await page.$(`main ${icon('search-x')}`), 'a search that finds nothing keeps its icon');
+      await search(page, '');
+      await setHash(page, '#/library/all');
     });
 
     // Last: a reload re-seeds the sample library, so nothing after this may compare against `rows`.

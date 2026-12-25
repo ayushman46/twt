@@ -50,6 +50,26 @@ export async function run({ base, suite }) {
       await waitCount(page, (c) => c === total);
     });
 
+    await suite.check('a link is found by its post’s words; a dead end hands the search to the library', async () => {
+      await page.keyboard.press('/');
+      await page.keyboard.type('data engineering');
+      await waitCount(page, (c) => c > 0 && c < total);
+      assert(await page.$('main article a[href*="coursera.org"]'), 'the course is not found by its post');
+      await page.keyboard.press('Escape');
+      await waitCount(page, (c) => c === total);
+      await page.keyboard.type('zzqqxxnothing');
+      await waitCount(page, (c) => c === 0);
+      await clickText(page, 'main button', /^Search your library for “zzqqxxnothing”$/);
+      await page.waitForFunction(() => /^#\/library\/all\?.*zzqqxxnothing/.test(location.hash), { timeout: 5000 });
+      await setHash(page, '#/shelf');
+      await waitCount(page, (c) => c === total);
+    });
+
+    await suite.check('no link is called "Amazon link"', async () => {
+      const titles = await page.$$eval('main article h3 a', (a) => a.map((x) => x.textContent));
+      assert(titles.length > 0 && !titles.some((x) => /amazon link/i.test(x)), titles.filter((x) => /amazon/i.test(x)).join());
+    });
+
     await suite.check('the kind menu filters, is in the address, and goes back', async () => {
       await page.click('main header button[aria-haspopup="menu"]');
       await page.waitForSelector('[role="menuitemradio"]');
@@ -85,6 +105,20 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+    });
+
+    await suite.check('an article’s author is not cut while its site or free space is there to give', async () => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await settle(page);
+      const cut = await page.$$eval('main article time', (times) =>
+        times
+          .map((x) => x.parentElement)
+          .filter((m) => m.firstElementChild.tagName === 'SPAN' && m.firstElementChild.scrollWidth > m.firstElementChild.clientWidth)
+          .map((m) => ({ text: m.textContent, site: m.querySelector('button').clientWidth, free: m.getBoundingClientRect().right - m.querySelector('time').getBoundingClientRect().right }))
+          .filter((m) => m.site > 24 || m.free > 4),
+      );
+      assertEq(cut.length, 0, JSON.stringify(cut));
+      return { note: `${await page.$$eval('main article time', (x) => x.length)} rows` };
     });
 
     for (const width of [1440, 1024]) {

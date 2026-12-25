@@ -36,14 +36,18 @@ export interface DemoCopy {
   /** {n} and {total} are filled in by the component; so is {words}. */
   count: string;
   also: string;
+  /** Under the count when no post has every word that was typed. */
+  partial: string;
+  /** Small screens show three posts until this is tapped. {n} is the number of posts. */
+  showAll: string;
   /** {query} is what was typed. */
   none: string;
   noneHint: string;
   caption: string;
 }
 
-/** One of the real dashboard captures in public/media/product (see scripts/capture-product.mjs). */
-type BaseShot = "library" | "search" | "category" | "recall" | "shelf";
+/** One of the real dashboard captures in public/media/product (see scripts/product-shots.mjs). */
+type BaseShot = "library" | "recall" | "shelf";
 /** `-hi` captures show the same screen with the interface in Hindi; "india-hi" is the India section's image. */
 export type ShotName = BaseShot | `${BaseShot}-hi` | "india-hi";
 
@@ -71,7 +75,7 @@ export interface Dictionary {
   };
   footer: {
     tagline: string;
-    /** "Published by …" line, only when PUBLISHER_NAME is set. */
+    /** "Made by …" line, only when PUBLISHER_NAME is set. */
     publisher?: string;
     columns: Array<{ title: string; links: NavLink[] }>;
     rights: string;

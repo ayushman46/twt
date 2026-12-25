@@ -7,7 +7,7 @@ import { join } from "node:path";
  * at build time, and the video block is simply left out while the file is missing.
  *
  *   public/media/twtdash-launch.mp4          16:9, about 25 s, with sound
- *   public/media/twtdash-launch-poster.webp  first-frame poster (optional)
+ *   public/media/twtdash-launch-poster.webp  a still that shows the product (optional; see MIN_DETAIL in scripts/product-shots.mjs)
  *   public/media/twtdash-launch.vtt          captions (optional; add them if the video has speech)
  */
 const MEDIA_DIR = join(process.cwd(), "public", "media");

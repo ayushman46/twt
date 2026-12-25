@@ -1,6 +1,7 @@
 /** Ask: matches without AI, and (with a stand-in for NVIDIA) streaming, citations, stop, a dropped connection, errors and retry. */
 import { launch, newPage } from '../lib/browser.mjs';
-import { sleep } from '../lib/env.mjs';
+import { join } from 'node:path';
+import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { clickText, idbAll, idbPut, openApp, overflowReport, settle } from '../lib/ui.mjs';
 import { demoPage } from './shared.mjs';
@@ -85,8 +86,44 @@ export async function run({ base, suite }) {
       await off.page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
       await off.page.keyboard.press('Escape');
       await off.page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+      await askFor(off.page, 'tell me more');
+      await waitTurn(off.page, 'done', 2);
+      const more = await off.page.$$eval('main [data-turn]', (a) => [...a[1].querySelectorAll('[data-id]')].map((x) => x.dataset.id));
+      assertEq(more[0], ids[0], '"tell me more" left the topic');
       await clickText(off.page, 'main header button', /^New chat$/);
       await off.page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
+    });
+    await suite.check('without AI: "Show all" opens the rest of the matches in place, as many as it says', async () => {
+      // More matches than the first eight open right here, exactly as many as the button says; no trip to a stricter search.
+      await askFor(off.page, 'How do I learn data engineering?');
+      await waitTurn(off.page, 'done', 1);
+      const rowsOf = () => off.page.$$eval('main [data-turn]', (l) => l.at(-1).querySelectorAll('[data-id]').length);
+      assertEq(await rowsOf(), 8, 'first matches');
+      const label = await off.page.$$eval('main [data-turn]', (l) => {
+        const more = [...l.at(-1).querySelectorAll('button')].find((b) => /^Show all \d+$/.test(b.textContent.trim()));
+        more?.click();
+        return more?.textContent;
+      });
+      assert(label, 'no way to the rest of the matches');
+      await off.page.waitForFunction((n) => [...document.querySelectorAll('main [data-turn]')].at(-1).querySelectorAll('[data-id]').length === n, { timeout: 3000 }, Number(label.match(/\d+/)[0]));
+      assert(/#\/ask/.test(await off.page.evaluate(() => location.hash)), 'left the conversation');
+      await clickText(off.page, 'main header button', /^New chat$/);
+      await off.page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
+    });
+    await suite.check('without AI: a question about nothing asks for a topic; "gym diet tips" finds health posts', async () => {
+      await askFor(off.page, 'kya hai?');
+      await waitTurn(off.page, 'done', 1);
+      const turn = () => off.page.$$eval('main [data-turn]', (a) => ({ text: a.at(-1).innerText, posts: a.at(-1).querySelectorAll('[data-id]').length }));
+      const none = await turn();
+      assertEq(none.posts, 0, 'posts shown for a question about nothing');
+      assert(/topic/i.test(none.text), none.text.slice(0, 200));
+      await askFor(off.page, 'gym diet tips');
+      await waitTurn(off.page, 'done', 2);
+      assert(/protein/i.test((await turn()).text), 'no health post');
+      await askFor(off.page, 'quantum knitting tips');
+      await waitTurn(off.page, 'done', 3);
+      assert(/Closest posts/.test((await turn()).text), 'a poor match is called a match');
+      await off.page.screenshot({ path: join(SHOTS_DIR, 'ask-nokey-dark.png'), fullPage: true });
     });
     await off.page.close();
     suite.untrack(off);
@@ -120,13 +157,41 @@ export async function run({ base, suite }) {
       assert(!/PRIVATENOTE|privatetag|PRIVATECOLLECTION/.test(sent), 'private words were sent');
     });
 
+    await suite.check('"translate that to Hindi" is sent, with the same posts', async () => {
+      const posts = () => page.evaluate(() => (window.__ai.sent.at(-1).match(/<post n=.*?<\/post>/g) ?? []).join());
+      const before = [await posts(), await page.evaluate(() => window.__ai.sent.length)];
+      assert(before[0].length > 0, 'no posts in the first request');
+      await askFor(page, 'thanks, translate that answer to Hindi');
+      await waitTurn(page, 'done', 2);
+      assertEq(await page.evaluate(() => window.__ai.sent.length), before[1] + 1, 'requests');
+      assertEq(await posts(), before[0], 'posts sent');
+    });
+
+    await suite.check('Retry while NVIDIA is busy keeps the answer and says why; a good retry takes its place', async () => {
+      const first = () => page.$eval('main [data-turn]', (e) => ({ text: e.innerText, status: e.dataset.turn, sources: e.querySelectorAll('[data-id]').length }));
+      const before = await first();
+      const retry = () => page.$eval('main [data-turn]', (e) => [...e.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry').click());
+      await mode(page, 'busy');
+      await retry();
+      await page.waitForFunction(() => /Couldn’t get a new answer/.test(document.querySelector('main [data-turn]').innerText), { timeout: 40_000 });
+      const kept = await first();
+      assert(/clearest one explains/.test(kept.text) && /rate limit/i.test(kept.text), kept.text.slice(0, 300));
+      assertEq(`${kept.status} ${kept.sources}`, `done ${before.sources}`, 'answer or sources lost');
+      await page.$eval('main [data-turn]', (e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: join(SHOTS_DIR, 'ask-retry-dark.png') });
+      await mode(page, 'ok');
+      await retry();
+      await page.waitForFunction(() => { const e = document.querySelector('main [data-turn]'); return e.dataset.turn === 'done' && !/Couldn’t get/.test(e.innerText); }, { timeout: 15_000 });
+      assertEq(await page.$$eval('main [data-turn]', (a) => a.length), 2, 'turns');
+    });
+
     await suite.check('Esc stops an answer and keeps what arrived', async () => {
       await mode(page, 'hang');
       await askFor(page, 'What about design?');
-      await waitTurn(page, 'streaming', 2);
+      await waitTurn(page, 'streaming', 3);
       await page.focus('main textarea');
       await page.keyboard.press('Escape');
-      await waitTurn(page, 'stopped', 2);
+      await waitTurn(page, 'stopped', 3);
       const text = await page.$$eval('main [data-turn]', (a) => a[a.length - 1].innerText);
       assert(/You saved a few posts/.test(text) && /Stopped/.test(text), text.slice(0, 200));
     });
@@ -179,10 +244,15 @@ export async function run({ base, suite }) {
     );
 
     await suite.check('390: conversation and field fit', async () => {
-      const c = await aiPage(browser, suite, base, { viewport: { width: 390, height: 844 } });
+      const c = await aiPage(browser, suite, base, { viewport: { width: 390, height: 844 }, theme: 'light' });
       await askFor(c.page, 'What did I save about AI?');
       await waitTurn(c.page, 'done', 1);
       await settle(c.page);
+      await mode(c.page, 'busy');
+      await clickText(c.page, 'main [data-turn] button', /^Retry$/);
+      await c.page.waitForFunction(() => /Couldn’t get a new answer/.test(document.querySelector('main').innerText), { timeout: 40_000 });
+      await settle(c.page);
+      await c.page.screenshot({ path: join(SHOTS_DIR, 'ask-retry-390-light.png') });
       const o = await overflowReport(c.page);
       assertEq(o.overflow, false, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
       await c.page.close();

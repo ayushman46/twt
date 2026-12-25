@@ -1,5 +1,6 @@
 /** Collections that mirror X bookmark folders (X Premium). */
 import { db, uid } from './db';
+import { folderMark } from './dismissed';
 import type { Collection } from './types';
 
 const UNNAMED = 'X folder';
@@ -7,15 +8,21 @@ const UNNAMED = 'X folder';
 /**
  * The collection of an X folder, created on first sight. The folder's name and its first posts arrive
  * at almost the same time: one transaction, so the second capture finds what the first one added.
+ * The user's edits win: a collection they renamed keeps its name, one they deleted is not made again (undefined).
  */
 export async function ensureFolderCollection(folderId: string, name?: string): Promise<Collection | undefined> {
   if (!folderId) return undefined;
-  return db.transaction('rw', db.collections, async () => {
+  return db.transaction('rw', db.collections, db.dismissed, async () => {
     const existing = await db.collections.where('xFolderId').equals(folderId).first();
     if (existing) {
-      if (name && existing.name !== name) await db.collections.update(existing.id, { name });
-      return existing;
+      if (!name || name === existing.xFolderName) return existing;
+      // Collections from before X's name was kept: a different name may be the user's, so it stays.
+      const patch: Partial<Collection> = { xFolderName: name };
+      if (existing.name === UNNAMED || existing.name === existing.xFolderName) patch.name = name;
+      await db.collections.update(existing.id, patch);
+      return { ...existing, ...patch };
     }
+    if (await db.dismissed.get(folderMark(folderId))) return undefined;
     const col: Collection = {
       id: uid('col_'),
       name: name ?? UNNAMED,
@@ -24,6 +31,7 @@ export async function ensureFolderCollection(folderId: string, name?: string): P
       color: '#7C5CFF',
       description: 'Imported from your X bookmark folders',
       xFolderId: folderId,
+      ...(name ? { xFolderName: name } : {}),
       createdAt: Date.now(),
       order: await db.collections.count(),
     };

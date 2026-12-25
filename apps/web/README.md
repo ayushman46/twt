@@ -224,7 +224,7 @@ Put the built extension archives in `public/downloads/` — the install page lin
 `/downloads/twtdash-chrome.zip` and `/downloads/twtdash-firefox.zip`.
 
 `npm run release` (repo root) does this for you: it runs `scripts/publish-downloads.mjs`, which copies the zips and
-writes `public/downloads/version.json` (version, date, notes, SHA-256 of each zip). The install page shows those
+writes `public/downloads/version.json` (version, date, notes in English and Hindi, SHA-256 of each zip). The install page shows those
 checksums and `GET /api/version` serves the same file to the extension's daily update check.
 
 ## Product images
@@ -233,12 +233,13 @@ Every picture of the product on the site is a capture of the real dashboard, nev
 
 ```
 node scripts/capture-product.mjs            # builds the extension preview, captures every screen
-node scripts/capture-product.mjs --only=library,library-hi --skip-build
+node scripts/capture-product.mjs --only=library,library-hi --skip-build --out=/tmp/trial   # look first, change nothing
 ```
 
-It writes `public/media/product/<shot>-<wide|narrow>-<dark|light>-<1x|2x>.webp`, `lib/product-shots.json` (sizes)
-and `assets/og-product.png` (the screenshot inside the Open Graph card). Run it again whenever the dashboard's look
-changes, then rebuild the site. `components/landing/product-shot.tsx` picks the right file with `<picture>`.
+It writes `public/media/product/<shot>-<wide|narrow>-<dark|light>-<1x|2x>.webp`, and `lib/product-shots.json` (sizes).
+Run it again whenever the dashboard's look changes, then rebuild the site. A shot whose screen is blank, cut off,
+covered or overlapping is not written: the script says why and exits with 1. The shots, and the checks, are in
+`scripts/product-shots.mjs`; `tests/unit/site.test.mjs` fails when an image is missing or left over. `components/landing/product-shot.tsx` picks the right file with `<picture>`.
 
 ## Launch video
 

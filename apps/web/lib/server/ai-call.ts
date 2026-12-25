@@ -1,5 +1,5 @@
 import { AiCallError } from "@twtdash/shared";
-import { AiBusyError, aiGate, type AiOutcome, type AiSlot } from "./ai-gate";
+import { AiBusyError, aiGate, type AiKind, type AiOutcome, type AiSlot } from "./ai-gate";
 
 /** One upstream call may take this long, on top of the wait for a slot; both fit the routes' maxDuration of 120 s. */
 export const AI_CALL_TIMEOUT_MS = 90_000;
@@ -32,11 +32,13 @@ export interface AiCallContext {
   user: string;
   /** Aborts when the client disconnects. */
   client: AbortSignal;
+  /** `interactive` when a person waits for the answer (Ask, translation). Default: `batch`. */
+  kind?: AiKind;
 }
 
 async function takeSlot(ctx: AiCallContext): Promise<AiSlot> {
   try {
-    return await aiGate().acquire(ctx.user, ctx.client);
+    return await aiGate().acquire(ctx.user, ctx.client, ctx.kind);
   } catch (err) {
     throw err instanceof AiBusyError ? err : new ClientGoneError();
   }

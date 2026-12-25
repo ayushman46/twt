@@ -4,8 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { useT, type MessageKey } from '@/i18n';
-import { aiReady } from '@/lib/ai-config';
+import { aiReady, aiStoppedUntil, resumeAutoAi } from '@/lib/ai-config';
 import { fmtNumber } from '@/lib/format';
+import { stopAiRun } from '@/lib/shell-jobs';
 import type { Settings } from '@/lib/storage';
 import { useLibrary } from '@/hooks/library';
 import { useUi } from '@/store/ui';
@@ -139,10 +140,21 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
     }
   };
 
+  // After Stop, the pause ends with AI itself: turning it on again starts afresh.
   const removeKey = async () => {
+    if (mode === 'byok') resumeAutoAi();
     await update((s) => ({ ai: { ...s.ai, apiKey: '', provider: s.ai.provider === 'byok' ? 'off' : s.ai.provider } }));
     toast(t('settings.keyRemoved'));
   };
+
+  // The Stop button goes away with the run: the cursor moves to the button that carries on.
+  const organizeRef = useRef<HTMLButtonElement>(null);
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (ai.running || !stopped.current) return;
+    stopped.current = false;
+    organizeRef.current?.focus();
+  }, [ai.running]);
 
   const progress = ai.running ? (ai.total ? t('settings.organizing', { done: ai.done, total: ai.total }) : t('settings.countingPosts')) : null;
   const proInUse = on && mode === 'pro';
@@ -338,17 +350,37 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                   </span>
                 ) : ai.error ? (
                   <span className="text-bad">{ai.error}</span>
+                ) : settings.ai.autoRun && pending && aiStoppedUntil() !== null ? (
+                  t('settings.aiStoppedNote')
                 ) : (
                   t('settings.handSorted')
                 )
               }
             >
-              <Button variant="primary" size="sm" disabled={ai.running || !pending} onClick={() => onAi()}>
-                {t('settings.organizeNow')}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {ai.running ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t('settings.stopSorting')}
+                    onClick={() => {
+                      stopped.current = true;
+                      stopAiRun();
+                    }}
+                  >
+                    {t('ask.stop')}
+                  </Button>
+                ) : null}
+                <Button ref={organizeRef} variant="primary" size="sm" disabled={ai.running || !pending} onClick={() => onAi()}>
+                  {t('settings.organizeNow')}
+                </Button>
+              </div>
             </Row>
             <SwitchRow id="write-gists" label={t('settings.writeGists')} description={t('settings.writeGistsDesc')} checked={settings.ai.summaries} onChange={(v) => void update((s) => ({ ai: { ...s.ai, summaries: v } }))} />
-            <SwitchRow id="auto-organize" label={t('settings.autoOrganize')} description={t('settings.autoOrganizeDesc')} checked={settings.ai.autoRun} onChange={(v) => void update((s) => ({ ai: { ...s.ai, autoRun: v } }))} />
+            <SwitchRow id="auto-organize" label={t('settings.autoOrganize')} description={t('settings.autoOrganizeDesc')} checked={settings.ai.autoRun} onChange={(v) => {
+                if (v) resumeAutoAi();
+                void update((s) => ({ ai: { ...s.ai, autoRun: v } }));
+              }} />
           </Group>
 
           <Group apart>
@@ -362,6 +394,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                 size="sm"
                 variant="outline"
                 onClick={async () => {
+                  resumeAutoAi();
                   await update((s) => ({ ai: { ...s.ai, provider: 'off' } }));
                   toast(t('settings.aiTurnedOff'));
                 }}
@@ -372,6 +405,15 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
           </Group>
         </>
       ) : null}
+
+      <Group title={t('settings.aiSentTitle')}>
+        <ul data-ai-sent className="max-w-[62ch] space-y-1.5 text-[13px] leading-5 text-muted">
+          <li>{t('settings.aiSentSort')}</li>
+          <li>{t('settings.aiSentAsk')}</li>
+          <li>{t('settings.aiSentTranslate')}</li>
+          <li>{t('ask.neverSent')}</li>
+        </ul>
+      </Group>
 
       {confirmRerun ? <ConfirmDialog open onOpenChange={setConfirmRerun} title={t('settings.rerunTitle')} body={t('settings.rerunBody')} confirmLabel={t('settings.rerunAll')} onConfirm={() => onAi(undefined, true)} /> : null}
     </Section>

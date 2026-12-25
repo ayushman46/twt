@@ -3,6 +3,8 @@
  * record they would come straight back. Ways back for the user: Undo, bookmarking the post again on X,
  * restoring a backup, or Full resync (which says so).
  *
+ * Collections made from X bookmark folders have the same problem, so a deleted one leaves a mark here too.
+ *
  * The writers join the caller's transaction, so they change together with the bookmarks row.
  */
 import { db, type Dismissed } from './db';
@@ -36,6 +38,21 @@ export async function undismiss(ids: string[], source?: Source): Promise<void> {
   const left = rows.map((d) => ({ ...d, sources: d.sources.filter((s) => s !== source) }));
   await db.dismissed.bulkDelete(left.filter((d) => !d.sources.length).map((d) => d.id));
   await db.dismissed.bulkPut(left.filter((d) => d.sources.length));
+}
+
+const FOLDER_PREFIX = 'xfolder:';
+
+/** Id of the row that says "the collection of this X folder was deleted". Bringing the collection back outranks it. */
+export const folderMark = (xFolderId: string) => FOLDER_PREFIX + xFolderId;
+export const isFolderMark = (id: string) => id.startsWith(FOLDER_PREFIX);
+
+export async function dismissFolder(xFolderId: string): Promise<void> {
+  await db.dismissed.put({ id: folderMark(xFolderId), sources: [], at: Date.now() });
+}
+
+/** Full resync: X's folders become collections again. */
+export async function undismissFolders(): Promise<void> {
+  await db.dismissed.where('id').startsWith(FOLDER_PREFIX).delete();
 }
 
 /** The post was bookmarked on X again after it was removed here (on a phone, say): a new save. */

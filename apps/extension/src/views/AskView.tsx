@@ -2,12 +2,13 @@ import { ASK_LIMITS } from '@twtdash/shared';
 import { MessagesSquare, SquarePen } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AiError, aiReady } from '@/lib/ai-config';
-import { AskError, askAi, clearAskHistory, ensureNvidiaAccess, loadAskHistory, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
+import { AiError, aiReady, whileAiAllowed } from '@/lib/ai-config';
+import { AskError, askAi, clearAskHistory, ensureNvidiaAccess, loadAskHistory, needTopicMessage, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
+import { onWipe } from '@/lib/wipe-signal';
 import { useLibrary } from '@/hooks/library';
 import { searchLibrary, type Route } from '@/hooks/route';
 import { announce, inOverlay, isTypingTarget, useUi } from '@/store/ui';
@@ -15,7 +16,7 @@ import { useLocale, useT } from '@/i18n';
 import { Composer } from '@/components/ask/Composer';
 import { Start } from '@/components/ask/Start';
 import { TurnView } from '@/components/ask/Turn';
-import { controllers, isComplete, newId, persistSession, useAsk, type Turn } from '@/components/ask/store';
+import { controllers, hasMatches, isComplete, MAX_MATCHES, newId, persistSession, useAsk, type Turn } from '@/components/ask/store';
 import { DetailPanel } from '@/components/DetailPanel';
 import { SyncButton } from '@/components/SyncControl';
 import { Button, EmptyState, Page, PageHeader } from '@/components/ui/primitives';
@@ -33,6 +34,16 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   const busy = turns.some((t) => t.status === 'searching' || t.status === 'thinking' || t.status === 'streaming');
 
   usePaintMark('route:ask:painted', !lib.loading);
+
+  // "Delete everything" in another tab: the saved questions listed here, and one being typed, go too.
+  useEffect(
+    () =>
+      onWipe(() => {
+        setRecent([]);
+        setValue('');
+      }),
+    [],
+  );
 
   // Prefill from #/ask?q=…
   useEffect(() => {
@@ -78,21 +89,29 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
 
   const onOpen = useCallback((id: string) => openDetail(id), [openDetail]);
 
-  const ask = (raw: string) => {
+  /** `replacing`: ask an answered question again in its place. The old answer stays until the new one has text, and comes back if there is none. */
+  const ask = (raw: string, replacing?: Turn) => {
     const question = raw.trim().slice(0, ASK_LIMITS.questionChars);
     if (!question || busy) return;
     // Must start inside the click / key press so the browser can show its permission prompt.
     const access = ready ? ensureNvidiaAccess(settings) : Promise.resolve();
     const store = useAsk.getState();
-    const prior = [...store.turns].reverse().find(isComplete);
-    const history = store.turns.filter(isComplete).slice(-3).map((t) => ({ question: t.question, answer: t.answer }));
-    const turn: Turn = { id: newId(), question, at: Date.now(), status: 'searching', mode: ready ? 'ai' : 'matches', answer: '', contextIds: [], citedIds: [], matchIds: [] };
-    store.add(turn);
-    setValue('');
+    const earlier = replacing ? store.turns.slice(0, Math.max(0, store.turns.findIndex((t) => t.id === replacing.id))) : store.turns;
+    const prior = [...earlier].reverse().find(ready ? isComplete : hasMatches);
+    const history = earlier.filter(isComplete).slice(-3).map((t) => ({ question: t.question, answer: t.answer }));
+    const fresh: Turn = { id: replacing?.id ?? newId(), question, at: Date.now(), status: 'searching', mode: ready ? 'ai' : 'matches', answer: '', contextIds: [], citedIds: [], matchIds: [] };
+    const turn: Turn = replacing ? { ...replacing, status: 'searching', retry: {} } : fresh;
+    if (replacing) store.replace(turn);
+    else {
+      store.add(turn);
+      setValue('');
+    }
 
-    // Registered before the search, so Stop works from the first moment.
+    // Registered before the search, so Stop works from the first moment. Turning AI off or removing the key stops it too.
     const controller = new AbortController();
     controllers.set(turn.id, controller);
+    const allowed = whileAiAllowed(settings);
+    if (ready) allowed.signal.addEventListener('abort', () => controller.abort(), { once: true });
     // Awaited further down; a refusal that arrives before then is not an unhandled one.
     access.catch(() => undefined);
 
@@ -100,42 +119,65 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
       const patch = (p: Partial<Turn>) => useAsk.getState().patch(turn.id, p);
       let frame = 0;
       let pending = '';
+      /** A retry that came to nothing: the old answer again, unchanged, with a line that says so. */
+      const restore = (why: NonNullable<Turn['retry']> = {}) => {
+        useAsk.getState().replace({ ...replacing!, retry: { ...why, failed: true } });
+      };
+      let swapped = !replacing;
+      /** The new answer has begun: from here on the old one is gone. */
+      const swap = (p: Partial<Turn>) => {
+        if (swapped) return patch(p);
+        swapped = true;
+        useAsk.getState().replace({ ...fresh, ...p });
+      };
       try {
         // Let "Searching…" paint, then finish the index in slices: a 10,000-post library never freezes the page.
         await new Promise((r) => setTimeout(r, 16));
         await prepareAskIndex(lib.bookmarks, lib.categoryMap, controller.signal);
         if (controller.signal.aborted) {
-          patch({ status: 'stopped', mode: 'ai' });
+          if (replacing) restore();
+          else patch({ status: 'stopped', mode: 'ai' });
           return;
         }
         const retrieval = retrieveForQuestion(question, lib.bookmarks, {
           categories: lib.categoryMap,
           substringSearch: (s) => searchIndex.search(s),
-          previous: prior ? { question: prior.question, citedIds: prior.citedIds } : undefined,
+          previous: prior
+            ? ready
+              ? { question: prior.topic ?? prior.question, citedIds: prior.citedIds, contextIds: prior.contextIds }
+              : { question: prior.topic ?? prior.question, citedIds: prior.matchIds.slice(0, 3), contextIds: prior.matchIds.slice(0, 8), vagueOnly: true }
+            : undefined,
         });
 
         if (!ready) {
           patch({
             status: 'done',
             mode: 'matches',
-            matchIds: retrieval.ranked.slice(0, 8).map((r) => r.b.id),
-            matchTotal: retrieval.ranked.length,
-            matchQuery: retrieval.analysis.words.join(' '),
+            matchIds: retrieval.ranked.slice(0, MAX_MATCHES).map((r) => r.b.id),
             windowEmpty: retrieval.windowEmpty,
+            weak: retrieval.weak,
+            needsTopic: retrieval.needsTopic,
+            topic: retrieval.topic,
           });
           return;
         }
-        if (!retrieval.context.length) {
-          patch({ status: 'done', mode: 'empty', answer: noMatchMessage(retrieval.analysis.language), windowEmpty: retrieval.windowEmpty });
+        // Nothing new found, but there is an answer to go on from: let the AI judge, with that answer's posts.
+        const context = retrieval.context.length || !prior ? retrieval.context : prior.contextIds.map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b);
+        if (!context.length) {
+          const answer = (retrieval.needsTopic ? needTopicMessage : noMatchMessage)(retrieval.analysis.language);
+          if (replacing) restore({ error: answer });
+          else patch({ status: 'done', mode: 'empty', answer, windowEmpty: retrieval.windowEmpty });
           return;
         }
 
-        const contextIds = retrieval.context.map((b) => b.id);
-        patch({ status: 'thinking', contextIds, windowEmpty: retrieval.windowEmpty });
+        const contextIds = context.map((b) => b.id);
+        const about = { contextIds, windowEmpty: retrieval.windowEmpty, topic: retrieval.topic };
+        patch(replacing ? { status: 'thinking', retry: { reading: contextIds.length } } : { status: 'thinking', ...about });
         await access;
+        controller.signal.throwIfAborted();
         const result = await askAi({
           question,
-          context: retrieval.context,
+          context,
           settings,
           categories: lib.categoryMap,
           history,
@@ -145,12 +187,15 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
             if (!frame)
               frame = requestAnimationFrame(() => {
                 frame = 0;
-                patch({ answer: pending, status: 'streaming' });
+                swap({ ...about, answer: pending, status: 'streaming' });
               });
           },
         });
         cancelAnimationFrame(frame);
-        patch({ status: result.stopped ? 'stopped' : 'done', answer: result.answer, contextIds: result.contextIds, citedIds: result.citedIds, model: result.model, truncated: result.truncated, interrupted: result.interrupted });
+        // Stopped before any text, or broken off while a whole answer was there already: keep that one.
+        if (replacing && !swapped && !result.answer) return restore();
+        if (replacing && result.interrupted && isComplete(replacing)) return restore({ errorKey: 'ask.retryInterrupted' });
+        swap({ ...about, status: result.stopped ? 'stopped' : 'done', answer: result.answer, contextIds: result.contextIds, citedIds: result.citedIds, model: result.model, truncated: result.truncated, interrupted: result.interrupted });
         // Only whole answers are worth coming back to: a broken-off one stays on screen with "Try again".
         if (!result.stopped && !result.interrupted && result.answer) {
           announce(t('ask.answerReady', { count: result.citedIds.length }));
@@ -160,14 +205,19 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         cancelAnimationFrame(frame);
         // Our own errors carry a message id (re-rendered when the UI language changes). Anything unexpected gets a plain sentence, never a raw error.
         const known = err instanceof AiError && !(err instanceof AskError);
-        patch({
-          status: 'error',
-          error: known ? err.message : '',
-          errorKey: err instanceof AskError ? err.key : known ? undefined : 'ask.error.generic',
-          errorVars: err instanceof AskError ? err.vars : undefined,
-          errorCode: err instanceof AiError ? err.code : undefined,
-        });
+        const stopped = controller.signal.aborted;
+        const why: NonNullable<Turn['retry']> = stopped
+          ? {}
+          : {
+              error: known ? err.message : '',
+              errorKey: err instanceof AskError ? err.key : known ? undefined : 'ask.error.generic',
+              errorVars: err instanceof AskError ? err.vars : undefined,
+              errorCode: err instanceof AiError ? err.code : undefined,
+            };
+        if (replacing) restore(why);
+        else patch(stopped ? { status: 'stopped' } : { status: 'error', ...why });
       } finally {
+        allowed.end();
         controllers.delete(turn.id);
         persistSession();
       }
@@ -180,6 +230,12 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
 
   const retry = (t: Turn) => {
     if (busy) return;
+    if (t.mode === 'ai' && t.answer) {
+      // Without AI there is no new answer to be had: keep this one and say why.
+      if (ready) ask(t.question, { ...t, retry: undefined });
+      else useAsk.getState().patch(t.id, { retry: { failed: true, errorKey: 'ask.error.setup', errorCode: 'config' } });
+      return;
+    }
     useAsk.getState().remove(t.id);
     ask(t.question);
   };
@@ -237,7 +293,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     return (
       <Page>
         <PageHeader title={t('nav.askShort')} />
-        <EmptyState icon={<MessagesSquare />} title={t('ask.emptyTitle')} action={<SyncButton hasData={false} />}>
+        <EmptyState icon={<MessagesSquare />} title={t('ask.emptyTitle')} action={<SyncButton />}>
           {t('ask.emptyBody')}
         </EmptyState>
       </Page>
