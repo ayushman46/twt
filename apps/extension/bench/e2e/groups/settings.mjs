@@ -1,7 +1,7 @@
 /** Settings: search, deep links to a row, the AI tab's honest count, licence re-check races, destructive row apart. */
 import { launch, newPage } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { idbAll, openApp, overflowReport, setHash } from '../lib/ui.mjs';
+import { axeViolations, idbAll, openApp, overflowReport, setHash, settle } from '../lib/ui.mjs';
 
 export const name = 'settings';
 const SECTIONS = ['general', 'categories', 'ai', 'sync', 'data', 'plan', 'about'];
@@ -25,6 +25,11 @@ export async function run({ base, suite }) {
       await page.waitForSelector('main [data-setting="sync-full"]');
       assert(/seconds/.test(await page.$eval('main [data-setting="sync-quick"]', (e) => e.textContent)), 'a later sync is the quick one');
       assertEq(await page.$eval('aside [data-sync-status]', (e) => e.textContent), 'Synced 2h', 'sidebar status');
+      // Its name starts with the words on it (axe label-content-name-mismatch, off by default), so "click Synced 2h" works.
+      assertEq(await page.$eval('aside button:has([data-sync-status])', (e) => e.getAttribute('aria-label').startsWith(e.textContent)), true, 'the button is named after its words');
+      await axeViolations(page, 'aside');
+      const bad = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'rule', values: ['label-content-name-mismatch'] }, rules: { 'label-content-name-mismatch': { enabled: true } } })).violations.flatMap((v) => v.nodes.map((n) => n.html.slice(0, 120))));
+      assertEq(bad.join(' | '), '', 'visible words missing from a name');
     });
 
     await suite.check('every row that search can find is on its section', async () => {
@@ -39,6 +44,33 @@ export async function run({ base, suite }) {
         for (const id of need) if (!have.includes(id)) missing.push(`${s}/${id}`);
       }
       assertEq(missing.join(), '', 'rows without their id');
+    });
+
+    await suite.check('theme: three pictures, one Tab stop, arrow keys choose and wrap', async () => {
+      await setHash(page, '#/settings/general');
+      const group = '[data-setting="theme"] [role="radiogroup"]';
+      await page.waitForSelector(group);
+      const read = () =>
+        page.$eval(group, (g) => ({
+          name: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent,
+          labels: [...g.children].map((b) => b.textContent).join(),
+          checked: [...g.children].filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.themeChoice).join(),
+          stops: [...g.children].filter((b) => b.tabIndex === 0).length,
+          focused: document.activeElement?.dataset.themeChoice,
+          dark: document.documentElement.classList.contains('dark'),
+        }));
+      const start = await read();
+      assertEq(start.name, 'Theme', 'name of the group');
+      assertEq(start.labels, 'System,Light,Dark', 'choices');
+      assertEq(start.stops, 1, 'Tab stops');
+      await page.focus(`${group} [tabindex="0"]`);
+      for (const [key, want] of [['Home', 'system'], ['ArrowRight', 'light'], ['ArrowRight', 'dark'], ['ArrowRight', 'system'], ['ArrowLeft', 'dark'], ['ArrowUp', 'light'], ['End', 'dark'], ['ArrowDown', 'system']]) {
+        await page.keyboard.press(key);
+        await page.waitForFunction((g, w) => document.querySelector(`${g} [data-theme-choice="${w}"]`)?.getAttribute('aria-checked') === 'true', { timeout: 3000 }, group, want);
+        const r = await read();
+        assertEq(`${r.checked}/${r.focused}/${r.stops}`, `${want}/${want}/1`, `after ${key}`);
+        if (want !== 'system') assertEq(r.dark, want === 'dark', `page theme after ${key}`);
+      }
     });
 
     await suite.check('search: type, Enter opens the row and focuses its control', async () => {
@@ -56,6 +88,31 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => /No setting/.test(document.querySelector('main nav [role="status"]')?.textContent ?? ''));
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !!document.querySelector('main nav a[aria-current="page"]'));
+    });
+
+    await suite.check('at 1280x720 the section menu stays in view, a new section opens at its top, Back returns to the place (newcomer-1, newcomer-2)', async () => {
+      await page.setViewport({ width: 1280, height: 720 });
+      try {
+        const inView = () => page.$$eval('main nav a, main nav input', (l) => l.every((e) => { const r = e.getBoundingClientRect(); return r.top >= 60 && r.bottom <= innerHeight; }));
+        for (const s of SECTIONS) {
+          await setHash(page, `#/settings/${s}`);
+          await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          await settle(page);
+          assert(await inView(), `the menu leaves the screen at the bottom of ${s}`);
+        }
+        await setHash(page, '#/settings/data');
+        await page.evaluate(() => window.scrollTo(0, 180));
+        await page.click('main nav a[href="#/settings/plan"]');
+        await page.waitForFunction(() => document.querySelector('main h2')?.textContent === 'Plan');
+        await settle(page);
+        assertEq(await page.evaluate(() => scrollY), 0, 'Plan opens at');
+        await page.goBack();
+        await page.waitForSelector('main [data-setting="export-csv"]');
+        await settle(page);
+        assertEq(await page.evaluate(() => scrollY), 180, 'Back to Data returns to');
+      } finally {
+        await page.setViewport({ width: 1440, height: 900 });
+      }
     });
 
     await suite.check('"Delete everything" is the last row, in a group of its own', async () => {
@@ -118,6 +175,32 @@ export async function run({ base, suite }) {
 
     const m = suite.track(await newPage(browser, { viewport: 'mobile', theme: 'light', label: 'settings:mobile' }));
     await openApp(m.page, base, { query: 'demo', hash: '#/settings/general' });
+    await suite.check('all three theme pictures fit their tile at 360px, rings included', async () => {
+      const r = await m.page.$eval('[data-theme-picker]', (g) => {
+        const tile = g.closest('.bg-tile').getBoundingClientRect();
+        const pics = [...g.querySelectorAll(':scope > button > svg')].map((e) => e.getBoundingClientRect());
+        return { n: pics.length, left: Math.min(...pics.map((p) => p.left)) - tile.left, right: tile.right - Math.max(...pics.map((p) => p.right)), width: Math.min(...pics.map((p) => p.width)), rows: new Set(pics.map((p) => Math.round(p.top))).size };
+      });
+      assertEq(r.n, 3, 'pictures');
+      assertEq(r.rows, 1, 'rows');
+      assert(r.left >= 4 && r.right >= 4 && r.width > 70, `pictures do not fit: ${JSON.stringify(r)}`);
+      return { data: r };
+    });
+    await suite.check("on a phone a row's button stands under its text, which has the whole tile (hindi-4)", async () => {
+      for (const s of ['data', 'sync']) {
+        await setHash(m.page, `#/settings/${s}`);
+        const bad = await m.page.$$eval('main [data-setting]', (l) =>
+          l
+            .filter((r) => r.children[1]?.querySelector('button:not([role="switch"])'))
+            .filter((r) => {
+              const [text, control] = [...r.children].map((c) => c.getBoundingClientRect());
+              return control.top < text.bottom || text.width < r.clientWidth - 1;
+            })
+            .map((r) => r.dataset.setting),
+        );
+        assertEq(bad.join(), '', `squeezed rows on ${s}`);
+      }
+    });
     for (const s of SECTIONS) {
       await suite.check(`${s} fits a phone, its tab in view`, async () => {
         await setHash(m.page, `#/settings/${s}`);

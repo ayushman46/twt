@@ -50,6 +50,8 @@ export function Start({ composer, settings, suggestions, recent, onPick, onResto
   return (
     <div className="my-auto py-8 sm:pb-[12vh]">
       <h2 className="text-page text-balance text-fg">{t('ask.startTitle', { count: lib.counts.total })}</h2>
+      {/* The library's own count leaves archived posts out. */}
+      {lib.counts.archived ? <p className="mt-1 text-[13px] leading-5 text-muted">{t('common.includesArchived', { count: lib.counts.archived })}</p> : null}
       <p className="mt-2 text-[15px] leading-[23px] text-muted">{t('ask.startBody')}</p>
       <div className="mt-6">{composer}</div>
       <div className="mt-3">

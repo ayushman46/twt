@@ -590,6 +590,8 @@ export interface WrappedStats {
   timed: number;
   /** Posts in the library X gave no save time for. They are in `total` for all time only. */
   undated: number;
+  /** How many of `total` are archived: Home and the library leave those out, so the story says they are in. */
+  archived: number;
   /** Rate of the posts with a known time. */
   perDay: number;
   libraryTotal: number;
@@ -601,7 +603,7 @@ export interface WrappedStats {
   categories: WrappedCategory[];
   /** Every category with a save, "Other" included. */
   categoryCount: number;
-  /** The same without "Other", which is what no topic matched. */
+  /** The same without "Other", which is what no topic matched. The one number the story gives. */
   interestCount: number;
   authors: WrappedAuthor[];
   authorCount: number;
@@ -619,6 +621,8 @@ export interface WrappedStats {
   busiestDay: { day: number; label: string; count: number } | null;
   streak: { days: number; start: number; end: number; startLabel: string; endLabel: string } | null;
   activeDays: number;
+  /** Saves per local day (see daysFromCivil); days without one are left out. */
+  byDay: ReadonlyMap<number, number>;
   readCount: number;
   readShare: number;
   starred: number;
@@ -686,6 +690,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   let prevTotal = 0;
   let readCount = 0;
   let starred = 0;
+  let archived = 0;
   let chars = 0;
   let firstEver = Infinity;
   let firstIn = Infinity;
@@ -733,6 +738,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
 
     if (b.read) readCount++;
     if (b.starred) starred++;
+    if (b.archived) archived++;
     chars += b.text?.length ?? 0;
 
     let thread = false;
@@ -869,6 +875,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     total,
     timed,
     undated,
+    archived,
     perDay,
     libraryTotal: bookmarks.length,
     previous: range.prevLabel ? { total: prevTotal, label: range.prevLabel, change: prevTotal ? (total - prevTotal) / prevTotal : null } : null,
@@ -894,6 +901,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     busiestDay,
     streak,
     activeDays: days.length,
+    byDay: dayCounts,
     readCount,
     readShare,
     starred,

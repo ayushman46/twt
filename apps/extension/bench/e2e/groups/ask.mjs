@@ -78,6 +78,29 @@ export async function run({ base, suite }) {
       const text = await off.page.$eval('main', (m) => m.innerText);
       assert(/private notes, tags and collection names are never sent/i.test(text), 'privacy line missing');
     });
+    await suite.check('a search ends in words for a screen reader: how many posts, or none; archived posts are named', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask' });
+      await c.page.waitForSelector(FIELD);
+      assert(!/archived/.test(await c.page.$eval('main', (m) => m.innerText)), 'archived posts named when there are none');
+      const said = (re) => c.page.waitForFunction((s) => [...document.querySelectorAll('[role="status"][aria-live]')].some((e) => new RegExp(s).test(e.textContent)), { timeout: 5000 }, re);
+      await askFor(c.page, 'habits');
+      await waitTurn(c.page, 'done', 1);
+      const n = await c.page.$$eval('main [data-turn] [data-id]', (e) => e.length);
+      await said(`^${n} matching posts? found`);
+      await askFor(c.page, 'zzqqxx');
+      await waitTurn(c.page, 'done', 2);
+      await said('^No matching posts found');
+      const rows = await idbAll(c.page, 'bookmarks');
+      await idbPut(c.page, 'bookmarks', rows.slice(0, 2).map((b) => ({ ...b, archived: 1 })));
+      await c.page.evaluate(() => sessionStorage.clear());
+      await c.page.goto('about:blank');
+      await openApp(c.page, base, { hash: '#/ask' });
+      await c.page.waitForFunction((t) => document.querySelector('main').innerText.includes(`Ask your ${t} saved posts`) && /Includes 2 archived posts/.test(document.querySelector('main').innerText), { timeout: 5000 }, rows.length);
+      await idbPut(c.page, 'bookmarks', rows.slice(0, 2));
+      await c.page.close();
+      suite.untrack(c);
+      return { note: `${n} found` };
+    });
     await suite.check('without AI: matching posts, one opens in the reading pane, New chat starts over', async () => {
       await askFor(off.page, 'postgres index');
       await waitTurn(off.page, 'done', 1);
@@ -344,7 +367,44 @@ export async function run({ base, suite }) {
       await c.page.screenshot({ path: join(SHOTS_DIR, 'ask-retry-390-light.png') });
       const o = await overflowReport(c.page);
       assertEq(o.overflow, false, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+      const f = await c.page.evaluate(() => {
+        const form = document.querySelector('main form');
+        const field = form.querySelector('textarea');
+        return { height: form.offsetHeight, bottom: form.getBoundingClientRect().bottom, tabs: document.querySelector('[data-tab-bar]').getBoundingClientRect().top, asks: field.placeholder, text: field.scrollHeight - field.clientHeight };
+      });
+      assert(f.height <= 52, `the empty field is ${f.height}px tall`);
+      assert(f.bottom <= f.tabs, `the field ends at ${f.bottom}, the tab bar starts at ${f.tabs}`);
+      assertEq(f.asks, 'Ask about your saves', 'placeholder');
+      assertEq(f.text, 0, 'placeholder is cut');
+      await c.page.evaluate(() => localStorage.clear());
       await c.page.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('390: matches show a picture and the link’s domain; a picture that fails goes away; a new question starts under the bar', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', viewport: { width: 390, height: 844 }, theme: 'light', label: 'ask:thumbs' });
+      const { page: p } = c;
+      await p.waitForSelector(FIELD);
+      await askFor(p, 'What did I save about AI?');
+      await waitTurn(p, 'done', 1);
+      const thumbs = () => p.$$eval('main [data-turn] [data-id] img[width="72"]', (l) => l.map((i) => ({ w: i.offsetWidth, h: i.offsetHeight, alt: i.alt })));
+      const had = await thumbs();
+      assert(had.length > 0, 'no thumbnail');
+      assert(had.every((i) => i.w === 72 && i.h === 54 && i.alt === ''), JSON.stringify(had));
+      const domains = new Map((await idbAll(p, 'bookmarks')).map((b) => [b.id, b.card?.domain]));
+      const rows = await p.$$eval('main [data-turn] [data-id]', (l) => l.map((e) => [e.dataset.id, e.innerText]));
+      const linked = rows.filter(([id]) => domains.get(id));
+      assert(linked.length > 0, 'no match has a link: this check proves nothing');
+      for (const [id, text] of linked) assert(text.includes(domains.get(id)), `no ${domains.get(id)} in ${text}`);
+      await p.$eval('main [data-turn] [data-id] img[width="72"]', (i) => (i.src = 'data:image/png;base64,AAAA'));
+      await p.waitForFunction((n) => document.querySelectorAll('main [data-turn] [data-id] img[width="72"]').length === n, { timeout: 3000 }, had.length - 1);
+      await askFor(p, 'zzxqv');
+      await waitTurn(p, 'done', 2);
+      await sleep(900);
+      const at = await p.evaluate(() => ({ top: [...document.querySelectorAll('main [data-turn]')].at(-1).getBoundingClientRect().top, bar: document.querySelector('[data-page-bar]').getBoundingClientRect().bottom, left: document.documentElement.scrollHeight - innerHeight - scrollY }));
+      assert(Math.abs(at.top - at.bar - 24) <= 2, `the question is ${at.top - at.bar}px under the bar`);
+      assert(at.left <= 2, `${at.left}px of nothing to scroll`);
+      await p.close();
       suite.untrack(c);
     });
     await suite.finalStrayErrors();

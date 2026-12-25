@@ -1,31 +1,32 @@
 {
-  "at": "2026-12-23T21:36:29.652Z",
-  "rounds": 40,
-  "screensVisited": 400,
+  "at": "2026-12-25T11:14:50.217Z",
+  "rounds": 100,
+  "screensVisited": 1000,
   "samples": [
     {
       "round": 5,
-      "heapMB": 44.6,
-      "nodes": 13603,
-      "listeners": 1570,
+      "heapMB": 36.1,
+      "nodes": 10827,
+      "listeners": 1612,
       "documents": 1
     },
     {
-      "round": 20,
-      "heapMB": 45.5,
-      "nodes": 12104,
-      "listeners": 1401,
+      "round": 50,
+      "heapMB": 45.8,
+      "nodes": 10467,
+      "listeners": 1592,
       "documents": 1
     },
     {
-      "round": 40,
-      "heapMB": 46.2,
-      "nodes": 14841,
-      "listeners": 1730,
+      "round": 100,
+      "heapMB": 45.9,
+      "nodes": 9439,
+      "listeners": 1407,
       "documents": 1
     }
   ],
-  "heapGrowth": 3.6,
-  "nodeGrowth": 9.1,
-  "listenerGrowth": 10.2
+  "warmUp": 26.9,
+  "heapGrowth": 0.2,
+  "nodeGrowth": -9.8,
+  "listenerGrowth": -11.6
 }

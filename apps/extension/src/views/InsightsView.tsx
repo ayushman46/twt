@@ -1,9 +1,7 @@
-import { ChartColumn, FlaskConical, RefreshCw } from 'lucide-react';
+import { ChartColumn } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { catName, t, tMaybe, useLocale, useT, type MessageKey } from '@/i18n';
-import { loadDemoLibrary } from '@/lib/demo';
 import { fmtCompact, fmtDate, fmtMonthDay, fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { useLibrary } from '@/hooks/library';
@@ -19,7 +17,7 @@ import { leader, makeup, PART_ORDER, select, timeFinding, timeline, usualRate, W
 import { RankedList } from '@/components/insights/RankedList';
 import { DataTable, Section } from '@/components/insights/Section';
 import { WeekGrid, weekdays } from '@/components/insights/WeekGrid';
-import { startSync } from '@/components/SyncControl';
+import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { postLang } from '@/components/TweetText';
 import { Button, EmptyState, Page, PageHeader, cn } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/segmented';
@@ -137,7 +135,6 @@ export function InsightsView() {
   const activeId = useUi((s) => s.activeId);
   const openDetail = useUi((s) => s.openDetail);
   const [range, setRange] = useState<Range>('12m');
-  const [loadingDemo, setLoadingDemo] = useState(false);
 
   const { posts, timed, undated, line, when, mix } = useMemo(() => {
     const now = Date.now();
@@ -180,29 +177,7 @@ export function InsightsView() {
         <EmptyState
           icon={<ChartColumn />}
           title={t('insights.empty')}
-          action={
-            <>
-              <Button variant="primary" size="md" onClick={() => void startSync('bookmark', 'full')}>
-                <RefreshCw /> {t('sync.syncBookmarks')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="md"
-                loading={loadingDemo}
-                onClick={async () => {
-                  setLoadingDemo(true);
-                  try {
-                    const n = await loadDemoLibrary();
-                    toast.success(t('welcome.demoLoaded', { count: n }), { description: t('welcome.demoLoadedDesc') });
-                  } finally {
-                    setLoadingDemo(false);
-                  }
-                }}
-              >
-                {!loadingDemo ? <FlaskConical /> : null} {t('welcome.demo')}
-              </Button>
-            </>
-          }
+          action={<EmptyLibraryActions />}
         >
           {t('insights.emptyBody')}
         </EmptyState>
@@ -286,61 +261,64 @@ export function InsightsView() {
                 />
               </Section>
 
-              <Section
-                id="kinds"
-                title={
-                  kind.kind === 'one'
-                    ? kind.top.key === 'text'
-                      ? t('insights.kindText', { count: kind.top.count, total })
-                      : t('insights.kindOne', { kind: kindLabel(kind.top.key), count: kind.top.count, total })
-                    : t(kind.kind === 'thin' ? 'insights.kindThin' : 'insights.kindEven', { count: total })
-                }
-                note={t('insights.kindNote')}
-              >
-                <RankedList
-                  key={range}
-                  max={total}
-                  rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : scopeHash({ kind: 'facet', value: r.key }), lead: kind.kind === 'one' && kindLead.has(r.key) }))}
-                />
-              </Section>
+              {/* Beside the popular posts, the two short answers share a column; without any, they sit side by side. */}
+              <div className={mix.popular.length ? 'min-w-0 space-y-16' : 'contents'}>
+                <Section
+                  id="kinds"
+                  title={
+                    kind.kind === 'one'
+                      ? kind.top.key === 'text'
+                        ? t('insights.kindText', { count: kind.top.count, total })
+                        : t('insights.kindOne', { kind: kindLabel(kind.top.key), count: kind.top.count, total })
+                      : t(kind.kind === 'thin' ? 'insights.kindThin' : 'insights.kindEven', { count: total })
+                  }
+                  note={t('insights.kindNote')}
+                >
+                  <RankedList
+                    key={range}
+                    max={total}
+                    rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : scopeHash({ kind: 'facet', value: r.key }), lead: kind.kind === 'one' && kindLead.has(r.key) }))}
+                  />
+                </Section>
 
-              <Section id="read" title={mix.read === total ? t('insights.readAll', { count: total }) : t('insights.readSome', { read: mix.read, count: total })}>
-                <div aria-hidden className="h-1.5 rounded-[3px] bg-tile forced-colors:border forced-colors:border-[CanvasText]">
-                  {mix.read ? <div className="h-full rounded-r-[3px] bg-accent forced-colors:bg-[CanvasText]" style={{ width: `${(mix.read / total) * 100}%` }} /> : null}
-                </div>
-                {lib.counts.unread ? (
-                  <a href="#/library/unread" className={cn(TEXT_LINK, 'mt-4 inline-block text-[13px]')}>
-                    {t('insights.readRest', { count: lib.counts.unread })}
-                  </a>
-                ) : null}
-              </Section>
-            </div>
+                <Section id="read" title={mix.read === total ? t('insights.readAll', { count: total }) : t('insights.readSome', { read: mix.read, count: total })}>
+                  <div aria-hidden className="h-1.5 rounded-[3px] bg-tile forced-colors:border forced-colors:border-[CanvasText]">
+                    {mix.read ? <div className="h-full rounded-r-[3px] bg-accent forced-colors:bg-[CanvasText]" style={{ width: `${(mix.read / total) * 100}%` }} /> : null}
+                  </div>
+                  {lib.counts.unread ? (
+                    <a href="#/library/unread" className={cn(TEXT_LINK, 'mt-4 inline-block text-[13px]')}>
+                      {t('insights.readRest', { count: lib.counts.unread })}
+                    </a>
+                  ) : null}
+                </Section>
+              </div>
 
-            {mix.popular.length ? (
-              <Section id="popular" title={t('insights.popularTitle', { likes: fmtCompact(mix.popular[0]!.metrics.likes) })} note={t('insights.popularSub')}>
-                <ol className="-mx-3 max-w-[880px]">
-                  {mix.popular.map((b) => (
-                    <li key={b.id}>
-                      <button
-                        type="button"
-                        data-id={b.id}
-                        aria-current={activeId === b.id || undefined}
-                        onClick={() => openDetail(b.id)}
-                        className={cn('flex w-full items-start gap-6 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-tile', activeId === b.id && 'bg-tile-hover')}
-                      >
-                        <span className="min-w-0 max-w-[720px] flex-1">
-                          <span lang={postLang(b.lang)} dir="auto" className="line-clamp-2 text-body break-words text-fg">
-                            {plainText(b) || t('common.mediaPost')}
+              {mix.popular.length ? (
+                <Section id="popular" title={t('insights.popularTitle', { likes: fmtCompact(mix.popular[0]!.metrics.likes) })} note={t('insights.popularSub')}>
+                  <ol className="-mx-3">
+                    {mix.popular.map((b) => (
+                      <li key={b.id}>
+                        <button
+                          type="button"
+                          data-id={b.id}
+                          aria-current={activeId === b.id || undefined}
+                          onClick={() => openDetail(b.id)}
+                          className={cn('flex w-full items-start gap-6 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-tile', activeId === b.id && 'bg-tile-hover')}
+                        >
+                          <span className="min-w-0 max-w-[720px] flex-1">
+                            <span lang={postLang(b.lang)} dir="auto" className="line-clamp-2 text-body break-words text-fg">
+                              {plainText(b) || t('common.mediaPost')}
+                            </span>
+                            <span className="mt-1 block truncate text-[12px] text-muted">{b.author.name || `@${b.author.handle}`}</span>
                           </span>
-                          <span className="mt-1 block truncate text-[12px] text-muted">{b.author.name || `@${b.author.handle}`}</span>
-                        </span>
-                        <span className="ml-auto shrink-0 text-[13px] leading-[23px] text-fg-2 tabular-nums">{t('insights.likes', { likes: fmtCompact(b.metrics.likes) })}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              </Section>
-            ) : null}
+                          <span className="ml-auto shrink-0 text-[13px] leading-[23px] text-fg-2 tabular-nums">{t('insights.likes', { likes: fmtCompact(b.metrics.likes) })}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+              ) : null}
+            </div>
           </div>
         )}
       </Page>

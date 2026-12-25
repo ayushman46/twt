@@ -124,7 +124,8 @@ export function PlanSection({ settings, update }: { settings: Settings; update: 
         </div>
       </div>
 
-      <Group title={t('settings.license')}>
+      {/* A form stands on the sheet; an accepted key is a row like any other. */}
+      <Group title={t('settings.license')} plain={!lic}>
         {lic ? (
           <Row
             id="license"

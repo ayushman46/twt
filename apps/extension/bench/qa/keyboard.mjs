@@ -27,6 +27,18 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+/** Post `b` sits under post `a` in the grid: lower, and in the same column. */
+const isBelow = (page, a, b) =>
+  page.evaluate(
+    (a, b) => {
+      const rect = (id) => id && document.querySelector(`main [data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+      const [p, q] = [rect(a), rect(b)];
+      return !!p && !!q && q.top >= p.bottom - 1 && Math.abs(q.left - p.left) < 2;
+    },
+    a,
+    b,
+  );
+
 /** What has focus, in words a failure message can use. */
 const active = (page) =>
   page.evaluate(() => {
@@ -117,7 +129,7 @@ try {
 
   await suite.check('page title and a single status region', async () => {
     const title = await page.title();
-    assert(/^All bookmarks · twtdash$/.test(title), `document.title is "${title}"`);
+    assert(/^Library · twtdash$/.test(title), `document.title is "${title}"`);
     const regions = await page.evaluate(() => document.querySelectorAll('#root [role="status"][aria-live="polite"].sr-only').length);
     assert(regions === 1, `expected one app status region, found ${regions}`);
     const mains = await page.evaluate(() => document.querySelectorAll('main#main').length);
@@ -141,8 +153,10 @@ try {
     await press(page, 'j');
     assert((await active(page)).post === ids[1], `j did not move focus to the second post: ${show(await active(page))}`);
     await press(page, 'ArrowDown');
-    assert((await active(page)).post === ids[2], 'ArrowDown did not move focus to the third post');
-    await press(page, 'k', { times: 2 });
+    assert(await isBelow(page, ids[1], (await active(page)).post), 'ArrowDown did not move focus to the post below');
+    await press(page, 'ArrowUp');
+    assert((await active(page)).post === ids[1], 'ArrowUp did not go back to the post above');
+    await press(page, 'k');
     assert((await active(page)).post === ids[0], 'k did not move focus back to the first post');
     const stopNow = await page.evaluate(() => [...document.querySelectorAll('main [data-id][tabindex="0"]')].map((e) => e.getAttribute('data-id')));
     assert(stopNow.length === 1 && stopNow[0] === ids[0], `Tab stop did not follow focus: ${stopNow}`);
@@ -638,7 +652,7 @@ try {
     await sleep(200);
     assert((await page.evaluate(() => location.hash)) === '#/library/all', 'g i navigated although single-key shortcuts are off');
     await press(page, 'ArrowDown');
-    assert((await active(page)).post === ids[1], 'ArrowDown stopped working with single-key shortcuts off');
+    assert(await isBelow(page, ids[0], (await active(page)).post), 'ArrowDown stopped working with single-key shortcuts off');
     await ctrlK(page);
     await page.waitForSelector('[cmdk-input]', { timeout: 3000 });
     await press(page, 'Escape');
@@ -659,12 +673,16 @@ try {
   await openApp(zp, server.url, { query: 'demo', hash: '#/library/all' });
 
   await suite.check('drawer at 720×450: focus moves in, is trapped, everything is reachable, Escape returns to the button', async () => {
+    // The menu is the last button of the bottom bar, which follows the page: one Shift+Tab from the top.
+    await zp.keyboard.down('Shift');
     const n = await tabUntil(zp, (a) => a.label === 'Open menu', { max: 4 });
-    assert(n > 0 && n <= 3, `menu button not within 3 Tabs (${n})`);
+    await zp.keyboard.up('Shift');
+    assert(n > 0 && n <= 3, `menu button not within 3 Shift+Tabs (${n})`);
     assert((await zp.$eval('button[aria-label="Open menu"]', (b) => b.getAttribute('aria-expanded'))) === 'false', 'aria-expanded should be false');
     await press(zp, 'Enter');
     await zp.waitForSelector('#app-drawer', { timeout: 3000 });
     await waitFor(zp, () => !!document.activeElement?.closest?.('#app-drawer'));
+    await sleep(350); // the sheet slides in from below
     const d = await zp.evaluate(() => {
       const el = document.getElementById('app-drawer');
       const r = el.getBoundingClientRect();

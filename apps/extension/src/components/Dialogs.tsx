@@ -250,65 +250,70 @@ export function RemovePostsDialog() {
 }
 
 type Shortcut = { keys: string[][]; label: MessageKey; single?: boolean };
+type ShortcutGroup = { title: MessageKey; items: Shortcut[] };
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
-/** Every shortcut the app has, by job. `single`: a one-key shortcut that the Settings switch can turn off. */
-const GROUPS: Array<{ title: MessageKey; items: Shortcut[] }> = [
-  {
-    title: 'shortcuts.groupPosts',
-    items: [
-      { keys: [['J'], ['↓']], label: 'shortcuts.next' },
-      { keys: [['K'], ['↑']], label: 'shortcuts.prev' },
-      { keys: [['↵']], label: 'shortcuts.open' },
-      { keys: [['O']], label: 'shortcuts.openX', single: true },
-      { keys: [['S']], label: 'shortcuts.star', single: true },
-      { keys: [['R']], label: 'shortcuts.read', single: true },
-      { keys: [['E']], label: 'shortcuts.archive', single: true },
-      { keys: [['T']], label: 'shortcuts.tag', single: true },
-      { keys: [['N']], label: 'shortcuts.note', single: true },
-      { keys: [['M']], label: 'shortcuts.collection', single: true },
-      { keys: [['D']], label: 'shortcuts.remove', single: true },
-    ],
-  },
-  {
-    title: 'shortcuts.groupSelect',
-    items: [
-      { keys: [['X']], label: 'shortcuts.select', single: true },
-      { keys: [['⇧', 'J'], ['⇧', 'K']], label: 'shortcuts.extend' },
-      { keys: [['⇧', 'Click']], label: 'shortcuts.range' },
-      { keys: [[MOD, 'A']], label: 'shortcuts.selectAll' },
-      { keys: [['⇧', 'E']], label: 'shortcuts.archiveSelected', single: true },
-      { keys: [['Esc']], label: 'shortcuts.esc' },
-    ],
-  },
-  {
-    title: 'shortcuts.groupGeneral',
-    items: [
-      { keys: [[MOD, 'K']], label: 'shortcuts.palette' },
-      { keys: [['/']], label: 'shortcuts.search', single: true },
-      { keys: [[MOD, 'Z'], ['Z']], label: 'shortcuts.undo' },
-      { keys: [['1'], ['2'], ['3'], ['4']], label: 'shortcuts.layouts', single: true },
-      { keys: [['Alt', 'T']], label: 'shortcuts.toasts' },
-      { keys: [['?']], label: 'shortcuts.help', single: true },
-    ],
-  },
-  {
-    title: 'shortcuts.groupGoTo',
-    items: [
-      { keys: [['G', 'H']], label: 'nav.home', single: true },
-      { keys: [['G', 'A']], label: 'nav.all', single: true },
-      { keys: [['G', 'U']], label: 'nav.unread', single: true },
-      { keys: [['G', 'S']], label: 'nav.starred', single: true },
-      { keys: [['G', 'E']], label: 'nav.archive', single: true },
-      { keys: [['G', 'I']], label: 'nav.insights', single: true },
-      { keys: [['G', 'R']], label: 'nav.recall', single: true },
-      { keys: [['G', 'L']], label: 'nav.shelf', single: true },
-      { keys: [['G', 'Q']], label: 'nav.ask', single: true },
-      { keys: [['G', 'W']], label: 'nav.wrapped', single: true },
-      { keys: [['G', 'C']], label: 'sidebar.manageCategories', single: true },
-      { keys: [['G', ',']], label: 'nav.settings', single: true },
-    ],
-  },
+/** Every shortcut the app has, by job, in the dialog's two columns (one after the other on a phone). `single`: a one-key shortcut that the Settings switch can turn off. */
+const COLUMNS: ShortcutGroup[][] = [
+  [
+    {
+      title: 'shortcuts.groupPosts',
+      items: [
+        { keys: [['J'], ['↓']], label: 'shortcuts.next' },
+        { keys: [['K'], ['↑']], label: 'shortcuts.prev' },
+        { keys: [['↵']], label: 'shortcuts.open' },
+        { keys: [['O']], label: 'shortcuts.openX', single: true },
+        { keys: [['S']], label: 'shortcuts.star', single: true },
+        { keys: [['R']], label: 'shortcuts.read', single: true },
+        { keys: [['E']], label: 'shortcuts.archive', single: true },
+        { keys: [['T']], label: 'shortcuts.tag', single: true },
+        { keys: [['N']], label: 'shortcuts.note', single: true },
+        { keys: [['M']], label: 'shortcuts.collection', single: true },
+        { keys: [['D']], label: 'shortcuts.remove', single: true },
+      ],
+    },
+    {
+      title: 'shortcuts.groupGeneral',
+      items: [
+        { keys: [[MOD, 'K']], label: 'shortcuts.palette' },
+        { keys: [['/']], label: 'shortcuts.search', single: true },
+        { keys: [[MOD, 'Z'], ['Z']], label: 'shortcuts.undo' },
+        { keys: [['1'], ['2'], ['3'], ['4']], label: 'shortcuts.layouts', single: true },
+        { keys: [['Alt', 'T']], label: 'shortcuts.toasts' },
+        { keys: [['?']], label: 'shortcuts.help', single: true },
+      ],
+    },
+  ],
+  [
+    {
+      title: 'shortcuts.groupSelect',
+      items: [
+        { keys: [['X']], label: 'shortcuts.select', single: true },
+        { keys: [['⇧', 'J'], ['⇧', 'K']], label: 'shortcuts.extend' },
+        { keys: [['⇧', 'Click']], label: 'shortcuts.range' },
+        { keys: [[MOD, 'A']], label: 'shortcuts.selectAll' },
+        { keys: [['⇧', 'E']], label: 'shortcuts.archiveSelected', single: true },
+        { keys: [['Esc']], label: 'shortcuts.esc' },
+      ],
+    },
+    {
+      title: 'shortcuts.groupGoTo',
+      items: [
+        { keys: [['G', 'H']], label: 'nav.home', single: true },
+        { keys: [['G', 'A']], label: 'nav.all', single: true },
+        { keys: [['G', 'U']], label: 'nav.unread', single: true },
+        { keys: [['G', 'S']], label: 'nav.starred', single: true },
+        { keys: [['G', 'E']], label: 'nav.archive', single: true },
+        { keys: [['G', 'I']], label: 'nav.insights', single: true },
+        { keys: [['G', 'R']], label: 'nav.recall', single: true },
+        { keys: [['G', 'L']], label: 'nav.shelf', single: true },
+        { keys: [['G', 'Q']], label: 'nav.ask', single: true },
+        { keys: [['G', 'W']], label: 'nav.wrapped', single: true },
+        { keys: [['G', 'C']], label: 'sidebar.manageCategories', single: true },
+        { keys: [['G', ',']], label: 'nav.settings', single: true },
+      ],
+    },
+  ],
 ];
 
 const SPOKEN: Record<string, MessageKey> = { '↵': 'key.enter', '↑': 'key.up', '↓': 'key.down', '⇧': 'key.shift', '⌘': 'key.command', Esc: 'key.escape', Click: 'key.click', '/': 'key.slash', '?': 'key.question', ',': 'key.comma' };
@@ -338,37 +343,43 @@ export function ShortcutsDialog() {
           </button>
         </p>
       ) : null}
-      <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
-        {GROUPS.map((g) => (
-          <section key={g.title} aria-labelledby={`sc-${g.title}`}>
-            <h3 id={`sc-${g.title}`} className="mb-1 text-[12px] font-medium text-muted">
-              {t(g.title)}
-            </h3>
-            <table className="w-full border-collapse text-[13px]">
-              <tbody className="divide-y divide-line">
-                {g.items.map(({ keys, label, single }) => (
-                  <tr key={label} className={cn(off && single && 'opacity-50')}>
-                    <th scope="row" className="h-9 py-0 pr-3 text-left font-normal text-fg-2">
-                      {t(label)}
-                    </th>
-                    <td className="h-9 py-0 text-right whitespace-nowrap">
-                      <span className="sr-only">{off && single ? t('shortcuts.offSuffix', { keys: speak(keys) }) : speak(keys)}</span>
-                      <span aria-hidden className="inline-flex items-center justify-end gap-1">
-                        {keys.map((combo, i) => (
-                          <span key={combo.join('+')} className="inline-flex items-center gap-1">
-                            {i > 0 ? <span className="px-0.5 text-[11px] text-muted">/</span> : null}
-                            {combo.map((k) => (
-                              <Kbd key={k}>{k}</Kbd>
+      <div className="flex flex-col gap-x-12 gap-y-5 sm:flex-row">
+        {COLUMNS.map((groups) => (
+          <div key={groups[0]!.title} className="flex min-w-0 flex-1 flex-col gap-5">
+            {groups.map((g) => (
+              <section key={g.title} aria-labelledby={`sc-${g.title}`}>
+                <h3 id={`sc-${g.title}`} className="mb-1 text-[13px] leading-5 font-medium text-fg">
+                  {t(g.title)}
+                </h3>
+                <table className="w-full border-collapse text-[13px] leading-5">
+                  <tbody>
+                    {g.items.map(({ keys, label, single }) => (
+                      <tr key={label} className={cn(off && single && 'opacity-50')}>
+                        <th scope="row" className="h-7 py-0.5 pr-3 text-left font-normal text-fg-2">
+                          {t(label)}
+                        </th>
+                        <td className="h-7 py-0.5 text-right whitespace-nowrap">
+                          <span className="sr-only">{off && single ? t('shortcuts.offSuffix', { keys: speak(keys) }) : speak(keys)}</span>
+                          <span aria-hidden className="inline-flex items-center justify-end gap-1">
+                            {keys.map((combo, i) => (
+                              <span key={combo.join('+')} className="inline-flex items-center gap-1">
+                                {i > 0 ? <span className="px-0.5 text-[11px] text-muted">/</span> : null}
+                                {combo.map((k) => (
+                                  <Kbd key={k} always>
+                                    {k}
+                                  </Kbd>
+                                ))}
+                              </span>
                             ))}
                           </span>
-                        ))}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            ))}
+          </div>
         ))}
       </div>
     </Dialog>

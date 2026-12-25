@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-25T05:12:49.041Z",
+  "at": "2026-12-25T10:58:48.624Z",
   "summary": {
     "total": 21,
     "pass": 21,
@@ -12,127 +12,127 @@
       "group": "keyboard",
       "name": "skip link is the first Tab stop, is visible when focused, and moves focus into main",
       "status": "pass",
-      "ms": 515
+      "ms": 273
     },
     {
       "group": "keyboard",
       "name": "page title and a single status region",
       "status": "pass",
-      "ms": 204
+      "ms": 140
     },
     {
       "group": "keyboard",
       "name": "results are one Tab stop (roving tabindex); j and k move real focus",
       "status": "pass",
-      "ms": 2878
+      "ms": 1366
     },
     {
       "group": "keyboard",
       "name": "open a post: focus moves into the docked panel, Escape returns to the card",
       "status": "pass",
-      "ms": 1772
+      "ms": 1450
     },
     {
       "group": "keyboard",
       "name": "below 1280 px the panel is a modal that keeps Tab inside",
       "status": "pass",
-      "ms": 6550
+      "ms": 3766
     },
     {
       "group": "keyboard",
       "name": "Enter on a button inside a card activates the button, not the post",
       "status": "pass",
-      "ms": 1241
+      "ms": 947
     },
     {
       "group": "keyboard",
       "name": "select 5 → toolbar within a few Tabs → archive → Ctrl+Z restores them and focus",
       "status": "pass",
-      "ms": 4158
+      "ms": 3067
     },
     {
       "group": "keyboard",
       "name": "palette: highlighted row is visible; a command returns focus to where it was",
       "status": "pass",
-      "ms": 6204
+      "ms": 4532
     },
     {
       "group": "keyboard",
       "name": "t opens the tag field; the first suggestion is highlighted; Enter picks; Esc steps out, then closes",
       "status": "pass",
-      "ms": 3256
+      "ms": 2517
     },
     {
       "group": "keyboard",
       "name": "the post panel opens without a ring on the author name; j / k do not draw one either",
       "status": "pass",
-      "ms": 1422
+      "ms": 964
     },
     {
       "group": "keyboard",
       "name": "m opens the collection menu on its first item; \"New collection\" starts in the Name field",
       "status": "pass",
-      "ms": 2044
+      "ms": 1850
     },
     {
       "group": "keyboard",
       "name": "tag field: Enter adds what was typed, never a tag that merely contains it (\"ag\" on a post with #agents)",
       "status": "pass",
-      "ms": 3354
+      "ms": 3417
     },
     {
       "group": "keyboard",
       "name": "Ctrl+Z takes the \"Archived · Undo\" toast away with it (no Undo left that says \"Nothing to undo\")",
       "status": "pass",
-      "ms": 1847
+      "ms": 1793
     },
     {
       "group": "keyboard",
       "name": "changing screen moves focus to the new heading and renames the tab",
       "status": "pass",
-      "ms": 1818
+      "ms": 1499
     },
     {
       "group": "keyboard",
       "name": "checkbox tick is drawn only when checked; cards expose list semantics",
       "status": "pass",
-      "ms": 2345
+      "ms": 1658
     },
     {
       "group": "keyboard",
       "name": "list, table and gallery keep one Tab stop; the table header box is reachable; compact rows are 36px",
       "status": "pass",
-      "ms": 6023
+      "ms": 3865
     },
     {
       "group": "keyboard",
       "name": "single-key shortcuts can be turned off (arrows, Enter and Ctrl shortcuts keep working)",
       "status": "pass",
-      "ms": 3841
+      "ms": 3248
     },
     {
       "group": "keyboard",
       "name": "drawer at 720×450: focus moves in, is trapped, everything is reachable, Escape returns to the button",
       "status": "pass",
-      "ms": 4430
+      "ms": 4392
     },
     {
       "group": "keyboard",
       "name": "dialogs fit at 200% zoom: body scrolls, actions stay on screen",
       "status": "pass",
-      "ms": 7099
+      "ms": 6882
     },
     {
       "group": "keyboard",
       "name": "post panel at 720×450 and 360×640: header fits, focus is inside",
       "status": "pass",
-      "ms": 2232
+      "ms": 2737
     },
     {
       "group": "keyboard",
       "name": "no stray page errors outside checks",
       "status": "pass",
-      "ms": 132
+      "ms": 129
     }
   ]
 }

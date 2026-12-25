@@ -50,6 +50,12 @@ export function useNarrow(): boolean {
   return narrow;
 }
 
+/** The larger gaps of a slide: 32px on a usual window, down to 12px on a short laptop or a zoomed page (cqh: the stage's height). */
+export const GAP = 'clamp(12px, calc(14cqh - 66px), 32px)';
+
+/** Below this there is no room for a slide between the two bars: the page scrolls instead. */
+const STAGE_MIN = 200;
+
 /** Height that fills the viewport below the element's top edge. */
 export function useFillHeight<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -59,8 +65,10 @@ export function useFillHeight<T extends HTMLElement>() {
       const el = ref.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top + window.scrollY;
-      // 8px of ground shows under the sheet from md up.
-      setH(Math.max(480, Math.round(window.innerHeight - top - (window.innerWidth >= 768 ? 8 : 0))));
+      const tabs = document.querySelector<HTMLElement>('[data-tab-bar]')?.offsetHeight ?? 0;
+      // 8px of ground shows under the sheet from md up; on a phone the tab bar takes the bottom.
+      // A short window (or a zoomed one) gets a short stage: its slides scroll, its buttons stay above the bar.
+      setH(Math.max(STAGE_MIN, Math.round(window.innerHeight - top - tabs - (window.innerWidth >= 768 ? 8 : 0))));
     };
     update();
     window.addEventListener('resize', update);

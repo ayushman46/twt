@@ -68,7 +68,7 @@ export async function run({ base, suite }) {
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       await closed(page);
-      assertEq(await hash(page), '#/library/all', 'second item (All bookmarks)');
+      assertEq(await hash(page), '#/library/all', 'second item (Library)');
     });
 
     await suite.check('palette filters items as you type', async () => {
@@ -150,6 +150,53 @@ export async function run({ base, suite }) {
       await closed(page);
     });
 
+    await suite.check('the row said to be selected exists, after every letter typed (hi and en)', async () => {
+      const lang = async (l) => {
+        await setHash(page, '#/settings/general');
+        await page.waitForSelector('#settings-language');
+        await page.select('#settings-language', l);
+        await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), { timeout: 8000 }, l);
+      };
+      const bad = [];
+      try {
+        for (const l of ['hi', 'en']) {
+          await lang(l);
+          await open(page);
+          for (const c of 'design') {
+            await page.type('[cmdk-input]', c);
+            await new Promise((r) => setTimeout(r, 150));
+            const r = await page.evaluate(() => ({ said: document.querySelector('[cmdk-input]').getAttribute('aria-activedescendant'), is: document.querySelector('[cmdk-item][aria-selected="true"]')?.id }));
+            if (!r.is || r.said !== r.is) bad.push(`${l} "${c}": says ${r.said}, is ${r.is}`);
+          }
+          await page.keyboard.press('Escape');
+          await closed(page);
+        }
+      } finally {
+        if (await page.$('[cmdk-input]')) await page.keyboard.press('Escape');
+        await lang('en');
+        await setHash(page, '#/home');
+      }
+      assertEq(bad.join('; '), '', 'rows');
+    });
+
+    await suite.check('post results show who, when and the words around the match, marked', async () => {
+      await open(page);
+      await page.type('[cmdk-input]', 'sharding', { delay: 10 });
+      await page.waitForSelector('[cmdk-item][data-value^="post:"] mark', { timeout: 3000 });
+      const r = await page.$eval('[cmdk-item][data-value^="post:"]', (e) => {
+        const m = e.querySelector('mark');
+        const box = m.parentElement.getBoundingClientRect();
+        const at = m.getBoundingClientRect();
+        return { id: e.dataset.value.slice(5), text: e.textContent, mark: m.textContent, visible: at.top >= box.top - 1 && at.bottom <= box.bottom + 1 };
+      });
+      const b = rows.find((x) => x.id === r.id);
+      assertEq(r.mark.toLowerCase(), 'sharding', 'marked words');
+      assert(r.visible, 'the match is below the two lines shown');
+      assert(r.text.includes(`@${b.author.handle}`), 'no handle');
+      await page.keyboard.press('Escape');
+      await closed(page);
+    });
+
     await suite.check('post results open the detail panel', async () => {
       await open(page);
       await page.type('[cmdk-input]', 'rust', { delay: 10 });
@@ -161,6 +208,42 @@ export async function run({ base, suite }) {
       assert(rows.some((b) => b.id === id), 'unknown post id');
       await page.keyboard.press('Escape');
     });
+
+    await suite.check('a post found from Settings opens there', async () => {
+      await setHash(page, '#/settings/general');
+      await open(page);
+      await page.type('[cmdk-input]', 'rust', { delay: 10 });
+      await page.waitForSelector('[cmdk-item][data-value^="post:"]', { timeout: 3000 });
+      await page.click('[cmdk-item][data-value^="post:"]');
+      await page.waitForSelector('[data-detail]', { timeout: 3000 });
+      // The post takes a third of the page: the rows give way, and nothing is cut.
+      const cut = await page.$eval('[data-theme-picker]', (g) => {
+        const tile = g.closest('.bg-tile').getBoundingClientRect();
+        return [...g.querySelectorAll('svg')].some((e) => e.getBoundingClientRect().left < tile.left + 4 || e.getBoundingClientRect().right > tile.right - 4);
+      });
+      assertEq(cut, false, 'theme pictures cut off beside the post');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+      assertEq(await hash(page), '#/settings/general', 'page after closing the post');
+      await setHash(page, '#/home');
+    });
+
+    for (const at of ['#/home', '#/library/all', '#/insights', '#/recall', '#/shelf', '#/ask', '#/wrapped', '#/welcome']) {
+      await suite.check(`a post found from ${at} opens there, in one panel`, async () => {
+        await setHash(page, at);
+        await open(page);
+        await page.type('[cmdk-input]', 'rust', { delay: 10 });
+        await page.waitForSelector('[cmdk-item][data-value^="post:"]', { timeout: 3000 });
+        await page.click('[cmdk-item][data-value^="post:"]');
+        await page.waitForSelector('[data-detail]', { timeout: 3000 });
+        await sleep(250);
+        assertEq(await page.$$eval('[data-detail]', (l) => l.length), 1, 'panels');
+        assert(await page.evaluate(() => !!document.activeElement?.closest('[data-detail]')), 'the post did not take the focus');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+        assertEq(await hash(page), at, 'page after closing the post');
+      });
+    }
 
     await suite.check('category entries navigate to the category scope', async () => {
       const cats = await idbAll(page, 'categories');

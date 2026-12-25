@@ -2,8 +2,8 @@
 /**
  * Memory-leak check: with a 10,000-post library, cycle through every screen
  * many times, force garbage collection and compare the JS heap, DOM nodes and
- * event listeners between an early round and the last. A leak shows up as
- * steady growth.
+ * event listeners between the middle round and the last. A leak shows up as
+ * steady growth; the first rounds only fill bounded caches (reported as warmUp).
  *   node bench/qa/leak.mjs [--build] [--rounds=40]
  * Writes bench/results/leak.json; exits 1 if growth exceeds the limits.
  */
@@ -57,13 +57,14 @@ try {
     if (r === 5 || r === Math.round(ROUNDS / 2) || r === ROUNDS) samples.push({ round: r, ...(await measure()) });
   }
   // Return to the same screen as the baseline before the final comparison.
-  const [early, , late] = samples;
+  const [first, early, late] = samples;
   const growth = (a, b) => (b - a) / a;
   report = {
     at: new Date().toISOString(),
     rounds: ROUNDS,
     screensVisited: ROUNDS * (ROUTE.length + 1),
     samples,
+    warmUp: +(growth(first.heapMB, early.heapMB) * 100).toFixed(1),
     heapGrowth: +(growth(early.heapMB, late.heapMB) * 100).toFixed(1),
     nodeGrowth: +(growth(early.nodes, late.nodes) * 100).toFixed(1),
     listenerGrowth: +(growth(early.listeners, late.listeners) * 100).toFixed(1),
@@ -74,6 +75,6 @@ try {
 }
 writeFileSync(join(RESULTS_DIR, 'leak.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 1));
-const bad = report.heapGrowth > 15 || report.nodeGrowth > 25 || report.listenerGrowth > 25;
-console.log(bad ? '✖ memory grows across rounds — likely a leak' : '✔ no leak: heap, DOM nodes and listeners stay flat');
+const bad = report.heapGrowth > 5 || report.nodeGrowth > 25 || report.listenerGrowth > 25;
+console.log(bad ? '✖ memory still grows after warm-up — likely a leak' : '✔ no leak: heap, DOM nodes and listeners stay flat');
 process.exitCode = bad ? 1 : 0;

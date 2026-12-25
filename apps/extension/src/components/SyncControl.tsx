@@ -5,7 +5,7 @@ import { t, useT } from '@/i18n';
 import { send } from '@/lib/messages';
 import { backfillItem, isSyncActive, syncStateItem, type SyncMode } from '@/lib/storage';
 import { backfillComplete, primaryAction } from '@/lib/sync-status';
-import { sendErrorText, syncActionLabel, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
+import { sendErrorText, syncActionLabel, syncActionShort, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useSyncView } from '@/hooks/sync';
@@ -132,8 +132,10 @@ export function SyncStatusMenu({ className }: { className?: string }) {
       </Tip>
       <Menu>
         <MenuTrigger asChild>
-          <button type="button" aria-label={`${view.loaded ? syncStatusText(view, total) : ''} ${t('sync.moreOptions')}`.trim()} className={cn(btn, 'min-w-0 px-1 data-[state=open]:bg-active')}>
-            <LastSynced short className="block truncate text-inherit" />
+          {/* The name starts with the words on the button ("Synced 2h"), so voice control can match them; the full wording is the description. */}
+          <button type="button" aria-label={view.loaded ? `${syncStatusShort(view, total)}, ${t('sync.moreOptions')}` : t('sync.moreOptions')} aria-description={view.loaded && (view.kind === 'synced' || view.kind === 'never') ? syncStatusText(view, total) : undefined} className={cn(btn, 'h-auto min-h-7 min-w-0 px-0.5 text-left data-[state=open]:bg-active')}>
+            {/* "2 hours ago" is two lines in Tamil and Malayalam: cut, it would lose the hours. */}
+            <LastSynced short className="line-clamp-2 leading-4 text-inherit" />
           </button>
         </MenuTrigger>
         <SyncMenuContent align="start" side="top" />
@@ -151,6 +153,7 @@ export function SyncButton({
   className,
   size = 'sm',
   quiet,
+  outline,
 }: {
   className?: string;
   size?: 'sm' | 'md' | 'lg';
@@ -160,6 +163,8 @@ export function SyncButton({
    * stopped or never finished is that thing, so it is always filled.
    */
   quiet?: boolean;
+  /** Always the outline variant: another control on the screen is the one ink button (the page of an empty library). */
+  outline?: boolean;
 }) {
   useT();
   useEffect(watchSyncResults, []);
@@ -183,13 +188,15 @@ export function SyncButton({
     );
   }
 
-  const calm = !!quiet && action === 'sync';
-  const variant = calm ? 'secondary' : 'primary';
+  const calm = !!outline || (!!quiet && action === 'sync');
+  const variant = calm ? 'outline' : 'primary';
   return (
     <div className={cn('flex items-stretch', className)} data-sync={view.kind}>
       <Button size={size} variant={variant} className={main} onClick={() => void startSync(source, mode)}>
         {action === 'retry' || action === 'resume' || action === 'resumeImport' ? <RotateCw /> : <RefreshCw />}
-        <span className="truncate">{syncActionLabel(action, view)}</span>
+        {/* `quiet` is the page bar's: on a phone the title and the menu arrow need the room more than the longer wording. */}
+        {quiet ? <span className="truncate sm:hidden">{syncActionShort(action, view)}</span> : null}
+        <span className={cn('truncate', quiet && 'max-sm:hidden')}>{syncActionLabel(action, view)}</span>
       </Button>
       {calm ? null : (
         <span className="btn-brand w-px" aria-hidden>

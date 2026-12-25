@@ -22,12 +22,19 @@ import { createPortal } from 'react-dom';
 import { cn } from './primitives';
 
 const WIDE = '(min-width: 1280px)';
+const SIDE = '(min-width: 1024px)';
+const PAGE = '(min-width: 640px)';
 
-function subscribeWide(cb: () => void) {
-  const mq = window.matchMedia(WIDE);
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
-}
+const subscribeTo = (queries: string[]) => (cb: () => void) => {
+  const all = queries.map((q) => window.matchMedia(q));
+  for (const mq of all) mq.addEventListener('change', cb);
+  return () => {
+    for (const mq of all) mq.removeEventListener('change', cb);
+  };
+};
+const matches = (q: string) => window.matchMedia(q).matches;
+const subscribeWide = subscribeTo([WIDE]);
+const subscribeOver = subscribeTo([SIDE, PAGE]);
 
 /** The slot's element, once the shell has mounted it. */
 let host: HTMLElement | null = null;
@@ -44,9 +51,24 @@ const getHost = () => host;
 
 /** Whether an open post belongs in the docked pane (wide window) rather than in the modal panel. */
 export function useReadingPaneDocked(): boolean {
-  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches);
+  const wide = useSyncExternalStore(subscribeWide, () => matches(WIDE));
   const slot = useSyncExternalStore(subscribeHost, getHost);
   return wide && !!slot;
+}
+
+/**
+ * How an open post is laid out, live. One layout is rendered at a time.
+ *   docked  1280px and up: beside the page, not modal
+ *   side    1024px and up: a 560px panel over the page
+ *   page    640px and up: the post is the page
+ *   phone   below: full screen, actions at the bottom
+ */
+export type ReaderLayout = 'docked' | 'side' | 'page' | 'phone';
+
+export function useReaderLayout(): ReaderLayout {
+  const docked = useReadingPaneDocked();
+  const over = useSyncExternalStore(subscribeOver, () => (matches(SIDE) ? 'side' : matches(PAGE) ? 'page' : 'phone'));
+  return docked ? 'docked' : over;
 }
 
 /** Rendered once by the shell. */

@@ -595,6 +595,194 @@ export async function run({ base, suite }) {
       assertEq(await page.evaluate(() => location.hash), '#/library/all', 'address');
     });
 
+    await suite.check('list: date headings over runs of posts in orders by date, none by likes or in compact rows, silent for screen readers', async () => {
+      await blur();
+      await keys(page, '2');
+      await settle(page);
+      const heads = () => page.$$eval('main [data-date-group]', (l) => l.map((e) => ({ kind: e.dataset.dateGroup, text: e.textContent, hidden: e.getAttribute('aria-hidden'), item: !!e.closest('[role="listitem"]')?.querySelector('[data-id]'), nested: !!e.closest('[data-id]') })));
+      const order = async (sort) => {
+        await page.evaluate((s) => { location.hash = `#/library/all?sort=${s}`; }, sort);
+        await sleep(300);
+        await settle(page);
+      };
+      const saved = await heads();
+      assert(saved.length >= 3, `headings: ${JSON.stringify(saved)}`);
+      assert(saved.every((h) => h.hidden === 'true' && h.item && !h.nested && h.text), JSON.stringify(saved));
+      assertEq(new Set(saved.map((h) => h.text)).size, saved.length, 'a heading twice');
+      const items = await page.$$eval('main [role="list"] > [role="listitem"]', (l) => l.every((e, i) => Number(e.getAttribute('aria-posinset')) === i + 1));
+      assert(items, 'list positions');
+      await order('oldest');
+      const oldest = await heads();
+      assert(oldest.length >= 2 && oldest.every((h) => h.kind !== 'unknown'), `oldest: ${JSON.stringify(oldest)}`);
+      await order('likes');
+      assertEq((await heads()).length, 0, 'headings by likes');
+      await order('saved');
+      assertEq((await heads()).length, saved.length, 'headings back');
+      await keys(page, '1');
+    });
+
+    await suite.check('the bar in three widths: one row from 560px, two of 96px in all below; seen order is Tab order; layouts are always in exactly one place', async () => {
+      const before = page.viewport();
+      for (const [width, fit, height] of [[1440, 'wide', 52], [620, 'tight', 52], [390, 'stack', 96]]) {
+        await page.setViewport({ width, height: 844 });
+        await sleep(400);
+        const g = await page.evaluate(() => {
+          const bar = document.querySelector('[data-library-toolbar]');
+          const seen = (e) => e.getClientRects().length > 0;
+          const stops = [...bar.querySelectorAll('input, button')].filter(seen).map((e) => { const r = e.getBoundingClientRect(); return { row: Math.round((r.top + r.height / 2) / 30), left: r.left, right: r.right }; });
+          return { fit: bar.dataset.fit, height: bar.offsetHeight, radios: [...bar.querySelectorAll('[role="radiogroup"]')].filter(seen).length, stops, over: document.documentElement.scrollWidth - innerWidth, title: bar.querySelector('h1').clientWidth, whole: bar.querySelector('h1').scrollWidth <= bar.querySelector('h1').clientWidth, language: bar.querySelectorAll('svg.lucide-languages').length && [...bar.querySelectorAll('button:has(svg.lucide-languages)')].some(seen) };
+        });
+        assertEq(g.fit, fit, `layout at ${width}`);
+        assertEq(g.height, height, `height at ${width}`);
+        assert(g.over <= 0, `overflows by ${g.over} at ${width}`);
+        assert(g.whole || g.title >= 60, `title ${g.title}px at ${width}`);
+        assertEq(g.language, true, `voice language button at ${width}`);
+        for (let i = 1; i < g.stops.length; i++) assert(g.stops[i].row > g.stops[i - 1].row || g.stops[i].left > g.stops[i - 1].left, `${width}px: control ${i} is before the one it follows: ${JSON.stringify(g.stops)}`);
+        // The segmented control, one button that names the layout in use, or the More menu.
+        const one = await page.$$eval('[data-layout-menu]', (l) => l.map((b) => b.getAttribute('aria-label')).join());
+        assertEq(one, fit === 'tight' ? 'Layout: Grid' : '', `layout button at ${width}`);
+        await page.click(`[data-library-toolbar] button:has(${icon('ellipsis')})`);
+        await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+        let inMenu = await page.$$('[role="menu"] [role="menuitemradio"]');
+        assertEq(`${g.radios},${inMenu.length}`, { wide: '1,0', tight: '0,0', stack: '0,4' }[fit], `layout control at ${width}: bar, menu`);
+        if (fit === 'tight') {
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+          await page.click('[data-layout-menu]');
+          await page.waitForSelector('[role="menuitemradio"]', { timeout: 3000 });
+          inMenu = await page.$$('[role="menu"] [role="menuitemradio"]');
+          assertEq(inMenu.length, 4, 'layouts behind the button');
+        }
+        if (inMenu.length) {
+          await inMenu[1].click();
+          await page.waitForFunction(() => !document.querySelector('[role="menu"]') && document.querySelector('main div[data-id][role="article"]'), { timeout: 3000 });
+          await keys(page, '1');
+        } else await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      }
+      // Crossing the widths never remounts the search box: what is being typed, and focus, stay.
+      await page.focus('main input[type=search]');
+      await page.evaluate(() => { window.__box = document.activeElement; });
+      for (const width of [620, 1440, 390]) {
+        await page.setViewport({ width, height: 844 });
+        await sleep(300);
+        assert(await page.evaluate(() => document.activeElement === window.__box && window.__box.isConnected), `search lost focus at ${width}`);
+      }
+      await blur();
+      await page.setViewport(before);
+      await settle(page);
+    });
+
+    await suite.check('table: the star and the checkbox share the first cell, one at a time; the unread dot has a place of its own', async () => {
+      await keys(page, '3');
+      await settle(page);
+      await page.mouse.move(5, 5);
+      await sleep(250);
+      const rows = await page.$$eval('main tr[data-id]', (l) => l.map((tr) => ({ id: tr.dataset.id, star: !!tr.querySelector('td:first-child svg.lucide-star'), dot: !!tr.querySelector('td:nth-child(2) .bg-accent'), words: Math.round(tr.querySelector('td:nth-child(2) .truncate').getBoundingClientRect().left) })));
+      const now = new Map((await idbAll(page, 'bookmarks')).map((b) => [b.id, b]));
+      for (const r of rows) assertEq(`${r.star},${r.dot}`, `${!!now.get(r.id).starred},${!now.get(r.id).read}`, `star, dot of ${r.id}`);
+      assertEq(new Set(rows.map((r) => r.words)).size, 1, 'the words start on one line');
+      const id = rows.find((r) => r.star && r.dot)?.id;
+      assert(id, 'no starred unread row on screen');
+      const cell = () => page.$eval(`main tr[data-id="${id}"] td`, (td) => ({ w: td.offsetWidth, box: Number(getComputedStyle(td.querySelector('[role="checkbox"]')).opacity), star: Number(getComputedStyle(td.querySelector('[role="checkbox"]').previousElementSibling).opacity) }));
+      assertEq(JSON.stringify(await cell()), '{"w":36,"box":0,"star":1}', 'at rest');
+      await page.hover(`main tr[data-id="${id}"] td:nth-child(2)`);
+      await sleep(250);
+      assertEq(JSON.stringify(await cell()), '{"w":36,"box":1,"star":0}', 'pointed at');
+      await page.mouse.move(5, 5);
+      await keys(page, 'x');
+      await sleep(250);
+      assertEq((await cell()).box, 1, 'in select mode');
+      await page.keyboard.press('Escape');
+      await keys(page, '1');
+    });
+
+    await suite.check('list: far down, the row that is clicked stays at its height when the post opens and when it closes', async () => {
+      await blur();
+      await keys(page, '2');
+      for (const down of [2200, 900]) {
+        await settle(page);
+        await page.evaluate((y) => window.scrollTo(0, y), down);
+        await sleep(700);
+        const id = await page.evaluate(() => [...document.querySelectorAll('main [data-id]')].find((e) => e.getBoundingClientRect().top > 300).dataset.id);
+        const top = () => page.$eval(`main [data-id="${id}"]`, (e) => Math.round(e.getBoundingClientRect().top));
+        const was = await top();
+        await page.click(`main [data-id="${id}"] p`);
+        await page.waitForSelector('aside[data-reading-pane]', { timeout: 3000 });
+        await sleep(900);
+        assert(Math.abs((await top()) - was) <= 2, `opened from ${down}: ${was} became ${await top()}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+        await sleep(900);
+        assert(Math.abs((await top()) - was) <= 2, `closed at ${down}: ${was} became ${await top()}`);
+      }
+      await blur();
+      await keys(page, '1');
+      await page.evaluate(() => window.scrollTo(0, 0));
+    });
+
+    await suite.check('arrow keys follow the eye on the wall and in the gallery; j and k follow the order', async () => {
+      const at = () => page.evaluate(() => { const e = document.activeElement.closest('[data-id]'); const r = e?.getBoundingClientRect(); return r && { id: e.dataset.id, left: Math.round(r.left), top: r.top + scrollY, bottom: r.bottom + scrollY }; });
+      for (const layout of ['1', '4']) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await blur();
+        await keys(page, layout);
+        await settle(page);
+        const press = async (key) => { await page.keyboard.press(key); await sleep(150); return at(); };
+        const order = await page.$$eval('main [data-id]', (l) => l.map((e) => e.dataset.id));
+        await page.focus('main [data-id]');
+        const first = await at();
+        assertEq((await press('j')).id, order[1], `layout ${layout}: j again`);
+        assertEq((await press('k')).id, order[0], `layout ${layout}: k`);
+        assertEq((await press('ArrowLeft')).id, first.id, `layout ${layout}: nothing further left`);
+        const right = await press('ArrowRight');
+        assert(right.left > first.left && right.top < first.bottom, `layout ${layout}: right went from ${JSON.stringify(first)} to ${JSON.stringify(right)}`);
+        assert((await press('ArrowLeft')).left === first.left, `layout ${layout}: left does not come back`);
+        const from = await at();
+        const down = await press('ArrowDown');
+        assert(down.left === from.left && down.top >= from.bottom, `layout ${layout}: down went from ${JSON.stringify(from)} to ${JSON.stringify(down)}`);
+        assertEq((await press('ArrowUp')).id, from.id, `layout ${layout}: up`);
+      }
+      await blur();
+      await keys(page, '1');
+    });
+
+    await suite.check('gallery: every picture of the open post is outlined, and j keeps the first one in view', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await blur();
+      await keys(page, '4', 'j', 'Enter');
+      await page.waitForSelector('[data-reading-pane]', { timeout: 3000 });
+      const media = (id) => byIdLive(id).media.length;
+      for (let i = 0; i < 8; i++) {
+        await sleep(500);
+        const s = await page.evaluate(() => [...document.querySelectorAll('main [data-vkey] > button[aria-current="true"]')].map((b) => { const r = b.getBoundingClientRect(); const c = getComputedStyle(b); return { key: b.parentElement.dataset.vkey, top: r.top, bottom: r.bottom, line: `${c.outlineStyle} ${c.outlineWidth}` }; }));
+        const head = s.find((x) => x.key.endsWith(':0'));
+        assert(head && head.top >= 50 && head.top < 860, `step ${i}: the first picture is out of view: ${JSON.stringify(s)}`);
+        assert(s.every((x) => x.line === 'solid 2px' && x.key.slice(0, -2) === head.key.slice(0, -2)), `step ${i}: ${JSON.stringify(s)}`);
+        if (media(head.key.slice(0, -2)) > 1 && s.length === 1) throw new Error(`step ${i}: only one picture of several is marked`);
+        await keys(page, 'j');
+      }
+      await page.keyboard.press('Escape');
+      await blur();
+      await keys(page, '1');
+      await page.evaluate(() => window.scrollTo(0, 0));
+    });
+
+    await suite.check('gallery: a tile keeps its picture’s shape between 0.7 and 2, and its caption stays at two lines', async () => {
+      await keys(page, '4');
+      await settle(page);
+      const off = await page.$$eval('main [data-vkey] > button', (l) => l.map((b) => ({ key: b.parentElement.dataset.vkey, r: b.offsetWidth / b.offsetHeight, item: b.parentElement.offsetHeight - b.offsetHeight, caption: b.querySelector('.line-clamp-2')?.clientHeight ?? 0 })));
+      assert(off.length > 4, 'no tiles');
+      for (const o of off) {
+        const [, id, i] = /^(.*):(\d+)$/.exec(o.key);
+        const m = byIdLive(id).media[Number(i)];
+        const want = m.width && m.height ? Math.max(0.7, Math.min(2, m.width / m.height)) : 1;
+        assert(Math.abs(o.r - want) < 0.03 && o.item === 0, `${o.key}: ${JSON.stringify(o)}, picture ${want}`);
+        assert(o.caption <= 36, `caption ${o.caption}px`);
+      }
+      await keys(page, '1');
+    });
+
     await suite.check('Clear filters keeps the words typed, also the hidden ones', async () => {
       await search(page, 'design -css cat:design');
       await blur();

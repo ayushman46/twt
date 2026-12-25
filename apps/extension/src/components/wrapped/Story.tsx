@@ -2,13 +2,13 @@
  * The story: one fact per slide, ending in a shareable image. Tap, swipe or ←/→ to move, Space to pause.
  */
 import { ChevronLeft, ChevronRight, Pause, Play, Share2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Tip } from '@/components/ui/overlays';
 import { PageHeader, Select, cn } from '@/components/ui/primitives';
 import { useT, type MessageKey } from '@/i18n';
 import { hasStreak, WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { useUi } from '@/store/ui';
-import { KEYFRAMES, useFillHeight, useReducedMotion } from './shared';
+import { GAP, KEYFRAMES, useFillHeight, useReducedMotion } from './shared';
 import { AuthorsSlide, CategoriesSlide, EmptySlide, IntroSlide, PersonaSlide, ShareSlide, StreakSlide, TotalSlide, WhenSlide } from './slides';
 
 type SlideId = 'intro' | 'total' | 'categories' | 'authors' | 'when' | 'streak' | 'persona' | 'share' | 'empty';
@@ -77,7 +77,8 @@ export function Story({
   const i = Math.min(index, slides.length - 1);
   const slide = slides[i]!;
   const autoplay = !reduced && slide.ms > 0;
-  const running = autoplay && !paused && !holding && !hidden;
+  const reading = useUi((s) => !!s.activeId); // a post opened from a slide: the story waits behind it
+  const running = autoplay && !paused && !holding && !hidden && !reading;
 
   const go = useCallback(
     (to: number, manual = true) => {
@@ -118,6 +119,9 @@ export function Story({
       } else if ((e.key === ' ' || e.key === 'k') && !el?.closest('button, a')) {
         e.preventDefault();
         setPaused((p) => !p);
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el === document.body) {
+        // On a short window the slide scrolls, not the page.
+        scroller.current?.scrollBy({ top: e.key === 'ArrowDown' ? 60 : -60 });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -243,13 +247,14 @@ export function Story({
       </div>
 
       {/* Slide */}
-      <div ref={scroller} className="relative z-0 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+      <div ref={scroller} data-stage-scroll className="relative z-0 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div
           key={`${slide.id}-${choice}-${run}`}
           role="group"
           aria-roledescription="slide"
           aria-label={t('wrapped.slideOf', { n: i + 1, total: slides.length, title: t(slide.title) })}
-          className={cn('mx-auto flex min-h-full w-full max-w-[960px] flex-col justify-center px-5 sm:px-10 sm:py-8', slide.id === 'share' ? 'py-4' : 'py-6')}
+          className={cn('mx-auto flex min-h-full w-full max-w-[960px] flex-col justify-center px-5 sm:px-10 sm:py-(--gap)', slide.id === 'share' ? 'py-4' : 'py-[min(24px,var(--gap))]')}
+          style={{ '--gap': GAP } as CSSProperties}
         >
           {content}
         </div>
@@ -257,7 +262,7 @@ export function Story({
 
       {/* Bottom chrome */}
       {multi ? (
-        <footer className="relative z-10 mx-auto flex w-full max-w-[1240px] items-center justify-between gap-3 px-3 pt-1 pb-3 sm:px-6">
+        <footer className="relative z-10 mx-auto flex w-full max-w-[1240px] items-center justify-between gap-3 px-3 pt-1 pb-3 sm:px-6 [@container(max-height:320px)]:py-0">
           <button type="button" onClick={prev} disabled={i === 0} aria-label={t('wrapped.prevSlide')} className={cn(chromeBtn, 'size-9')}>
             <ChevronLeft />
           </button>

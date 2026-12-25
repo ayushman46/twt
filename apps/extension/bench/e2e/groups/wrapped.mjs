@@ -111,6 +111,115 @@ export async function run({ base, suite }) {
     await page.close();
     suite.untrack(ctx);
 
+    for (const [name, viewport] of [['1440×900', { width: 1440, height: 900 }], ['1280×720', { width: 1280, height: 720 }], ['1024×600', { width: 1024, height: 600 }], ['390×844', { width: 390, height: 844 }]]) {
+      await suite.check(`${name}: the cover shows its last line, the year grid only where it fits`, async () => {
+        const c = suite.track(await newPage(browser, { viewport, label: `wrapped:${name}` }));
+        await clockAt(c.page, '2026-12-25T12:00:00');
+        await openApp(c.page, base, { hash: '#/wrapped/2026' });
+        await c.page.waitForSelector(PICKER);
+        await new Promise((r) => setTimeout(r, 900));
+        const stage = () => c.page.evaluate(() => {
+          const s = document.querySelector('[data-stage-scroll]');
+          const tabs = document.querySelector('[data-tab-bar]');
+          const box = s.closest('section').getBoundingClientRect();
+          return {
+            over: s.scrollHeight - s.clientHeight,
+            last: Math.round(document.querySelector('main [role="group"]').firstElementChild.lastElementChild.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom),
+            grid: !!document.querySelector('[data-year-grid]'),
+            days: document.querySelectorAll('[data-year-grid] [data-day]').length,
+            under: tabs?.offsetHeight ? Math.round(box.bottom - tabs.getBoundingClientRect().top) : 0,
+          };
+        });
+        const cover = await stage();
+        assert(cover.over <= 0 && cover.last <= 0, JSON.stringify(cover));
+        assert(cover.under <= 1, `the stage goes ${cover.under}px under the tab bar`);
+        if (viewport.width < 640) assert(!cover.grid, 'year grid on a phone');
+        if (viewport.height === 900) assert(cover.grid, 'no year grid with room for it');
+        // 1 January to 25 December 2026.
+        if (cover.grid) assertEq(cover.days, 359, 'days drawn');
+        await c.page.evaluate(() => document.activeElement?.blur());
+        for (let i = 1; i < 10 && !(await c.page.$('main figure img')); i++) {
+          await c.page.keyboard.press('ArrowRight');
+          await new Promise((r) => setTimeout(r, 700));
+          const o = await stage();
+          // The share slide may scroll; the others have to fit.
+          if (!(await c.page.$('main figure img'))) assert(o.over <= 0, `slide ${i + 1}: ${o.over}px too tall`);
+        }
+        await c.page.close();
+        suite.untrack(c);
+        return { note: cover.grid ? 'with grid' : 'no grid' };
+      });
+    }
+
+    for (const [name, viewport] of [['640×360', { width: 640, height: 360 }], ['720×450', { width: 720, height: 450 }], ['320×256', { width: 320, height: 256 }]]) {
+      await suite.check(`${name} (a zoomed window): the slide buttons stay above the tab bar, the slide scrolls`, async () => {
+        const c = suite.track(await newPage(browser, { viewport, label: `wrapped:${name}` }));
+        await openApp(c.page, base, { hash: '#/wrapped/all' });
+        await c.page.waitForSelector(PICKER);
+        await c.page.evaluate(() => document.activeElement?.blur());
+        for (let i = 1; i < 10; i++) {
+          const past = await c.page.evaluate(() => Math.round(document.querySelector('main section footer').getBoundingClientRect().bottom - document.querySelector('[data-tab-bar]').getBoundingClientRect().top));
+          assert(past <= 0, `slide ${i}: the buttons go ${past}px under the tab bar`);
+          if (await c.page.$('main figure img')) break;
+          await c.page.keyboard.press('ArrowRight');
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        await c.page.keyboard.press('ArrowDown');
+        await c.page.waitForFunction(() => document.querySelector('[data-stage-scroll]').scrollTop > 0, { timeout: 3000 });
+        await c.page.close();
+        suite.untrack(c);
+      });
+    }
+
+    // English last: the language is kept for the checks after these.
+    for (const language of ['hi', 'en']) {
+      await suite.check(`${language}: day labels under their bars, one fact is a sentence, the image keeps the left edge, archived posts are named`, async () => {
+        const c = suite.track(await newPage(browser, { viewport: { width: 1440, height: 900 }, label: `wrapped:details:${language}` }));
+        await c.page.evaluateOnNewDocument((l) => {
+          const KEY = '__twtdash_preview_storage';
+          const cur = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+          localStorage.setItem(KEY, JSON.stringify({ ...cur, settings: { ...(cur.settings ?? {}), language: l } }));
+        }, language);
+        await openApp(c.page, base, { hash: '#/home' });
+        // The untouched sample library, with two posts archived.
+        await idbPut(c.page, 'bookmarks', demo.map((b, i) => ({ ...b, archived: i < 2 ? 1 : 0 })));
+        await c.page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+        await c.page.goto('about:blank');
+        await openApp(c.page, base, { hash: '#/wrapped/all' });
+        await c.page.waitForSelector(PICKER);
+        await c.page.evaluate(() => document.activeElement?.blur());
+        const named = language === 'hi' ? /आर्काइव की हुई 2 पोस्ट/ : /Includes 2 archived posts/;
+        let days = 0;
+        let persona = false;
+        for (let i = 0; i < 10; i++) {
+          const o = await c.page.evaluate(() => {
+            const g = document.querySelector('main [role="group"]');
+            const svg = [...g.querySelectorAll('figure svg')].find((s) => s.querySelectorAll('[data-col]').length === 7);
+            const mid = (e) => (({ left, right }) => (left + right) / 2)(e.getBoundingClientRect());
+            return { text: g.innerText, items: g.querySelectorAll('ul li').length, off: svg ? [...svg.querySelectorAll(':scope > g')].map((x) => Math.abs(mid(x.querySelector('text')) - mid(x.querySelector('[data-col]')))) : [] };
+          });
+          if (i < 2) assert(named.test(o.text), `slide ${i + 1} does not name the archived posts: ${o.text}`);
+          if (o.off.length) {
+            days = o.off.length;
+            assert(Math.max(...o.off) < 1.5, `day labels off by ${o.off.map((x) => x.toFixed(1))}`);
+          }
+          if (/Polymath|हरफ़नमौला/.test(o.text) && !(await c.page.$('main figure img'))) {
+            persona = true;
+            assert(o.items !== 1, 'a numbered list of one');
+          }
+          if (await c.page.$('main figure img')) break;
+          await c.page.keyboard.press('ArrowRight');
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        assertEq(days, 7, 'day labels seen');
+        assert(persona, 'no persona slide seen');
+        const left = await c.page.evaluate(() => ['main [role="group"] h2', 'main figure img'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left)));
+        assert(Math.abs(left[0] - left[1]) <= 1, `heading at ${left[0]}, image at ${left[1]}`);
+        await c.page.close();
+        suite.untrack(c);
+      });
+    }
+
     /** Every slide's words, and what the share image draws. */
     const story = async (p) => {
       await p.evaluateOnNewDocument(() => {
@@ -224,9 +333,11 @@ export async function run({ base, suite }) {
       assert(night, 'no night owl');
       assertEq(night[1], '100', 'share of the dated saves at night');
       await fill((i) => (i * 5) % 24);
-      const interests = [...(await slides('12m')).join('\n').matchAll(/(\d+) (?:different )?interests/g)].map((m) => m[1]);
-      assertEq(interests.length, 2, 'times the story counts interests');
-      assertEq(interests[0], interests[1], 'interests on the cover and in the persona');
+      const told = (await slides('12m')).join('\n');
+      assert(!/categor(?:y|ies) in all/.test(told), 'a second count, of categories');
+      const interests = [...told.matchAll(/(\d+) (?:different )?interests/g)].map((m) => m[1]);
+      assert(interests.length >= 2, 'the cover and the persona count interests');
+      assertEq(new Set(interests).size, 1, `numbers of interests: ${interests}`);
       await c.page.close();
       suite.untrack(c);
       return { note: `night ${night[1]}%, ${interests.join()} interests` };

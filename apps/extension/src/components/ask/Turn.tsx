@@ -6,7 +6,7 @@ import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
 import { answerToClipboard, needTopicMessage, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
-import { fmtRelative } from '@/lib/format';
+import { fmtRelative, mediaUrl } from '@/lib/format';
 import { proPrice } from '@/lib/pricing';
 import type { AiErrorCode } from '@/lib/ai-config';
 import type { Settings } from '@/lib/storage';
@@ -40,12 +40,15 @@ function GetAnswers({ settings }: { settings: Settings }) {
   );
 }
 
-/** One saved post as a line of the list: its words, then who and when. `n` is its number in the answer. */
+/** One saved post as a line of the list: its words, then who, when and where its link goes. `n` is its number in the answer; those rows stay text only. */
 function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: string) => void }) {
+  const [failed, setFailed] = useState(false);
+  const picture = n ? undefined : (b.media[0]?.url ?? b.card?.image);
+  const domain = b.card?.domain;
   return (
     <li>
-      <button type="button" data-id={b.id} onClick={() => onOpen(b.id)} className="group -mx-3 flex w-[calc(100%+24px)] min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
-        {n ? <span className="w-5 shrink-0 text-right text-[13px] leading-[22px] text-muted tabular-nums">{n}</span> : null}
+      <button type="button" data-id={b.id} onClick={() => onOpen(b.id)} className="group -mx-3 flex w-[calc(100%+24px)] min-w-0 items-start gap-4 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
+        {n ? <span className="-mr-1 w-5 shrink-0 text-right text-[13px] leading-[22px] text-muted tabular-nums">{n}</span> : null}
         <span className="min-w-0 flex-1">
           <span dir="auto" className={cn('line-clamp-2 text-fg', n ? 'text-[13px] leading-[22px]' : 'text-body')}>
             {postText(b)}
@@ -56,8 +59,12 @@ function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: strin
             <span className="shrink-0 tabular-nums">
               · <PostDate b={b} />
             </span>
+            {domain ? <span className="max-w-[45%] shrink-0 truncate">· {domain}</span> : null}
           </span>
         </span>
+        {picture && !failed ? (
+          <img src={mediaUrl(picture, 'small')} alt="" width={72} height={54} loading="lazy" decoding="async" onError={() => setFailed(true)} className="mt-[3px] h-[54px] w-[72px] shrink-0 rounded-md bg-tile object-cover" />
+        ) : null}
       </button>
     </li>
   );
@@ -202,10 +209,10 @@ function Matches({ matches, weak, onOpen }: { matches: Bookmark[]; weak?: boolea
   const more = matches.length > FIRST_MATCHES;
   return (
     <>
-      <p className="mb-1 text-[13px] text-muted">
+      <h3 className="mb-1 text-[13px] text-muted">
         {weak ? t('ask.matchesWeak') : t('ask.matchesIntro')}
         {more ? <span className="tabular-nums"> · {t('ask.found', { count: matches.length })}</span> : null}
-      </p>
+      </h3>
       <ul>
         {(all ? matches : matches.slice(0, FIRST_MATCHES)).map((b) => (
           <PostRow key={b.id} b={b} onOpen={onOpen} />
@@ -219,6 +226,13 @@ function Matches({ matches, weak, onOpen }: { matches: Bookmark[]; weak?: boolea
     </>
   );
 }
+
+/**
+ * The last turn fills what is left of the screen, so a new question lands right under the page bar with nothing
+ * empty to scroll past: the bar and the 24px under it, the list's own 40px below, the docked field as tall as it is
+ * (--ask-dock, set by the view; 98px until measured), the phone's tab bar.
+ */
+const LAST_TURN = 'min-h-[calc(100dvh-var(--spacing-under-bar)-64px-var(--ask-dock,98px)-var(--sheet-gap)-var(--tab-bar-h))]';
 
 /** A question and what came back. */
 export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
@@ -243,7 +257,7 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
   const finished = turn.status === 'done' || turn.status === 'stopped';
 
   return (
-    <article id={`turn-${turn.id}`} data-turn={turn.status} className={cn('scroll-mt-[calc(var(--spacing-under-bar)+16px)]', last && 'min-h-[calc(100dvh-272px)]')}>
+    <article id={`turn-${turn.id}`} data-turn={turn.status} className={cn('scroll-mt-[calc(var(--spacing-under-bar)+24px)]', last && LAST_TURN)}>
       <h2 dir="auto" className="text-[19px] leading-[28px] font-semibold tracking-[-0.014em] break-words whitespace-pre-wrap text-fg">
         {turn.question}
       </h2>

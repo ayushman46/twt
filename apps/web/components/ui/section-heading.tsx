@@ -5,6 +5,9 @@ import type { ReactNode } from "react";
 export const h2Class =
   "text-balance text-[2.125rem] font-semibold leading-[1.04] tracking-[-0.04em] text-fg sm:text-[3rem] lg:text-[3.5rem] lg:leading-[1]";
 
+/** Title of one thing inside a section, above or below its picture. */
+export const h3Class = "text-balance text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-fg sm:text-[1.75rem]";
+
 /** Section title, with an optional paragraph that sits to its right on wide screens, on the same baseline. */
 export function SectionHeading({ id, title, description, className }: { id?: string; title: ReactNode; description?: ReactNode; className?: string }) {
   return (

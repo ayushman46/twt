@@ -35,13 +35,13 @@ import {
   Undo2,
   Zap,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
-import { foldText } from '@/lib/query';
+import { foldText, parseQuery } from '@/lib/query';
 import { searchIndex } from '@/lib/scan-search';
 import type { ViewMode } from '@/lib/storage';
 import { useLibrary } from '@/hooks/library';
@@ -52,6 +52,8 @@ import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { startSync } from './SyncControl';
+import { usePhone } from './TabBar';
+import { excerpt, Highlight, highlightRegex, postLang } from './TweetText';
 import { focusOrigin, highlightCls, returnFocus } from './ui/overlays';
 import { Kbd, cn } from './ui/primitives';
 
@@ -65,6 +67,8 @@ interface Entry {
   hint?: ReactNode;
   keys?: string[];
   lang?: string;
+  /** A post: who, when, and its words around what was typed, on two lines. */
+  post?: { date: string; words: string; mark: RegExp | null };
   run: () => void;
 }
 
@@ -96,23 +100,39 @@ export function matchScore(query: string, label: string, words = ''): number {
   return score;
 }
 
+/** Vowel signs stack above and below the letters: 22px a line instead of 20. */
+const INDIC_LEADING = '[&:is(:lang(hi),:lang(mr),:lang(bn),:lang(pa),:lang(gu),:lang(ta),:lang(te),:lang(kn),:lang(ml))]:leading-[22px]';
+
 function Row({ entry }: { entry: Entry }) {
   return (
     <Command.Item
       value={entry.value}
       onSelect={entry.run}
       className={cn(
-        'relative flex h-9 cursor-default items-center gap-3 rounded-lg px-2.5 text-[13px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
+        'relative flex cursor-default gap-3 rounded-lg px-2.5 text-[13px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
+        entry.post ? 'items-start py-2' : 'h-9 items-center pointer-coarse:h-11',
         highlightCls,
         'data-[selected=true]:bg-active data-[selected=true]:text-fg data-[selected=true]:before:opacity-100 forced-colors:data-[selected=true]:outline-2 forced-colors:data-[selected=true]:-outline-offset-2 forced-colors:data-[selected=true]:outline-solid',
       )}
     >
-      <span aria-hidden className="grid w-5 shrink-0 place-items-center text-[16px]">
+      <span aria-hidden className={cn('grid w-5 shrink-0 place-items-center text-[16px]', entry.post && 'mt-px')}>
         {entry.icon}
       </span>
-      <span lang={entry.lang} className="min-w-0 flex-1 truncate">
-        {entry.label}
-      </span>
+      {entry.post ? (
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2 leading-5">
+            <span className="min-w-0 truncate font-medium text-fg">{entry.label}</span>
+            <span className="shrink-0 text-[12px] text-muted">{entry.post.date}</span>
+          </span>
+          <span lang={entry.lang} dir="auto" className={cn('line-clamp-2 leading-5 break-words', INDIC_LEADING)}>
+            <Highlight text={entry.post.words} re={entry.post.mark} />
+          </span>
+        </span>
+      ) : (
+        <span lang={entry.lang} className="min-w-0 flex-1 truncate">
+          {entry.label}
+        </span>
+      )}
       {entry.hint !== undefined ? <span className="shrink-0 text-[12px] text-muted tabular-nums">{entry.hint}</span> : null}
       {entry.keys ? (
         <span aria-hidden className="flex shrink-0 items-center gap-1">
@@ -132,6 +152,7 @@ export function CommandPalette() {
   const t = useT();
   const locale = useLocale();
   const route = useRoute();
+  const phone = usePhone();
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
   const lib = useLibrary();
@@ -332,6 +353,8 @@ export function CommandPalette() {
       .filter((g) => g.entries.length)
       .sort((a, b) => b.best - a.best);
 
+    // What to mark in the posts: the words of the search, not its operators.
+    const mark = highlightRegex(parseQuery(typed).highlight);
     const posts: Entry[] =
       typed.length < 2
         ? []
@@ -342,9 +365,10 @@ export function CommandPalette() {
             .filter((b): b is NonNullable<typeof b> => !!b)
             .map((b) => ({
               value: `post:${b.id}`,
-              label: `@${b.author.handle} — ${(b.text || b.card?.title || t('common.mediaPost')).replace(/\s+/g, ' ').slice(0, 140)}`,
+              label: `@${b.author.handle}`,
+              lang: b.text ? postLang(b.lang) : undefined,
               icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
-              hint: fmtShortDate(postDate(b).at),
+              post: { date: fmtShortDate(postDate(b).at), words: excerpt(b.text || b.card?.title || t('common.mediaPost'), mark), mark },
               run: act(() => ui.openDetail(b.id)),
             }));
 
@@ -357,6 +381,20 @@ export function CommandPalette() {
 
     return [...matched, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : []), { id: 'search', heading: t('palette.search'), entries: [search] }];
   }, [open, typed, value, lib, settings.density, settings.theme, locale, route.page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // cmdk tells screen readers which row is selected by its id, and looks the id up only when the selected *value*
+  // changes. A best match that left the list and came back while typing has a new id: point at the row that is there.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const id = root.current?.querySelector('[cmdk-item][aria-selected="true"]')?.id;
+      if (!id) return;
+      for (const el of root.current?.querySelectorAll('[cmdk-input], [cmdk-list]') ?? []) {
+        if (el.getAttribute('aria-activedescendant') !== id) el.setAttribute('aria-activedescendant', id);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [groups]);
 
   return (
     <D.Root open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
@@ -383,15 +421,15 @@ export function CommandPalette() {
         >
           <D.Title className="sr-only">{t('palette.title')}</D.Title>
           <D.Description className="sr-only">{t('palette.description')}</D.Description>
-          <Command label={t('palette.title')} loop shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
+          <Command ref={root} label={t('palette.title')} loop shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-3 border-b border-line px-4">
               <Search aria-hidden className="size-4 shrink-0 text-muted" />
-              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t('palette.placeholder')} className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-faint" />
+              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t(phone ? 'palette.placeholderShort' : 'palette.placeholder')} className="h-12 min-w-0 text-ellipsis flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-faint" />
               <span aria-hidden>
                 <Kbd>Esc</Kbd>
               </span>
             </div>
-            <Command.List aria-label={t('palette.results')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5 pb-2 sm:max-h-[440px]">
+            <Command.List aria-label={t('palette.results')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5 pb-2 sm:max-h-[520px]">
               {groups.map((g) => (
                 <Command.Group key={g.id} heading={g.heading} className={groupCls}>
                   {g.entries.map((e) => (

@@ -1,12 +1,16 @@
 /** Home: the featured post (open, shuffle, dismiss, undo, reload), the reading list, the numbers and the small-library states. */
 import { launch } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clickToastAction, idbAll, idbClear, idbPut, overflowReport, readCount, setHash, settle } from '../lib/ui.mjs';
-import { demoPage } from './shared.mjs';
+import { ariaIn, axeViolations, clickToastAction, idbAll, idbClear, idbPut, overflowReport, readCount, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { demoPage, detailPosition } from './shared.mjs';
 
 export const name = 'home';
 
 const OPEN = 'main button[data-resurface]';
+/** The two posts under the featured one. */
+const NEXT = 'main button[data-home-next]';
+const NEWEST = 'main li button[data-id]';
+const ids = (page, selector) => page.$$eval(selector, (els) => els.map((e) => e.dataset.id));
 const featured = (page) => page.$eval(OPEN, (e) => e.getAttribute('data-id'));
 const featuredIs = (page, id, not = false) => page.waitForFunction((s, x, n) => (document.querySelector(s)?.getAttribute('data-id') === x) !== n, { timeout: 5000 }, OPEN, id, not);
 
@@ -37,10 +41,10 @@ export async function run({ base, suite }) {
       await page.waitForSelector(OPEN);
       first = await featured(page);
       const list = await page.$$eval('main li button[data-id]', (els) => els.map((e) => e.dataset.id));
-      assertEq(list.length, 8, 'newest posts');
+      assertEq(list.length, 12, 'newest posts');
       assert(!list.includes(first), 'the featured post is also in the newest list');
       const rows = (await idbAll(page, 'bookmarks')).filter((b) => !b.archived && b.id !== first).sort((a, b) => b.savedAt - a.savedAt);
-      assertEq(list.join(), rows.slice(0, 8).map((b) => b.id).join(), 'newest first');
+      assertEq(list.join(), rows.slice(0, 12).map((b) => b.id).join(), 'newest first');
     });
 
     await suite.check('featured post and list rows open from the keyboard; Esc gives focus back', async () => {
@@ -48,10 +52,75 @@ export async function run({ base, suite }) {
       await openAndClose(page, 'main li:nth-child(2) button[data-id]');
     });
 
+    await suite.check('the two posts under it are on the page once, open like the rest, and count in the pane', async () => {
+      const next = await ids(page, NEXT);
+      const rest = [await featured(page), ...(await ids(page, NEWEST))];
+      assertEq(new Set(next).size, 2, 'posts under the featured one');
+      assert(!next.some((id) => rest.includes(id)), `${next} already on the page`);
+      for (const id of next) await openAndClose(page, `${NEXT}[data-id="${id}"]`);
+      await page.click(OPEN);
+      await page.waitForSelector('[data-detail]', { timeout: 5000 });
+      const at = await detailPosition(page);
+      assertEq(`${at?.i} / ${at?.n}`, '1 / 15', 'the pane walks through everything on the page');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+    });
+
+    await suite.check('the page keeps its posts while one is open', async () => {
+      const rows = await idbAll(page, 'bookmarks');
+      const before = await ids(page, NEWEST);
+      await page.click(NEWEST);
+      await page.waitForSelector('[data-detail]', { timeout: 5000 });
+      await page.click(ariaIn('[data-detail] header', 'archive', 'button'));
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === before[0])?.archived === 1);
+      await page.waitForFunction((s, id) => !document.querySelector(`${s}[data-id="${id}"]`), { timeout: 5000 }, NEWEST, before[0]);
+      assertEq((await ids(page, NEWEST)).join(), before.slice(1).join(), 'nothing moves up into the list while a post is open');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction((s) => document.querySelectorAll(s).length === 12, { timeout: 5000 }, NEWEST);
+      await idbPut(page, 'bookmarks', rows);
+      await reload(page);
+      await page.waitForSelector(OPEN);
+      assertEq((await ids(page, NEWEST)).join(), before.join(), 'as it was');
+    });
+
+    await suite.check('1440 px: the newest saves fill three columns of about the same height', async () => {
+      const cols = await page.$$eval(NEWEST, (els) => {
+        const by = new Map();
+        for (const e of els) {
+          const r = e.getBoundingClientRect();
+          by.set(Math.round(r.x), { n: (by.get(Math.round(r.x))?.n ?? 0) + 1, bottom: r.bottom });
+        }
+        return [...by.values()];
+      });
+      assertEq(cols.length, 3, 'columns');
+      const ends = cols.map((c) => c.bottom);
+      assert(Math.max(...ends) - Math.min(...ends) < 240, `column ends ${ends.map(Math.round)}`);
+    });
+
+    await suite.check('the post you open stays at the height it was clicked at, and closing puts the page back', async () => {
+      const top = (id) => page.$eval(`main [data-id="${id}"]`, (e) => e.getBoundingClientRect().top);
+      const all = await ids(page, NEWEST);
+      for (const id of [all[0], all[4], all[7], all[11], (await ids(page, NEXT))[1]]) {
+        await page.$eval(`main [data-id="${id}"]`, (e) => window.scrollTo({ top: window.scrollY + e.getBoundingClientRect().top - 390, behavior: 'instant' }));
+        const [was, y] = [await top(id), await page.evaluate(() => window.scrollY)];
+        await page.click(`main [data-id="${id}"]`);
+        await page.waitForSelector('[data-reading-pane]', { timeout: 5000 });
+        await settle(page);
+        assert(Math.abs((await top(id)) - was) <= 2, `${id} opened at ${await top(id)}, clicked at ${was}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-reading-pane]'), { timeout: 5000 });
+        await settle(page);
+        assert(Math.abs((await page.evaluate(() => window.scrollY)) - y) <= 2, `${id}: page left at ${await page.evaluate(() => window.scrollY)}, was ${y}`);
+      }
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    });
+
     await suite.check('show another moves on and stays put after a reload', async () => {
+      const [promised] = await ids(page, NEXT);
       await page.click('[data-home-shuffle]');
       await featuredIs(page, first, true);
       const second = await featured(page);
+      assertEq(second, promised, 'the first post under it comes next');
       await reload(page);
       await page.waitForSelector(OPEN);
       assertEq(await featured(page), second, 'featured after reload');
@@ -76,15 +145,75 @@ export async function run({ base, suite }) {
       }
     });
 
-    await suite.check('show another stays under the pointer, post after post', async () => {
-      const at = () => page.$eval('[data-home-shuffle]', (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)}`; });
+    /** Presses Show another where it was the first time, again and again; `still` is what else must not move. */
+    const seen = new Set();
+    const walk = async (p, press, still = []) => {
+      const at = () => p.evaluate((sel) => sel.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)}`; }).join(' '), ['[data-home-shuffle]', ...still]);
       const start = await at();
-      const box = await page.$eval('[data-home-shuffle]', (e) => e.getBoundingClientRect().toJSON());
+      const box = await p.$eval('[data-home-shuffle]', (e) => e.getBoundingClientRect().toJSON());
       for (let i = 0; i < 8; i++) {
-        const id = await featured(page);
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        await featuredIs(page, id, true);
-        assertEq(await at(), start, `button after click ${i + 1}`);
+        const id = await featured(p);
+        await press(box.x + box.width / 2, box.y + box.height / 2);
+        await featuredIs(p, id, true);
+        assertEq(await at(), start, `places after click ${i + 1}`);
+        const look = await p.evaluate(() => {
+          const h = document.querySelector('.fp-headline');
+          const s = getComputedStyle(h);
+          const next = document.querySelector('.fp-next')?.getBoundingClientRect();
+          return { type: `${s.fontSize}/${s.fontWeight}`, gap: next?.height ? next.top - Math.max(...[...document.querySelectorAll('.fp-story, .fp-story > *')].map((e) => e.getBoundingClientRect().bottom)) : 0, solo: !!document.querySelector('.fp-solo') };
+        });
+        seen.add(look.type);
+        if (look.solo) assert(look.gap < 30, `${id}: ${look.gap}px empty under a post of words alone`);
+      }
+    };
+
+    await suite.check('show another stays under the pointer, post after post, and nothing below it moves', () =>
+      walk(page, (x, y) => page.mouse.click(x, y), ['.fp-next', '#home-newest']).then(() => {
+        assert([...seen].every((s) => s === '32px/600' || s === '26px/600'), `headline type: ${[...seen]}`);
+      }));
+
+    await suite.check('360 px, Tamil: Sync gives way before its menu arrow does', async () => {
+      const db = await browser.createBrowserContext();
+      try {
+        const c = await demoPage(db, suite, base, { hash: '#/home', viewport: 'mobile', label: 'home:ta' });
+        await c.page.evaluate((key) => {
+          const cur = JSON.parse(localStorage.getItem(key) ?? '{}');
+          localStorage.setItem(key, JSON.stringify({ ...cur, settings: { ...cur.settings, language: 'ta' } }));
+        }, '__twtdash_preview_storage');
+        await reload(c.page);
+        for (const width of [360, 390]) {
+          await c.page.setViewport({ width, height: 740, isMobile: true, hasTouch: true });
+          await settle(c.page);
+          const r = await c.page.evaluate(() => {
+            const h1 = document.querySelector('[data-page-bar] h1');
+            return { lang: document.documentElement.lang, right: [...document.querySelectorAll('[data-page-bar] [data-sync] button')].at(-1).getBoundingClientRect().right, title: h1.scrollWidth - h1.clientWidth };
+          });
+          assertEq(r.lang, 'ta', 'language');
+          assert(r.right <= width - 16, `arrow ends at ${r.right} of ${width}`);
+          assert(r.title <= 1, 'the page title is cut');
+        }
+        await c.page.close();
+        suite.untrack(c);
+      } finally {
+        await db.close();
+        await page.bringToFront();
+      }
+    });
+
+    await suite.check('bylines cut sideways only, so no stroke above a letter is lost', async () => {
+      const cut = await page.$$eval('main .fp-lead *, main .fp-newest *, main .fp-shelf *', (els) => els.filter((e) => getComputedStyle(e).textOverflow === 'ellipsis' && getComputedStyle(e).overflowY !== 'visible').map((e) => e.className));
+      assert(!cut.length, cut.join('; '));
+    });
+
+    await suite.check('390 px: show another stays under the thumb', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', viewport: { width: 390, height: 844 }, label: 'home:thumb' });
+      try {
+        await c.page.waitForSelector('[data-home-shuffle]');
+        await walk(c.page, (x, y) => c.page.touchscreen.tap(x, y));
+      } finally {
+        await c.page.close();
+        suite.untrack(c);
+        await page.bringToFront();
       }
     });
 
@@ -129,11 +258,39 @@ export async function run({ base, suite }) {
       assertEq((await page.$$('main li button[data-id]')).length, 4, 'the other four posts');
     });
 
+    await suite.check('with every post hidden from Home there is no lead, and the rest stays', async () => {
+      const hidden = (await idbAll(page, 'bookmarks')).map((b) => b.id);
+      const memory = (list) => page.evaluate((h) => localStorage.setItem('twtdash:home', JSON.stringify({ hidden: h, day: '', turn: 0 })), list);
+      await memory(hidden);
+      await reload(page);
+      await page.waitForSelector(NEWEST);
+      assert(!(await page.$('#home-featured')), 'a hidden post is featured');
+      assertEq((await page.$$(NEWEST)).length, 5, 'newest saves');
+      await memory([]);
+    });
+
     await suite.check('an archive-only library says so', async () => {
       await idbPut(page, 'bookmarks', (await idbAll(page, 'bookmarks')).map((b) => ({ ...b, archived: 1 })));
       await reload(page);
       await page.waitForSelector('main a[href="#/library/archived"]');
       assert(!(await page.$(OPEN)), 'an archived post is featured');
+    });
+
+    await suite.check('axe finds nothing on Home, wide and on a phone, light and dark', async () => {
+      const bad = [];
+      const db = await browser.createBrowserContext();
+      try {
+        for (const [theme, viewport] of [['light', 'desktop'], ['dark', 'desktop'], ['light', 'mobile'], ['dark', 'mobile']]) {
+          const c = await demoPage(db, suite, base, { hash: '#/home', theme, viewport, label: `home:axe-${theme}-${viewport}` });
+          await c.page.waitForSelector(OPEN);
+          bad.push(...(await axeViolations(c.page, 'main')).map((v) => `${theme} ${viewport} ${v}`));
+          await c.page.close();
+          suite.untrack(c);
+        }
+      } finally {
+        await db.close();
+      }
+      assert(!bad.length, bad.slice(0, 6).join('; '));
     });
 
     for (const width of [390, 1024]) {

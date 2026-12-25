@@ -46,8 +46,16 @@ export function syncStatusText(v: SyncView, total: number): string {
  * the word sync reads as how long it takes, so it says how long ago; the sync icon beside it says what.
  */
 export function syncStatusShort(v: SyncView, total: number): string {
+  if (v.kind === 'never') return t('sync.neverShort');
   if (v.kind !== 'synced') return syncStatusText(v, total);
   return getLocale() === 'en' ? t('sync.synced', { when: fmtShortDate(v.at) }) : fmtAgoShort(v.at);
+}
+
+/** The same in one word or two, where the button shares a phone's page bar with the title. */
+export function syncActionShort(action: SyncAction, v: SyncView): string {
+  if (action === 'firstSync') return t('sync.sync');
+  if (action === 'resumeImport') return t('sync.resume');
+  return syncActionLabel(action, v);
 }
 
 /** Label of the main Sync button for what it will do. */

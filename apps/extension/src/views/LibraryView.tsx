@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
-import { useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { catDescription, catName, tMaybe, tOr, useLocale, useT, type ExtraKey, type MessageKey } from '@/i18n';
 import { DEMO_PREFIX } from '@/lib/demo';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
@@ -34,6 +34,7 @@ import { archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, r
 import { applyOperators, authorMatches, foldText, matchesScope, OPERATOR_HELP, operatorCount, parseQuery, queryWarnings, SORT_LABELS, SORT_MENU, sortBookmarks, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex, type SearchHits } from '@/lib/scan-search';
+import { selectingChanged, selectPopped } from '@/lib/select-history';
 import { followSearch, restoreScroll, saveLibraryScroll, takePendingScroll, writeLibraryAddress } from '@/lib/url-state';
 import { updateSettings, type Settings, type ViewMode } from '@/lib/storage';
 import type { Bookmark as Post } from '@/lib/types';
@@ -45,9 +46,10 @@ import { BulkBar } from '@/components/BulkBar';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { CollectionGlyph } from '@/components/CollectionGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
+import { usePhone } from '@/components/TabBar';
 import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
-import { SyncButton } from '@/components/SyncControl';
-import { stickyBottom, virtualRegistry } from '@/components/VirtualMasonry';
+import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
+import { stickyBottom, virtualRegistry, type Direction } from '@/components/VirtualMasonry';
 import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
 import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, Select, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
@@ -181,7 +183,7 @@ export function scopeTitle(route: Route, lib: ReturnType<typeof useLibrary>, t: 
 }
 
 /** What is on screen: the scope's name, how many posts, and the one thing you can do to the scope itself. An explanation is the title's tooltip. */
-function ScopeTitle({ route, count, of }: { route: Route; count: number; of?: number }) {
+function ScopeTitle({ route, count, of, fit }: { route: Route; count: number; of?: number; fit: BarFit }) {
   const t = useT();
   const lib = useLibrary();
   const openCollectionDialog = useUi((s) => s.openCollectionDialog);
@@ -266,7 +268,7 @@ function ScopeTitle({ route, count, of }: { route: Route; count: number; of?: nu
 
   const chrome = useContext(PageChromeContext);
   return (
-    <div className={cn('flex h-page-bar min-w-0 basis-full items-center gap-2 @min-[680px]:min-w-[120px] @min-[680px]:flex-[0.7] @min-[680px]:basis-0 @min-[900px]:flex-1', chrome?.menu && 'max-lg:pl-9')}>
+    <div className={cn('flex h-page-bar items-center gap-2', fit === 'wide' ? 'min-w-[120px] flex-[0.7] @min-[900px]:flex-1' : fit === 'tight' ? 'min-w-[120px] flex-[0_1_auto]' : 'min-w-0 flex-1', chrome?.menu && 'md:max-lg:pl-9')}>
       {icon ? <span className="grid size-5 shrink-0 place-items-center text-[16px] leading-none text-muted">{icon}</span> : null}
       <h1 tabIndex={-1} title={description || title} className="text-bar -my-1 min-w-0 truncate py-1 text-fg outline-none">
         {title}
@@ -280,18 +282,46 @@ function ScopeTitle({ route, count, of }: { route: Route; count: number; of?: nu
 }
 
 /**
- * The page bar and the library's toolbar in one: title, search and view controls on a single 52px row
- * where the sheet allows it, search and controls on a second row where it does not (a phone, or a post
- * open beside the wall). The room it has decides, not the window: every rule in it is a container query.
+ * How the library's bar is laid out. `wide` (680px and up) and `tight` (560px: beside an open post) are one
+ * 52px row; `tight` has room for one layout button, which shows the current one and opens the rest. `stack` (a phone)
+ * is two rows: the title with its actions, then the search across the full width.
  */
-function LibraryBar({ children }: { children: ReactNode }) {
+type BarFit = 'wide' | 'tight' | 'stack';
+/** In two rows a tooltip of the first would lie over the buttons of the second and take their taps (focus returning from a menu opens it). */
+const BarTip = ({ stack, children, ...tip }: ComponentProps<typeof Tip> & { stack: boolean }) => (stack ? children : <Tip {...tip}>{children}</Tip>);
+const barFit = (width: number): BarFit => (width >= 680 ? 'wide' : width >= 560 ? 'tight' : 'stack');
+
+/**
+ * The page bar and the library's toolbar in one. The room it has decides its layout, not the window, and one
+ * measurement decides everything that moves, so a control is never in two places or in none. What is seen first
+ * is also first in the DOM: the search comes before the actions in a row, after them when it has its own.
+ */
+function LibraryBar({ children }: { children: (fit: BarFit) => { title: ReactNode; search?: ReactNode; actions?: ReactNode } }) {
   const chrome = useContext(PageChromeContext);
   const register = chrome?.register;
   useLayoutEffect(() => register?.(), [register]);
+  const ref = useRef<HTMLElement>(null);
+  const [fit, setFit] = useState<BarFit>('wide');
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // The content box, as a container query sees it.
+    const style = getComputedStyle(el);
+    setFit(barFit(el.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    const ro = new ResizeObserver(([entry]) => setFit(barFit(entry!.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const { title, search, actions } = children(fit);
+  const parts = { title, search, actions };
+  const order = fit === 'stack' ? (['title', 'actions', 'search'] as const) : (['title', 'search', 'actions'] as const);
   return (
     <>
-      <header data-page-bar data-library-toolbar className="@container sticky top-page z-20 -mx-5 bg-bg px-5 sm:-mx-8 sm:px-8">
-        <div className="flex flex-wrap items-center gap-x-1.5">{children}</div>
+      <header ref={ref} data-page-bar data-library-toolbar data-fit={fit} className="@container sticky top-page z-20 -mx-5 bg-bg px-5 sm:-mx-8 sm:px-8">
+        <div className="flex flex-wrap items-center gap-x-1.5">
+          {/* Keyed: a new width moves the parts, it never remounts the search someone is typing in. */}
+          {order.map((part) => (parts[part] ? <Fragment key={part}>{parts[part]}</Fragment> : null))}
+        </div>
       </header>
       {chrome?.below}
     </>
@@ -620,15 +650,27 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   }, []);
 
   // Leaving the library ends select mode.
-  useEffect(() => () => useUi.getState().setSelectMode(false), []);
+  useEffect(
+    () => () => {
+      useUi.getState().setSelectMode(false);
+      // What was said about these posts has been spoken: it does not stay behind on another screen.
+      useUi.setState({ liveMessage: '' });
+    },
+    [],
+  );
 
-  // Card entrance animation plays on the first paint only, never again on filter or sort changes.
-  const [intro, setIntro] = useState(true);
+  // On a phone the bulk bar takes the tab bar's place: Back leaves the selection first, then the library (lib/select-history).
+  const phone = usePhone();
+  const selecting = selectMode || selection.size > 0;
+  useEffect(() => selectingChanged(selecting, phone), [selecting, phone]);
   useEffect(() => {
-    if (lib.loading) return;
-    const timer = setTimeout(() => setIntro(false), 600);
-    return () => clearTimeout(timer);
-  }, [lib.loading]);
+    const onPop = () => {
+      const { selection, selectMode } = live.current;
+      if (selectPopped(selectMode || selection.size > 0, phone)) setSelectMode(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [phone, setSelectMode]);
 
   // Tell screen-reader users what a search or filter did (not on first load: the count is in the heading).
   const announcedFor = useRef<string | null>(null);
@@ -683,6 +725,25 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     if (next) focusPost([next.id]);
     else document.querySelector<HTMLElement>('main h1')?.focus();
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Posts archived or removed from the open post, which then moved on to the next one (`to`; null: it was the last, and closed). */
+  const left = useRef<Array<{ id: string; to: string | null; archived: boolean; gone: boolean }>>([]);
+  useEffect(() => void (left.current = []), [routeKey]);
+  // Undone while the reader is still where it moved to: the post is in front of them again. Newest first, as Undo goes.
+  useEffect(() => {
+    for (let i = left.current.length - 1; i >= 0; i--) {
+      const l = left.current[i]!;
+      const now = lib.byId.get(l.id);
+      const back = !!now && !!now.archived === l.archived;
+      if (!back) l.gone = true;
+      else if (l.gone) {
+        left.current.splice(i, 1);
+        if (live.current.activeId !== l.to || !live.current.items.some((b) => b.id === l.id)) continue;
+        if (l.to) openDetail(l.id);
+        goTo(l.id);
+      }
+    }
+  }, [lib.byId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Move the keyboard to a post: make it the Tab stop, scroll it into view and focus it. */
   const goTo = useCallback(
@@ -739,10 +800,13 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       const selected = (!activeId || onPost) && selection.size ? [...selection].map((id) => lib.byId.get(id)).filter((b): b is Post => !!b) : [];
       const acting = selected.length ? selected : current ? [current] : [];
 
-      const move = (d: number, extend = false) => {
+      /** By steps in the list's order (j / k), or to the post that lies that way on the wall (arrows). */
+      const move = (d: number | Direction, extend = false) => {
+        const beside = typeof d === 'string' && current ? virtualRegistry.neighbour?.(current.id, d)?.replace(/:0$/, '') : undefined;
+        const step = typeof d === 'number' ? d : 0;
         // With no current post (after Back, a reload or a new view) the first key goes to the post under the reader's eyes.
         const start = idx < 0 ? firstOnScreen(items) : undefined;
-        const next = idx < 0 ? (items.find((b) => b.id === start) ?? items[0]) : items[Math.max(0, Math.min(items.length - 1, idx + d))];
+        const next = idx < 0 ? (items.find((b) => b.id === start) ?? items[0]) : typeof d === 'string' ? items.find((b) => b.id === beside) : items[Math.max(0, Math.min(items.length - 1, idx + step))];
         if (!next) return;
         if (activeId) {
           openDetail(next.id);
@@ -759,14 +823,26 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         }
         goTo(next.id);
       };
+      /** On from a post that is about to go, and remember where to: Undo comes back here. */
+      const leave = (post: Post) => {
+        if (activeId) {
+          const to = idx < items.length - 1 ? items[idx + 1]!.id : null;
+          left.current = [...left.current.filter((l) => l.id !== post.id), { id: post.id, to, archived: !!post.archived, gone: false }].slice(-30);
+          if (!to) return openDetail(null);
+        }
+        move(1);
+      };
 
       // Arrow keys move between posts only from a post (or inside the open post), so they keep scrolling and driving toolbars elsewhere.
-      if (key === 'ArrowDown' || key === 'ArrowUp') {
+      // On the wall and in the gallery they go where the eye does; in the rows of the list and the table, and inside the open post, up and down are k and j.
+      const across = key === 'ArrowLeft' || key === 'ArrowRight';
+      const wall = !!onPost && !!virtualRegistry.neighbour;
+      if (across ? wall : key === 'ArrowDown' || key === 'ArrowUp') {
         const inWidget = !!target?.closest?.('[role="radiogroup"], [role="toolbar"], [role="tablist"], [role="combobox"], [role="group"]');
         if (inWidget || (!activeId && !onPost)) return;
-        if (activeId && onControl) return;
+        if (activeId && onControl && !onPost) return;
         e.preventDefault();
-        move(key === 'ArrowDown' ? 1 : -1, e.shiftKey && !activeId);
+        move(wall ? (key.slice(5).toLowerCase() as Direction) : key === 'ArrowDown' ? 1 : -1, e.shiftKey && !activeId);
         return;
       }
       if (key === 'Enter') {
@@ -807,8 +883,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             void archivePosts(selected);
             clearSelection();
           } else if (current) {
-            if (activeId && idx >= items.length - 1) openDetail(null);
-            else move(1);
+            leave(current);
             void archivePosts([current], !current.archived);
           }
           break;
@@ -816,8 +891,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           if (selected.length) {
             removeSelected(selected.map((b) => b.id));
           } else if (current) {
-            if (activeId && idx >= items.length - 1) openDetail(null);
-            else move(1);
+            leave(current);
             void removePosts([current.id]);
           }
           break;
@@ -930,11 +1004,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     selection,
     focusId: focusId ?? activeId,
     openId: docked ? activeId : null,
-    selectMode: selectMode || selection.size > 0,
+    selectMode: selecting,
     showSummary: settings.showSummaries,
     showMetrics: settings.showMetrics,
     density,
-    intro,
     sort: effectiveSort,
     onSort: setSort,
     onOpen,
@@ -948,7 +1021,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const unread = items.filter((b) => !b.read);
   const pendingAi = items.filter((b) => !b.aiAt && !b.partial).length;
   const sortLabel = tOr(`sort.${effectiveSort}`, SORT_LABELS[effectiveSort]);
-  const selecting = selectMode || selection.size > 0;
   // Why a search found nothing, in the user's terms: an operator is never quoted back as a word the posts "don't contain".
   const emptyReason = useMemo(() => {
     if (items.length || !deferredQuery.trim()) return '';
@@ -968,11 +1040,13 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   return (
     <Page width="full" className="relative pb-28">
       <LibraryBar>
-        <ScopeTitle route={route} count={shown.length} of={filtering || view === 'gallery' ? scoped.length : undefined} />
-        {/* A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward. */}
-        {emptyLibrary ? null : (
-          <>
-            <div role="search" className="mb-2 flex h-9 min-w-0 flex-1 items-center gap-0.5 @min-[680px]:mb-0 @min-[680px]:max-w-[460px] @min-[680px]:flex-[1.6]">
+        {(fit) => {
+          const title = <ScopeTitle route={route} count={shown.length} of={filtering || view === 'gallery' ? scoped.length : undefined} fit={fit} />;
+          // A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward.
+          if (emptyLibrary) return { title };
+          const stack = fit === 'stack';
+          const search = (
+            <div role="search" className={cn('flex h-9 min-w-0 items-center gap-0.5', stack ? 'mb-2 basis-full' : fit === 'tight' ? 'ml-3 flex-1' : 'max-w-[460px] flex-[1.6]')}>
               <div className="relative min-w-0 grow">
                 <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
                 <Input
@@ -996,8 +1070,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                       }
                     }
                   }}
-                  placeholder={t('library.searchPlaceholder')}
-                  className={cn('h-9 border-transparent bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', query ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
+                  placeholder={t(fit === 'wide' ? 'library.searchPlaceholder' : 'library.searchShort')}
+                  className={cn('h-9 border-transparent text-ellipsis bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', query ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
                   spellCheck={false}
                   autoComplete="off"
                 />
@@ -1037,13 +1111,27 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   </Popover>
                 </div>
               </div>
-              <VoiceSearchButton className="shrink-0 @max-[419px]:[&>button:last-child]:hidden @min-[680px]:@max-[859px]:[&>button:last-child]:hidden" purpose={t('library.voiceSearch')} onResult={(text) => text && setQuery(text)} />
+              <VoiceSearchButton className={cn('shrink-0', stack ? '-mr-1.5 [&>button]:size-9' : fit === 'tight' && 'gap-0')} purpose={t('library.voiceSearch')} onResult={(text) => text && setQuery(text)} />
             </div>
-
-            <div className="mb-2 flex shrink-0 items-center gap-1 @min-[680px]:mb-0 @min-[680px]:ml-auto">
+          );
+          const icon = stack ? 'h-11 w-10 rounded-lg max-sm:h-11 max-sm:w-10 [&_svg]:size-[18px]' : '';
+          const layouts = (
+            <>
+              <MenuLabel>{t('library.layout')}</MenuLabel>
+              <MenuRadioGroup value={view} onValueChange={(v) => setView(v as ViewMode)}>
+                {VIEW_OPTIONS.map((v) => (
+                  <MenuRadioItem key={v.id} value={v.id}>
+                    {v.icon} {t(v.label)}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </>
+          );
+          const actions = (
+            <div className={cn('ml-auto flex shrink-0 items-center', stack ? '-mr-2.5' : 'gap-1')}>
               <Menu>
                 <MenuTrigger asChild>
-                  <Button size="sm" variant="ghost" className="px-2 max-sm:size-9" aria-label={`${t('library.sortBy')}: ${sortLabel}`}>
+                  <Button size="sm" variant="ghost" className={cn('px-2', icon)} aria-label={`${t('library.sortBy')}: ${sortLabel}`}>
                     <ArrowUpDown />
                     {/* Every label is laid out in the same cell, so the control is as wide as the longest one and
                         the toolbar does not move when "Recently saved" becomes "Best match" mid-typing. */}
@@ -1073,44 +1161,45 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
               </Menu>
 
               {/* Layouts: the one segmented control (arrow keys move and pick; 1–4 from anywhere). */}
-              <Segmented<ViewMode>
-                label={t('library.layout')}
-                className="max-sm:hidden"
-                iconOnly
-                value={view}
-                onChange={setView}
-                options={VIEW_OPTIONS.map((v) => ({ value: v.id, label: t(v.label), icon: v.icon }))}
-              />
-
-              {/* Select and more: one group of icon actions. */}
-              <div className="flex items-center gap-0.5">
-                <Tip label={selecting ? t('library.doneSelecting') : t('library.selectPosts')} shortcut={singleKeys ? 'X' : undefined}>
-                  <Button size="icon-sm" variant={selecting ? 'soft' : 'ghost'} aria-pressed={selecting} aria-keyshortcuts={singleKeys ? 'X' : undefined} onClick={() => setSelectMode(!selecting)} aria-label={t('library.selectMode')}>
-                    <ListChecks />
-                  </Button>
-                </Tip>
-
+              {fit === 'wide' ? (
+                <Segmented<ViewMode> label={t('library.layout')} iconOnly value={view} onChange={setView} options={VIEW_OPTIONS.map((v) => ({ value: v.id, label: t(v.label), icon: v.icon }))} />
+              ) : fit === 'tight' ? (
                 <Menu>
-                  <Tip label={t('common.more')}>
+                  <Tip label={`${t('library.layout')}: ${t(VIEW_OPTIONS.find((v) => v.id === view)!.label)}`}>
                     <MenuTrigger asChild>
-                      <Button size="icon-sm" variant="ghost" aria-label={t('common.more')}>
-                        <Ellipsis />
+                      <Button size="icon-sm" variant="ghost" data-layout-menu aria-label={`${t('library.layout')}: ${t(VIEW_OPTIONS.find((v) => v.id === view)!.label)}`}>
+                        {VIEW_OPTIONS.find((v) => v.id === view)!.icon}
                       </Button>
                     </MenuTrigger>
                   </Tip>
+                  <MenuContent className="w-48">{layouts}</MenuContent>
+                </Menu>
+              ) : null}
+
+              {/* Select and more: one group of icon actions. */}
+              <div className={cn('flex items-center', !stack && 'gap-0.5')}>
+                <BarTip stack={stack} label={selecting ? t('library.doneSelecting') : t('library.selectPosts')} shortcut={singleKeys ? 'X' : undefined}>
+                  <Button size="icon-sm" variant={selecting ? 'soft' : 'ghost'} aria-pressed={selecting} aria-keyshortcuts={singleKeys ? 'X' : undefined} onClick={() => setSelectMode(!selecting)} aria-label={t('library.selectMode')} className={icon}>
+                    <ListChecks />
+                  </Button>
+                </BarTip>
+
+                <Menu>
+                  <BarTip stack={stack} label={t('common.more')}>
+                    <MenuTrigger asChild>
+                      <Button size="icon-sm" variant="ghost" aria-label={t('common.more')} className={icon}>
+                        <Ellipsis />
+                      </Button>
+                    </MenuTrigger>
+                  </BarTip>
                   <MenuContent className="w-60">
-                    {/* No room for the layout control in the bar of a phone: it is here instead. */}
-                    <div className="sm:hidden">
-                      <MenuLabel>{t('library.layout')}</MenuLabel>
-                      <MenuRadioGroup value={view} onValueChange={(v) => setView(v as ViewMode)}>
-                        {VIEW_OPTIONS.map((v) => (
-                          <MenuRadioItem key={v.id} value={v.id}>
-                            {v.icon} {t(v.label)}
-                          </MenuRadioItem>
-                        ))}
-                      </MenuRadioGroup>
-                      <MenuSeparator />
-                    </div>
+                    {/* A phone's bar has no room for the layouts: they are here instead. */}
+                    {stack ? (
+                      <>
+                        {layouts}
+                        <MenuSeparator />
+                      </>
+                    ) : null}
                     <MenuItem disabled={!unread.length} onSelect={() => void readPosts(unread, true)}>
                       <CheckCheck /> {t('library.markAllRead')}
                     </MenuItem>
@@ -1143,8 +1232,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                 </Menu>
               </div>
             </div>
-          </>
-        )}
+          );
+          return { title, search, actions };
+        }}
       </LibraryBar>
 
       {/* Nothing here to filter: an empty Archive is its title and how to use it. */}
@@ -1228,7 +1318,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         {lib.loading ? (
           <LoadingPosts rows={view === 'list' || view === 'table'} />
         ) : !lib.counts.total ? (
-          <EmptyState icon={<Bookmark />} title={t('library.emptyTitle')} action={<SyncButton size="lg" />}>
+          <EmptyState icon={<Bookmark />} title={t('library.emptyTitle')} action={<EmptyLibraryActions />}>
             {t('library.emptyBody')}
           </EmptyState>
         ) : !items.length ? (

@@ -2,15 +2,15 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown, ImageOff, Play, Star } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { SortKey } from '@/lib/query';
-import { useT } from '@/i18n';
-import { fmtCompact, mediaUrl } from '@/lib/format';
-import { dateBasis, type DateBasis } from '@/lib/post-date';
+import { useLocale, useT, type MessageKey } from '@/i18n';
+import { fmtCompact, fmtMonthHeading, mediaUrl } from '@/lib/format';
+import { dateBasis, dateGroups, type DateBasis, type DateGroup } from '@/lib/post-date';
 import type { Bookmark, Category, Collection, Media } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
 import { savedTimeKnown } from './home/saved-time';
 import { PostDate } from './PostDate';
 import { useUi } from '@/store/ui';
-import { AvatarSelect, CARD_LINES, CategoryChip, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, cardClick, isIndic, isLongPost, postHeading, postScale } from './TweetCard';
+import { AvatarSelect, CARD_LINES, CategoryChip, CheckMark, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, cardClick, isIndic, isLongPost, postHeading, postScale } from './TweetCard';
 import { Highlight, highlightRegex, postLang } from './TweetText';
 import { VirtualMasonry, virtualRegistry } from './VirtualMasonry';
 import { EmptyState, cn } from './ui/primitives';
@@ -32,8 +32,6 @@ export interface LayoutProps {
   showSummary: boolean;
   showMetrics: boolean;
   density: Density;
-  /** Play the card entrance animation (first paint only, not on every filter change). */
-  intro: boolean;
   /** The order in effect, and how the table's column headers change it. */
   sort: SortKey;
   onSort: (sort: SortKey) => void;
@@ -102,10 +100,9 @@ export function MasonryGrid(p: LayoutProps) {
   const tabStop = useTabStop(p.items, p.focusId);
   const dateBy = dateBasis(p.sort);
   const render = useCallback(
-    (b: Bookmark, i: number) => (
+    (b: Bookmark) => (
       <TweetCard
         b={b}
-        animate={p.intro && i < 9}
         category={p.categoryMap.get(b.category)}
         collections={p.collectionMap}
         highlight={p.highlight}
@@ -121,10 +118,10 @@ export function MasonryGrid(p: LayoutProps) {
         onSearch={p.onSearch}
       />
     ),
-    [p.intro, p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.showSummary, dateBy, p.onOpen, p.onToggleSelect, p.onSearch],
+    [p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.showSummary, dateBy, p.onOpen, p.onToggleSelect, p.onSearch],
   );
   // 290: three columns in the sheet at 1440, two beside the docked reading pane.
-  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} label={t('layout.posts')} />;
+  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} resetKey={p.resetKey} label={t('layout.posts')} />;
 }
 
 interface RowProps {
@@ -145,7 +142,7 @@ interface RowProps {
 
 const rowCls = (selected: boolean, focused: boolean, current: boolean) =>
   cn(
-    'group relative flex cursor-pointer rounded-xl border transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent',
+    'group relative flex cursor-pointer rounded-xl border transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:border-transparent',
     selected ? 'border-accent bg-accent-soft forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : current ? 'border-line-strong bg-tile forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]!' : focused ? 'border-accent/60' : 'border-transparent hover:bg-tile',
   );
 
@@ -164,7 +161,7 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
       aria-labelledby={headingId}
       aria-current={current || undefined}
       onClick={(e) => cardClick(e, b.id, selectMode, onOpen, onToggleSelect)}
-      className={cn(rowCls(selected, focused, current), 'items-start gap-3 px-3 py-3')}
+      className={cn(rowCls(selected, focused, current), 'items-start gap-3 px-3 py-2.5')}
     >
       <h2 id={headingId} className="sr-only">
         {postHeading(b, t, dateBy)}
@@ -173,16 +170,17 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
         <AvatarSelect b={b} selected={selected} selectMode={selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
       </div>
       <div className="min-w-0 flex-1">
-        <p lang={b.text ? postLang(b.lang) : undefined} dir="auto" className={cn('text-body line-clamp-2 max-w-[760px] text-fg', isIndic(b) && 'leading-[25px]')}>
+        <p lang={b.text ? postLang(b.lang) : undefined} dir="auto" className={cn('text-body line-clamp-2 max-w-[880px] text-pretty text-fg', isIndic(b) && 'leading-[25px]')}>
           <Highlight text={rowText(b, t)} re={re} />
         </p>
-        <div className="mt-1 flex h-7 min-w-0 items-center gap-x-3 text-[12px] text-muted pointer-coarse:h-9">
+        <div className="mt-0.5 flex h-6 min-w-0 items-center gap-x-3 text-[12px] text-muted pointer-coarse:h-9">
           <span className="flex min-w-0 items-center gap-1.5">
             {b.read ? null : <UnreadDot />}
             <span className="truncate font-medium text-fg-2">{b.author.name || `@${b.author.handle}`}</span>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
             <PostDate b={b} by={dateBy} className="ml-0.5 shrink-0 whitespace-nowrap" />
           </span>
+          <CategoryChip category={category} className="h-5 pointer-coarse:hidden" />
           <CollectionChip ids={b.collections} collections={collections} className="h-5 @max-[620px]:hidden" />
           <RemovedFromXChip b={b} className="@max-[620px]:hidden" />
           {b.tags.slice(0, 2).map((tag) => (
@@ -190,11 +188,11 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
               #{tag}
             </span>
           ))}
-          <PostActions b={b} category={category} className="ml-auto" />
+          <PostActions b={b} category={category} categoryOnTouch className="ml-auto" />
         </div>
       </div>
       {thumb ? (
-        <div className="relative size-16 shrink-0 overflow-hidden rounded-lg bg-panel-2">
+        <div className="relative size-16 shrink-0 overflow-hidden rounded-lg bg-panel-2 sm:h-[60px] sm:w-[88px]">
           <img src={mediaUrl(thumb, 'small')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
           {b.media[0] && b.media[0].type !== 'photo' ? (
             <span className="absolute inset-0 grid place-items-center bg-black/20">
@@ -247,14 +245,34 @@ const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, cur
   );
 });
 
+/** Follows ListRow: text up to 880px, a 24px meta line (36 on touch), 88x60 thumbnail and its gap. */
 const estimateRow = (b: Bookmark, width: number) => {
   const thumb = !!(b.media.length || b.card?.image || b.quoted?.media.length);
   const text = b.text || b.summary || b.card?.title || b.article?.title || ' ';
-  const words = Math.min(760, width - 58 - (thumb ? 76 : 0)) / 7.6;
-  const h = countLines(text, words, 2) * (isIndic(b) ? 25 : 23) + 4 + FOOTER;
-  return 26 + (thumb ? Math.max(64, h) : h);
+  const phone = window.innerWidth < 640;
+  const words = Math.min(880, width - 58 - (thumb ? (phone ? 76 : 100) : 0)) / 7.6;
+  const h = countLines(text, words, 2) * (isIndic(b) ? 25 : 23) + 2 + (COARSE ? 36 : 24);
+  return 22 + (thumb ? Math.max(phone ? 64 : 60, h) : h);
 };
 const estimateCompact = () => 36;
+
+const GROUP_LABEL: Record<Exclude<DateGroup['kind'], 'month'>, MessageKey> = {
+  today: 'library.group.today',
+  yesterday: 'library.group.yesterday',
+  week: 'library.group.week',
+  unknown: 'library.group.unknown',
+};
+const NO_GROUPS: ReadonlyMap<string, DateGroup> = new Map();
+
+/** "Yesterday" over the first post of a run: 38px, 20 at the very top. Every row says its own date, so this is for the eye only. */
+function GroupHeading({ group, first }: { group: DateGroup; first: boolean }) {
+  const t = useT();
+  return (
+    <div aria-hidden data-date-group={group.kind} className={cn('px-3 pb-1 text-[12px] leading-4 font-medium text-muted', !first && 'pt-[18px]')}>
+      {group.kind === 'month' ? fmtMonthHeading(group.at) : t(GROUP_LABEL[group.kind])}
+    </div>
+  );
+}
 
 export function ListLayout(p: LayoutProps) {
   const t = useT();
@@ -263,24 +281,38 @@ export function ListLayout(p: LayoutProps) {
   const compact = p.density === 'compact';
   const Row = compact ? CompactRow : ListRow;
   const dateBy = dateBasis(p.sort);
+  const groups = useMemo(() => (compact ? NO_GROUPS : dateGroups(p.items, p.sort)), [compact, p.items, p.sort]);
+  const firstId = p.items[0]?.id;
+  const estimate = useCallback((b: Bookmark, width: number) => estimateRow(b, width) + (groups.has(b.id) ? (b.id === firstId ? 20 : 38) : 0), [groups, firstId]);
   const render = useCallback(
-    (b: Bookmark) => (
-      <Row
-        b={b}
-        selected={p.selection.has(b.id)}
-        focused={(p.focusId ?? '') === b.id}
-        tabStop={tabStop === b.id}
-        current={p.openId === b.id}
-        selectMode={p.selectMode}
-        category={p.categoryMap.get(b.category)}
-        collections={p.collectionMap}
-        re={re}
-        dateBy={dateBy}
-        onOpen={p.onOpen}
-        onToggleSelect={p.onToggleSelect}
-      />
-    ),
-    [Row, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.categoryMap, p.collectionMap, re, dateBy, p.onOpen, p.onToggleSelect],
+    (b: Bookmark, i: number) => {
+      const group = groups.get(b.id);
+      const row = (
+        <Row
+          key="row"
+          b={b}
+          selected={p.selection.has(b.id)}
+          focused={(p.focusId ?? '') === b.id}
+          tabStop={tabStop === b.id}
+          current={p.openId === b.id}
+          selectMode={p.selectMode}
+          category={p.categoryMap.get(b.category)}
+          collections={p.collectionMap}
+          re={re}
+          dateBy={dateBy}
+          onOpen={p.onOpen}
+          onToggleSelect={p.onToggleSelect}
+        />
+      );
+      // Always the same two places, so a row that gains or loses its heading keeps its element, and the keyboard its focus.
+      return (
+        <>
+          {group ? <GroupHeading key="date" group={group} first={i === 0} /> : null}
+          {row}
+        </>
+      );
+    },
+    [groups, Row, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.categoryMap, p.collectionMap, re, dateBy, p.onOpen, p.onToggleSelect],
   );
   // Rows span the toolbar's width: avatars start on its left edge and thumbnails, likes and dates end on its right edge
   // (the hover fill bleeds into the gutter). The text itself stops at a comfortable reading width.
@@ -290,13 +322,14 @@ export function ListLayout(p: LayoutProps) {
         key={p.density}
         items={p.items}
         getKey={getId}
-        estimate={compact ? estimateCompact : estimateRow}
+        estimate={compact ? estimateCompact : estimate}
         render={render}
         minColWidth={1}
         maxCols={1}
         gap={compact ? 0 : 2}
         overscan={1200}
         keepKey={p.focusId}
+        resetKey={p.resetKey}
         label={t('layout.posts')}
       />
     </div>
@@ -317,6 +350,8 @@ const SORT_COLUMNS = {
 } as const satisfies Record<string, readonly [SortKey, SortKey]>;
 
 const ASCENDING: ReadonlySet<SortKey> = new Set(['author', 'likes-asc', 'views-asc', 'saved-asc', 'oldest']);
+
+const FADE = 'transition-opacity duration-[120ms] motion-reduce:transition-none';
 
 const TH = 'z-10 bg-bg shadow-[inset_0_-1px_0_var(--line-strong)]';
 
@@ -347,7 +382,7 @@ function SortHeader({
         type="button"
         tabIndex={-1}
         onClick={() => onSort(sort === first ? second : first)}
-        className={cn('group/sort -mx-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 font-medium hover:bg-hover hover:text-fg', align === 'right' && 'flex-row-reverse', active && 'text-fg')}
+        className={cn('group/sort -mx-1.5 inline-flex h-7 items-center whitespace-nowrap gap-1 rounded-md px-1.5 font-medium hover:bg-hover hover:text-fg', align === 'right' && 'flex-row-reverse', active && 'text-fg')}
       >
         {label}
         <Icon aria-hidden className={cn('size-3.5 shrink-0', active ? 'text-fg' : 'opacity-0 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100')} />
@@ -449,6 +484,8 @@ export function TableLayout(p: LayoutProps) {
   const thStyle = { top: stickyTop };
   const full = fit === 'full';
   const slim = fit === 'slim';
+  // Indian languages write "11.5 हज़ार" and "18 दिसंबर" where English has "11.5K" and "Dec 18".
+  const words = useLocale() !== 'en';
   // The date column is the date the rows are ordered by, like the dates on tiles and in the list.
   const dateBy = dateBasis(p.sort);
   // `clip`, not `hidden`: a scroll container here would stop the header from sticking to the page.
@@ -457,13 +494,13 @@ export function TableLayout(p: LayoutProps) {
       <table className="w-full table-fixed text-left text-[13px]">
         <caption className="sr-only">{t('layout.posts')}</caption>
         <colgroup>
-          <col className="w-11" />
+          <col className="w-9" />
           <col />
-          <col className={slim ? 'w-14' : 'w-36 xl:w-44'} />
-          {full ? <col className="w-40 xl:w-44" /> : null}
-          {full ? <col className="w-[72px] xl:w-20" /> : null}
-          {full ? <col className="w-[72px] xl:w-20" /> : null}
-          <col className="w-24 xl:w-28" />
+          <col className={slim ? 'w-14' : 'w-40'} />
+          {full ? <col className="w-[168px]" /> : null}
+          {full ? <col className={words ? 'w-[88px]' : 'w-16'} /> : null}
+          {full ? <col className={words ? 'w-[88px]' : 'w-[68px]'} /> : null}
+          <col className={words ? 'w-28' : 'w-[84px]'} />
         </colgroup>
         <thead className="text-[12px] font-medium text-muted">
           {/* One Tab stop (select all); Left / Right / Home / End move along the header's controls, like a toolbar. */}
@@ -479,7 +516,7 @@ export function TableLayout(p: LayoutProps) {
               controls[e.key === 'Home' ? 0 : e.key === 'End' ? controls.length - 1 : Math.max(0, Math.min(controls.length - 1, i + step))]?.focus();
             }}
           >
-            <th style={thStyle} className={cn(th, 'px-2 py-1.5')}>
+            <th style={thStyle} className={cn(th, 'px-1 py-1.5')}>
               <SelectBox
                 checked={allSelected}
                 label={t('layout.selectAll')}
@@ -487,7 +524,8 @@ export function TableLayout(p: LayoutProps) {
                 onToggle={toggleAll}
               />
             </th>
-            <th scope="col" style={thStyle} className={cn(th, 'px-2 py-2.5')}>
+            {/* 20px: over the words, past the column of unread dots. */}
+            <th scope="col" style={thStyle} className={cn(th, 'py-2.5 pr-2 pl-5')}>
               {t('layout.post')}
             </th>
             {slim ? (
@@ -514,6 +552,8 @@ export function TableLayout(p: LayoutProps) {
           {rows.map((b) => {
             const selected = p.selection.has(b.id);
             const category = p.categoryMap.get(b.category);
+            const showBox = selected || p.selectMode;
+            const star = b.starred ? <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" /> : null;
             return (
               <tr
                 key={b.id}
@@ -523,19 +563,30 @@ export function TableLayout(p: LayoutProps) {
                 style={{ height: ROW }}
                 onClick={(e) => cardClick(e, b.id, p.selectMode, p.onOpen, p.onToggleSelect)}
                 className={cn(
-                  'cursor-pointer border-t border-line transition-colors duration-150 ease-out first:border-t-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
+                  'group cursor-pointer border-t border-line transition-colors duration-150 ease-out first:border-t-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
                   selected ? 'bg-accent-soft forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid' : p.openId === b.id ? 'bg-tile-hover forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]!' : p.focusId === b.id ? 'bg-tile-hover' : 'hover:bg-tile',
                 )}
               >
-                <td className="px-2">
-                  <SelectBox checked={selected} label={t('card.selectPost', { name: b.author.name || b.author.handle })} className="size-7" onToggle={(e) => p.onToggleSelect(b.id, e.shiftKey)} />
+                {/* One 36px cell for the star and, over it, the checkbox: hover, focus, select mode and touch swap them. */}
+                <td className="px-1">
+                  <div className="relative size-7">
+                    {star ? <span className={cn('absolute inset-0 grid place-items-center pointer-coarse:hidden', FADE, showBox ? 'opacity-0' : 'group-hover:opacity-0 group-focus-visible:opacity-0 group-has-[[role=checkbox]:focus-visible]:opacity-0')}>{star}</span> : null}
+                    <SelectBox
+                      checked={selected}
+                      label={t('card.selectPost', { name: b.author.name || b.author.handle })}
+                      className={cn('relative size-7', FADE, showBox ? '' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100')}
+                      onToggle={(e) => p.onToggleSelect(b.id, e.shiftKey)}
+                    />
+                  </div>
                 </td>
                 <td className="max-w-0 px-2">
                   <div className="flex items-center gap-1.5">
-                    {/* Fixed 20px leading slot: star, else the unread dot. */}
-                    <span className="grid w-5 shrink-0 place-items-center">
-                      {b.starred ? <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" /> : !b.read ? <span aria-hidden className="size-1.5 rounded-full bg-accent forced-colors:bg-[CanvasText]" /> : null}
+                    {/* Always there, so the dots make a column of their own and the words start on one line. */}
+                    <span aria-hidden className="grid w-1.5 shrink-0 place-items-center">
+                      {b.read ? null : <UnreadDot />}
                     </span>
+                    {/* On touch the checkbox never leaves its cell, so the star stands before the words. */}
+                    {star ? <span className="hidden shrink-0 pointer-coarse:block">{star}</span> : null}
                     <span className="sr-only">{[b.starred ? t('nav.starred') : '', !b.read ? t('card.unread') : ''].filter(Boolean).join(', ')}</span>
                     <span lang={b.text ? postLang(b.lang) : undefined} dir="auto" className={cn('truncate', b.read ? 'text-fg-2' : 'font-medium text-fg')}>
                       <Highlight text={(b.text || b.card?.title || b.article?.title || t('common.mediaPost')).replace(/\s+/g, ' ')} re={re} />
@@ -551,10 +602,10 @@ export function TableLayout(p: LayoutProps) {
                 {full ? (
                   <>
                     <td className="px-2">
-                      <CategoryChip category={category} className="h-5 text-[13px] text-fg-2" />
+                      <CategoryChip category={category} className="flex h-5 text-[13px] text-fg-2" />
                     </td>
-                    <td className="tabular px-2 text-right text-muted">{fmtCompact(b.metrics.likes)}</td>
-                    <td className="tabular px-2 text-right text-muted">{b.metrics.views ? fmtCompact(b.metrics.views) : '—'}</td>
+                    <td className="tabular px-2 text-right whitespace-nowrap text-muted">{fmtCompact(b.metrics.likes)}</td>
+                    <td className="tabular px-2 text-right whitespace-nowrap text-muted">{b.metrics.views ? fmtCompact(b.metrics.views) : '—'}</td>
                   </>
                 ) : null}
                 <td className="px-3 text-right whitespace-nowrap text-muted">
@@ -580,7 +631,51 @@ interface Tile {
 }
 
 const tileKey = (t: Tile) => t.key;
-const tileEstimate = () => 200;
+const tileStop = (t: Tile) => t.first;
+/** A picture's own shape, within reason: a panorama or a tall screenshot is cropped rather than let run. */
+const tileRatio = ({ m }: Tile) => (m.width && m.height ? Math.max(0.7, Math.min(m.width / m.height, 2)) : 1);
+const tileEstimate = (t: Tile, width: number) => width / tileRatio(t);
+
+/** Memoized like the other layouts' posts: scrolling only renders the tiles that come into view. */
+const GalleryTile = memo(function GalleryTile({ tile, selected, current, selectMode, tabStop, onOpen, onToggleSelect }: { tile: Tile; selected: boolean; current: boolean; selectMode: boolean; tabStop: boolean } & Pick<LayoutProps, 'onOpen' | 'onToggleSelect'>) {
+  const t = useT();
+  const { b, m, first } = tile;
+  return (
+    <button
+      type="button"
+      // One Tab stop for the whole gallery; j / k move between posts (a post's first tile takes focus).
+      data-id={first ? b.id : undefined}
+      tabIndex={tabStop ? 0 : -1}
+      aria-pressed={selectMode ? selected : undefined}
+      aria-current={current || undefined}
+      onClick={(e) => cardClick(e, b.id, selectMode, onOpen, onToggleSelect)}
+      style={{ aspectRatio: tileRatio(tile) }}
+      className={cn(
+        'group relative block w-full overflow-hidden rounded-xl bg-tile after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
+        // Open beside the wall: every picture of the post, outlined clear of the pictures themselves. Focus keeps its own accent ring.
+        current && 'outline-2 outline-offset-2 outline-fg outline-solid focus-visible:outline-offset-2 forced-colors:outline-[CanvasText]',
+        selected && 'after:border-accent after:bg-accent/15 forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]',
+      )}
+    >
+      <img src={mediaUrl(m.url, 'small')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+      {selectMode ? <CheckMark checked={selected} className="absolute top-2 left-2 z-10" /> : null}
+      {m.type !== 'photo' ? (
+        <span className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-black/55 text-white">
+          <Play aria-hidden className="size-3.5 fill-white" />
+        </span>
+      ) : null}
+      {/* The name is these words, so what is read on the tile can also be said to it. */}
+      <span className="sr-only">{t('layout.galleryTile', { name: b.author.name || `@${b.author.handle}` })}</span>
+      <span className="absolute inset-x-0 bottom-0 bg-black/70 p-2.5 text-left opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100">
+        <span className="flex items-center gap-1.5 text-[12px] font-medium text-white">
+          <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} />
+          <span className="truncate">@{b.author.handle}</span>
+        </span>
+        {b.text ? <span className="mt-1 line-clamp-2 text-[12px] leading-snug text-white/85">{b.text}</span> : null}
+      </span>
+    </button>
+  );
+});
 
 export function GalleryLayout(p: LayoutProps) {
   const t = useT();
@@ -588,36 +683,18 @@ export function GalleryLayout(p: LayoutProps) {
   const withMedia = useMemo(() => p.items.filter((b) => b.media.length), [p.items]);
   const tabStop = useTabStop(withMedia, p.focusId);
   const render = useCallback(
-    ({ b, m, first }: Tile) => (
-      <button
-        type="button"
-        // One Tab stop for the whole gallery; j / k move between posts (a post's first tile takes focus).
-        data-id={first ? b.id : undefined}
-        tabIndex={first && tabStop === b.id ? 0 : -1}
-        aria-pressed={p.selectMode ? p.selection.has(b.id) : undefined}
-        onClick={(e) => cardClick(e, b.id, p.selectMode, p.onOpen, p.onToggleSelect)}
-        aria-label={t('layout.galleryTile', { name: b.author.name || `@${b.author.handle}` })}
-        className={cn(
-          'group relative block aspect-square w-full overflow-hidden rounded-lg bg-tile focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
-          p.selection.has(b.id) && 'outline-2 outline-offset-1 outline-accent outline-solid forced-colors:outline-[Highlight]',
-        )}
-      >
-        <img src={mediaUrl(m.url, 'small')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-        {m.type !== 'photo' ? (
-          <span className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-black/55 text-white">
-            <Play aria-hidden className="size-3.5 fill-white" />
-          </span>
-        ) : null}
-        <span aria-hidden className="absolute inset-x-0 bottom-0 bg-black/70 p-2.5 text-left opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100">
-          <span className="flex items-center gap-1.5 text-[12px] font-medium text-white">
-            <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} />
-            <span className="truncate">@{b.author.handle}</span>
-          </span>
-          {b.text ? <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-white/85">{b.text}</span> : null}
-        </span>
-      </button>
+    (tile: Tile) => (
+      <GalleryTile
+        tile={tile}
+        selected={p.selection.has(tile.b.id)}
+        current={p.openId === tile.b.id}
+        selectMode={p.selectMode}
+        tabStop={tile.first && tabStop === tile.b.id}
+        onOpen={p.onOpen}
+        onToggleSelect={p.onToggleSelect}
+      />
     ),
-    [p.onOpen, p.onToggleSelect, p.selection, p.selectMode, tabStop, t],
+    [p.onOpen, p.onToggleSelect, p.selection, p.openId, p.selectMode, tabStop],
   );
   if (!tiles.length)
     return (
@@ -625,5 +702,5 @@ export function GalleryLayout(p: LayoutProps) {
         {t('layout.noMediaBody')}
       </EmptyState>
     );
-  return <VirtualMasonry items={tiles} getKey={tileKey} estimate={tileEstimate} render={render} minColWidth={190} maxCols={12} gap={8} squareRatio={1} keepKey={p.focusId ? `${p.focusId}:0` : null} label={t('layout.gallery')} />;
+  return <VirtualMasonry items={tiles} getKey={tileKey} estimate={tileEstimate} render={render} minColWidth={240} maxCols={12} gap={12} keepKey={p.focusId ? `${p.focusId}:0` : null} resetKey={p.resetKey} isStop={tileStop} label={t('layout.gallery')} />;
 }

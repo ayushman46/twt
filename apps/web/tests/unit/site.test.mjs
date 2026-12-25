@@ -141,14 +141,15 @@ describe("what the pages promise", () => {
   });
 
   it("phone bookmarks: says that a sync brings them in", async () => {
-    for (const [locale, sync] of [
-      ["en", /X app are added the next time you click Sync/],
-      ["hi", /X ऐप में किए गए बुकमार्क तब जुड़ते हैं.*“सिंक करें”/],
+    // The FAQ says it, and so does the last step of the guide's first sync.
+    for (const [locale, sync, step] of [
+      ["en", /X app are added the next time you click Sync/, /ones you bookmark on your phone, click the twtdash icon and choose Sync/],
+      ["hi", /X ऐप में किए गए बुकमार्क तब जुड़ते हैं.*“सिंक करें”/, /फ़ोन पर किए बुकमार्क के लिए twtdash आइकन पर क्लिक करके सिंक करें दबाएं/],
     ]) {
       const item = (await dictionary(locale)).faq.items.find((i) => i.id === "mobile");
       expect(item.text).toMatch(sync);
       expect(answer(item)).toMatch(sync);
-      expect(text(await guide(locale))).toMatch(sync);
+      expect(text(await guide(locale))).toMatch(step);
     }
   });
 

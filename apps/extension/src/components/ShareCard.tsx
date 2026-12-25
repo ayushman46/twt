@@ -66,7 +66,7 @@ interface Theme {
 /** Same values as the app's tokens (styles/globals.css). */
 const THEMES: Record<ShareTheme, Theme> = {
   dark: {
-    bg: '#111113',
+    bg: '#131315',
     fg: '#F2F2F0',
     fg2: '#CFCFCB',
     muted: '#A3A39E',
@@ -76,20 +76,20 @@ const THEMES: Record<ShareTheme, Theme> = {
     accent: '#8B99FF',
     logo: '#5566E8',
     onAccent: '#FFFFFF',
-    avatarBg: '#1F1F23',
+    avatarBg: '#232327',
   },
   light: {
     bg: '#FFFFFF',
     fg: '#141414',
-    fg2: '#3B3B39',
-    muted: '#5F5F5B',
+    fg2: '#3B3A38',
+    muted: '#5D5C59',
     line: 'rgba(17,17,17,0.12)',
     track: 'rgba(17,17,17,0.07)',
     bar: 'rgba(20,20,20,0.24)',
     accent: '#3D5BD9',
     logo: '#3D5BD9',
     onAccent: '#FFFFFF',
-    avatarBg: '#F0F0ED',
+    avatarBg: '#EDECEA',
   },
 };
 

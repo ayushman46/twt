@@ -138,7 +138,7 @@ export function DataSection() {
   };
 
   const downloadRow = (kind: 'csv' | 'md' | 'zip' | 'json', label: string, description: string, fn: () => Promise<unknown>) => (
-    <Row id={`export-${kind}`} label={label} description={description}>
+    <Row id={`export-${kind}`} stack label={label} description={description}>
       <Button variant="outline" size="sm" data-export={kind} loading={busy === kind} aria-label={t('settings.downloadWhat', { what: label })} onClick={() => void run(kind, fn)}>
         {busy === kind ? null : <Download />} {t('settings.download')}
       </Button>
@@ -159,7 +159,7 @@ export function DataSection() {
     <Section title={t('settings.data')}>
       <Group title={t('settings.export')}>
         {downloadRow('csv', t('settings.spreadsheet'), t('settings.spreadsheetDesc'), () => exportCsv())}
-        <Row id="export-copy" label={t('settings.copyNotion')} description={t('settings.copyNotionDesc')}>
+        <Row id="export-copy" stack label={t('settings.copyNotion')} description={t('settings.copyNotionDesc')}>
           <Button variant="outline" size="sm" data-export="copy" loading={busy === 'copy'} aria-label={t('settings.copyNotion')} onClick={() => void run('copy', () => copyMarkdown())}>
             {t('settings.copy')}
           </Button>
@@ -170,7 +170,7 @@ export function DataSection() {
       </Group>
 
       <Group title={t('settings.import')}>
-        <Row id="restore" label={t('settings.restore')} description={t('settings.restoreDesc')}>
+        <Row id="restore" stack label={t('settings.restore')} description={t('settings.restoreDesc')}>
           <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
             <FileUp /> {t('settings.chooseFile')}
           </Button>
@@ -195,7 +195,7 @@ export function DataSection() {
       </Group>
 
       <Group apart>
-        <Row id="delete-all" label={t('settings.deleteEverything')} description={t('settings.deleteEverythingDesc')}>
+        <Row id="delete-all" stack label={t('settings.deleteEverything')} description={t('settings.deleteEverythingDesc')}>
           <Button variant="outline" size="sm" className={DESTRUCTIVE} onClick={() => setDeleting(true)}>
             <Trash /> {t('common.delete')}
           </Button>

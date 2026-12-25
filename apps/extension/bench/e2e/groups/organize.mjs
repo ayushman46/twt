@@ -2,7 +2,7 @@
 import { launch } from '../lib/browser.mjs';
 import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
-import { L, aria, ariaIn, clickText, clickToastAction, dismissToasts, icon, idbAll, readCount, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, aria, ariaIn, clickText, clickToastAction, dismissToasts, icon, idbAll, openNewCollection, readCount, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { demoPage, stableCount } from './shared.mjs';
 
@@ -29,10 +29,7 @@ export async function run({ base, suite }) {
 
     // ------------------------------------------------------------ collections
     await suite.check('create a collection from the sidebar → navigates to it', async () => {
-      await page.$eval(aria('newCollection', 'button'), (b) => b.click()).catch(async () => {
-        // empty-state "Create a collection" button (no aria-label) as a fallback when the section action is absent
-        await page.$eval(`aside nav button:has(${icon('plus')})`, (b) => b.click());
-      });
+      assertEq(await openNewCollection(page), 'row', 'with no collection, New collection is one labelled row and there is no plus');
       await fillDialogName(page, 'QA 🧪 Reading — पढ़ना');
       const submit = await page.$('[role="dialog"] button[type="submit"]');
       assert(!(await submit.evaluate((b) => b.disabled)), 'submit disabled with a name');
@@ -47,7 +44,7 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('collection dialog: empty name cannot be submitted', async () => {
-      await page.$eval(aria('newCollection', 'button'), (b) => b.click());
+      assertEq(await openNewCollection(page), 'plus', 'with a collection, New collection is the plus and there is no row');
       await page.waitForSelector('[role="dialog"] form input');
       const disabled = await page.$eval('[role="dialog"] button[type="submit"]', (b) => b.disabled);
       assert(disabled, 'submit enabled with an empty name');
@@ -95,7 +92,7 @@ export async function run({ base, suite }) {
       const typed = JSON.stringify(await fields());
       assert(typed.includes('QA half typed') && typed.includes('A long description'), `not typed: ${typed}`);
       const other = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'organize:second-tab' });
-      await other.page.$eval(aria('newCollection', 'button'), (b) => b.click());
+      await openNewCollection(other.page);
       await fillDialogName(other.page, 'QA other tab');
       await other.page.keyboard.press('Enter');
       const made = await waitIdb(other.page, 'collections', (r) => r.find((c) => c.name === 'QA other tab'));

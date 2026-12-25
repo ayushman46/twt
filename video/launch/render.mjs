@@ -78,7 +78,7 @@ try {
     }
     ff.stdin.end();
     await new Promise((r) => ff.on('close', r));
-    if (!draft) execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '12.1', '-i', out, '-frames:v', '1', '-q:v', '80', join(OUT, 'twtdash-launch-poster.webp')]);
+    if (!draft) execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '9.9', '-i', out, '-frames:v', '1', '-q:v', '80', join(OUT, 'twtdash-launch-poster.webp')]);
     console.log(`wrote ${out}`);
   }
 } finally {

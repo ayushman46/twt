@@ -13,6 +13,59 @@ export interface SegmentedOption<T extends string> {
 }
 
 /**
+ * How a row of radio buttons answers the keyboard: one Tab stop (the selected option, or the first
+ * that can be used), arrow keys move and select with wrap-around, Home and End go to the ends.
+ * Spread `radio(i)` on each button inside an element with role="radiogroup".
+ */
+export function useRadioKeys<T extends string>({ value, onChange, options, disabled }: { value: T; onChange: (value: T) => void; options: ReadonlyArray<{ value: T; disabled?: boolean }>; disabled?: boolean }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const usable = (i: number) => !disabled && !options[i]?.disabled;
+  const selected = options.findIndex((o) => o.value === value);
+  const tabStop = selected >= 0 && usable(selected) ? selected : options.findIndex((_, i) => usable(i));
+
+  const select = (i: number) => {
+    const o = options[i];
+    if (!o || !usable(i)) return;
+    refs.current[i]?.focus();
+    if (o.value !== value) onChange(o.value);
+  };
+
+  const step = (from: number, dir: 1 | -1) => {
+    for (let k = 1; k <= options.length; k++) {
+      const i = (from + dir * k + options.length) % options.length;
+      if (usable(i)) return i;
+    }
+    return from;
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    let next: number;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = step(i, 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = step(i, -1);
+    else if (e.key === 'Home') next = step(-1, 1);
+    else if (e.key === 'End') next = step(options.length, -1);
+    else return;
+    e.preventDefault();
+    select(next);
+  };
+
+  const radio = (i: number) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      refs.current[i] = el;
+    },
+    type: 'button' as const,
+    role: 'radio' as const,
+    'aria-checked': i === selected,
+    tabIndex: i === tabStop ? 0 : -1,
+    disabled: !usable(i),
+    onClick: () => select(i),
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => onKeyDown(e, i),
+  });
+
+  return { selected, radio };
+}
+
+/**
  * The one segmented control: pick one of a few options (time range, layout, type filter).
  *
  * A radiogroup with a roving tabindex: Tab enters on the selected option, arrow
@@ -45,36 +98,7 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   className?: string;
 }) {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const usable = (i: number) => !disabled && !options[i]?.disabled;
-  const selected = options.findIndex((o) => o.value === value);
-  const tabStop = selected >= 0 && usable(selected) ? selected : options.findIndex((_, i) => usable(i));
-
-  const select = (i: number) => {
-    const o = options[i];
-    if (!o || !usable(i)) return;
-    refs.current[i]?.focus();
-    if (o.value !== value) onChange(o.value);
-  };
-
-  const step = (from: number, dir: 1 | -1) => {
-    for (let k = 1; k <= options.length; k++) {
-      const i = (from + dir * k + options.length) % options.length;
-      if (usable(i)) return i;
-    }
-    return from;
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
-    let next: number;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = step(i, 1);
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = step(i, -1);
-    else if (e.key === 'Home') next = step(-1, 1);
-    else if (e.key === 'End') next = step(options.length, -1);
-    else return;
-    e.preventDefault();
-    select(next);
-  };
+  const { selected, radio } = useRadioKeys({ value, onChange, options, disabled });
 
   return (
     <div
@@ -93,17 +117,8 @@ export function Segmented<T extends string>({
         const button = (
           <button
             key={o.value}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={on}
+            {...radio(i)}
             aria-label={iconOnly ? o.label : undefined}
-            tabIndex={i === tabStop ? 0 : -1}
-            disabled={!usable(i)}
-            onClick={() => select(i)}
-            onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
               'inline-flex h-full shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
               iconOnly ? 'aspect-square px-0' : 'px-2.5',

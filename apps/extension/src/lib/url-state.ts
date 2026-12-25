@@ -80,6 +80,12 @@ export function saveLibraryScroll() {
   if (y !== entry.y) replaceEntry({ ...entry, y });
 }
 
+/** Give the library entry just opened by its link a scroll position, as if it had been there before. */
+export function placeLibraryEntry(y: number) {
+  const { q = '', sort = DEFAULT_SORT } = readLibraryAddress(location.hash);
+  replaceEntry({ q, sort, path: hashPath(location.hash), y });
+}
+
 /** Show this search in the view we are in, as a new history entry: Back returns to the search, the place and the post it was followed from. */
 export function followSearch(address: LibraryAddress) {
   // The position is saved a moment after scrolling stops: don't lose it by leaving sooner.

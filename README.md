@@ -91,14 +91,14 @@ As of December 25, 2026. Every row says how it was checked.
 |---|---|---|
 | Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (25 checks) |
 | Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 1,083 unit tests, 500 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
+| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 1,138 unit tests, 644 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
 | Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries, plus 90 same-word pairs across Hindi and English (monsoon and मानसून) and 60 look-alike pairs that must not match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
 | Export (Markdown, CSV, JSON) and re-import | Working | Exact JSON round trip; 13 malformed or hostile backup files are rejected without touching the library; CSV cells can't run as spreadsheet formulas |
 | Upgrading from an earlier version | Working | A database from the previous version keeps every post, category, collection and index |
 | Large libraries | Working | 10,000 and 50,000-post stress tests: first screen in about 1 s and 2 s |
-| Memory | No leaks found | 400 screen visits on a 10,000-post library: DOM nodes and listeners stay flat, heap +3 % |
+| Memory | No leaks found | 1,000 screen visits on a 10,000-post library: after warm-up, DOM nodes and listeners stay flat, heap +0.2 % over the last 500 |
 | Accessibility | Working | axe-core: 0 violations on 10 screens × 2 themes × desktop and phone |
 | Hindi UI and eight beta Indian languages | Working | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text). The eight beta languages are fully translated by AI and not yet read by native speakers |
 | Website (English and Hindi) | Working | 996 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
@@ -112,7 +112,7 @@ Test results are in [`apps/extension/bench/results`](apps/extension/bench/result
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/home-dark.webp" alt="Home: one older save worth another look, today's Recall, newest saves and new links" /><p align="center"><sub><b>Home</b></sub></p></td>
+    <td width="50%"><img src="docs/screenshots/home-dark.webp" alt="Home: one older save worth another look on the front page, with today's Recall, new links and the newest saves" /><p align="center"><sub><b>Home</b></sub></p></td>
     <td width="50%"><img src="docs/screenshots/detail-dark.webp" alt="A post open beside the library, with category, collections, tags and a private note" /><p align="center"><sub><b>Reading a post</b></sub></p></td>
   </tr>
   <tr>
@@ -207,7 +207,7 @@ The [parser](apps/extension/src/lib/parse.ts) handles current and older X data s
 | <kbd>J</kbd> <kbd>K</kbd> | Next / previous post | <kbd>E</kbd> | Archive |
 | <kbd>Enter</kbd> | Open post | <kbd>X</kbd> | Select |
 | <kbd>O</kbd> | Open on X | <kbd>1</kbd>–<kbd>4</kbd> | Grid, list, table, gallery |
-| <kbd>G</kbd> then <kbd>H</kbd> <kbd>A</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>R</kbd> <kbd>L</kbd> | Home, all, unread, insights, Recall, Shelf | <kbd>Esc</kbd> | Close |
+| <kbd>G</kbd> then <kbd>H</kbd> <kbd>A</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>R</kbd> <kbd>L</kbd> | Home, library, unread, insights, Recall, Shelf | <kbd>Esc</kbd> | Close |
 | <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Open the dashboard | <kbd>?</kbd> | All shortcuts |
 
 </details>

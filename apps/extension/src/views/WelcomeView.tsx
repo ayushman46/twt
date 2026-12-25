@@ -12,12 +12,14 @@ import { syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import { navigate } from '@/hooks/route';
 import { useLibrary } from '@/hooks/library';
 import { useSyncView } from '@/hooks/sync';
+import { announce } from '@/store/ui';
 import { Logo, Wordmark } from '@/components/Brand';
 import { focusSyncTab, startSync, stopSync } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
 import { toastRestoreError } from '@/components/settings/restore-error';
 import { Arrivals } from '@/components/welcome/Arrivals';
 import { LanguageSwitch } from '@/components/welcome/LanguageSwitch';
+import { SamplePreview } from '@/components/welcome/SamplePreview';
 
 /** “Permissions in plain words” on the website. */
 const PERMISSIONS_URL = `${BRAND.website}/privacy#permissions`;
@@ -59,15 +61,17 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
     setLoadingDemo(true);
     try {
       const n = await loadDemoLibrary();
-      toast.success(t('welcome.demoLoaded', { count: n }), { description: t('welcome.demoLoadedDesc') });
       navigate('#/home');
+      // The banner on every page says this to the eye, with the way out beside it: only screen readers are told here.
+      announce(t('welcome.demoLoaded', { count: n }));
     } finally {
       setLoadingDemo(false);
     }
   };
 
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    // Alone on the desk before there is a library; inside the sheet otherwise. Columns follow the room there is, not the window (the sidebar may be beside it).
+    <div className={cn('@container flex min-h-full flex-1 flex-col', !embedded && !total && 'bg-ground')}>
       <div className="mx-auto flex h-14 w-full max-w-[1080px] items-center gap-2 px-5 sm:px-8">
         {/* With posts in the library this screen sits inside the shell, whose sidebar has the logo. */}
         {!embedded && !total ? (
@@ -81,8 +85,15 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
         </div>
       </div>
 
-      <div className="mx-auto grid w-full max-w-[1080px] flex-1 content-center items-start gap-x-20 gap-y-12 px-5 pt-8 pb-20 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:pb-28">
-        <div className="min-w-0">
+      <div
+        className={cn(
+          'mx-auto grid w-full max-w-[1080px] flex-1 content-center items-start px-5 sm:px-8',
+          run
+            ? 'gap-x-20 gap-y-12 pt-8 pb-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:pb-28'
+            : 'gap-x-14 gap-y-10 pt-6 pb-12 lg:@min-[960px]:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:@min-[960px]:gap-y-16 lg:@min-[960px]:[@media(max-height:799px)]:gap-y-8',
+        )}
+      >
+        <div className={cn('min-w-0', !run && 'self-center')}>
           <h1 tabIndex={-1} className="text-page max-w-[18ch] text-balance text-fg outline-none sm:text-[32px] sm:leading-[1.2]">
             {run ? t('welcome.importing') : t('welcome.title')}
           </h1>
@@ -179,25 +190,28 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
         {run ? (
           <Arrivals />
         ) : (
-          <section aria-labelledby="what-happens" className="lg:pt-2">
-            <h2 id="what-happens" className="text-section text-fg">
-              {t('welcome.whatHappens')}
-            </h2>
-            <ol className="mt-4 space-y-5">
-              {STEPS.map((s, i) => (
-                <li key={s.title} className="grid grid-cols-[20px_minmax(0,1fr)] text-[13px] leading-5">
-                  <span aria-hidden className="text-muted tabular-nums">
-                    {i + 1}
-                  </span>
-                  <div>
-                    <p className="font-medium text-fg">{t(s.title)}</p>
-                    <p className="text-muted">{t(s.body)}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-6 text-[13px] leading-5 text-muted">{t('welcome.privateBody')}</p>
-          </section>
+          <>
+            <SamplePreview className="hidden lg:@min-[960px]:block" />
+            <section aria-labelledby="what-happens" className="col-span-full">
+              <h2 id="what-happens" className="text-section text-fg">
+                {t('welcome.whatHappens')}
+              </h2>
+              <ol className="mt-3.5 grid gap-5 lg:@min-[960px]:grid-cols-3 lg:@min-[960px]:gap-10">
+                {STEPS.map((s, i) => (
+                  <li key={s.title} className="grid grid-cols-[20px_minmax(0,1fr)] text-[13px] leading-5">
+                    <span aria-hidden className="text-muted tabular-nums">
+                      {i + 1}
+                    </span>
+                    <div>
+                      <p className="font-medium text-fg">{t(s.title)}</p>
+                      <p className="text-pretty text-muted">{t(s.body)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-6 text-[13px] leading-5 text-muted">{t('welcome.privateBody')}</p>
+            </section>
+          </>
         )}
       </div>
     </div>

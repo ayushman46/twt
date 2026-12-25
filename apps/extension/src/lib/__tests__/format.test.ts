@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { getFormatLocale, setLocale, t } from '@/i18n/core';
-import { fmtDate, fmtHour, fmtLongDate, fmtMonthDay, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
+import { fmtDate, fmtHour, fmtLongDate, fmtMonthDay, fmtMonthHeading, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
 
 const DAY = 86_400_000;
 /** 29 Oct 2026, 17:35 in the test machine's zone. */
@@ -22,6 +22,9 @@ describe('English stays as it was', () => {
     }
     expect(fmtRelative(Date.now() - 150 * DAY)).toBe('5 months ago');
     expect(fmtShortDate(Date.now() - 23 * 3_600_000)).toBe('23h');
+    const year = new Date().getFullYear();
+    expect(fmtMonthHeading(new Date(year, 2, 9).getTime())).toBe('March');
+    expect(fmtMonthHeading(new Date(year - 1, 11, 9).getTime())).toBe(`December ${year - 1}`);
   });
 });
 

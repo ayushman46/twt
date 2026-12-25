@@ -95,6 +95,17 @@ const SEEDS: Seed[] = [
   { who: 1, text: 'Saving this for the next time I fight a janky page transition: the docs on the View Transition API are excellent.', link: { url: 'https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API', title: 'View Transition API - Web APIs | MDN' }, tags: ['css'] },
 ];
 
+/**
+ * Four of the sample posts, whole or cut after a sentence, for the picture of a sorted library on the welcome screen.
+ * Kept here as plain words so that screen need not build or sort anything; a unit test holds them to the real posts.
+ */
+export const SAMPLE_TILES: ReadonlyArray<{ text: string; lang: 'en' | 'hi'; author: string; category: string; lead?: boolean }> = [
+  { text: 'System design interview tip: always start with the read/write ratio.', lang: 'en', author: 'Dan Ortiz', category: 'dev', lead: true },
+  { text: 'Zone 2 cardio 3x a week + lifting 3x a week. VO2 max up 12% in 6 months.', lang: 'en', author: 'Nora Lindqvist', category: 'health' },
+  { text: 'IPL में ओस का असर अब हर रात दिख रहा है। टॉस जीतकर पहले गेंदबाज़ी चुनना अब ज़्यादा समझदारी लगती है। आपकी टीम का पसंदीदा खिलाड़ी कौन है?', lang: 'hi', author: 'Rohan Sethi', category: 'sports' },
+  { text: 'Typography rule I wish I learned earlier: tighten letter-spacing on large headings, loosen it on small caps.', lang: 'en', author: 'Priya Raman', category: 'design', lead: true },
+];
+
 function rng(seed: number) {
   let s = seed;
   return () => {

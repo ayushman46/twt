@@ -9,11 +9,12 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { fmtLongDate, fmtShortDate } from '@/lib/format';
-import type { Resource, ResourceType } from '@/lib/resources';
+import { classifyUrl, type Resource, type ResourceType } from '@/lib/resources';
 import { copyText } from '../BookmarkMenu';
 import { kindLabel } from '../ShelfWidget';
 import { LazyTip } from '../ui/overlays';
 import { cn } from '../ui/primitives';
+import { bookTitle } from './bookTitle';
 import { PostsButton, type ShelfActions } from './PostsButton';
 
 type ItemProps = { r: Resource; actions: ShelfActions };
@@ -26,6 +27,10 @@ export interface KindForm {
   gapY: number;
   /** Cell height in a virtualised list. */
   height: (colWidth: number) => number;
+  /** The columns, when they are not simply as many of `min` as fit. */
+  grid?: string;
+  /** Around the grid, windowed or not. */
+  around?: string;
   /** How many to show before "Show all", when every kind is on the page. */
   peek: number;
 }
@@ -91,13 +96,16 @@ function Img({ src, className, fallback = null }: { src: string; className?: str
   return <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={cn('bg-tile object-cover', className)} />;
 }
 
+/** The words of a post, its links removed. */
+const wordsOf = (text: string | undefined) => (text ?? '').replace(/https?:\/\/\S+/g, '').trim();
+
 /** The link's own description, else the words of the post that shared it (its links removed). */
 function useBlurb(r: Resource): string | null {
   const lib = useLibrary();
   return useMemo(() => {
     if (r.description) return r.description;
     for (const id of r.postIds.slice(0, 3)) {
-      const text = lib.byId.get(id)?.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+      const text = wordsOf(lib.byId.get(id)?.text).replace(/\s+/g, ' ');
       if (text && text.length > 12) return text;
     }
     return null;
@@ -136,27 +144,45 @@ function VideoItem({ r, actions }: ItemProps) {
   );
 }
 
-/** Three quiet bindings, so a row of books is a row of different books. Fixed per title. */
-const COVERS = ['bg-tile text-fg', 'bg-panel-3 text-fg', 'bg-ink text-ink-fg dark:bg-line-strong dark:text-fg'];
-const coverOf = (key: string) => {
-  let h = 0;
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return COVERS[h % COVERS.length]!;
-};
+/** Titles that only say where a book is sold: its link carried no name at all. */
+const NAMELESS = /^(?:Google (?:Play )?Books|Apple Books|Book on Goodreads|Open Library book|Audiobook|ISBN [\dXx-]+)$/;
 
-function BookItem({ r, actions }: ItemProps) {
-  const cover = coverOf(r.key);
-  const ink = cover.includes('text-ink-fg');
+/**
+ * How a book is called on this page (search, sorting and export keep the shelf's own title).
+ * A name read from the link's address is put right by the post that shared it; with no name at all,
+ * the post's own words stand in, in quotation marks: a quote, not a title.
+ */
+function useNamed(r: Resource): { r: Resource; quote: boolean } {
+  const lib = useLibrary();
+  return useMemo(() => {
+    if (r.type !== 'book') return { r, quote: false };
+    const posts = r.postIds.map((id) => lib.byId.get(id)).filter((b) => !!b);
+    if (r.title === t('shelf.bookOnAmazon') || NAMELESS.test(r.title)) {
+      const said = posts.map((b) => wordsOf(b.text).replace(/\s+/g, ' ')).find((s) => s.length > 12);
+      return said ? { r: { ...r, title: `“${said}”` }, quote: true } : { r, quote: false };
+    }
+    const fromAddress = posts.some((b) => b.links.some((l) => ((c) => c?.key === r.key && c.title === r.title)(classifyUrl(l.url))));
+    if (!fromAddress) return { r, quote: false };
+    const title = bookTitle(r.title, posts.map((b) => wordsOf(b.text)));
+    return { r: title === r.title ? r : { ...r, title }, quote: false };
+  }, [r, lib.byId]);
+}
+
+/** One size and one quiet cover for every book: the name is what tells them apart. */
+function BookItem({ r: book, actions }: ItemProps) {
+  const { r, quote } = useNamed(book);
   return (
-    <article className={CELL}>
-      <div className={cn('relative flex aspect-[2/3] flex-col overflow-hidden rounded-[3px_8px_8px_3px] py-4 pr-3 pl-5', cover)}>
-        <span aria-hidden className={cn('absolute inset-y-0 left-2 w-px', ink ? 'bg-ink-fg/25 dark:bg-line-strong' : 'bg-line-strong')} />
-        <Title r={r} className={cn('line-clamp-6 text-[15px] leading-5 font-semibold break-words', ink && 'text-ink-fg dark:text-fg')} />
-        <span aria-hidden className={cn('mt-auto truncate text-[11px]', ink ? 'text-ink-fg dark:text-fg' : 'text-muted')}>
+    <article className={cn(CELL, 'flex flex-col justify-end')}>
+      <div className="relative flex aspect-[2/3] flex-col overflow-hidden rounded-[3px_8px_8px_3px] bg-tile py-4 pr-3 pl-5 transition-colors duration-150 group-hover:bg-tile-hover">
+        <span aria-hidden className="absolute inset-y-0 left-2 w-px bg-line-strong" />
+        <Title r={r} className={cn('break-words', quote ? 'line-clamp-7 text-[13px] leading-[19px] text-fg-2' : 'line-clamp-6 text-[15px] leading-5 font-medium')} />
+        <span aria-hidden className="mt-auto truncate pt-2 text-[11px] text-muted">
           {r.domain}
         </span>
       </div>
-      <Meta r={r} actions={actions} site={false} className="mt-2" />
+      {/* The board the row stands on: every book draws it to the end of the row, so its colour has to be solid. */}
+      <span aria-hidden data-board className="block h-px w-(--board,100%) bg-[color-mix(in_srgb,var(--fg)_14%,var(--bg))]" />
+      <Meta r={r} actions={actions} site={false} className="mt-2.5" />
     </article>
   );
 }
@@ -165,7 +191,7 @@ function ArticleItem({ r, actions }: ItemProps) {
   return (
     <article className={cn(CELL, 'flex gap-4')}>
       <div className="min-w-0 flex-1">
-        <Title r={r} className="line-clamp-2 text-[19px] leading-[26px] font-semibold tracking-[-0.014em]" />
+        <Title r={r} className="line-clamp-2 text-lead" />
         <Blurb r={r} lines="line-clamp-2" />
         <Meta r={r} actions={actions} lead={sharerNames(r)} className="mt-1.5" />
       </div>
@@ -177,7 +203,7 @@ function ArticleItem({ r, actions }: ItemProps) {
 function PaperItem({ r, actions }: ItemProps) {
   return (
     <article className={CELL}>
-      <Title r={r} className="line-clamp-2 text-[15px] leading-[22px] font-semibold" />
+      <Title r={r} className="line-clamp-2 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-3" />
       <Meta r={r} actions={actions} className="mt-1.5" />
     </article>
@@ -190,7 +216,7 @@ function CourseItem({ r, actions }: ItemProps) {
       <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className="relative z-10 max-w-full self-start truncate rounded text-[12px] leading-5 text-muted underline-offset-[3px] hover:text-fg hover:underline">
         {r.domain}
       </button>
-      <Title r={r} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-semibold" />
+      <Title r={r} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-2" />
       <Meta r={r} actions={actions} site={false} surface="bg-tile-hover" className="mt-auto pt-3" />
     </article>
@@ -210,7 +236,7 @@ function CodeItem({ r, actions }: ItemProps) {
 function ToolItem({ r, actions }: ItemProps) {
   return (
     <article className={CELL}>
-      <Title r={r} className="line-clamp-1 text-[15px] leading-[22px] font-semibold" />
+      <Title r={r} className="line-clamp-1 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-2" />
       <Meta r={r} actions={actions} className="mt-1.5" />
     </article>
@@ -230,11 +256,26 @@ function PodcastItem({ r, actions }: ItemProps) {
 }
 
 /** One line: the compact layout for everything, and the only look a job or a stray link needs. */
-function LineItem({ r, actions }: ItemProps) {
+function LineItem({ r: link, actions }: ItemProps) {
+  const { r } = useNamed(link);
   return (
     <article className={cn(CELL, '-mx-2 flex min-h-10 items-center gap-4 px-2 transition-colors duration-150 hover:bg-hover max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-0 max-sm:py-1.5 has-[h3_a:focus-visible]:-outline-offset-2')}>
       <Title r={r} className="min-w-0 flex-1 truncate text-[15px] leading-[22px]" />
       <Meta r={r} actions={actions} end className="shrink-0 sm:max-w-[60%]" />
+    </article>
+  );
+}
+
+/** A kind's only link, in the section such links share: the kind is a word at the start of the line. */
+export function LoneItem({ r: link, actions, kind, href }: ItemProps & { kind: string; href: string }) {
+  const { r } = useNamed(link);
+  return (
+    <article className={cn(CELL, 'grid grid-cols-1 items-center py-1.5 @xl:min-h-10 @xl:grid-cols-[128px_minmax(0,1fr)_auto] @xl:gap-4 @xl:py-0')}>
+      <a href={href} className="relative z-10 max-w-full justify-self-start rounded py-0.5 text-[13px] leading-5 text-muted underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline">
+        {kind}
+      </a>
+      <Title r={r} className="truncate text-[15px] leading-[22px]" />
+      <Meta r={r} actions={actions} end className="min-w-0" />
     </article>
   );
 }
@@ -252,7 +293,18 @@ export const COMPACT: KindForm = line(8);
 
 export const FORMS: Record<ResourceType, KindForm> = {
   video: { Item: memoItem(VideoItem), min: 220, gapX: 20, gapY: 28, height: (w) => (w * 9) / 16 + 78, peek: 6 },
-  book: { Item: memoItem(BookItem), min: 140, gapX: 20, gapY: 28, height: (w) => w * 1.5 + 32, peek: 10 },
+  book: {
+    Item: memoItem(BookItem),
+    min: 140,
+    gapX: 20,
+    gapY: 28,
+    height: (w) => w * 1.5 + 33,
+    peek: 10,
+    // Two to a phone's row, then as many of a book's width as fit.
+    grid: 'grid-cols-[repeat(2,minmax(0,160px))] @sm:grid-cols-[repeat(auto-fill,minmax(140px,160px))] items-end',
+    // The boards run to the end of the row and are cut there; 6px on the left is for the focus ring.
+    around: '-ml-1.5 overflow-x-clip pl-1.5 [--board:100vw]',
+  },
   article: { Item: memoItem(ArticleItem), min: 340, gapX: 40, gapY: 28, height: () => 126, peek: 6 },
   paper: { Item: memoItem(PaperItem), min: 340, gapX: 40, gapY: 28, height: () => 138, peek: 4 },
   course: { Item: memoItem(CourseItem), min: 260, gapX: 12, gapY: 12, height: () => 180, peek: 6 },

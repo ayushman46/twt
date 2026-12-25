@@ -12,7 +12,7 @@ export function LanguageSwitch({ settings }: { settings: Settings }) {
       size="sm"
       aria-label={t('settings.language')}
       icon={<Languages />}
-      className="border-transparent bg-transparent hover:bg-hover"
+      className="field-sizing-content w-auto border-transparent bg-transparent hover:bg-hover"
       value={settings.language === 'auto' ? locale : settings.language}
       onChange={(e) => {
         const v = e.target.value;

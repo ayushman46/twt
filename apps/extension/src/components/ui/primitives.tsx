@@ -4,7 +4,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
 import { ArrowDownRight, ArrowUpRight, ChevronDown, LoaderCircle } from 'lucide-react';
 
 /** Our named type sizes (globals.css): without this, `text-body` next to `text-fg` would be dropped as a second colour. */
-const twMerge = extendTailwindMerge({ extend: { classGroups: { 'font-size': [{ text: ['bar', 'section', 'body', 'lead', 'read', 'page'] }] } } });
+const twMerge = extendTailwindMerge({ extend: { classGroups: { 'font-size': [{ text: ['bar', 'title', 'section', 'body', 'lead', 'read', 'page'] }] } } });
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -101,12 +101,13 @@ export const Select = forwardRef<HTMLSelectElement, Omit<SelectHTMLAttributes<HT
 });
 
 /** A keycap. Decorative for screen readers (the shortcut is in the control's name or the shortcuts dialog) and hidden on touch screens (`kbd-hint`): put the same class on any other keyboard-only hint. */
-export function Kbd({ children, className, spoken }: { children: ReactNode; className?: string; /** The key is part of a sentence ("Press / to search"): keep it for screen readers. */ spoken?: boolean }) {
+export function Kbd({ children, className, spoken, always }: { children: ReactNode; className?: string; /** The key is part of a sentence ("Press / to search"): keep it for screen readers. */ spoken?: boolean; /** The key is what the screen is about (the shortcuts window): shown on touch screens too. */ always?: boolean }) {
   return (
     <kbd
       aria-hidden={spoken ? undefined : true}
       className={cn(
-        'kbd-hint inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-line-strong bg-panel-2 px-1 font-sans text-[11px] font-medium text-muted',
+        !always && 'kbd-hint',
+        'inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-line-strong bg-panel-2 px-1 font-sans text-[11px] font-medium text-muted',
         className,
       )}
     >
@@ -177,12 +178,18 @@ const PAGE_WIDTH = {
 } as const;
 
 /**
- * Page body: one gutter on every route, so the bar's title and the content share a left edge.
+ * Page body: one gutter on every route, and a column centred in the sheet. The bar is not part of the column: it spans the sheet.
  * Adopt with <Page><PageHeader …/>…</Page>.
  */
 export function Page({ children, className, width = 'page' }: { children: ReactNode; className?: string; width?: keyof typeof PAGE_WIDTH }) {
   return <div className={cn('mx-auto w-full px-5 pb-16 sm:px-8', PAGE_WIDTH[width], className)}>{children}</div>;
 }
+
+/**
+ * From inside a centred <Page>, out to both edges of the sheet, with the sheet's own gutter: the bar and the line
+ * under it are the fixed part of the frame, whatever width a page's column has. --sheet-w is set by the shell (App.tsx).
+ */
+export const BAR_SPAN = 'mx-[calc((100%-var(--sheet-w,100%))/2)] px-5 sm:px-8';
 
 /**
  * The page bar: 52px, sticks to the top of the sheet, first child of <Page>. It is the page's <h1>.
@@ -216,7 +223,7 @@ export function PageHeader({
     <>
       <header
         data-page-bar
-        className={cn('sticky top-page z-20 -mx-5 flex h-page-bar items-center gap-3 bg-bg px-5 sm:-mx-8 sm:px-8', chrome?.menu && 'max-lg:pl-14 sm:max-lg:pl-16', className)}
+        className={cn(BAR_SPAN, 'sticky top-page z-20 flex h-page-bar items-center gap-3 bg-bg', chrome?.menu && 'md:max-lg:pl-[68px]', className)}
       >
         {/* The count follows the title directly; whatever a view wraps it in, it is plain muted text here. */}
         <div className="flex min-w-0 flex-1 items-center gap-2 [&>h1+span]:shrink-0 [&>h1+span]:rounded-none [&>h1+span]:bg-transparent [&>h1+span]:px-0 [&>h1+span]:text-[13px] [&>h1+span]:font-normal [&>h1+span]:text-muted">
@@ -230,7 +237,7 @@ export function PageHeader({
         {/* The negative margin and padding leave room for focus rings inside the scroll box. */}
         {actions ? <div className="-my-1 -mr-1 flex max-w-[65%] shrink-0 items-center gap-2 overflow-x-auto py-1 pr-1 [scrollbar-width:none]">{actions}</div> : null}
       </header>
-      {chrome?.below}
+      {chrome?.below ? <div className={BAR_SPAN}>{chrome.below}</div> : null}
     </>
   );
 }

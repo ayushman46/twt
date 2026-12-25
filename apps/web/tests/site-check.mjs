@@ -1180,7 +1180,7 @@ function printReport(durationMs) {
 /* Landing page: structure, real product captures, structured data, video      */
 /* -------------------------------------------------------------------------- */
 
-const SECTION_ORDER = ["hero-title", "problem-title", "how-title", "features-title", "india-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
+const SECTION_ORDER = ["hero-title", "problem-title", "features-title", "india-title", "how-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
 const VIDEO_FILE = join(here, "../public/media/twtdash-launch.mp4");
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -1231,8 +1231,10 @@ async function checkLanding(browser) {
           if (viewport === "desktop") check(group, "hero: the search is visible without scrolling", first.searchBottom > 0 && first.searchBottom < first.vh - 120, first, ctx);
           const early = requests.filter((u) => /\.(mp4|webm)(\?|$)/.test(u) || /launch-poster/.test(u));
           check(group, "nothing from the video is fetched on load", early.length === 0, early, ctx);
-          const shots = requests.filter((u) => /\/media\/product\//.test(u));
-          check(group, "captures (all below the fold) are lazy", shots.length === 0, shots, ctx);
+          // The library picture is just below the first screen, and is fetched once the page has loaded (components/ui/after-load.tsx). Nothing further down may be.
+          const shots = requests.filter((u) => /\/media\/product\//.test(u) && !/\/library-/.test(u));
+          const eager = await page.$$eval('main img[src^="/media/product/"]', (imgs) => imgs.filter((img) => img.loading !== "lazy" || img.getBoundingClientRect().top < window.innerHeight).map((img) => img.getAttribute("src")));
+          check(group, "captures are lazy and below the first screen; only the next one down may load early", shots.length === 0 && eager.length === 0, { shots, eager }, ctx);
 
           // Scroll through so lazy images load, watching for layout shift.
           await page.evaluate(() => {
@@ -1270,7 +1272,7 @@ async function checkLanding(browser) {
           }, SECTION_ORDER);
           const missing = after.ids.filter((s) => s.top === null).map((s) => s.id);
           const sorted = after.ids.every((s, i) => i === 0 || s.top === null || after.ids[i - 1].top === null || s.top > after.ids[i - 1].top);
-          check(group, "sections: promise → problem → steps → features → India → privacy → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
+          check(group, "sections: promise → problem → features → India → steps → privacy → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
           const wrong = after.shots.filter((s) => !s.ok || !s.src.includes(variant) || s.alt < 40);
           check(group, "four real captures, right theme and size, all described", after.shots.length === 4 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
           check(group, "design: no corner larger than 12px", after.bigRadius.length === 0, after.bigRadius, ctx);
@@ -1499,14 +1501,14 @@ async function checkVideo(browser) {
             label: video?.getAttribute("aria-label") ?? "",
             button: section?.querySelector("button")?.textContent.trim() ?? "",
             posterLazy: poster ? poster.loading === "lazy" : null,
-            afterSteps: section ? Boolean(section.compareDocumentPosition(document.getElementById("how-title")) & Node.DOCUMENT_POSITION_PRECEDING) : null,
+            beforeSteps: section ? Boolean(section.compareDocumentPosition(document.getElementById("how-title")) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
           };
         });
         if (!present) {
           check(group, "no video file: the block is left out", !info.section && !info.video, info, ctx);
           continue;
         }
-        check(group, "video block sits after the three steps", info.section && info.video && info.afterSteps === true, info, ctx);
+        check(group, "video block sits before the three steps", info.section && info.video && info.beforeSteps === true, info, ctx);
         check(
           group,
           "video: preload=none, muted, inline, labelled, with a named play button",

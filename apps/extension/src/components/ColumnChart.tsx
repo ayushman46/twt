@@ -3,8 +3,8 @@
  * we draw). One series, one colour: thin neutral columns, the one the headline
  * talks about (`peak`) and the hovered/focused one in the accent, and a period
  * still in progress drawn as a dashed outline (it will grow, so it must not read
- * as a drop). Recessive hairline grid, compact y ticks in text tokens, sparse x
- * labels, a per-column tooltip, and a band-wide hit target larger than the mark.
+ * as a drop). Up to 14 columns carry their own value and need no scale; more get a
+ * recessive hairline grid and compact y ticks. Sparse x labels, a per-column tooltip, and a band-wide hit target larger than the mark.
  * With an axis the chart is one Tab stop: arrow keys, Home and End walk the
  * columns, Escape hides the tooltip.
  *
@@ -26,6 +26,9 @@ export interface ColumnDatum {
   partial?: boolean;
 }
 
+/** Up to this many columns, each has room for its value above it. */
+const VALUES_MAX = 14;
+
 function niceTicks(max: number, count = 4): number[] {
   if (max <= 0) return [0, 1];
   const raw = max / count;
@@ -43,6 +46,9 @@ export function columnWidth(band: number): number {
   return Math.max(2, Math.min(24, band * 0.56));
 }
 
+/** About how wide a label is at 11px. Vowel signs sit on their letter and take no room of their own. */
+const textWidth = (s: string) => [...s.replace(/\p{M}/gu, '')].length * 7;
+
 /** Entrance for `grow`: columns rise from the baseline (skipped with reduced motion by the global rule). */
 const GROW = '@keyframes cc-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}';
 
@@ -58,7 +64,7 @@ export interface ColumnChartProps {
   height?: number | 'fill';
   /** Already translated; replaces the default "{count} saved" wording. */
   unit?: string;
-  /** Draw the y scale and grid lines (default). Without it the columns use the full width. */
+  /** State the numbers (default): on the columns themselves, or as a y scale when there are too many. Without it the columns use the full width. */
   axis?: boolean;
   /** Index of the column to draw in the accent (the busiest month, the peak hour). Its label is emphasised. */
   peak?: number;
@@ -100,15 +106,17 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
     if (hover !== null && tipRef.current) setTipW(tipRef.current.offsetWidth);
   }, [hover]);
 
-  const left = axis ? 36 : 0;
-  const right = axis ? 4 : 0;
+  const values = axis && data.length <= VALUES_MAX;
+  const scale = axis && !values;
+  const left = scale ? 36 : 0;
+  const right = scale ? 4 : 0;
   const bottom = 22;
-  const top = axis ? 8 : 2;
+  const top = values ? 20 : axis ? 8 : 2;
   const plotW = Math.max(0, width - left - right);
   const plotH = Math.max(0, height - top - bottom);
   const ticks = useMemo(() => niceTicks(Math.max(0, ...data.map((d) => d.value))), [data]);
   // Without a scale the tallest column takes the full height.
-  const yMax = (axis ? ticks[ticks.length - 1] : Math.max(0, ...data.map((d) => d.value))) || 1;
+  const yMax = (scale ? ticks[ticks.length - 1] : Math.max(0, ...data.map((d) => d.value))) || 1;
   const band = data.length ? plotW / data.length : 0;
   // Bare charts are small multiples: wider columns (the gap is the separator), still capped.
   const barW = axis ? columnWidth(band) : Math.max(2, Math.min(56, band - Math.max(2, Math.min(8, band * 0.18))));
@@ -137,8 +145,8 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
     <div ref={ref} className={fill ? 'relative h-full' : 'relative'} style={fill ? undefined : { height }}>
       {grow ? <style>{GROW}</style> : null}
       {width && height ? (
-        <svg width={width} height={height} role={axis ? 'group' : 'img'} aria-label={label ?? t('chart.aria')} className="block">
-          {(axis ? ticks : []).map((tick) => (
+        <svg width={width} height={height} role={axis ? 'group' : 'img'} aria-label={label ?? t('chart.aria')} className="block overflow-visible">
+          {(scale ? ticks : []).map((tick) => (
             <g key={tick}>
               {tick > 0 ? <line x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} stroke="var(--line)" strokeWidth={1} shapeRendering="crispEdges" /> : null}
               <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)" className="tabular-nums forced-colors:fill-[CanvasText]">
@@ -152,15 +160,15 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
             const on = hover === i;
             const isPeak = peak === i;
             const showLabel = tick ? tick(i) : i % labelEvery === 0;
-            // Sparse labels on narrow columns may be wider than the band: keep the first and last inside the chart.
-            const edge = !axis && band < 44 ? (i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle') : 'middle';
+            // A label wider than its band ("12 AM" under an hour) is kept inside the chart at both ends; one that fits ("M") stands under its column.
+            const edge = !scale && textWidth(d.label) > band ? (i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle') : 'middle';
             const growStyle = grow ? { animation: `cc-grow .7s cubic-bezier(.16,1,.3,1) ${Math.round(120 + i * Math.min(50, 500 / data.length))}ms both`, transformBox: 'fill-box' as const, transformOrigin: 'bottom' } : undefined;
             // The outline is drawn inside the column so the partial bar keeps the same footprint.
             const path = d.partial ? columnPath(cx - barW / 2 + 0.5, baseline, barW - 1, Math.max(0, h - 0.5)) : columnPath(cx - barW / 2, baseline, barW, h);
             return (
               <g key={d.key}>
                 {/* Hover band: a neutral wash behind the column, not a second accent. */}
-                {on ? <rect x={left + band * i} y={top} width={band} height={plotH} fill="var(--hover)" /> : null}
+                {on ? <rect x={left + band * i} y={values ? 0 : top} width={band} height={values ? baseline : plotH} fill="var(--hover)" /> : null}
                 {path ? (
                   d.partial ? (
                     <path
@@ -174,6 +182,11 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
                   ) : (
                     <path d={path} style={growStyle} className={`fill-current transition-colors duration-150 ${isPeak ? 'forced-colors:fill-[Highlight]' : 'forced-colors:fill-[CanvasText]'} ${on || isPeak ? 'text-accent' : 'text-fg/[0.22]'}`} />
                   )
+                ) : null}
+                {values ? (
+                  <text x={cx} y={baseline - h - 6} textAnchor="middle" fontSize={11} fill={on || isPeak ? 'var(--fg)' : 'var(--muted)'} className="tabular-nums forced-colors:fill-[CanvasText]">
+                    {fmtCompact(d.value)}
+                  </text>
                 ) : null}
                 {showLabel ? (
                   <text
@@ -191,9 +204,9 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
                 {/* Hit target: the whole band, larger than the mark. */}
                 <rect
                   x={left + band * i}
-                  y={top}
+                  y={values ? 0 : top}
                   width={band}
-                  height={plotH}
+                  height={values ? baseline : plotH}
                   fill="transparent"
                   data-col
                   tabIndex={!axis || i === tabStop ? 0 : -1}

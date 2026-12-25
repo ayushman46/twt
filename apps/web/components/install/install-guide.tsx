@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ChevronRight, Download, Languages, Laptop, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
 import { ChecksumDetails } from "@/components/install/checksum-details";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
 import {
@@ -41,12 +41,10 @@ interface Copy {
   manualNote: (version: string, date: string) => ReactNode;
   seeAccess: string;
   otherLanguage: { href: string; lang: string; label: string };
-  phone?: string;
-  cards: Record<Browser, { kicker: string; title: string; cta: string }>;
   release: (version: string, date: string) => string;
   sha: { summary: string; label: string; check: ReactNode };
-  /** Said next to the download buttons and in the Firefox steps while there is no signed add-on. */
-  firefoxLimit: string;
+  /** Said next to the download buttons while there is no signed add-on. "Firefox" leads to its steps. */
+  firefoxLimit: ReactNode;
   copyLabels: CopyLabels;
   chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
   firefox: { title: string; lead: ReactNode; steps: StepCopy[]; note: ReactNode };
@@ -68,14 +66,16 @@ const EN: Copy = {
     </>
   ),
   seeAccess: "See what twtdash can access",
-  phone: "twtdash is an extension for laptop and desktop browsers; it can’t be installed on a phone. Bookmarks you make in the X app are added the next time you click Sync in twtdash on your computer.",
   otherLanguage: { href: "/hi/install", lang: "hi", label: "यह गाइड हिन्दी में पढ़ें" },
-  cards: {
-    chrome: { kicker: "Chromium browsers", title: "Chrome, Edge, Brave, Arc & Opera", cta: "Use the Chrome build" },
-    firefox: { kicker: "Firefox", title: "Firefox (desktop)", cta: "Use the Firefox build" },
-  },
   release: (version, date) => `Version ${version} · released ${date}`,
-  firefoxLimit: "Firefox removes twtdash each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge.",
+  firefoxLimit: (
+    <>
+      <a href="#firefox" className="link-inline">
+        Firefox
+      </a>{" "}
+      removes twtdash each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge.
+    </>
+  ),
   sha: {
     summary: "Check the download (optional)",
     label: "SHA-256",
@@ -353,13 +353,15 @@ const HI: Copy = {
   ),
   seeAccess: "twtdash किन चीज़ों तक पहुंचता है",
   otherLanguage: { href: "/install", lang: "en", label: "Read this guide in English" },
-  phone: "twtdash लैपटॉप या कंप्यूटर के ब्राउज़र का एक्सटेंशन है, फ़ोन पर इंस्टॉल नहीं होता। X ऐप में किए गए बुकमार्क तब जुड़ते हैं, जब आप कंप्यूटर पर twtdash में “सिंक करें” दबाते हैं।",
-  cards: {
-    chrome: { kicker: "Chromium ब्राउज़र", title: "Chrome, Edge, Brave, Arc और Opera", cta: "Chrome वाला बिल्ड" },
-    firefox: { kicker: "Firefox", title: "Firefox (डेस्कटॉप)", cta: "Firefox वाला बिल्ड" },
-  },
   release: (version, date) => `वर्ज़न ${version} · ${date} को जारी`,
-  firefoxLimit: "Firefox हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए इसे दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।",
+  firefoxLimit: (
+    <>
+      <a href="#firefox" className="link-inline">
+        Firefox
+      </a>{" "}
+      हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए इसे दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।
+    </>
+  ),
   sha: {
     summary: "डाउनलोड जांचें (ज़रूरी नहीं)",
     label: "SHA-256",
@@ -676,9 +678,9 @@ export function InstallGuide({ locale }: { locale: Locale }) {
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-3xl pb-20 pt-12 sm:pb-28 sm:pt-20">
+      <div className="mx-auto max-w-3xl pb-20 pt-12 sm:pb-28 sm:pt-14 lg:max-w-[62rem]">
         <header>
-          <h1 className="text-balance text-[2.75rem] font-semibold leading-[0.98] tracking-[-0.05em] text-fg sm:text-[4.5rem]">{t.h1}</h1>
+          <h1 className="text-balance text-[2.75rem] font-semibold leading-[0.98] tracking-[-0.05em] text-fg sm:text-[3.75rem]">{t.h1}</h1>
           <p className="mt-4 max-w-xl text-pretty text-[17px] leading-relaxed text-muted">{t.lead}</p>
           {/* Installing on a phone is impossible: there, the useful thing is to get this page onto a computer. */}
           <div className="mt-8" data-primary-cta="">
@@ -731,30 +733,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           </p>
         </header>
 
-        {t.phone ? (
-          <div className="mt-12">
-            <Note icon={Laptop}>{t.phone}</Note>
-          </div>
-        ) : null}
-
-        <div className={`${t.phone ? "mt-3" : "mt-12"} grid gap-3 sm:grid-cols-2`}>
-          {(["chrome", "firefox"] as const).map((browser) => (
-            <a
-              key={browser}
-              href={`#${browser}`}
-              className="sheet group p-5 transition-colors duration-150 hover:border-line-strong"
-            >
-              <p className="text-[13px] text-muted">{t.cards[browser].kicker}</p>
-              <p className="mt-1 text-[15px] font-medium text-fg">{t.cards[browser].title}</p>
-              <p className="mt-1 flex items-center gap-1 text-[13.5px] text-muted">
-                {t.cards[browser].cta}
-                <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-              </p>
-            </a>
-          ))}
-        </div>
-
-        <GuideSection id="chrome" title={t.chrome.title} lead={t.chrome.lead}>
+        <GuideSection id="chrome" title={t.chrome.title} lead={t.chrome.lead} className="mt-16 lg:mt-12">
           <Steps>
             {t.chrome.steps.map((step, i) => (
               <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>

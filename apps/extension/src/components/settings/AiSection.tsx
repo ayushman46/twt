@@ -33,8 +33,8 @@ function useSetupParam(): 'nvidia' | 'pro' | null {
 function Option({ open, onToggle, title, badge, pitch, children, name }: { open: boolean; onToggle: () => void; title: string; badge?: ReactNode; pitch: string; children: ReactNode; name: string }) {
   const bodyId = useId();
   return (
-    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-3 rounded-lg transition-colors duration-150 data-[found]:bg-accent-soft', open && 'bg-tile not-first:mt-1 not-last:mb-1')}>
-      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 focus-visible:-outline-offset-2', !open && 'hover:bg-hover')}>
+    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-4 transition-colors duration-150 data-[found]:bg-accent-soft', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
+      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left focus-visible:-outline-offset-2">
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5 font-medium text-fg">
             {title}
@@ -45,7 +45,7 @@ function Option({ open, onToggle, title, badge, pitch, children, name }: { open:
         <ChevronDown aria-hidden className={cn('size-4 shrink-0 text-muted transition-transform duration-150', open && 'rotate-180')} />
       </button>
       {open ? (
-        <div id={bodyId} className="px-3 pt-1.5 pb-4">
+        <div id={bodyId} className="px-4 pt-1.5 pb-5">
           {children}
         </div>
       ) : null}
@@ -258,12 +258,12 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                   {t('settings.advanced')}
                 </button>
                 {advanced ? (
-                  <div id={advancedId} className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-[1fr_auto] sm:items-center">
+                  <div id={advancedId} className="mt-3 grid gap-x-6 gap-y-2 @min-[520px]:grid-cols-[1fr_auto] @min-[520px]:items-center">
                     <label htmlFor={modelId} className="min-w-0">
                       <span className="block text-[13px] leading-5 font-medium text-fg">{t('settings.model')}</span>
                       <span className="mt-0.5 block text-[13px] leading-5 text-muted">{t('settings.modelDesc', { requests: Math.ceil(Math.max(pending, 1000) / AI_BATCH_SIZE), posts: Math.max(pending, 1000) })}</span>
                     </label>
-                    <Select id={modelId} value={settings.ai.model} onChange={(e) => void update((s) => ({ ai: { ...s.ai, model: e.target.value } }))} wrapperClassName="w-full sm:w-auto">
+                    <Select id={modelId} value={settings.ai.model} onChange={(e) => void update((s) => ({ ai: { ...s.ai, model: e.target.value } }))} wrapperClassName="w-full @min-[520px]:w-auto">
                       {AI_MODELS.map((m, i) => (
                         <option key={m.id} value={m.id}>
                           {MODEL_LABEL[i] ? `${t(MODEL_LABEL[i]!)} · ${m.label}` : m.label}
@@ -389,7 +389,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                 {t('settings.start')}
               </Button>
             </Row>
-            <Row id="ai-off" label={t('settings.turnOffAi')} description={t('settings.turnOffAiBody')}>
+            <Row id="ai-off" stack label={t('settings.turnOffAi')} description={t('settings.turnOffAiBody')}>
               <Button
                 size="sm"
                 variant="outline"
@@ -406,7 +406,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
         </>
       ) : null}
 
-      <Group title={t('settings.aiSentTitle')}>
+      <Group title={t('settings.aiSentTitle')} plain>
         <ul data-ai-sent className="max-w-[62ch] space-y-1.5 text-[13px] leading-5 text-muted">
           <li>{t('settings.aiSentSort')}</li>
           <li>{t('settings.aiSentAsk')}</li>

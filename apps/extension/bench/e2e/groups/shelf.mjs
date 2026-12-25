@@ -1,4 +1,4 @@
-/** Shelf: links grouped by kind, the kind filter, search, sort and layout, posts behind a link, export, large libraries. */
+/** Shelf: links grouped by kind, the strip of kinds, search, sort and layout, posts behind a link, export, large libraries. */
 import { join } from 'node:path';
 import { launch } from '../lib/browser.mjs';
 import { SHOTS_DIR } from '../lib/env.mjs';
@@ -9,6 +9,7 @@ import { demoPage } from './shared.mjs';
 
 export const name = 'shelf';
 
+const STRIP = 'main nav[aria-label="Show one kind of link"]';
 const sections = (page) => page.$$eval('main section h2', (h) => h.map((x) => x.textContent.trim()));
 
 export async function run({ base, suite }) {
@@ -26,6 +27,16 @@ export async function run({ base, suite }) {
       assertEq(new Set(names).size, names.length, 'distinct sections');
       const sum = await page.$$eval('main section h2 + p', (p) => p.reduce((n, x) => n + Number(x.textContent.replace(/\D/g, '')), 0));
       assertEq(sum, total, 'section counts add up to the title count');
+    });
+
+    await suite.check('a section’s name is the app’s (18/600); saved titles are lighter', async () => {
+      const type = await page.evaluate(() => {
+        const of = (sel) => [...new Set([...document.querySelectorAll(sel)].map((e) => ((s) => `${s.fontSize}/${s.fontWeight}`)(getComputedStyle(e))))];
+        return { sections: of('main section h2'), titles: of('main section h3, main section h3 a') };
+      });
+      assertEq(type.sections.join(), '18px/600', 'section names');
+      const heavy = type.titles.filter((x) => Number(x.split('/')[1]) > 500);
+      assert(type.titles.length && !heavy.length, `saved titles as heavy as the section names: ${heavy.join(', ')}`);
     });
 
     await suite.check('every link has a heading that opens it in a new tab', async () => {
@@ -95,19 +106,75 @@ export async function run({ base, suite }) {
       assert(titles.length > 0 && !titles.some((x) => /amazon link/i.test(x)), titles.filter((x) => /amazon/i.test(x)).join());
     });
 
-    await suite.check('the kind menu filters, is in the address, and goes back', async () => {
-      await page.click('main header button[aria-haspopup="menu"]');
-      await page.waitForSelector('[role="menuitemradio"]');
-      const items = await page.$$('[role="menuitemradio"]');
-      await items[1].click();
-      await page.waitForFunction(() => /^#\/shelf\/./.test(location.hash), { timeout: 4000 });
-      await settle(page);
+    const strip = () => page.$$eval(`${STRIP} a`, (a) => a.map((x) => ({ kind: x.dataset.kind, href: x.getAttribute('href'), n: Number(x.textContent.replace(/\D/g, '')), on: x.getAttribute('aria-current') })));
+
+    await suite.check('the strip of kinds filters, is in the address, and Back restores it', async () => {
+      const before = await sections(page);
+      const all = await strip();
+      assertEq(all[0].kind + all[0].href + all[0].n + all[0].on, `all#/shelf${total}page`, 'first link');
+      assertEq(all.slice(1).reduce((n, k) => n + k.n, 0), total, 'the kinds add up');
+      await page.click(`${STRIP} a:nth-child(2)`);
+      await waitCount(page, (c) => c === all[1].n);
+      assertEq(await hash(page), all[1].href, 'address');
       assertEq((await sections(page)).length, 1, 'sections in one kind');
-      const n = await readCount(page);
-      assert(n > 0 && n < total, `count ${n}`);
+      assertEq((await strip()).filter((k) => k.on).map((k) => k.kind).join(), all[1].kind, 'marked');
       await page.goBack();
       await waitCount(page, (c) => c === total);
-      assertEq(await hash(page), '#/shelf', 'address');
+      assertEq(await hash(page), '#/shelf', 'address after Back');
+      assertEq((await sections(page)).join(), before.join(), 'sections after Back');
+    });
+
+    await suite.check('the strip’s counts follow the search; it stays right under the bar while the page scrolls', async () => {
+      await page.keyboard.press('/');
+      await page.keyboard.type('github');
+      const n = await waitCount(page, (c) => c > 0 && c < total);
+      const found = await strip();
+      assertEq(found[0].n, n, 'All');
+      assertEq(found.slice(1).reduce((x, k) => x + k.n, 0), n, 'kinds');
+      await page.keyboard.press('Escape');
+      await waitCount(page, (c) => c === total);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.scrollTo(0, 900));
+      await settle(page);
+      const at = await page.evaluate((s) => ({ y: scrollY, bar: document.querySelector('[data-page-bar]').getBoundingClientRect().bottom, strip: document.querySelector(s).getBoundingClientRect().top }), STRIP);
+      assert(at.y > 300 && Math.abs(at.bar - at.strip) <= 1, JSON.stringify(at));
+      await page.evaluate(() => window.scrollTo(0, 0));
+    });
+
+    await suite.check('kinds with one link share "One of each", last; not when one kind is shown', async () => {
+      const single = (await strip()).slice(1).filter((k) => k.n === 1);
+      assert(single.length > 1, 'the demo library has no two such kinds');
+      const names = await sections(page);
+      assertEq(names.at(-1), 'One of each', 'last section');
+      const rows = await page.$$eval('[data-one-of-each] article', (a) => a.map((x) => x.querySelector('a').getAttribute('href')));
+      assertEq(rows.join(), single.map((k) => k.href).join(), 'rows lead to their kinds, in the order of the strip');
+      await page.click('[data-one-of-each] article a');
+      await waitCount(page, (c) => c === 1);
+      assert(!(await sections(page)).includes('One of each'), 'One of each inside a kind');
+      await page.goBack();
+      await waitCount(page, (c) => c === total);
+    });
+
+    await suite.check('books stand on one line, all of one size and one cover, and are called what their posts call them', async () => {
+      await setHash(page, '#/shelf/books');
+      await settle(page);
+      const books = await page.$$eval('main section [role="listitem"]', (b) =>
+        b.map((x) => {
+          const board = x.querySelector('[data-board]');
+          const cover = board.previousElementSibling;
+          return { row: Math.round(board.getBoundingClientRect().top), foot: Math.round(cover.getBoundingClientRect().bottom), look: `${getComputedStyle(cover).backgroundColor} ${Math.round(cover.offsetHeight)}`, name: x.querySelector('h3').textContent, w: Math.round(cover.offsetWidth) };
+        }),
+      );
+      assert(books.length > 2, `${books.length} books`);
+      assert(books.every((b) => b.foot === b.row), JSON.stringify(books.map((b) => [b.foot, b.row])));
+      assertEq(new Set(books.map((b) => b.look)).size, 1, 'covers and heights');
+      const names = books.map((b) => b.name);
+      for (const n of ['Atomic Habits', 'The Beginning of Infinity', 'Thinking in Systems']) assert(names.includes(n), `${n} is not in ${names.join(' | ')}`);
+      // The one link without a name: its post's own words, as a quote.
+      assert(names.some((n) => /^“Books that changed how I think.*”$/.test(n)) && !names.includes('Book on Amazon'), names.join(' | '));
+      assert(books.every((b) => b.w >= 140 && b.w <= 160), `widths ${books.map((b) => b.w)}`);
+      await page.goBack();
+      await waitCount(page, (c) => c === total);
     });
 
     await suite.check('compact list and sort are remembered', async () => {
@@ -165,6 +232,14 @@ export async function run({ base, suite }) {
       assertEq(await c.page.$$eval('main input[type="search"]', (i) => i.length), 1, 'search fields');
       const o = await overflowReport(c.page);
       assert(!o.overflow, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+      // The last kind, opened by its address: the strip scrolls to it by itself.
+      const last = await c.page.$eval(`${STRIP} a:last-child`, (a) => a.getAttribute('href'));
+      await setHash(c.page, last);
+      await settle(c.page);
+      const at = await c.page.$eval(`${STRIP} [aria-current]`, (a) => ({ href: a.getAttribute('href'), left: a.getBoundingClientRect().left, right: a.getBoundingClientRect().right, h: a.offsetHeight }));
+      assert(at.href === last && at.left >= 0 && at.right <= 390, `shown kind: ${JSON.stringify(at)}`);
+      assert(at.h >= 44, `target ${at.h}px`);
+      assert(!(await overflowReport(c.page)).overflow, 'overflow with one kind');
       await c.page.close();
       suite.untrack(c);
     });
@@ -177,14 +252,7 @@ export async function run({ base, suite }) {
         await c.page.waitForSelector('main section h2', { timeout: 60_000 });
         const all = await c.page.$$eval('main article', (a) => a.length);
         assert(all < 150, `${all} links in the page`);
-        const slug = await c.page.evaluate(async () => {
-          document.querySelector('main header button[aria-haspopup="menu"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-          await new Promise((r) => setTimeout(r, 300));
-          const rows = [...document.querySelectorAll('[role="menuitemradio"]')].slice(1).map((x) => [Number(x.textContent.replace(/\D/g, '')), x]);
-          rows.sort((a, b) => b[0] - a[0])[0][1].click();
-          await new Promise((r) => setTimeout(r, 300));
-          return location.hash;
-        });
+        const slug = await c.page.$$eval(`${STRIP} a`, (a) => a.slice(1).map((x) => [Number(x.textContent.replace(/\D/g, '')), x.getAttribute('href')]).sort((x, y) => y[0] - x[0])[0][1]);
         await setHash(c.page, slug);
         const n = await readCount(c.page);
         if (n > 60) {

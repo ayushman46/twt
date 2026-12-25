@@ -67,9 +67,11 @@ interface Props {
   autoFocus?: boolean;
   /** Where the suggestions open. */
   side?: 'bottom' | 'top';
+  /** Finger-sized: 44px rows. */
+  touch?: boolean;
 }
 
-export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, escapeCancels, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom' }, ref) {
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, escapeCancels, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch }, ref) {
   const t = useT();
   const { tags } = useLibrary();
   const listId = useId();
@@ -155,8 +157,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
 
   return (
     <div className={cn('relative', className)}>
-      <div className="flex h-7 items-center gap-1.5">
-        <Plus className="size-3.5 shrink-0 text-muted" aria-hidden />
+      <div className={cn('flex items-center', touch ? 'h-11 gap-0.5' : 'h-7 gap-1.5')}>
+        <Plus className={cn('shrink-0 text-muted', touch ? 'size-4' : 'size-3.5')} aria-hidden />
         <input
           ref={input}
           role="combobox"
@@ -184,6 +186,7 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
           placeholder={placeholder}
           className={cn(
             'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
+            touch && 'h-9 w-auto min-w-0 flex-1 text-[15px]',
             inputClassName,
           )}
         />
@@ -193,7 +196,7 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
         role="listbox"
         aria-label={t('tags.suggestions')}
         hidden={!shown}
-        className={cn('absolute left-0 z-20 w-64 rounded-xl border border-line bg-panel p-1 shadow-pop', side === 'top' ? 'bottom-8' : 'top-8')}
+        className={cn('absolute left-0 z-20 rounded-xl border border-line bg-panel p-1 shadow-pop', touch ? 'w-full' : 'w-64', side === 'top' ? 'bottom-8' : 'mt-1')}
       >
         {options.map((o, i) => (
           <div
@@ -205,7 +208,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
             onMouseEnter={() => setActive(i)}
             onClick={() => pick(o)}
             className={cn(
-              'relative flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg-2',
+              'relative flex cursor-default items-center gap-2 rounded-lg px-2.5 text-fg-2',
+              touch ? 'h-11 text-[15px]' : 'h-8 text-[13px]',
               'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0',
               i === current && 'bg-active text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
             )}

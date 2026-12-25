@@ -10,13 +10,13 @@ export const OG_ALT = OG_IMAGE_ALT;
 
 /* The site's light theme (app/globals.css), as solid colours. */
 const C = {
-  ground: "#EEEEEB",
+  ground: "#EBEAE7",
   sheet: "#FFFFFF",
-  tile: "#F6F6F4",
+  tile: "#F4F3F1",
   line: "#DADAD6",
   fg: "#141414",
   fg2: "#3B3B39",
-  muted: "#5F5F5B",
+  muted: "#5D5C59",
   mark: "#FCE88A",
 } as const;
 

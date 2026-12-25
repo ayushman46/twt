@@ -33,8 +33,8 @@ export const metadata: Metadata = rootMetadata(en);
 // Dark by default; follows the OS when it asks for light (tokens in globals.css).
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#09090a" },
-    { media: "(prefers-color-scheme: light)", color: "#eeeeeb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" },
+    { media: "(prefers-color-scheme: light)", color: "#ebeae7" },
   ],
   colorScheme: "dark light",
 };

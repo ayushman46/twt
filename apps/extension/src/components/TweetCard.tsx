@@ -1,5 +1,5 @@
 import { Check, ExternalLink, Eye, Heart, MessageCircle, Ellipsis, Repeat2, Star, StickyNote } from 'lucide-react';
-import { memo, useState, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
 import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
@@ -49,11 +49,11 @@ export function postScale(b: Bookmark): PostScale {
 /** A short post, set larger than body text. */
 export const isLeadPost = (b: Bookmark) => postScale(b) !== 'body';
 
-/** The tile's type for each scale: 22/29, 18/26, 15/23. Indian scripts take more line height and no tracking. */
+/** The tile's type for each scale: 22/29, 18/26, 15/23. Indian scripts take more line height, no tracking, and no medium: their fonts jump to bold. */
 const TILE_TEXT: Record<PostScale, [latin: string, indic: string]> = {
-  display: ['text-[22px] leading-[29px] font-medium tracking-[-0.018em]', 'text-[21px] leading-[34px] font-medium'],
-  lead: ['text-[18px] leading-[26px] tracking-[-0.011em]', 'text-[18px] leading-[30px]'],
-  body: ['text-body', 'text-body leading-[25px]'],
+  display: ['text-pretty text-[22px] leading-[29px] font-medium tracking-[-0.018em]', 'text-pretty text-[21px] leading-[34px]'],
+  lead: ['text-pretty text-[18px] leading-[26px] tracking-[-0.011em]', 'text-pretty text-[18px] leading-[30px]'],
+  body: ['text-pretty text-body', 'text-pretty text-body leading-[25px]'],
 };
 
 /** Whether a tile folds the text behind "Show more". */
@@ -63,8 +63,6 @@ export function isLongPost(b: Bookmark): boolean {
 
 export interface CardProps {
   b: Bookmark;
-  /** Entrance animation (first paint of the library only). */
-  animate?: boolean;
   category?: Category;
   collections?: Map<string, Collection>;
   highlight?: string[];
@@ -149,6 +147,24 @@ export function Metrics({ b, className }: { b: Bookmark; className?: string }) {
   );
 }
 
+/** The drawn box of a selection checkbox (its empty edge is at least 3:1, light and dark), also for a control that is itself what gets picked (a gallery tile). */
+export function CheckMark({ checked, className }: { checked: boolean; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'grid size-5 place-items-center rounded-md border transition-colors',
+        checked
+          ? 'border-accent bg-accent text-accent-fg forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none'
+          : 'border-muted/80 bg-panel group-hover/sel:border-accent forced-colors:border-[CanvasText]',
+        className,
+      )}
+    >
+      {checked ? <Check className="size-3.5" strokeWidth={3} /> : null}
+    </span>
+  );
+}
+
 /**
  * Selection checkbox. The tick is drawn only when checked (in high-contrast mode an
  * invisible tick would show on every card). The hit area is the whole button, not just the box.
@@ -166,16 +182,7 @@ export function SelectBox({ checked, onToggle, label, className }: { checked: bo
       }}
       className={cn('group/sel grid size-9 shrink-0 place-items-center rounded-md', className)}
     >
-      <span
-        className={cn(
-          'grid size-5 place-items-center rounded-md border transition-colors',
-          checked
-            ? 'border-accent bg-accent text-accent-fg forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none'
-            : 'border-line-strong bg-panel group-hover/sel:border-accent/70 forced-colors:border-[CanvasText]',
-        )}
-      >
-        {checked ? <Check aria-hidden className="size-3.5" strokeWidth={3} /> : null}
-      </span>
+      <CheckMark checked={checked} />
     </button>
   );
 }
@@ -217,10 +224,19 @@ export function RemovedFromXChip({ b, className }: { b: Bookmark; className?: st
   );
 }
 
-/** Star toggle with a small 1 → 1.15 → 1 pop (skipped with reduced motion). */
-export function popIcon(el: Element | null) {
-  if (!el || typeof el.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+/**
+ * A star toggle's icon. It pops (1 → 1.15 → 1) in the frame it fills, whether by click, S or the bulk bar; not when
+ * another post takes the button's place, and not with reduced motion.
+ */
+export function StarIcon({ b, className }: { b: Pick<Bookmark, 'id' | 'starred'>; className?: string }) {
+  const icon = useRef<SVGSVGElement>(null);
+  const was = useRef(b);
+  useLayoutEffect(() => {
+    const filled = !!b.starred && !was.current.starred && was.current.id === b.id;
+    was.current = { id: b.id, starred: b.starred };
+    if (filled && !matchMedia('(prefers-reduced-motion: reduce)').matches) icon.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+  }, [b.id, b.starred]);
+  return <Star ref={icon} className={cn(className, b.starred && 'fill-amber-400 text-amber-400')} />;
 }
 
 /**
@@ -253,12 +269,11 @@ export function StarButton({ b, className }: { b: Bookmark; className?: string }
         aria-label={t('common.star')}
         onClick={(e) => {
           e.stopPropagation();
-          if (!b.starred) popIcon(e.currentTarget.querySelector('svg'));
           void starPosts([b], !b.starred);
         }}
         className={cn(ACTION, 'forced-colors:aria-pressed:outline-1 forced-colors:aria-pressed:outline-solid', b.starred && 'text-amber-500', className)}
       >
-        <Star className={cn('size-4', b.starred && 'fill-amber-400 text-amber-400 forced-colors:fill-[CanvasText]')} />
+        <StarIcon b={b} className={cn('size-4', b.starred && 'forced-colors:fill-[CanvasText]')} />
       </button>
     </LazyTip>
   );
@@ -271,8 +286,9 @@ export const REVEAL = 'opacity-0 group-focus-within:opacity-100 group-hover:opac
 /**
  * The right end of a post's footer: its category at rest; Open on X, More and Star while it is hovered,
  * focused or on touch. Both sit in one grid cell, so nothing moves. A starred post keeps its star.
+ * `categoryOnTouch`: where the category is already named beside the author, only touch draws its glyph here.
  */
-export function PostActions({ b, category, className }: { b: Bookmark; category?: Category; className?: string }) {
+export function PostActions({ b, category, categoryOnTouch, className }: { b: Bookmark; category?: Category; categoryOnTouch?: boolean; className?: string }) {
   const t = useT();
   return (
     <div className={cn('grid min-w-[84px] shrink-0 items-center justify-items-end -mr-1.5 [&>*]:[grid-area:1/1] pointer-coarse:flex pointer-coarse:min-w-0', className)}>
@@ -295,6 +311,7 @@ export function PostActions({ b, category, className }: { b: Bookmark; category?
           // In a narrow tile the name matters more than its glyph; on touch the glyph is all there is, so it stays.
           'pointer-events-none max-w-[160px] transition-opacity @max-[300px]:max-w-[122px] pointer-fine:@max-[300px]:[&>svg]:hidden duration-150 group-focus-within:opacity-0 group-hover:opacity-0 peer-has-[[data-state=open]]:opacity-0 pointer-coarse:order-first pointer-coarse:opacity-100 pointer-coarse:[&>span]:sr-only',
           b.starred ? 'mr-8 pointer-coarse:mr-1' : 'mr-1.5 pointer-coarse:mr-1',
+          categoryOnTouch && 'hidden pointer-coarse:inline-flex',
         )}
       />
     </div>
@@ -308,7 +325,7 @@ const TILE_MEDIA = 'rounded-none rounded-t-xl border-0 [&_button:focus-visible]:
  * A saved post as a tile: media, then the words, then one quiet line about them. No border: the edge is
  * an overlay (`after:`) drawn only for the current or selected post, so media can run to the tile's rim.
  */
-export const TweetCard = memo(function TweetCard({ b, animate = false, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, onOpen, onToggleSelect, onSearch }: CardProps) {
+export const TweetCard = memo(function TweetCard({ b, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, onOpen, onToggleSelect, onSearch }: CardProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const type = TILE_TEXT[postScale(b)][isIndic(b) ? 1 : 0];
@@ -325,12 +342,11 @@ export const TweetCard = memo(function TweetCard({ b, animate = false, category,
       aria-current={current || undefined}
       onClick={(e) => cardClick(e, b.id, !!selectMode, onOpen, onToggleSelect)}
       className={cn(
-        animate && 'animate-fade-in',
-        'group relative cursor-pointer rounded-xl transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent',
+        'group relative cursor-pointer rounded-xl transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
         selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-tile hover:bg-tile-hover',
         // Open beside the wall: a neutral edge, so the reader can find their place again.
         current && !selected && 'bg-tile-hover after:border-line-strong forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
-        focused && !current && !selected && 'after:border-accent/60 focus-visible:after:border-transparent',
+        focused && !current && !selected && 'after:border-accent/60',
       )}
     >
       <h2 id={headingId} className="sr-only">

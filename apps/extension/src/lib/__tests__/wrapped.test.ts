@@ -176,6 +176,23 @@ describe('computeWrapped — time zones (IST vs UTC)', () => {
   });
 });
 
+describe('computeWrapped — saves by day (the cover’s year grid)', () => {
+  it('files a save under the reader’s own day, not the UTC one', () => {
+    // 28 Feb 2026, 20:00 UTC is already 1 March in India.
+    const at = Date.UTC(2026, 1, 28, 20, 0);
+    const day = (timeZone: string) => [...computeWrapped([bm(at)], { period: 'year', year: 2026, now: NOW, timeZone }).byDay];
+    expect(day('Asia/Kolkata')).toEqual([[daysFromCivil(2026, 3, 1), 1]]);
+    expect(day('UTC')).toEqual([[daysFromCivil(2026, 2, 28), 1]]);
+  });
+
+  it('keeps 29 February apart from 1 March, and only days inside the year', () => {
+    const at = (y: number, m: number, d: number) => bm(Date.UTC(y, m - 1, d, 12));
+    const s = computeWrapped([at(2024, 2, 29), at(2024, 2, 29), at(2024, 3, 1), at(2023, 12, 31), at(2025, 1, 1)], { period: 'year', year: 2024, now: NOW, timeZone: 'UTC' });
+    expect(s.byDay).toEqual(new Map([[daysFromCivil(2024, 2, 29), 2], [daysFromCivil(2024, 3, 1), 1]]));
+    expect(daysFromCivil(2024, 3, 1) - daysFromCivil(2024, 2, 29)).toBe(1);
+  });
+});
+
 describe('computeWrapped — periods and comparisons', () => {
   it('filters rolling windows and compares with the window before', () => {
     const day = 86_400_000;

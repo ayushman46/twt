@@ -187,6 +187,11 @@ export function fmtMonthDay(ms: number | Date): string {
   return fmtDate(ms, { month: 'short', day: 'numeric' });
 }
 
+/** A month as a heading: "December", with the year when it is not this one ("December 2025"). */
+export function fmtMonthHeading(ms: number): string {
+  return fmtDate(ms, isThisYear(ms) ? { month: 'long' } : { month: 'long', year: 'numeric' });
+}
+
 /** "Saturday, October 24" / "शनिवार, 24 अक्तूबर" */
 export function fmtWeekdayDate(ms: number | Date): string {
   return fmtDate(ms, { weekday: 'long', month: 'long', day: 'numeric' });

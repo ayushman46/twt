@@ -1,9 +1,10 @@
 import { ASK_LIMITS } from '@twtdash/shared';
-import { MessagesSquare, SquarePen } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlaskConical, MessagesSquare, SquarePen } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AiError, aiReady, whileAiAllowed } from '@/lib/ai-config';
 import { AskError, askAi, clearAskHistory, ensureNvidiaAccess, loadAskHistory, needTopicMessage, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
+import { loadDemoLibrary } from '@/lib/demo';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
 import type { Settings } from '@/lib/storage';
@@ -21,6 +22,32 @@ import { DetailPanel } from '@/components/DetailPanel';
 import { SyncButton } from '@/components/SyncControl';
 import { Button, EmptyState, Page, PageHeader } from '@/components/ui/primitives';
 
+/** An empty library: bring the posts in, or look around with made-up ones first. */
+function EmptyActions() {
+  const t = useT();
+  const [loading, setLoading] = useState(false);
+  return (
+    <>
+      <SyncButton size="md" />
+      <Button
+        variant="ghost"
+        loading={loading}
+        onClick={async () => {
+          setLoading(true);
+          try {
+            const n = await loadDemoLibrary();
+            announce(t('welcome.demoLoaded', { count: n })); // the banner on every page says it to the eye
+          } finally {
+            setLoading(false);
+          }
+        }}
+      >
+        {loading ? null : <FlaskConical />} {t('welcome.demo')}
+      </Button>
+    </>
+  );
+}
+
 export function AskView({ route, settings }: { route: Route; settings: Settings }) {
   const t = useT();
   const lib = useLibrary();
@@ -30,6 +57,8 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   const [recent, setRecent] = useState<SavedAnswer[]>(loadAskHistory);
   const heroRef = useRef<HTMLTextAreaElement>(null);
   const dockRef = useRef<HTMLTextAreaElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
   const ready = aiReady(settings);
   const busy = turns.some((t) => t.status === 'searching' || t.status === 'thinking' || t.status === 'streaming');
 
@@ -58,6 +87,18 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     if (lib.loading || lib.partial || !lib.bookmarks.length) return;
     return warmAskIndex(lib.bookmarks, lib.categoryMap);
   }, [lib.loading, lib.partial, lib.bookmarks, lib.categoryMap]);
+
+  // The docked field's height, for the last turn's own (see LAST_TURN): it grows with the question and the language.
+  const talking = !!turns.length && !lib.loading;
+  useLayoutEffect(() => {
+    const el = dock.current;
+    if (!talking || !el) return;
+    const tell = () => thread.current?.style.setProperty('--ask-dock', `${el.offsetHeight}px`);
+    tell();
+    const size = new ResizeObserver(tell);
+    size.observe(el);
+    return () => size.disconnect();
+  }, [talking]);
 
   // A new question scrolls to the top of the screen and its answer streams in below it.
   const lastId = turns[turns.length - 1]?.id;
@@ -152,15 +193,18 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         });
 
         if (!ready) {
+          const matchIds = retrieval.ranked.slice(0, MAX_MATCHES).map((r) => r.b.id);
           patch({
             status: 'done',
             mode: 'matches',
-            matchIds: retrieval.ranked.slice(0, MAX_MATCHES).map((r) => r.b.id),
+            matchIds,
             windowEmpty: retrieval.windowEmpty,
             weak: retrieval.weak,
             needsTopic: retrieval.needsTopic,
             topic: retrieval.topic,
           });
+          // The list appears above the field, where the focus stays: say that it came, or that nothing did.
+          announce(retrieval.needsTopic && !matchIds.length ? t('ask.needTopic') : retrieval.weak && matchIds.length ? `${t('ask.matchesWeak')}: ${t('ask.found', { count: matchIds.length })}` : t('ask.matchesReady', { count: matchIds.length }));
           return;
         }
         // Nothing new found, but there is an answer to go on from: let the AI judge, with that answer's posts.
@@ -168,7 +212,10 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         if (!context.length) {
           const answer = (retrieval.needsTopic ? needTopicMessage : noMatchMessage)(retrieval.analysis.language);
           if (replacing) restore({ error: answer });
-          else patch({ status: 'done', mode: 'empty', answer, windowEmpty: retrieval.windowEmpty });
+          else {
+            patch({ status: 'done', mode: 'empty', answer, windowEmpty: retrieval.windowEmpty });
+            announce(retrieval.needsTopic ? t('ask.needTopic') : t('ask.matchesReady', { count: 0 }));
+          }
           return;
         }
 
@@ -308,7 +355,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     return (
       <Page>
         <PageHeader title={t('nav.askShort')} />
-        <EmptyState icon={<MessagesSquare />} title={t('ask.emptyTitle')} action={<SyncButton />}>
+        <EmptyState icon={<MessagesSquare />} title={t('ask.emptyTitle')} action={<EmptyActions />}>
           {t('ask.emptyBody')}
         </EmptyState>
       </Page>
@@ -334,16 +381,14 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
           {turns.length ? (
             <>
               {/* The bottom padding keeps the end of the last answer clear of the docked composer. */}
-              <div className="flex-1 space-y-12 pt-6 pb-10">
+              <div ref={thread} className="flex-1 space-y-12 pt-6 pb-10">
                 {turns.map((t, i) => (
                   <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
                 ))}
               </div>
-              <div className="sticky bottom-page z-10 bg-bg pt-2 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <div ref={dock} className="sticky bottom-page z-10 bg-bg pt-2 pb-3 md:pb-[max(12px,env(safe-area-inset-bottom))]">
                 {composer(false)}
-                <p className="mt-2 text-[12px] leading-[18px] text-muted">
-                  {t('ask.disclaimer')} {t('ask.neverSent')}
-                </p>
+                <p className="mt-2 text-[12px] leading-[18px] text-pretty text-muted">{t('ask.disclaimer')}</p>
               </div>
             </>
           ) : (

@@ -1,7 +1,7 @@
 import { ArrowUpRight, Inbox, Layers, Pause, RefreshCw, RotateCw, Search, Settings, Square, Star } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { catName, rich, useT } from '@/i18n';
-import { fmtNumber } from '@/lib/format';
+import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { send } from '@/lib/messages';
 import { usePaintMark } from '@/lib/perf';
 import type { SyncMode } from '@/lib/storage';
@@ -12,8 +12,9 @@ import { useSettings, useThemeClass } from '@/hooks/data';
 import { useSyncView } from '@/hooks/sync';
 import { Logo, Wordmark } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
+import { postLang } from '@/components/TweetText';
 import { Button, Kbd } from '@/components/ui/primitives';
-import { usePopupStats } from './stats';
+import { recentHash, usePopupStats, type RecentPost, type TopCategory } from './stats';
 
 async function openDashboard(hash = '') {
   await send('open/dashboard', { hash }).catch(() => undefined);
@@ -32,6 +33,65 @@ function Place({ icon, label, count, hash }: { icon: ReactNode; label: string; c
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="text-[12px] text-muted tabular-nums">{count === undefined ? '' : fmtNumber(count)}</span>
     </button>
+  );
+}
+
+/** The same places side by side, for the synced popup. */
+function PlaceTile({ label, count, hash }: { label: string; count?: number; hash: string }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      onClick={() => void openDashboard(hash)}
+      className="flex h-[34px] min-w-0 items-center gap-1.5 rounded-lg bg-tile px-2.5 text-left text-[13px] text-fg-2 transition-colors duration-150 hover:bg-tile-hover hover:text-fg"
+    >
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="text-[12px] text-muted tabular-nums">{count === undefined ? '' : fmtNumber(count)}</span>
+    </button>
+  );
+}
+
+/** A post saved lately: its first two lines, who wrote it, when it was saved. */
+function Recent({ post }: { post: RecentPost }) {
+  const t = useT();
+  return (
+    <li>
+      <button type="button" onClick={() => void openDashboard(recentHash(post))} className="block w-full rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
+        <span lang={postLang(post.lang)} dir="auto" className="line-clamp-2 text-[13px] leading-5 break-words text-fg">
+          {post.text || t('common.mediaPost')}
+        </span>
+        <span className="block truncate text-[12px] leading-[18px] text-muted">
+          {post.name}
+          {post.savedAt ? ` · ${fmtShortDate(post.savedAt)}` : ''}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** The biggest categories in one row. What does not fit is left out whole: not shown, and not a Tab stop. */
+function CategoryChips({ top }: { top: TopCategory[] }) {
+  const t = useT();
+  const row = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const items = [...(row.current?.children ?? [])] as HTMLElement[];
+    for (const el of items) el.style.visibility = el.offsetTop > items[0]!.offsetTop ? 'hidden' : '';
+  });
+  return (
+    <ul ref={row} aria-label={t('popup.topCategories')} className="mt-2 flex h-7 flex-wrap gap-1.5 overflow-hidden px-2">
+      {top.map((c) => (
+        <li key={c.id} className="min-w-0">
+          <button
+            type="button"
+            onClick={() => void openDashboard(`#/library/category/${c.id}`)}
+            className="flex h-7 max-w-full items-center gap-1 rounded-lg bg-tile px-2 text-[12px] text-fg-2 transition-colors duration-150 hover:bg-tile-hover hover:text-fg focus-visible:-outline-offset-2"
+          >
+            <span className="truncate">{catName(c)}</span>
+            <span className="text-muted tabular-nums">{fmtNumber(c.count)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -73,6 +133,35 @@ export function PopupApp() {
   const fix = syncFixText(view);
   const again = next.action === 'retry' || next.action === 'resume' || next.action === 'resumeImport';
   const top = stats?.top ?? [];
+  // Everything is up to date: the popup is about what was saved, and Sync steps back. Any other state keeps the status first.
+  // While the status is still being read, own posts from the last count say which of the two it will be, so nothing jumps.
+  const synced = view.loaded ? view.kind === 'synced' : samples < total;
+  // Synced, but the bookmarks themselves were never read to the end (only likes were): importing them is still the one thing to do.
+  const inked = next.action !== 'sync';
+  const recent = (stats?.recent ?? []).slice(0, inked || startError ? 2 : 3);
+  const syncButton = (
+    <Button variant="primary" className="w-full" onClick={() => void start(next.source, next.mode)}>
+      {again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(next.action, view)}
+    </Button>
+  );
+  const otherSyncs = (
+    <>
+      {view.loaded && !view.firstImport ? (
+        <button type="button" className={QUIET} onClick={() => void start('bookmark', 'full')}>
+          {t('sync.full')}
+        </button>
+      ) : null}
+      <button type="button" className={QUIET} onClick={() => void start('like', 'full')}>
+        {t('sync.importLikes')}
+      </button>
+    </>
+  );
+  // These counts are invented posts, not the reader's bookmarks.
+  const samplesNote = samples ? (
+    <p data-samples className="px-2 pb-1.5 text-[12px] leading-5 text-fg-2">
+      {samples === total ? t('demo.title') : t('demo.mixedTitle')}
+    </p>
+  ) : null;
 
   return (
     <div className="w-[360px] bg-bg pb-2 text-fg">
@@ -112,7 +201,7 @@ export function PopupApp() {
           </label>
         </form>
 
-        <section className="mt-3">
+        <section className={synced ? 'mt-2' : 'mt-3'}>
           {run ? (
             <>
               <div role="status" data-sync-status={view.kind}>
@@ -137,11 +226,24 @@ export function PopupApp() {
                 </Button>
               </div>
             </>
+          ) : synced ? (
+            <>
+              {inked ? syncButton : null}
+              <div className="flex h-8 items-center gap-3">
+                <p data-sync-status={view.loaded ? view.kind : undefined} className="min-w-0 flex-1 truncate text-[12px] leading-5 text-muted">
+                  {view.loaded ? syncStatusText(view, total) : ''}
+                </p>
+                {inked ? null : (
+                  <Button variant="outline" size="sm" onClick={() => void start(next.source, next.mode)}>
+                    <RefreshCw /> {syncActionLabel(next.action, view)}
+                  </Button>
+                )}
+              </div>
+              <div className="mt-0.5 flex min-h-5 flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>
+            </>
           ) : (
             <>
-              <Button variant="primary" className="w-full" onClick={() => void start(next.source, next.mode)}>
-                {again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(next.action, view)}
-              </Button>
+              {syncButton}
               <div className="mt-2 min-h-5 text-[12px] leading-5 text-muted">
                 {view.loaded ? (
                   <p data-sync-status={view.kind} className={view.kind === 'failed' ? 'text-bad' : undefined}>
@@ -154,16 +256,7 @@ export function PopupApp() {
                   </p>
                 ) : null}
               </div>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                {view.loaded && !view.firstImport ? (
-                  <button type="button" className={QUIET} onClick={() => void start('bookmark', 'full')}>
-                    {t('sync.full')}
-                  </button>
-                ) : null}
-                <button type="button" className={QUIET} onClick={() => void start('like', 'full')}>
-                  {t('sync.importLikes')}
-                </button>
-              </div>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>
             </>
           )}
           {startError ? (
@@ -174,28 +267,49 @@ export function PopupApp() {
         </section>
       </main>
 
-      <nav aria-label={t('sidebar.library')} className="mt-4 px-2">
-        {/* These counts are invented posts, not the reader's bookmarks. */}
-        {samples ? (
-          <p data-samples className="px-2 pb-1.5 text-[12px] leading-5 text-fg-2">
-            {samples === total ? t('demo.title') : t('demo.mixedTitle')}
-          </p>
-        ) : null}
-        <Place icon={<Layers />} label={t('sidebar.library')} count={stats?.library} hash="#/library/all" />
-        <Place icon={<Inbox />} label={t('nav.unread')} count={stats?.unread} hash="#/library/unread" />
-        <Place icon={<Star />} label={t('nav.starred')} count={stats?.starred} hash="#/library/starred" />
-        {top.length ? (
+      <nav aria-label={t('sidebar.library')} className={synced ? 'mt-2.5 px-2' : 'mt-3 px-2'}>
+        {samplesNote}
+        {synced ? (
           <>
-            <h2 className="px-2 pt-3 pb-1 text-[12px] leading-5 font-medium text-muted">{t('popup.topCategories')}</h2>
-            {top.map((c) => (
-              <Place key={c.id} icon={<CategoryGlyph category={c} className="text-[16px]" />} label={catName(c)} count={c.count} hash={`#/library/category/${c.id}`} />
-            ))}
+            {/* Equal but for the words: the longest of the three names takes a little from the others instead of being cut. */}
+            <div className="grid grid-cols-[repeat(3,auto)] gap-1.5 px-2">
+              <PlaceTile label={t('sidebar.library')} count={stats?.library} hash="#/library/all" />
+              <PlaceTile label={t('nav.unread')} count={stats?.unread} hash="#/library/unread" />
+              <PlaceTile label={t('nav.starred')} count={stats?.starred} hash="#/library/starred" />
+            </div>
+            {recent.length ? (
+              <>
+                <h2 id="popup-recent" className="px-2 pt-2.5 pb-0.5 text-[12px] leading-5 font-medium text-muted">
+                  {t('popup.recent')}
+                </h2>
+                <ul aria-labelledby="popup-recent" data-recent>
+                  {recent.map((p) => (
+                    <Recent key={p.id} post={p} />
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {top.length ? <CategoryChips top={top} /> : null}
           </>
-        ) : null}
+        ) : (
+          <>
+            <Place icon={<Layers />} label={t('sidebar.library')} count={stats?.library} hash="#/library/all" />
+            <Place icon={<Inbox />} label={t('nav.unread')} count={stats?.unread} hash="#/library/unread" />
+            <Place icon={<Star />} label={t('nav.starred')} count={stats?.starred} hash="#/library/starred" />
+            {top.length ? (
+              <>
+                <h2 className="px-2 pt-2 pb-1 text-[12px] leading-5 font-medium text-muted">{t('popup.topCategories')}</h2>
+                {top.map((c) => (
+                  <Place key={c.id} icon={<CategoryGlyph category={c} className="text-[16px]" />} label={catName(c)} count={c.count} hash={`#/library/category/${c.id}`} />
+                ))}
+              </>
+            ) : null}
+          </>
+        )}
         <button
           type="button"
           onClick={() => void openDashboard('#/home')}
-          className="mt-3 flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] font-medium text-fg transition-colors duration-150 hover:bg-hover active:bg-active"
+          className="mt-2 flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] font-medium text-fg transition-colors duration-150 hover:bg-hover active:bg-active"
         >
           <ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">{t('popup.openDashboard')}</span>

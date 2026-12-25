@@ -33,7 +33,7 @@ import {
   Star,
   Sun,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { fmtCompact } from '@/lib/format';
 import type { Scope } from '@/lib/query';
@@ -60,6 +60,16 @@ import { cn } from './ui/primitives';
  * x = 18px: 10px nav gutter + 8px item padding. Rows are 30px, text 13px, icons 16px.
  */
 const ROW = 'flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors duration-150 ease-out';
+/** The drawer of a small window is as often a tablet's: 44px rows for a finger. */
+const ROW_DRAWER = cn(ROW, 'pointer-coarse:h-11');
+/** The phone's sheet: made for a thumb. */
+const ROW_SHEET = 'flex h-11 w-full items-center gap-3.5 rounded-lg px-2.5 text-[15px] transition-colors duration-150 ease-out group-data-tight/grid:gap-1.5 group-data-tight/grid:px-1 group-data-tight/grid:text-[13px]';
+
+/** Where the list is shown: beside the page, as a drawer (768 to 1023px) or as a phone's sheet. */
+type Variant = 'desktop' | 'drawer' | 'sheet';
+const VariantContext = createContext<Variant>('desktop');
+const useRow = () => ({ desktop: ROW, drawer: ROW_DRAWER, sheet: ROW_SHEET })[useContext(VariantContext)];
+
 const ICON_BTN = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4';
 
 function NavItem({
@@ -82,6 +92,8 @@ function NavItem({
   onClick: () => void;
   onIntent?: () => void;
 }) {
+  const row = useRow();
+  const sheet = useContext(VariantContext) === 'sheet';
   const button = (
     <button
       type="button"
@@ -93,15 +105,15 @@ function NavItem({
       aria-label={rail ? name : undefined}
       className={cn(
         'group',
-        rail ? 'grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 ease-out' : ROW,
+        rail ? 'grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 ease-out' : row,
         active ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
       )}
     >
-      <span className={cn('grid size-4 shrink-0 place-items-center text-[16px] leading-none [&_svg]:size-4', active ? 'text-fg' : 'text-muted group-hover:text-fg-2')}>{icon}</span>
+      <span className={cn('grid shrink-0 place-items-center leading-none', sheet ? 'size-[18px] text-[18px] [&_svg]:size-[18px]' : 'size-4 text-[16px] [&_svg]:size-4', active ? 'text-fg' : 'text-muted group-hover:text-fg-2')}>{icon}</span>
       {rail ? null : (
         <>
-          <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-          {count ? <span className={cn('tabular text-[12px] font-normal', active ? 'text-fg-2' : 'text-muted')}>{fmtCompact(count)}</span> : null}
+          <span className={cn('min-w-0 flex-1 truncate text-left', sheet && 'group-data-tight/grid:leading-[18px] group-data-tight/grid:whitespace-normal')}>{label}</span>
+          {count ? <span className={cn('tabular font-normal', sheet ? 'text-[13px]' : 'text-[12px]', active ? 'text-fg-2' : 'text-muted')}>{fmtCompact(count)}</span> : null}
         </>
       )}
     </button>
@@ -158,6 +170,28 @@ function RovingGroup({ label, wrap, className, children }: { label?: string; wra
   return (
     <div ref={ref} role={label ? 'group' : undefined} aria-label={label} onFocus={onFocus} onKeyDown={onKeyDown} className={className}>
       {children}
+    </div>
+  );
+}
+
+/**
+ * The sheet's screens, two to a line. In a language whose names do not fit half a phone (measured, not
+ * guessed: fonts differ between devices) the rows go one size down, on two lines if need be, rather than cut a name,
+ * and a column with one long word takes the room it needs from the other.
+ */
+function SheetGrid({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.removeAttribute('data-tight');
+    el.toggleAttribute('data-tight', [...el.querySelectorAll('.truncate')].some((s) => s.scrollWidth > s.clientWidth));
+  });
+  return (
+    <div ref={ref} className="group/grid">
+      <RovingGroup wrap className="grid grid-cols-2 gap-x-2 group-data-tight/grid:grid-cols-[repeat(2,minmax(min-content,1fr))] group-data-tight/grid:gap-x-0.5">
+        {children}
+      </RovingGroup>
     </div>
   );
 }
@@ -238,6 +272,7 @@ interface NavEntry {
 /** A titled, foldable group. The user's choice is remembered; until then `folded` says how it starts. */
 function Section({ id, title, action, wrap, folded = false, children }: { id: string; title: string; action?: ReactNode; wrap?: boolean; folded?: boolean; children: ReactNode }) {
   const [choice, setChoice] = useState<boolean | undefined>(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {})[id]);
+  const sheet = useContext(VariantContext) === 'sheet';
   // Fade the items in only when the user expands the section, not on every page load.
   const [toggled, setToggled] = useState(false);
   const collapsed = choice ?? folded;
@@ -247,9 +282,9 @@ function Section({ id, title, action, wrap, folded = false, children }: { id: st
     writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), [id]: !collapsed });
   };
   return (
-    <div className="pt-4">
-      <div className="group/sec flex h-7 items-center justify-between pr-0.5 pl-2">
-        <button type="button" onClick={toggle} className="flex min-w-0 items-center gap-1 rounded text-[12px] font-medium text-muted transition-colors duration-150 hover:text-fg" aria-expanded={!collapsed}>
+    <div className={sheet ? 'pt-2' : 'pt-4'}>
+      <div className={cn('group/sec flex items-center justify-between', sheet ? 'h-11 pl-2.5' : 'h-7 pr-0.5 pl-2')}>
+        <button type="button" onClick={toggle} className={cn('flex min-w-0 items-center gap-1 rounded font-medium text-muted transition-colors duration-150 hover:text-fg', sheet ? 'h-11 text-[13px]' : 'text-[12px]')} aria-expanded={!collapsed}>
           <span className="truncate">{title}</span>
           {/* Quiet while open; a folded section keeps its chevron so it reads as something to open. */}
           <ChevronRight
@@ -306,12 +341,17 @@ function useMoreBelow(): [(el: HTMLElement | null) => void, boolean] {
 
 /** Section header action. Always visible (touch has no hover), quieter until hovered or focused. */
 function SectionAction({ label, onClick, icon }: { label: string; onClick: () => void; icon: ReactNode }) {
+  const variant = useContext(VariantContext);
   return (
     <Tip label={label}>
       <button
         type="button"
         onClick={onClick}
-        className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg [&_svg]:size-3.5"
+        className={cn(
+          'grid place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg',
+          variant === 'sheet' ? 'size-11 [&_svg]:size-[18px]' : 'size-6 [&_svg]:size-3.5',
+          variant === 'drawer' && 'pointer-coarse:size-9 pointer-coarse:[&_svg]:size-4',
+        )}
         aria-label={label}
       >
         {icon}
@@ -324,7 +364,7 @@ function SectionAction({ label, onClick, icon }: { label: string; onClick: () =>
 const syncNeedsRow = (view: SyncView) => view.kind !== 'synced' && view.kind !== 'never';
 
 /** Sync as one icon for the rail: the same action and wording as the split button in SyncControl ("Resume import", "Try again"…). */
-function RailSync() {
+function RailSync({ outline }: { outline?: boolean }) {
   const t = useT();
   const view = useSyncView();
   const { action, source, mode } = primaryAction(view);
@@ -340,8 +380,8 @@ function RailSync() {
         className={cn(
           ICON_BTN,
           'size-9',
-          // A run that stopped or failed is worth a filled button; a routine sync is one more quiet icon.
-          syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg',
+          // A run that stopped or failed is worth a filled button (unless the page has it); a routine sync is one more quiet icon.
+          !outline && syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg',
         )}
       >
         {view.kind === 'paused' ? <Pause className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
@@ -415,6 +455,34 @@ function RailAiRun({ done, total }: { done: number; total: number }) {
   );
 }
 
+/**
+ * More: the last ordinary row of its group, and its screens as ordinary rows below it. The user's choice is
+ * remembered (as the folded sections' are); while one of its screens is on it is open, whatever was chosen.
+ */
+function MoreRow({ active, children }: { active: boolean; children: ReactNode }) {
+  const t = useT();
+  const row = useRow();
+  const [stored, setStored] = useState(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {}).more === false);
+  /** Folded or opened by hand on this side of the change: counts until a screen of the group is entered or left. */
+  const [here, setHere] = useState<{ active: boolean; open: boolean } | null>(null);
+  const open = here?.active === active ? here.open : active || stored;
+  const toggle = () => {
+    setHere({ active, open: !open });
+    setStored(!open);
+    writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), more: open });
+  };
+  return (
+    <>
+      <button type="button" data-nav-item aria-expanded={open} onClick={toggle} className={cn(row, 'group text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}>
+        <Ellipsis aria-hidden className="size-4 shrink-0 text-muted group-hover:text-fg-2" />
+        <span className="min-w-0 flex-1 truncate text-left">{t('common.more')}</span>
+        <ChevronRight aria-hidden className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', open && 'rotate-90')} />
+      </button>
+      {open ? children : null}
+    </>
+  );
+}
+
 /** The rail's More group: the same screens as the sidebar's, behind one icon. */
 function RailMore({ items, onGo }: { items: NavEntry[]; onGo: (hash: string) => void }) {
   const t = useT();
@@ -440,7 +508,21 @@ function RailMore({ items, onGo }: { items: NavEntry[]; onGo: (hash: string) => 
   );
 }
 
-export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () => void }) {
+interface SidebarProps {
+  route: Route;
+  variant?: Variant;
+  onNavigate?: () => void;
+}
+
+export function Sidebar(props: SidebarProps) {
+  return (
+    <VariantContext value={props.variant ?? 'desktop'}>
+      <SidebarContent {...props} />
+    </VariantContext>
+  );
+}
+
+function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps) {
   const t = useT();
   const lib = useLibrary();
   const [settings] = useSettings();
@@ -451,8 +533,10 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
   const [showEmpty, setShowEmpty] = useState(false);
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const railPref = useSidebarRail();
-  // The phone drawer (onNavigate) is always the full sidebar.
-  const drawer = !!onNavigate;
+  const sheet = variant === 'sheet';
+  // The drawer and the sheet always show the full list.
+  const drawer = variant !== 'desktop';
+  const row = useRow();
   const rail = railPref && !drawer;
   const setRail = setSidebarRail;
   const isPro = settings.license?.status === 'active';
@@ -471,6 +555,11 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
   const go = (hash: string) => {
     navigate(hash);
     onNavigate?.();
+  };
+  /** What opens over the page takes the menu's place: one layer at a time, and one Back for it. */
+  const over = (show: () => void) => {
+    onNavigate?.();
+    show();
   };
   const isScope = (s: Scope) => route.page === 'library' && sameScope(route.scope, s);
 
@@ -515,6 +604,9 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
       />
     ));
 
+  /** "3 empty", "Show more": quieter than a row, but as easy to hit. */
+  const foldRow = sheet ? cn(row, 'text-[13px]') : cn('flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] transition-colors duration-150', drawer && 'pointer-coarse:h-11');
+
   const settingsActive = route.page === 'settings';
   const settingsTip = [t('nav.settings'), viewer ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
 
@@ -538,7 +630,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         </nav>
         <div className="flex w-full flex-col items-center gap-0.5 pt-2 pb-3">
           {aiState.running ? <RailAiRun done={aiState.done} total={aiState.total} /> : null}
-          {showSync ? <RailSync /> : null}
+          {showSync ? <RailSync outline={!hasData} /> : null}
           <Tip label={settingsTip} side="right">
             <button
               type="button"
@@ -562,47 +654,56 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
     );
   }
 
-  return (
-    <aside className={cn('flex h-full shrink-0 flex-col bg-sidebar', drawer ? 'w-[272px] max-w-[85vw]' : 'w-60')}>
-      <div className="flex h-[60px] shrink-0 items-center gap-2 pt-2 pr-2.5 pl-[18px]">
-        <Logo className="size-5" />
-        <Wordmark className="text-[15px]" />
-        {isPro ? <span className="text-[12px] text-muted">Pro</span> : null}
-        {!drawer ? (
-          <Tip label={t('sidebar.collapse')}>
-            <button type="button" onClick={() => setRail(true)} className={cn(ICON_BTN, 'ml-auto')} aria-label={t('sidebar.collapse')}>
-              <PanelLeftClose />
-            </button>
-          </Tip>
-        ) : null}
-      </div>
+  // On a phone the tab bar has Home, Library, Recall and Ask: the sheet starts with the rest, two to a line.
+  const sheetItems = [...primary.filter((it) => it.key === 'unread' || it.key === 'starred'), ...discover.filter((it) => it.key === 'shelf'), archive, ...more.filter((it) => it.key !== 'archive'), ...primary.filter((it) => it.key === 'likes')];
 
-      {/* Outside the scrolling list: always in reach, and focus wrapping round the phone drawer lands on something visible. */}
-      <div className="shrink-0 px-2.5">
-        <button type="button" onClick={() => setPaletteOpen(true)} className={cn(ROW, 'group text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}>
-          <Search aria-hidden className="size-4 shrink-0 text-muted group-hover:text-fg-2" />
+  return (
+    <aside className={cn('flex flex-col', sheet ? 'min-h-0 w-full' : 'h-full shrink-0 bg-sidebar', variant === 'drawer' && 'w-[304px] max-w-full', variant === 'desktop' && 'w-60')}>
+      {sheet ? null : (
+        <div className="flex h-[60px] shrink-0 items-center gap-2 pt-2 pr-2.5 pl-[18px]">
+          <Logo className="size-5" />
+          <Wordmark className="text-[15px]" />
+          {isPro ? <span className="text-[12px] text-muted">Pro</span> : null}
+          {!drawer ? (
+            <Tip label={t('sidebar.collapse')}>
+              <button type="button" onClick={() => setRail(true)} className={cn(ICON_BTN, 'ml-auto')} aria-label={t('sidebar.collapse')}>
+                <PanelLeftClose />
+              </button>
+            </Tip>
+          ) : null}
+        </div>
+      )}
+
+      {/* Outside the scrolling list: always in reach, and focus wrapping round the drawer lands on something visible. */}
+      <div className={cn('shrink-0', sheet ? 'px-3 pt-3 pb-2' : 'px-2.5')}>
+        <button type="button" onClick={() => over(() => setPaletteOpen(true))} className={cn(row, 'group text-fg-2 hover:bg-hover hover:text-fg active:bg-active', sheet && 'rounded-xl bg-tile hover:bg-tile-hover')}>
+          <Search aria-hidden className={cn('shrink-0 text-muted group-hover:text-fg-2', sheet ? 'size-[18px]' : 'size-4')} />
           <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.search')}</span>
           <span aria-hidden className="kbd-hint text-[11px] text-muted">
             {mod === '⌘' ? '⌘K' : 'Ctrl K'}
           </span>
         </button>
       </div>
-      <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area flex-1 px-2.5 pt-px pb-6', moreBelow && 'fade-below')}>
-        <RovingGroup className="space-y-px">{navItems(primary)}</RovingGroup>
+      <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area pt-px', sheet ? 'min-h-[132px] px-3 pb-3' : 'flex-1 px-2.5 pb-6', moreBelow && 'fade-below')}>
+        {sheet ? (
+          <SheetGrid>{navItems(sheetItems)}</SheetGrid>
+        ) : (
+          <RovingGroup className="space-y-px">{navItems(primary)}</RovingGroup>
+        )}
         {lib.partial ? (
           <div className="flex h-7 items-center gap-2.5 px-2 text-[12px] text-muted">
             <LoaderCircle className="size-4 animate-spin" /> {t('sidebar.loading')}
           </div>
         ) : null}
-        <RovingGroup label={t('sidebar.discover')} className="space-y-px pt-4">
-          {navItems(discover)}
-        </RovingGroup>
-        {/* Before the long lists, or it is out of sight under them. Opened by default in the phone drawer (there is no rail or Ctrl K there), and while one of its screens is on. */}
-        <Section id="more" key={drawer || more.some((it) => it.active) ? 'open' : 'more'} title={t('common.more')} folded={!drawer && !more.some((it) => it.active)}>
-          {navItems(more)}
-        </Section>
+        {sheet ? null : (
+          <RovingGroup label={t('sidebar.discover')} className="space-y-px pt-4">
+            {navItems(discover)}
+            {/* Before the long lists, or it is out of sight under them. The drawer shows every screen: there is no rail or Ctrl K there. */}
+            {drawer ? navItems(more) : <MoreRow active={more.some((it) => it.active)}>{navItems(more)}</MoreRow>}
+          </RovingGroup>
+        )}
 
-        <Section id="collections" title={t('common.collections')} action={<SectionAction label={t('sidebar.newCollection')} onClick={() => openCollectionDialog()} icon={<Plus />} />}>
+        <Section id="collections" title={t('common.collections')} action={lib.collections.length ? <SectionAction label={t('sidebar.newCollection')} onClick={() => over(() => openCollectionDialog())} icon={<Plus />} /> : undefined}>
           {lib.collections.map((c) => (
             <NavItem
               key={c.id}
@@ -613,10 +714,13 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
               onClick={() => go(scopeHash({ kind: 'collection', value: c.id }))}
             />
           ))}
-          <button type="button" data-nav-item onClick={() => openCollectionDialog()} className={cn(ROW, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
-            <Plus className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.newCollection')}</span>
-          </button>
+          {/* The first one is asked for in words; after that the plus in the heading is enough. */}
+          {lib.collections.length ? null : (
+            <button type="button" data-nav-item onClick={() => over(() => openCollectionDialog())} className={cn(row, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
+              <Plus aria-hidden className={cn('shrink-0', sheet ? 'size-[18px]' : 'size-4')} />
+              <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.newCollection')}</span>
+            </button>
+          )}
         </Section>
 
         <Section id="categories" title={t('sidebar.categories')} action={<SectionAction label={t('sidebar.manageCategories')} onClick={() => go('#/settings/categories')} icon={<SlidersHorizontal />} />}>
@@ -631,7 +735,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
             />
           ))}
           {empty.length && withCount.length ? (
-            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className="flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
+            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg')}>
               <ChevronRight className={cn('size-3.5 transition-transform', showEmpty && 'rotate-90')} />
               {showEmpty ? t('sidebar.hideEmpty') : t('sidebar.nEmpty', { count: empty.length })}
             </button>
@@ -668,7 +772,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
               />
             ))}
             {lib.authors.length > 6 ? (
-              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className="flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
+              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg')}>
                 <ChevronRight className={cn('size-3.5 transition-transform', showAllAuthors && 'rotate-90')} />
                 {showAllAuthors ? t('sidebar.showFewer') : t('sidebar.showMore')}
               </button>
@@ -689,7 +793,9 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
                     aria-current={on ? 'page' : undefined}
                     onClick={() => go(scopeHash({ kind: 'tag', value: tag }))}
                     className={cn(
-                      'h-6 max-w-full truncate rounded-md px-1.5 text-[12px] transition-colors duration-150',
+                      'max-w-full truncate rounded-md transition-colors duration-150',
+                      sheet ? 'h-11 px-2.5 text-[15px]' : 'h-6 px-1.5 text-[12px]',
+                      variant === 'drawer' && 'pointer-coarse:h-11 pointer-coarse:px-2.5',
                       on ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
                     )}
                     title={t('common.posts', { count })}
@@ -703,7 +809,13 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         ) : null}
       </nav>
 
-      <div className="mx-2.5 shrink-0 space-y-px border-t border-line pt-1.5 pb-2.5">
+      <div
+        className={cn(
+          'shrink-0 space-y-px border-t border-line pt-1.5',
+          sheet ? 'mx-3 pb-1.5 [&_button]:min-h-11 [&_button]:min-w-11 [&_button_svg]:size-[18px]' : 'mx-2.5 pb-2.5',
+          variant === 'drawer' && 'pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11',
+        )}
+      >
         {aiState.running ? (
           <div className="px-2 pt-1 pb-2">
             <div className="flex items-center gap-2 text-[12px] text-fg-2">
@@ -720,7 +832,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
             </div>
           </div>
         ) : !isPro && hasData ? (
-          <button type="button" onClick={() => go('#/settings/plan')} className={cn(ROW, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
+          <button type="button" onClick={() => go('#/settings/plan')} className={cn(row, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
             <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.upgradePro')}</span>
           </button>
         ) : null}
@@ -729,11 +841,12 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         {showSync && syncNeedsRow(syncView) ? (
           <div className="space-y-2 px-2 pt-1 pb-2">
             <LastSynced className="block leading-[18px]" />
-            <SyncButton className="w-full" />
+            {/* An empty library's page has the ink button. */}
+            <SyncButton className="w-full" outline={!hasData} />
           </div>
         ) : null}
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center">
           {showSync && !syncNeedsRow(syncView) ? <SyncStatusMenu className="min-w-0 flex-1" /> : <span className="flex-1" />}
           <Tip label={settingsTip}>
             <button

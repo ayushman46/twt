@@ -314,7 +314,7 @@ describe('order and honesty', () => {
   it('archiving says where the post went; archiving what is archived does not claim anything', async () => {
     await db.bookmarks.add(post('1'));
     await ops.archivePosts(await all(), true);
-    expect(last()).toMatchObject({ label: 'Archived', description: 'Find it under Archive in the sidebar.' });
+    expect(last()).toMatchObject({ label: 'Archived', description: 'Find it under Archive.' });
     toasts.length = 0;
     await ops.archivePosts(await all(), true);
     expect(toasts).toEqual([]);

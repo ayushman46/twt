@@ -56,7 +56,7 @@ export function postShown(id: string, docked: boolean) {
 }
 
 /** A link followed before that step back is done would be undone by it: follow it again. */
-function keepNextLink() {
+export function keepNextLink() {
   const from = location.hash;
   let next = '';
   const onPop = () => {

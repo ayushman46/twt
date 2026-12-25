@@ -3,7 +3,7 @@ import { launch } from '../lib/browser.mjs';
 import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clickText, clippedText, idbAll, openApp, overflowReport, settle } from '../lib/ui.mjs';
+import { clickText, clippedText, idbAll, idbClear, openApp, overflowReport, settle } from '../lib/ui.mjs';
 import { demoPage, detailOpen } from './shared.mjs';
 
 export const name = 'recall';
@@ -53,6 +53,44 @@ export async function run({ base, suite }) {
       await page.keyboard.press('z');
       await waitProgress(page, 0);
       await page.waitForFunction((f) => document.querySelector('main article[aria-roledescription]')?.getAttribute('aria-label') === f, { timeout: 5000 }, first);
+    });
+
+    await suite.check('the answer given keeps an ink ring while its post leaves; a focused answer keeps the accent ring', async () => {
+      await answerable(page);
+      await page.evaluate(() => {
+        window.__chosen = [];
+        new MutationObserver(() => {
+          const b = document.querySelector('main [data-chosen]');
+          if (b && document.querySelector('main [class*="recall-out"]')) window.__chosen.push(b.getAttribute('aria-keyshortcuts'));
+        }).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true });
+      });
+      await page.keyboard.press('3');
+      await waitProgress(page, 1);
+      await answerable(page);
+      assertEq([...new Set(await page.evaluate(() => window.__chosen))].join(), '3', 'marked answers');
+      assert(!(await page.$('main [data-chosen]')), 'still marked on the next post');
+      await page.keyboard.press('z');
+      await waitProgress(page, 0);
+      await answerable(page);
+      const ring = await page.evaluate(async () => {
+        const [b, other] = document.querySelectorAll('main [role="group"] button');
+        const read = async (el) => (await new Promise((r) => setTimeout(r, 250)), getComputedStyle(el).outlineColor);
+        const probe = document.body.appendChild(document.createElement('i'));
+        const token = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color);
+        b.focus({ focusVisible: true });
+        const focus = await read(b);
+        other.setAttribute('data-chosen', 'true');
+        const chosen = await read(other);
+        other.removeAttribute('data-chosen');
+        b.blur();
+        const rest = await read(b);
+        const out = { focus, chosen, rest, accent: token('--accent'), fg: token('--fg') };
+        probe.remove();
+        return out;
+      });
+      assertEq(ring.focus, ring.accent, 'focus ring');
+      assertEq(ring.chosen, ring.fg, 'chosen ring');
+      assertEq(ring.rest, 'rgba(0, 0, 0, 0)', 'ring at rest');
     });
 
     await suite.check('Ctrl+Z reverses the newest thing done: the answer first, then the star before it', async () => {
@@ -253,10 +291,206 @@ export async function run({ base, suite }) {
         assertEq((await clippedText(c.page, 'main')).length, 0, 'clipped text');
         const box = await c.page.$eval('main [role="group"]', (g) => g.getBoundingClientRect().bottom);
         assert(box <= 844, `answers end at ${box}`);
+        const tabs = await c.page.$eval('[data-tab-bar]', (n) => n.getBoundingClientRect().top);
+        assert(box <= tabs, `answers end at ${box}, the tab bar starts at ${tabs}`);
         await c.page.close();
         suite.untrack(c);
       });
     }
+    /** A phone on a fresh day, in a language. */
+    const phone = async (language, viewport, label) => {
+      const c = await demoPage(browser, suite, base, { viewport, theme: 'light', hash: '#/home', label });
+      await c.page.evaluate((l) => {
+        localStorage.clear();
+        localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ settings: { language: l } }));
+      }, language);
+      await reopen(c.page, base);
+      await answerable(c.page);
+      await sleep(250);
+      return c;
+    };
+    const answersAt = (page) => page.$eval('main [role="group"]', (g) => [g.getBoundingClientRect().top, g.getBoundingClientRect().bottom].map(Math.round).join('-'));
+
+    await suite.check('390: Skip is beside the answers and works, Undo appears, and the answers never move over three posts', async () => {
+      const c = await phone('en', { width: 390, height: 844 }, 'recall:phone');
+      const { page: p } = c;
+      const at = await answersAt(p);
+      const button = (re) => p.evaluateHandle((s) => [...document.querySelectorAll('main button')].find((b) => b.getBoundingClientRect().width && new RegExp(s).test(b.textContent.trim())), re.source);
+      const skip = (await button(/^Skip/)).asElement();
+      assert(skip, 'no Skip button');
+      const box = await skip.boundingBox();
+      assert(box.height >= 44 && box.y > 844 / 2, `Skip is ${box.height}px tall at ${box.y}`);
+      assert(!(await button(/^Undo/)).asElement(), 'Undo before any answer');
+      const before = await p.$eval('main article[aria-roledescription]', (a) => a.textContent);
+      await skip.click();
+      await p.waitForFunction((b) => document.querySelector('main article[aria-roledescription]')?.textContent !== b, { timeout: 5000 }, before);
+      await answerable(p);
+      assertEq(await progress(p), 0, 'progress after a skip');
+      assertEq(await answersAt(p), at, 'answers after a skip');
+      for (const n of [1, 2]) {
+        await sleep(250);
+        await p.click('main [role="group"] button:nth-of-type(2)');
+        await waitProgress(p, n);
+        await answerable(p);
+        await sleep(250);
+        assertEq(await answersAt(p), at, `answers on post ${n + 1}`);
+      }
+      const undo = (await button(/^Undo “Good”/)).asElement();
+      assert(undo, 'no Undo after an answer');
+      assert((await undo.boundingBox()).height >= 44, 'Undo is under 44px');
+      await undo.click();
+      await waitProgress(p, 1);
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('ml/360: Skip and Undo share their line without widening the page', async () => {
+      const c = await phone('ml', { width: 360, height: 740 }, 'recall:ml');
+      await c.page.click('main [role="group"] button:nth-of-type(2)');
+      await waitProgress(c.page, 1);
+      await answerable(c.page);
+      await settle(c.page);
+      const o = await overflowReport(c.page);
+      assert(!o.overflow, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+      await c.page.close();
+      suite.untrack(c);
+    });
+
+    for (const language of ['ta', 'hi', 'bn', 'en']) {
+      await suite.check(`${language}/360: no answer overflows its button, and nothing overflows the page`, async () => {
+        const c = await phone(language, { width: 360, height: 740 }, `recall:${language}`);
+        const over = await c.page.$$eval('main [role="group"] button', (l) => l.flatMap((b) => [...b.querySelectorAll('span')].filter((s) => s.offsetWidth > 1 && (s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom)).map((s) => s.textContent)));
+        assertEq(over.join(' | '), '', 'words outside their button');
+        // Four in a row only where every hint keeps to one line; labels of a row stand at one height.
+        const rows = await c.page.$$eval('main [role="group"] button', (l) => l.map((b) => {
+          const [label, hint] = [...b.querySelectorAll('span.block')];
+          return { top: Math.round(b.getBoundingClientRect().top), label: Math.round(label.getBoundingClientRect().top), lines: Math.round(hint.offsetHeight / parseFloat(getComputedStyle(hint).lineHeight)) };
+        }));
+        if (language !== 'ta') assert(rows.every((r) => r.lines === 1), `a hint wraps: ${JSON.stringify(rows)}`);
+        assert(rows.every((r) => rows.filter((x) => x.top === r.top).every((x) => x.label === r.label)), `labels at different heights: ${JSON.stringify(rows)}`);
+        const o = await overflowReport(c.page);
+        assert(!o.overflow, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+        assertEq((await clippedText(c.page, 'main')).length, 0, 'clipped text');
+        const [bottom, tabs] = await c.page.evaluate(() => [document.querySelector('main [role="group"]').getBoundingClientRect().bottom, document.querySelector('[data-tab-bar]').getBoundingClientRect().top]);
+        assert(bottom <= tabs, `answers end at ${bottom}, the tab bar starts at ${tabs}`);
+        await c.page.close();
+        suite.untrack(c);
+      });
+    }
+
+    await suite.check('1280x800: a single picture is shown whole, above the answers', async () => {
+      const c = await phone('en', { width: 1280, height: 800 }, 'recall:picture');
+      const { page: p } = c;
+      let seen = null;
+      for (let i = 0; i < 10 && !seen; i++) {
+        await p.waitForFunction(() => [...document.querySelectorAll('main article img')].every((x) => x.complete), { timeout: 8000 });
+        await sleep(250);
+        seen = await p.evaluate(() => {
+          const img = document.querySelector('main [data-recall-picture] button img.object-contain, main [data-recall-picture] a > img');
+          if (!img) return null;
+          const box = img.getBoundingClientRect();
+          const at = getComputedStyle(img).objectFit === 'scale-down' ? Math.min(1, box.width / img.naturalWidth, box.height / img.naturalHeight) : 0;
+          const r = at ? { bottom: box.bottom, left: box.left + (box.width - img.naturalWidth * at) / 2, right: box.right - (box.width - img.naturalWidth * at) / 2, width: img.naturalWidth * at, height: img.naturalHeight * at } : box;
+          const tile = (at ? img : img.closest('[data-recall-picture]')).getBoundingClientRect();
+          const answers = document.querySelector('main [role="group"]').getBoundingClientRect();
+          return { bottom: r.bottom, dock: document.querySelector('[data-recall-dock]').getBoundingClientRect().top, shown: r.width / r.height, real: img.naturalWidth / img.naturalHeight, tile: [tile.left - answers.left, tile.right - answers.right], centred: r.left - tile.left - (tile.right - r.right) };
+        });
+        if (seen) break;
+        await p.keyboard.press('s');
+        await answerable(p);
+      }
+      assert(seen, 'no post with a picture in ten');
+      assert(seen.bottom <= seen.dock, `the picture ends at ${seen.bottom}, the answers begin at ${seen.dock}`);
+      assert(Math.abs(seen.shown / seen.real - 1) < 0.02, `shape ${seen.shown}, the file is ${seen.real}`);
+      assert(seen.tile.every((d) => Math.abs(d) <= 1) && Math.abs(seen.centred) <= 1, `not centred in a tile as wide as the answers: ${JSON.stringify(seen)}`);
+      await p.screenshot({ path: join(SHOTS_DIR, 'recall-picture.png') });
+      await p.close();
+      suite.untrack(c);
+    });
+
+    for (const [width, height] of [[720, 450], [640, 360]]) {
+      await suite.check(`${width}x${height} (200% zoom): the post can be read, nothing sticks over it, and the answers follow it`, async () => {
+        const c = await phone('en', { width, height }, `recall:zoom${width}`);
+        const { page: p } = c;
+        // Two whole lines of the words are uncovered on opening.
+        const read = await p.evaluate(() => {
+          const el = document.querySelector('main article [data-tweet-text], main article .text-pretty.text-fg');
+          const line = parseFloat(getComputedStyle(el).lineHeight);
+          const box = el.getBoundingClientRect();
+          const clear = (y) => y < innerHeight && el.contains(document.elementFromPoint(box.left + 20, y));
+          let lines = 0;
+          while (lines * line < box.height && clear(box.top + lines * line + 4) && clear(box.top + (lines + 1) * line - 4)) lines++;
+          return { lines, of: Math.round(box.height / line), dock: getComputedStyle(document.querySelector('[data-recall-dock]')).position };
+        });
+        assert(read.lines >= Math.min(2, read.of), `lines that can be read: ${JSON.stringify(read)}`);
+        assertEq(read.dock, 'static', 'answers');
+        await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await sleep(200);
+        const after = await p.evaluate(() => {
+          const g = document.querySelector('main [role="group"]').getBoundingClientRect();
+          return { below: g.top >= document.querySelector('main article').getBoundingClientRect().bottom, reach: [...document.querySelectorAll('main [role="group"] button')].every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }) };
+        });
+        assert(after.below && after.reach, JSON.stringify(after));
+        await p.close();
+        suite.untrack(c);
+      });
+    }
+
+    await suite.check('1024x768: "Add a note" is beside Skip, clear of the answers, on every post', async () => {
+      const c = await phone('en', { width: 1024, height: 768 }, 'recall:note');
+      const { page: p } = c;
+      for (let i = 0; i < 4; i++) {
+        const free = await p.evaluate(() => {
+          const l = [...document.querySelectorAll('[data-add-note]')].filter((b) => b.offsetWidth);
+          return l.map((b) => { const r = b.getBoundingClientRect(); const [mx, my] = [r.x + r.width / 2, r.y + r.height / 2]; return [[r.left + 2, my], [r.right - 2, my], [mx, r.top + 2], [mx, r.bottom - 2]].every(([x, y]) => b.contains(document.elementFromPoint(x, y))); });
+        });
+        // Posts with a note show the note instead.
+        assert(free.length <= 1 && free.every(Boolean) && (free.length || i), `reachable: ${free}`);
+        await p.keyboard.press('s');
+        await answerable(p);
+        await sleep(200);
+      }
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('390, touch: the note says nothing of Esc and closes with Done; what was typed is kept', async () => {
+      const c = await phone('en', { width: 390, height: 844 }, 'recall:note-touch');
+      const { page: p } = c;
+      assert(await p.evaluate(() => matchMedia('(hover: none)').matches), 'this Chrome does not emulate touch');
+      await p.evaluate(() => [...document.querySelectorAll('[data-add-note]')].find((b) => b.offsetWidth).click());
+      await p.waitForSelector('main textarea');
+      await p.keyboard.type('from a phone');
+      await settle(p);
+      const shown = await p.evaluate(() => document.querySelector('main textarea').parentElement.innerText);
+      assert(!/Esc/.test(shown) && /Saves as you type/.test(shown), shown);
+      await p.screenshot({ path: join(SHOTS_DIR, 'recall-note-touch.png') });
+      const done = await p.evaluateHandle(() => [...document.querySelectorAll('main article button')].find((b) => b.offsetWidth && b.textContent.trim() === 'Done'));
+      const box = await done.asElement().boundingBox();
+      assert(box.height >= 44, `Done is ${box.height}px tall`);
+      await done.asElement().tap();
+      await p.waitForFunction(() => !document.querySelector('main textarea'), { timeout: 3000 });
+      await p.waitForFunction(() => document.querySelector('main article').textContent.includes('from a phone'), { timeout: 5000 });
+      assertEq(await progress(p), 0, 'closing the note answered the post');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('no posts: the title stands where the other screens have theirs', async () => {
+      const c = await phone('en', { width: 1280, height: 720 }, 'recall:empty');
+      const { page: p } = c;
+      await idbClear(p, 'bookmarks');
+      const left = async (hash) => {
+        await p.goto('about:blank');
+        await p.goto(`${base}${hash}`, { waitUntil: 'domcontentloaded' });
+        await p.waitForSelector('main [data-page-bar] h1', { timeout: 60_000 });
+        await settle(p);
+        return Math.round(await p.$eval('main [data-page-bar] h1', (h) => h.getBoundingClientRect().left));
+      };
+      assertEq(await left('#/recall'), await left('#/shelf'), 'left edge of the title');
+      await p.close();
+      suite.untrack(c);
+    });
     await suite.finalStrayErrors();
   } finally {
     await close();

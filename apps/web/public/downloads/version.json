@@ -1,14 +1,14 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "released": "2026-12-25",
-  "notes": "Undo no longer touches words you wrote in another tab, Back returns you to the same place in your library, and Ask and Shelf search understand more of the ways people type.",
-  "notesHi": "दूसरे टैब में लिखे शब्द अब वापस लेने पर नहीं मिटते, पीछे जाने पर लाइब्रेरी वहीं खुलती है जहां आप थे, और “पूछें” व शेल्फ़ की सर्च लोगों के लिखने के और भी तरीके समझती है।",
+  "notes": "A new Home that opens on one post worth another look, a bottom bar on phones, a list grouped by when you saved, and archiving that no longer shuffles the page.",
+  "notesHi": "नया होम, जो दोबारा पढ़ने लायक एक पोस्ट से खुलता है, फ़ोन पर नीचे की बार, सेव करने के समय के हिसाब से बंटी लिस्ट, और आर्काइव करने पर बाकी पोस्ट अपनी जगह रहती हैं।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "d941c2827bd0bf71441664d64d2bb42fa262ebcd8e0e8a762c088e264f89db67",
-    "firefox": "1351c1db2285cd94cce66450434e373233d287db14408898980e736cc81b48f2"
+    "chrome": "49d96e7399a0c77dca936cdac4d00f6669387d584d0dcd5c990e3022380fec1b",
+    "firefox": "d32fd30d8f23307baf1c09bb549f24822fbdbd26753c214d2bacb2afc0f3ba5c"
   }
 }

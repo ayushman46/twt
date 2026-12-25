@@ -1,13 +1,24 @@
 /** The popup's numbers: the same as the sidebar's, and it knows when they are sample posts. */
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachedStats, countStats, POPUP_STATS_KEY } from '@/entrypoints/popup/stats';
-import { db } from '../db';
-import { loadDemoLibrary } from '../demo';
+import { excerpt, highlightRegex } from '@/components/TweetText';
+import { cachedStats, countStats, POPUP_STATS_KEY, recentHash } from '@/entrypoints/popup/stats';
+import { db, ensureCategories } from '../db';
+import { loadDemoLibrary, SAMPLE_TILES } from '../demo';
+import { searchIndex } from '../scan-search';
+import { wipeEverything } from '../wipe';
 
 beforeEach(async () => {
   const kept = new Map<string, string>();
-  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  vi.stubGlobal('localStorage', {
+    get length() {
+      return kept.size;
+    },
+    key: (i: number) => [...kept.keys()][i] ?? null,
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  });
   await db.bookmarks.clear();
 });
 
@@ -37,5 +48,94 @@ describe('popup numbers', () => {
     // Written by a version that did not count them.
     localStorage.setItem(POPUP_STATS_KEY, JSON.stringify({ total: 5, library: 5, unread: 1, starred: 1, top: [] }));
     expect(cachedStats()).toMatchObject({ total: 5, samples: 0 });
+  });
+});
+
+describe('the posts saved last', () => {
+  it('are three, newest first, without archived ones, and short', async () => {
+    await loadDemoLibrary();
+    const newest = (await db.bookmarks.orderBy('savedAt').reverse().toArray())[0]!;
+    await db.bookmarks.update(newest.id, { archived: 1 });
+    const long = (await db.bookmarks.orderBy('savedAt').reverse().toArray())[1]!;
+    await db.bookmarks.update(long.id, { text: `First line\n\n${'word '.repeat(80)}` });
+    const { recent } = await countStats(null, () => {});
+    const expected = (await db.bookmarks.orderBy('savedAt').reverse().toArray()).filter((b) => !b.archived).slice(0, 3);
+    expect(recent.map((p) => p.id)).toEqual(expected.map((b) => b.id));
+    expect(recent.map((p) => p.savedAt)).toEqual(expected.map((b) => b.savedAt));
+    expect(recent[0]).toMatchObject({ name: expected[0]!.author.name, lang: expected[0]!.lang });
+    expect(recent[0]!.text).toMatch(/^First line word/);
+    expect(recent[0]!.text.length).toBeLessThanOrEqual(160);
+    expect(cachedStats()?.recent).toEqual(recent);
+  });
+
+  it('come back from the cache only when they look like posts; a cache without them still works', () => {
+    const base = { total: 5, library: 5, samples: 0, unread: 1, starred: 1, top: [] };
+    const good = { id: '1', text: 'hello', name: 'A', lang: 'en', savedAt: 5 };
+    const kept = (recent: unknown) => {
+      localStorage.setItem(POPUP_STATS_KEY, JSON.stringify({ ...base, recent }));
+      return cachedStats()?.recent;
+    };
+    expect(kept(undefined)).toEqual([]);
+    expect(kept('nope')).toEqual([]);
+    expect(kept([null, 3, {}, { ...good, id: 7 }, { ...good, text: null }, { ...good, savedAt: 'x' }, { ...good, name: undefined }, { ...good, extra: '<b>' }])).toEqual([good]);
+    expect(kept([good, good, good, good])).toHaveLength(3);
+    expect(kept([{ ...good, text: 'x'.repeat(5000) }])![0]!.text).toHaveLength(160);
+  });
+
+  it('go with "Delete everything", settings kept or not', async () => {
+    await ensureCategories();
+    await loadDemoLibrary();
+    await countStats(null, () => {});
+    expect(cachedStats()!.recent).toHaveLength(3);
+    await wipeEverything();
+    expect(localStorage.getItem(POPUP_STATS_KEY)).toBeNull();
+    expect(cachedStats()).toBeNull();
+    expect((await countStats(null, () => {})).recent).toEqual([]);
+  });
+
+  it('open the library with a search that finds the post, whatever its language', async () => {
+    await loadDemoLibrary();
+    const rows = await db.bookmarks.toArray();
+    searchIndex.sync(rows);
+    for (const b of rows) {
+      const hash = recentHash({ text: b.text.replace(/\s+/g, ' ').trim().slice(0, 160), name: b.author.name });
+      const q = new URLSearchParams(hash.split('?')[1]).get('q')!;
+      expect([b.id, searchIndex.search(q).has(b.id)]).toEqual([b.id, true]);
+    }
+    expect(recentHash({ text: '', name: 'Maya "M" Chen' })).toBe(`#/library/all?q=${encodeURIComponent('from:"Maya M Chen"')}`);
+    expect(recentHash({ text: '', name: '' })).toBe('#/library/all');
+  });
+});
+
+describe('the picture on the welcome screen', () => {
+  it('shows real sample posts: their words, author, language and category', async () => {
+    await ensureCategories();
+    await loadDemoLibrary();
+    const rows = await db.bookmarks.toArray();
+    for (const tile of SAMPLE_TILES) {
+      const post = rows.find((b) => b.text.startsWith(tile.text));
+      expect(post, tile.text).toBeTruthy();
+      expect({ author: post!.author.name, lang: post!.lang, category: post!.category }).toEqual({ author: tile.author, lang: tile.lang, category: tile.category });
+    }
+  });
+});
+
+describe('the words around a match', () => {
+  const long = `${'lorem ipsum '.repeat(20)}the design of everyday things${' dolor sit'.repeat(20)}`;
+  it('begin shortly before it, with a whole word', () => {
+    const out = excerpt(long, highlightRegex(['design']));
+    expect(out).toMatch(/^… (lorem|ipsum) /);
+    expect(out.indexOf('design')).toBeGreaterThan(40);
+    expect(out.indexOf('design')).toBeLessThanOrEqual(63);
+  });
+  it('begin at the start when the match is near it, or there is none', () => {
+    expect(excerpt('Design\nsystems', highlightRegex(['design']))).toBe('Design systems');
+    expect(excerpt(long, highlightRegex(['zebra']))).toBe(long.slice(0, 280));
+    expect(excerpt(long, null).startsWith('lorem')).toBe(true);
+  });
+  it('never begin inside a character of a script without spaces', () => {
+    const out = excerpt(`${'😀'.repeat(40)}x${'字'.repeat(40)}設計`, highlightRegex(['設計']));
+    expect(out.slice(2).codePointAt(0)! >= 0xdc00 && out.slice(2).codePointAt(0)! <= 0xdfff).toBe(false);
+    expect(out).toContain('設計');
   });
 });

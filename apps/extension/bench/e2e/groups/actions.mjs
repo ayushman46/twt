@@ -61,6 +61,55 @@ export async function run({ base, suite }) {
       assertEq(await stableCount(page), total, 'count after unarchive');
     });
 
+    await suite.check('archive and undo move one column: no post changes column, the ones below slide', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => {
+        window.__moves = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, opts) {
+          window.__moves.push({ key: this.dataset?.vkey, icon: this.matches('svg.lucide-star'), slide: !!frames[0].translate, ms: opts.duration });
+          return animate.call(this, frames, opts);
+        };
+      });
+      const wall = () => page.$$eval('main article[data-id]', (l) => Object.fromEntries(l.map((e) => [e.dataset.id, e.getBoundingClientRect()]).filter(([, r]) => r.top < innerHeight).map(([id, r]) => [id, [Math.round(r.left), Math.round(r.top)]])));
+      const before = await wall();
+      const id = await firstId();
+      await page.$eval(`main article[data-id="${id}"]`, (e) => e.focus());
+      await keys(page, 'e');
+      await page.waitForFunction((i) => !document.querySelector(`main article[data-id="${i}"]`), { timeout: 3000 }, id);
+      await sleep(400);
+      const after = await wall();
+      for (const [k, [left, top]] of Object.entries(before)) {
+        if (!after[k]) continue;
+        assertEq(after[k][0], left, `${k}: column`);
+        if (left !== before[id][0]) assertEq(after[k][1], top, `${k}: top, in another column`);
+      }
+      assert((await page.evaluate(() => window.__moves)).some((m) => m.slide && m.ms === 160), 'nothing slid');
+      await clickToastAction(page);
+      await page.waitForSelector(`main article[data-id="${id}"]`, { timeout: 3000 });
+      await sleep(400);
+      assertEq(JSON.stringify(await wall()), JSON.stringify(before), 'the wall after undo');
+      await dismissToasts(page);
+    });
+
+    await suite.check('the star pops when it fills, by S as by click, and not when it empties', async () => {
+      const id = await firstId();
+      const was = (await idbGet(page, 'bookmarks', id)).starred;
+      await page.$eval(`main article[data-id="${id}"]`, (e) => e.focus());
+      const press = async (to) => {
+        await page.evaluate(() => (window.__moves = []));
+        await keys(page, 's');
+        await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-amber-400`) === s, { timeout: 3000 }, id, to);
+        return page.evaluate(() => window.__moves.filter((m) => m.icon).length);
+      };
+      if (was) await press(false);
+      assertEq(await press(true), 1, 'pops on starring');
+      assertEq(await press(false), 0, 'pops on unstarring');
+      if (was) await press(true);
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === was);
+      await dismissToasts(page);
+    });
+
     await suite.check('card menu: Star / Mark as read / Archive items work', async () => {
       const id = await firstId();
       const b0 = await idbGet(page, 'bookmarks', id);

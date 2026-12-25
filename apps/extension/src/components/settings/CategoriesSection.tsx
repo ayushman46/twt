@@ -11,7 +11,7 @@ import { useLibrary } from '@/hooks/library';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { Switch } from '@/components/ui/overlays';
 import { Button, Input, cn } from '@/components/ui/primitives';
-import { ConfirmDialog, Group, Row, Section } from './parts';
+import { ConfirmDialog, FOUND, Group, Row, Section } from './parts';
 
 /** The words a built-in category already looks for, strongest first. */
 function builtinTerms(id: string): string[] {
@@ -69,13 +69,13 @@ function CategoryRow({
 
   return (
     <div data-cat-row={c.id}>
-      <div className={cn('group -mx-3 grid h-10 grid-cols-[1fr_auto] items-center gap-2 rounded-lg pr-3 transition-colors duration-150', open ? 'rounded-b-none bg-tile' : 'hover:bg-hover')}>
+      <div className={cn('group grid h-11 grid-cols-[1fr_auto] items-center gap-2 pr-4 transition-colors duration-150', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
           aria-controls={panelId}
-          className="flex h-10 min-w-0 items-center gap-2.5 rounded-lg px-3 text-left focus-visible:-outline-offset-2"
+          className="flex h-11 min-w-0 items-center gap-2.5 rounded-xl px-4 text-left focus-visible:-outline-offset-2"
         >
           <CategoryGlyph category={c} className={cn('shrink-0 text-[16px] text-muted', !c.enabled && 'opacity-50')} />
           <span className={cn('min-w-0 truncate text-[13px] font-medium', c.enabled ? 'text-fg' : 'text-muted')}>{shownName}</span>
@@ -102,7 +102,7 @@ function CategoryRow({
       </div>
 
       {open ? (
-        <div id={panelId} className="-mx-3 mb-2 space-y-4 rounded-b-lg bg-tile px-3 pt-2 pb-4 sm:pl-[38px]">
+        <div id={panelId} className="space-y-4 bg-tile-hover px-4 pt-1.5 pb-5 sm:pl-[42px]">
           {isOther ? (
             <p className="text-[13px] leading-5 text-muted">{t('settings.otherNote')}</p>
           ) : (
@@ -224,10 +224,10 @@ export function CategoriesSection() {
         </Row>
       </Group>
 
-      <Group title={t('settings.addCategory')}>
+      <Group title={t('settings.addCategory')} plain>
         <form
           data-setting="add-category"
-          className="-mx-3 mt-1 grid gap-2 rounded-lg px-3 py-1.5 transition-colors duration-150 data-[found]:bg-accent-soft sm:grid-cols-[200px_1fr_auto]"
+          className="-mx-3 grid gap-2 rounded-lg px-3 py-1.5 transition-colors duration-150 data-[found]:bg-accent-soft @min-[520px]:grid-cols-[200px_1fr_auto]"
           onSubmit={async (e) => {
             e.preventDefault();
             const clean = name.trim();
@@ -248,23 +248,23 @@ export function CategoriesSection() {
       </Group>
 
       <Group title={t('settings.yourCategories')}>
-        <div data-setting="categories">
-        {categories.map((c) => {
-          const i = movable.findIndex((m) => m.id === c.id);
-          return (
-            <CategoryRow
-              key={c.id}
-              c={c}
-              count={lib.counts.categories.get(c.id) ?? 0}
-              open={openId === c.id}
-              onToggle={() => setOpenId(openId === c.id ? null : c.id)}
-              onMove={(dir) => void moveCategory(c.id, dir)}
-              canUp={i > 0}
-              canDown={i >= 0 && i < movable.length - 1}
-              onChanged={() => setDirty(true)}
-            />
-          );
-        })}
+        <div data-setting="categories" className={cn(FOUND, '-mx-4 divide-y divide-line data-[found]:px-0')}>
+          {categories.map((c) => {
+            const i = movable.findIndex((m) => m.id === c.id);
+            return (
+              <CategoryRow
+                key={c.id}
+                c={c}
+                count={lib.counts.categories.get(c.id) ?? 0}
+                open={openId === c.id}
+                onToggle={() => setOpenId(openId === c.id ? null : c.id)}
+                onMove={(dir) => void moveCategory(c.id, dir)}
+                canUp={i > 0}
+                canDown={i >= 0 && i < movable.length - 1}
+                onChanged={() => setDirty(true)}
+              />
+            );
+          })}
         </div>
       </Group>
     </Section>

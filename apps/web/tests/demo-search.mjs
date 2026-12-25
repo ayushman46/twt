@@ -7,7 +7,7 @@
  *
  * Bundles the extension's real search, classifier and sample posts, and the
  * site's port of them (components/landing/demo), then compares:
- *   - every demo post with the extension's sample post: text, author, tags, category;
+ *   - every demo post with the extension's sample post: text, author, tags, category, picture;
  *   - the results, and their order, for every word in the posts, the starts of
  *     those words, every word in the extension's Hindi/Hinglish dictionary, and
  *     phrases with words like "in" and "ki" between the ones that matter.
@@ -70,6 +70,7 @@ try {
      export { domainOf } from "./src/lib/parse";
      export { EQUIVALENTS, equivalentsOf, soundOf } from "./src/lib/crossscript";
      export { SEEDS, PEOPLE } from "./src/lib/demo";
+     export { demoPicture } from "./src/lib/demo-images";
      export { buildIndiaDemoPosts } from "./src/lib/demo-india";`,
   );
   const { DEMO_POSTS, categoryNames } = await load(
@@ -91,14 +92,18 @@ try {
       links: urls.map((url) => ({ url, display: `${url.replace("https://", "").slice(0, 28)}…`, domain: app.domainOf(url) })),
       card: s.link ? { url: s.link.url, title: s.link.title, description: s.link.description, domain: app.domainOf(s.link.url) } : undefined,
     };
-    return { ...tweet, tags: s.tags ?? [], note: "", collections: [], updatedAt: 1, category: app.classifyTweet(tweet, compiled).category };
+    const picture = s.media?.length ? app.demoPicture(`${i}-0`) : s.link?.image ? app.demoPicture(`card-${i}`) : undefined;
+    return { ...tweet, picture, tags: s.tags ?? [], note: "", collections: [], updatedAt: 1, category: app.classifyTweet(tweet, compiled).category };
   });
-  for (const b of app.buildIndiaDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", "") });
+  for (const b of app.buildIndiaDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", ""), picture: b.media[0]?.url });
 
   const mine = DEMO_POSTS.map((p) => library.find((b) => b.id === p.id));
   DEMO_POSTS.forEach((p, i) => {
     const b = mine[i];
     same(`post ${p.id}`, [p.text, p.name, p.handle, p.tags, p.category, p.title], b && [b.text, b.author.name, b.author.handle, b.tags, b.category, b.card?.title]);
+    // The same first picture, and the same file: the site has its own copy.
+    same(`picture of ${p.id}`, p.image && `/demo/${p.image}.webp`, b?.picture);
+    if (p.image) same(`${p.image}.webp is the app's file`, readFileSync(join(web, `public/media/demo/${p.image}.webp`)).equals(readFileSync(join(ext, `public/demo/${p.image}.webp`))), true);
   });
 
   const labelsHi = categoryNames("hi");

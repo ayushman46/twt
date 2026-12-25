@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Scope, ScopeKind } from '@/lib/query';
+import { onMenuStep } from '@/lib/menu-history';
 import { withLibraryAddress } from '@/lib/url-state';
 
 export type Page = 'home' | 'library' | 'insights' | 'settings' | 'welcome' | 'recall' | 'shelf' | 'ask' | 'wrapped';
@@ -37,7 +38,10 @@ export function scopeHash(scope: Scope): string {
 }
 
 export function navigate(hash: string) {
-  if (location.hash !== hash) location.hash = hash;
+  if (location.hash === hash) return;
+  // From the open menu: the new page takes the place of the menu's history step.
+  if (onMenuStep()) location.replace(hash);
+  else location.hash = hash;
 }
 
 /**

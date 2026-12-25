@@ -20,6 +20,9 @@ export async function deleteWithUndo(ids: string[]) {
   await removePosts(ids);
 }
 
+/** Menu rows a finger can hit: 44px on touch, 32px with a mouse. */
+const ROW = 'pointer-coarse:h-11';
+
 export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: string }) {
   useT();
   const { categories, byId } = useLibrary();
@@ -29,7 +32,7 @@ export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: s
       {categories
         .filter((c) => c.enabled)
         .map((c) => (
-          <MenuItem key={c.id} onSelect={() => void categorizePosts(posts, c.id, catName(c))}>
+          <MenuItem key={c.id} className={ROW} onSelect={() => void categorizePosts(posts, c.id, catName(c))}>
             <span className="grid w-4 place-items-center text-[16px] text-muted">
               <CategoryGlyph category={c} />
             </span>
@@ -52,7 +55,7 @@ export function CollectionMenuItems({ ids, current = [] }: { ids: string[]; curr
       {collections.map((c) => {
         const inIt = current.includes(c.id);
         return (
-          <MenuItem key={c.id} onSelect={() => void (inIt ? removePostsFromCollection(posts, c) : addPostsToCollection(posts, c))}>
+          <MenuItem key={c.id} className={ROW} onSelect={() => void (inIt ? removePostsFromCollection(posts, c) : addPostsToCollection(posts, c))}>
             <span className="grid w-4 place-items-center text-[16px] text-muted">
               <CollectionGlyph collection={c} />
             </span>
@@ -63,7 +66,7 @@ export function CollectionMenuItems({ ids, current = [] }: { ids: string[]; curr
         );
       })}
       {collections.length ? <MenuSeparator /> : null}
-      <MenuItem onSelect={() => openCollectionDialog({ addIds: ids })}>
+      <MenuItem className={ROW} onSelect={() => openCollectionDialog({ addIds: ids })}>
         <Plus /> {t('menu.newCollection')}
       </MenuItem>
     </>
@@ -75,6 +78,7 @@ type TriggerProps = { onPointerDown?: (e: SyntheticEvent) => void; onKeyDown?: (
 export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark; children: ReactElement<TriggerProps>; align?: 'start' | 'end'; tip?: string }) {
   useT();
   const openDetail = useUi((s) => s.openDetail);
+  const isOpen = useUi((s) => s.activeId === b.id);
   // The Radix menu is mounted on first interaction, so idle cards stay cheap to render.
   const [armed, setArmed] = useState(false);
   const armedAt = useRef(0);
@@ -114,28 +118,30 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
         }}
         className="w-56"
       >
-        <MenuItem onSelect={() => openDetail(b.id)} shortcut="↵">
-          <PanelRight /> {t('menu.openDetails')}
-        </MenuItem>
-        <MenuItem onSelect={() => window.open(b.url, '_blank', 'noopener')} shortcut="O">
+        {isOpen ? null : (
+          <MenuItem className={ROW} onSelect={() => openDetail(b.id)} shortcut="↵">
+            <PanelRight /> {t('menu.openDetails')}
+          </MenuItem>
+        )}
+        <MenuItem className={ROW} onSelect={() => window.open(b.url, '_blank', 'noopener')} shortcut="O">
           <ExternalLink /> {t('common.openOnX')}
         </MenuItem>
-        <MenuItem onSelect={() => void copyText(b.url)}>
+        <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
           <Copy /> {t('common.copyLink')}
         </MenuItem>
         <MenuSeparator />
-        <MenuItem onSelect={() => void starPosts([b], !b.starred)} shortcut="S">
+        <MenuItem className={ROW} onSelect={() => void starPosts([b], !b.starred)} shortcut="S">
           <Star className={b.starred ? '!fill-amber-400 !text-amber-400' : ''} /> {b.starred ? t('common.unstar') : t('common.star')}
         </MenuItem>
-        <MenuItem onSelect={() => void readPosts([b], !b.read)} shortcut="R">
+        <MenuItem className={ROW} onSelect={() => void readPosts([b], !b.read)} shortcut="R">
           {b.read ? <CircleDot /> : <CircleCheck />} {b.read ? t('menu.markAsUnread') : t('menu.markAsRead')}
         </MenuItem>
-        <MenuItem onSelect={() => void archivePosts([b], !b.archived)} shortcut="E">
+        <MenuItem className={ROW} onSelect={() => void archivePosts([b], !b.archived)} shortcut="E">
           {b.archived ? <ArchiveRestore /> : <Archive />} {b.archived ? t('common.unarchive') : t('common.archive')}
         </MenuItem>
         <MenuSeparator />
         <MenuSub>
-          <MenuSubTrigger>
+          <MenuSubTrigger className={ROW}>
             <Layers /> {t('common.category')}
           </MenuSubTrigger>
           <MenuSubContent className="w-56">
@@ -143,7 +149,7 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
           </MenuSubContent>
         </MenuSub>
         <MenuSub>
-          <MenuSubTrigger>
+          <MenuSubTrigger className={ROW}>
             <FolderPlus /> {t('menu.addToCollection')}
           </MenuSubTrigger>
           <MenuSubContent className="w-56">
@@ -151,7 +157,7 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
           </MenuSubContent>
         </MenuSub>
         <MenuSeparator />
-        <MenuItem danger onSelect={() => void removePosts(ids)}>
+        <MenuItem danger className={ROW} onSelect={() => void removePosts(ids)}>
           <Trash /> {t('bulk.removeFromTwtdash')}
         </MenuItem>
       </MenuContent>

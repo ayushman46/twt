@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bookmark } from '@/lib/types';
-import { leader, makeup, rangeStart, select, timeFinding, timeline, usualRate, whenSaved } from '../analyze';
+import { leader, makeup, rangeStart, select, timeFinding, timeline, usualRate, weekBlocks, whenSaved } from '../analyze';
 
 const DAY = 86_400_000;
 /** Friday, 25 December 2026, 10:00 local. */
@@ -21,6 +21,28 @@ function bm(savedAt: number, patch: Partial<Bookmark> = {}): Bookmark {
 }
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 const many = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => bm(f(i)));
+
+describe('week grid', () => {
+  const grid = (cells: Array<[day: number, hour: number, n: number]>) => {
+    const hours = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+    for (const [d, h, n] of cells) hours[d]![h] = n;
+    return hours;
+  };
+
+  it('adds hours into 3-hour blocks when they are few and no time of day stands out', () => {
+    const blocks = weekBlocks({ hours: grid([[0, 0, 1], [0, 2, 1], [0, 3, 4], [6, 23, 2]]), finding: { kind: 'even' } })!;
+    expect(blocks.map((r) => r.length)).toEqual(new Array(7).fill(8));
+    expect(blocks[0]).toEqual([2, 4, 0, 0, 0, 0, 0, 0]);
+    expect(blocks[6]).toEqual([0, 0, 0, 0, 0, 0, 0, 2]);
+    expect(weekBlocks({ hours: grid([[1, 9, 2]]), finding: { kind: 'day', day: 1, count: 2 } })).not.toBeNull();
+  });
+
+  it('keeps the 24 hours once one of them holds five saves, or the headline is about a time', () => {
+    expect(weekBlocks({ hours: grid([[2, 9, 5]]), finding: { kind: 'even' } })).toBeNull();
+    expect(weekBlocks({ hours: grid([[2, 9, 2]]), finding: { kind: 'part', part: 'morning', count: 20 } })).toBeNull();
+    expect(weekBlocks({ hours: grid([[2, 9, 2]]), finding: { kind: 'cell', day: 2, part: 'morning', count: 12 } })).toBeNull();
+  });
+});
 
 describe('select', () => {
   it('starts ranges on whole periods', () => {

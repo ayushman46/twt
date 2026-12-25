@@ -1,5 +1,7 @@
 /** Insights: headlines agree with the data, charts work from the keyboard and as tables, thin data claims nothing. */
+import { join } from 'node:path';
 import { launch } from '../lib/browser.mjs';
+import { SHOTS_DIR } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { idbAll, idbClear, idbPut, overflowReport, setHash, settle } from '../lib/ui.mjs';
 import { demoPage } from './shared.mjs';
@@ -54,15 +56,37 @@ export async function run({ base, suite }) {
       assertEq(await focused(page), last, 'End');
     });
 
-    await suite.check('the week grid is one Tab stop, and every cell can be read', async () => {
-      assertEq((await page.$$('[data-insight=when] [data-cell]')).length, 168, 'cells');
+    await suite.check('up to 14 columns say their own numbers and draw no scale', async () => {
+      await range(page, /12 months/);
+      const c = await page.$$eval('[data-insight=time] svg[role=group]', ([svg]) => ({
+        values: [...svg.querySelectorAll('text.tabular-nums')].map((x) => x.textContent).join(),
+        spoken: [...svg.querySelectorAll('[data-col]')].map((x) => x.getAttribute('aria-label').match(/(\d+)\D*$/)[1]).join(),
+        lines: svg.querySelectorAll('line').length,
+      }));
+      assert(c.values && c.values === c.spoken, `written ${c.values}, spoken ${c.spoken}`);
+      assertEq(c.lines, 1, 'lines: only the baseline');
+      await range(page, /30 days/);
+      assert((await page.$$('[data-insight=time] svg[role=group] line')).length > 1, '30 columns have no scale');
+      await range(page, /all time/);
+    });
+
+    await suite.check('few saves: the week is 56 blocks of three hours with their counts, one Tab stop, every block readable', async () => {
+      // The demo's hours follow the clock it was loaded at: spread them, so that no time of day stands out.
+      const rows = await idbAll(page, 'bookmarks');
+      await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: new Date(b.savedAt - 86_400_000).setHours((i * 5) % 24, 0, 0, 0) })));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-insight=when] h2', { timeout: 60_000 });
+      await range(page, /all time/);
+      assertEq((await page.$$('[data-insight=when] [data-cell]')).length, 56, 'cells');
+      const off = await page.$$eval('[data-insight=when] [data-cell]', (els) => els.filter((e) => (e.textContent || '0') !== e.getAttribute('aria-label').match(/(\d+)\D*$/)[1]).map((e) => e.getAttribute('aria-label')));
+      assertEq(off.join(), '', 'written and spoken counts differ');
       assertEq((await page.$$('[data-insight=when] [data-cell][tabindex="0"]')).length, 1, 'tab stops');
       await page.focus('[data-insight=when] [data-cell][tabindex="0"]');
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('End');
-      assertEq(await page.evaluate(() => document.activeElement?.dataset.cell), '1-23', 'cell after Down, End');
+      assertEq(await page.evaluate(() => document.activeElement?.dataset.cell), '1-7', 'cell after Down, End');
       const label = await focused(page);
-      assert(/\d/.test(label), `cell label "${label}"`);
+      assert(/^Tuesday 9 PM–12 AM: \d/.test(label.replace(/\s+/g, ' ')), `cell label "${label}"`);
       const tip = () => page.evaluate(() => !!document.querySelector('[data-insight=when] .pointer-events-none'));
       assert(await tip(), 'no tooltip on focus');
       await page.keyboard.press('Escape');
@@ -77,6 +101,23 @@ export async function run({ base, suite }) {
       await settle(page);
       await page.keyboard.press('Escape');
       await page.waitForFunction((s) => !document.querySelector('[data-detail]') && document.activeElement === document.querySelector(s), { timeout: 5000 }, sel);
+    });
+
+    await suite.check('an hour with five saves: the week keeps its 168 hours', async () => {
+      const rows = await idbAll(page, 'bookmarks');
+      const by = new Map();
+      for (const b of rows) {
+        const d = new Date(b.savedAt);
+        const k = `${d.getDay()}-${d.getHours()}`;
+        by.set(k, [...(by.get(k) ?? []), b]);
+      }
+      const [first] = [...by.values()].sort((a, b) => b.length - a.length);
+      const twin = first[0];
+      await idbPut(page, 'bookmarks', Array.from({ length: 5 - first.length }, (_, i) => ({ ...twin, id: `9000${i}` })));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-insight=when] h2', { timeout: 60_000 });
+      await range(page, /all time/);
+      assertEq((await page.$$('[data-insight=when] [data-cell]')).length, 168, 'cells');
     });
 
     await suite.check('five posts: no pattern is claimed and no week grid is drawn', async () => {
@@ -98,7 +139,27 @@ export async function run({ base, suite }) {
       await page.waitForSelector('main h1', { timeout: 60_000 });
       await settle(page);
       assert(!(await page.$('[data-insight]')), 'sections without posts');
+      const buttons = await page.$$eval('main button', (b) => b.filter((x) => x.offsetWidth).map((x) => x.textContent.trim()));
+      assert(buttons.some((x) => /^Sync/.test(x)) && buttons.includes('Explore sample data'), `buttons: ${buttons}`);
     });
+
+    for (const language of ['bn', 'ta', 'hi']) {
+      const m = await demoPage(browser, suite, base, { hash: '#/insights', viewport: { width: 360, height: 740 }, label: `insights:${language}` });
+      await suite.check(`${language}/360: the names of the days keep clear of the first column`, async () => {
+        await m.page.evaluate((l) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}'), settings: { language: l } })), language);
+        await m.page.reload({ waitUntil: 'domcontentloaded' });
+        await m.page.waitForSelector('[data-insight=when] [data-day]', { timeout: 60_000 });
+        await settle(m.page);
+        const gaps = await m.page.$$eval('[data-insight=when] tbody tr', (l) => l.map((r) => Math.round(r.querySelector('[data-cell]').getBoundingClientRect().left - r.querySelector('[data-day]').getBoundingClientRect().right)));
+        assert(gaps.length === 7 && gaps.every((g) => g >= 4), `gaps ${gaps}`);
+        const o = await overflowReport(m.page);
+        assert(!o.overflow, JSON.stringify(o));
+        await m.page.$eval('[data-insight=when]', (e) => e.scrollIntoView());
+        await m.page.screenshot({ path: join(SHOTS_DIR, `insights-days-${language}.png`) });
+      });
+      await m.page.close();
+      suite.untrack(m);
+    }
 
     for (const width of [390, 1024]) {
       const m = await demoPage(browser, suite, base, { hash: '#/insights', viewport: { width, height: 844 }, label: `insights:${width}` });

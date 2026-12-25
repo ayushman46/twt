@@ -30,7 +30,7 @@ export function InstallCta({ dict }: { dict: Dictionary }) {
           </ButtonLink>
           {cta.note ? <span className={small}>{cta.note}</span> : null}
         </div>
-        <p className={`mt-4 ${small}`}>
+        <p className={`mt-3 ${small}`}>
           {dict.hero.otherBrowsers}{" "}
           <a href={installHref("firefox", dict.locale)} className="link-inline">
             {dict.hero.firefox}

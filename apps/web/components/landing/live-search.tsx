@@ -13,6 +13,7 @@ import { indexPosts, markWords, search, type Term } from "./demo/search";
  * nothing moves when it loads. The sheet has a fixed height: results change,
  * the page around them does not. Longer lists scroll inside it; on phones,
  * where that would trap the thumb, three posts show and a button opens the rest.
+ * The phone's minimum height is three posts, one with a picture, which grows with the screen.
  */
 
 /** Posts a phone shows before "Show all". */
@@ -86,7 +87,7 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
               aria-pressed={active}
               onClick={() => pick(c.id)}
               className={clsx(
-                "flex h-[34px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors duration-150",
+                "flex h-[30px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors duration-150",
                 active ? "bg-panel-3 font-medium text-fg" : "text-fg-2 hover:bg-panel-3",
               )}
             >
@@ -97,7 +98,7 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
         })}
       </div>
 
-      <div className="sheet flex flex-col overflow-hidden max-sm:min-h-[732px] sm:h-[624px] lg:h-[560px]">
+      <div className="sheet flex flex-col overflow-hidden max-sm:min-h-[calc(714px+52.4vw)] sm:h-[650px] lg:h-[492px]">
         <form role="search" onSubmit={(e) => e.preventDefault()} className="relative shrink-0 border-b border-line">
           <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted sm:left-5" aria-hidden="true" />
           <input
@@ -156,11 +157,29 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
         {results.length ? (
           <div ref={list} tabIndex={0} role="region" aria-label={count} className="mt-3 min-h-0 flex-1 overflow-hidden focus-visible:outline-offset-[-3px] sm:overflow-y-auto">
             <ul className="columns-1 gap-3 px-3 pb-3 sm:columns-2 sm:px-4 xl:columns-3">
-              {results.map((p) => {
+              {results.map((p, i) => {
                 const short = p.text.length < 90;
                 const tags = terms.length ? p.tags.filter((tag) => markWords(tag, terms).some((run) => run.hit)) : [];
                 return (
-                  <li key={p.id} className={clsx("mb-3 break-inside-avoid rounded-xl bg-tile p-4", all || "max-sm:nth-[n+4]:hidden")}>
+                  <li key={p.id} className={clsx("mb-3 break-inside-avoid rounded-xl bg-tile p-4 max-sm:flex max-sm:flex-col", all || "max-sm:nth-[n+4]:hidden")}>
+                    {p.image ? (
+                      // Bleeds to the tile's edges, cropped like a picture in the app. The box is sized before the file arrives.
+                      // On phones it follows the words: the first screen then ends on the match, and doesn't wait for a picture (LCP).
+                      <span className="-mx-4 -mt-4 mb-3.5 block aspect-[1.91/1] overflow-hidden rounded-t-xl bg-panel-3 max-sm:order-1 max-sm:mb-0 max-sm:mt-3 max-sm:rounded-none">
+                        {/* A 3 to 11 KB file at its only size: nothing for next/image to do. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/media/demo/${p.image}.webp`}
+                          alt=""
+                          width={1200}
+                          height={800}
+                          // The first result's picture is in or near the first screen: fetched with the CSS, shown with the first paint.
+                          decoding={i === 0 ? "sync" : "async"}
+                          fetchPriority={i === 0 ? "high" : undefined}
+                          className="size-full object-cover"
+                        />
+                      </span>
+                    ) : null}
                     <p
                       lang={p.lang}
                       className={clsx("whitespace-pre-line text-fg max-sm:line-clamp-3", short ? "text-[18px] font-medium leading-[26px] tracking-[-0.01em]" : "text-[15px] leading-[23px]")}
@@ -168,11 +187,11 @@ export function LiveSearch({ t, categories }: { t: DemoCopy; categories: Array<{
                       <Marked text={p.text} terms={terms} />
                     </p>
                     {p.title ? (
-                      <p className="mt-2 truncate text-[13px] text-muted">
+                      <p className="mt-2 truncate text-[13px] text-muted max-sm:order-2">
                         <Marked text={p.title} terms={terms} />
                       </p>
                     ) : null}
-                    <p className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted">
+                    <p className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted max-sm:order-2">
                       <span className="flex min-w-0 items-center gap-2 text-fg-2">
                         <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-panel-3 text-[8.5px] font-medium">
                           {initials(p.name)}

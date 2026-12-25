@@ -77,6 +77,64 @@ export async function run({ base, suite }) {
       await page.keyboard.press('Escape');
     });
 
+    await suite.check('archived from the pane with E, which moves on: Undo brings the post back in front, also twice', async () => {
+      const [a, b, c] = await page.$$eval('main article[data-id]', (l) => l.slice(0, 3).map((e) => e.dataset.id));
+      const showing = (id) => page.waitForFunction((i) => document.querySelector('main article[aria-current="true"]')?.dataset.id === i, { timeout: 3000 }, id).catch(async () => { throw new Error(`expected ${id}, the pane shows ${await page.evaluate(() => document.querySelector('main article[aria-current="true"]')?.dataset.id)}`); });
+      await page.$eval(`main article[data-id="${a}"]`, (e) => e.click());
+      await showing(a);
+      await keys(page, 'e');
+      await showing(b);
+      await waitIdb(page, 'bookmarks', (r) => r.find((x) => x.id === a)?.archived === 1);
+      await keys(page, 'e');
+      await showing(c);
+      await waitIdb(page, 'bookmarks', (r) => r.find((x) => x.id === b)?.archived === 1);
+      await sleep(300);
+      await keys(page, 'z');
+      await showing(b);
+      await keys(page, 'z');
+      await showing(a);
+      assertEq((await detailPosition(page))?.i, 1, 'position');
+      // Reading on after archiving: Undo leaves the reader where they are.
+      await keys(page, 'e');
+      await showing(b);
+      await sleep(300);
+      await keys(page, 'j');
+      await showing(c);
+      await keys(page, 'z');
+      await waitIdb(page, 'bookmarks', (r) => r.find((x) => x.id === a)?.archived === 0);
+      await sleep(300);
+      await showing(c);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+    });
+
+    await suite.check('the spoken position ("Post 2 of 64") leaves the page again, also when the reader closes at once', async () => {
+      const said = () => page.evaluate(() => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent.trim()).filter((x) => /^Post \d/.test(x)).join('|'));
+      await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
+      await page.waitForSelector('[data-detail]');
+      await keys(page, 'j');
+      await sleep(600);
+      assert(/^Post 2 of/.test(await said()), `spoken: "${await said()}"`);
+      await keys(page, 'j', 'Escape');
+      await sleep(2600);
+      assertEq(await said(), '', 'left behind');
+    });
+
+    await suite.check('the reader’s More menu: Escape closes the menu, the next Escape the reader', async () => {
+      await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
+      await page.waitForSelector('[data-detail]');
+      await page.focus(ariaIn('[data-detail]', 'more', 'button'));
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+      assertEq(await page.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), 'Category,Add to collection,Remove from twtdash', 'the menu');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      await sleep(300);
+      assert(await page.$('[data-detail]'), 'the reader closed with its menu');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+    });
+
     await suite.check('private note autosaves (debounced) and shows on the card', async () => {
       await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
       await page.waitForSelector('[data-detail] textarea');
@@ -494,6 +552,124 @@ export async function run({ base, suite }) {
       });
     }
 
+    /* The reader by width (one layout at a time) and the way it leaves. */
+
+    const openFirst = async (p) => {
+      await p.$eval('main article[data-id]', (e) => e.click());
+      await p.waitForSelector('[data-detail][aria-modal="true"]', { timeout: 3000 });
+      await p.evaluate(() => Promise.all(document.querySelector('[data-detail]').getAnimations().map((a) => a.finished.catch(() => undefined))));
+    };
+    const gone = (p) => p.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+    const reader = async (width, height, label, fn) => {
+      const c = suite.track(await newPage(browser, { viewport: { width, height }, label: `detail:${label}` }));
+      try {
+        await openApp(c.page, base, { query: 'demo', hash: '#/library/all' });
+        return await fn(c.page);
+      } finally {
+        await c.page.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      }
+    };
+
+    await suite.check('390px: the actions are at the bottom, 44px each; Previous and Next stop at the ends; Back closes', () =>
+      reader(390, 844, 'phone', async (p) => {
+        const id = await p.$eval('main article[data-id]', (e) => e.dataset.id);
+        await openFirst(p);
+        const s = await p.evaluate(() => {
+          const d = document.querySelector('[data-detail]');
+          const box = d.getBoundingClientRect();
+          const names = (sel) => [...d.querySelectorAll(sel)].map((b) => b.getAttribute('aria-label'));
+          const all = [...d.querySelectorAll('header button, footer button')];
+          return {
+            full: box.left === 0 && box.top === 0 && box.width === innerWidth && box.height === innerHeight,
+            header: names('header button'),
+            footer: names('footer button'),
+            small: all.filter((b) => b.offsetWidth < 44 || b.offsetHeight < 44).length,
+            atBottom: Math.round(d.querySelector('footer').getBoundingClientRect().bottom) === innerHeight,
+            twice: names('button').filter((n, i, l) => n && !n.includes('#') && l.indexOf(n) !== i),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          };
+        });
+        assert(s.full && s.atBottom && !s.small && s.overflow <= 0, JSON.stringify(s));
+        assertEq(s.header.join(), 'Close,Open on X', 'top bar');
+        assertEq(s.footer.length, 6, `footer actions: ${s.footer.join()}`);
+        assertEq(s.twice.join(), '', 'controls rendered twice');
+        const was = (await idbGet(p, 'bookmarks', id)).starred;
+        await p.click(ariaIn('[data-detail] footer', 'star', 'button'));
+        await waitIdb(p, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === (was ? 0 : 1));
+        const ends = () => p.$$eval('[data-detail] footer button', (l) => l.slice(4).map((b) => b.disabled).join());
+        assertEq(await ends(), 'true,false', 'Previous, Next disabled on the first post');
+        await p.click('[data-detail] footer button:nth-of-type(6)');
+        await p.waitForFunction(() => /\b2\s*\/\s*\d/.test(document.querySelector('[data-detail] header').textContent), { timeout: 3000 });
+        assertEq(await ends(), 'false,false', 'Previous, Next disabled on the second post');
+        const { n } = await detailPosition(p);
+        for (let i = 2; i < n; i++) await p.$eval('[data-detail] footer button:nth-of-type(6)', (b) => b.click());
+        await p.waitForFunction((x) => new RegExp(`\\b${x}\\s*/\\s*${x}\\b`).test(document.querySelector('[data-detail] header').textContent), { timeout: 5000 }, n);
+        assertEq(await ends(), 'false,true', 'Previous, Next disabled on the last post');
+        // The link can still be copied: the action moved into More.
+        // … and nothing in it is on the bars already.
+        await p.click(ariaIn('[data-detail] footer', 'more', 'button'));
+        await p.waitForSelector('[role="menu"]', { timeout: 3000 });
+        assertEq(await p.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), 'Copy link,Category,Add to collection,Remove from twtdash', 'the menu');
+        assert(await p.$$eval('[role="menuitem"]', (l) => l.every((e) => e.offsetHeight >= 44)), 'small menu rows');
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+        assert(await detailOpen(p), 'Escape in the menu closed the post');
+        await p.evaluate(() => history.back());
+        await gone(p);
+        assertEq(await p.evaluate(() => location.hash), '#/library/all', 'after Back');
+      }));
+
+    await suite.check('800px: the post is the page: nothing of the list shows beside it, and its margin does not close it', () =>
+      reader(800, 1000, 'tablet', async (p) => {
+        await openFirst(p);
+        const s = await p.evaluate(() => {
+          const d = document.querySelector('[data-detail]');
+          const r = d.getBoundingClientRect();
+          const words = d.querySelector('h2').closest('.scroll-area').firstElementChild.getBoundingClientRect();
+          const under = document.elementFromPoint(3, 500);
+          return { box: [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round).join(), width: Math.round(words.width), centred: Math.abs(words.left + words.right - innerWidth) <= 2, alpha: getComputedStyle(under).backgroundColor, footer: !!d.querySelector('footer') };
+        });
+        assertEq(s.box, '8,8,8,8', 'margins');
+        assert(s.width === 640 && s.centred && !s.footer && /^rgb\(/.test(s.alpha), JSON.stringify(s));
+        await p.mouse.click(3, 500);
+        await sleep(400);
+        assert(await detailOpen(p), 'a click in the margin closed the post');
+        await p.keyboard.press('Escape');
+        await gone(p);
+      }));
+
+    for (const [width, height] of [[390, 844], [800, 1000], [1100, 800]]) {
+      await suite.check(`${width}px: closing keeps the words until the panel is gone, focus is back at once, and a post opened meanwhile shows`, () =>
+        reader(width, height, `exit-${width}`, async (p) => {
+          const ids = await p.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.dataset.id));
+          // Slow motion: 180ms becomes 1.8s.
+          const cdp = await p.createCDPSession();
+          await cdp.send('Animation.enable');
+          await openFirst(p);
+          const text = () => p.$eval('[data-detail]', (e) => e.innerText);
+          const before = await text();
+          await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+          await p.keyboard.press('Escape');
+          await sleep(300);
+          assertEq(await p.$eval('[data-detail]', (e) => e.dataset.state), 'closed', 'the panel is on its way out');
+          assertEq(await text(), before, 'words while leaving');
+          assertEq(await p.evaluate(() => document.activeElement?.dataset.id), ids[0], 'focus while leaving');
+          // A second post, opened before the first has left.
+          await p.$eval(`main article[data-id="${ids[1]}"]`, (e) => e.click());
+          await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+          await sleep(500);
+          const s = await p.evaluate(() => ({ n: document.querySelectorAll('[data-detail]').length, state: document.querySelector('[data-detail]')?.dataset.state, inside: !!document.activeElement?.closest('[data-detail]') }));
+          assert(s.n === 1 && s.state === 'open' && s.inside, JSON.stringify(s));
+          assertEq((await detailPosition(p))?.i, 2, 'the second post');
+          await p.keyboard.press('Escape');
+          await gone(p);
+          assertEq(await p.evaluate(() => document.activeElement?.dataset.id), ids[1], 'focus after closing');
+          assertEq(await p.evaluate(() => getComputedStyle(document.body).pointerEvents), 'auto', 'the page takes clicks again');
+        }));
+    }
+
     for (const width of [1200, 390]) {
       await suite.check(`${width}px: Back closes the open post and leaves the library as it was; closing it leaves no dead step`, async () => {
         const vp = page.viewport();
@@ -502,7 +678,6 @@ export async function run({ base, suite }) {
           await setHash(page, '#/home');
           await setHash(page, '#/library/all?q=a');
           const here = () => page.evaluate(() => ({ hash: location.hash, q: document.querySelector('main input[type=search]')?.value, open: !!document.querySelector('[data-detail]') }));
-          const gone = () => page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
           const show = async () => {
             await page.$eval('main article[data-id]', (e) => e.click());
             await page.waitForSelector('[data-detail][aria-modal="true"]', { timeout: 3000 });
@@ -512,12 +687,12 @@ export async function run({ base, suite }) {
           await keys(page, 'j', 'j');
           // Not page.goBack(): the address stays the same, and it waits for a navigation it never sees.
           await page.evaluate(() => history.back());
-          await gone();
+          await gone(page);
           assertEq(JSON.stringify(await here()), library, 'after Back');
           for (const close of [() => page.keyboard.press('Escape'), () => page.click(ariaIn('[data-detail] header', 'close', 'button'))]) {
             await show();
             await close();
-            await gone();
+            await gone(page);
             await page.waitForFunction(() => history.state?.twtdashPost === null, { timeout: 3000 });
             assertEq(JSON.stringify(await here()), library, 'after closing it');
           }

@@ -100,8 +100,9 @@ function structuredData(dict: Dictionary) {
 
 /**
  * The whole landing page, in one language. English (/) and हिन्दी (/hi) share
- * every section: promise and live search → problem → three steps → (video) →
- * what X lacks → India → privacy table → pricing → FAQ → install.
+ * every section: promise and live search → problem, with the library as
+ * the answer → what X lacks → India → (video) → three steps → privacy table →
+ * pricing → FAQ → install.
  */
 export function LandingPage({ dict }: { dict: Dictionary }) {
   return (
@@ -111,11 +112,11 @@ export function LandingPage({ dict }: { dict: Dictionary }) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData(dict)).replace(/</g, "\\u003c") }}
       />
       <Hero dict={dict} />
-      <Problem t={dict.problem} />
-      <How t={dict.how} locale={dict.locale} />
-      <LaunchVideo t={dict.video} locale={dict.locale} />
-      <Features t={dict.features} locale={dict.locale} />
+      <Problem t={dict.problem} library={dict.features.library} locale={dict.locale} />
+      <Features t={dict.features} />
       <India t={dict.india} numberLocale={dict.numberLocale} />
+      <LaunchVideo t={dict.video} locale={dict.locale} />
+      <How t={dict.how} locale={dict.locale} />
       <PrivacySection t={dict.trust} locale={dict.locale} />
       <Pricing dict={dict} />
       <Faq t={dict.faq} />

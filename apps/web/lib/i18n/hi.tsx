@@ -65,8 +65,8 @@ export const hi: Dictionary = {
   shell: { skipToContent: "सीधे मुख्य हिस्से पर जाएं" },
   header: {
     nav: [
-      { href: "/hi#how", label: "कैसे चलता है" },
       { href: "/hi#features", label: "फ़ीचर" },
+      { href: "/hi#how", label: "कैसे चलता है" },
       { href: "/hi#privacy", label: "प्राइवेसी" },
       { href: "/hi#pricing", label: "कीमत" },
       { href: "/hi#faq", label: "सवाल-जवाब" },
@@ -125,8 +125,8 @@ export const hi: Dictionary = {
     titleLine1: "X पर जो भी सेव किया,",
     titleLine2: "अब तुरंत मिलेगा।",
     description: "twtdash आपके X बुकमार्क की ऐसी लाइब्रेरी बनाता है जो अपने-आप छंटती है, पल भर में खोजती है और आपके ब्राउज़र में ही रहती है। मुफ़्त है, और अकाउंट भी नहीं बनाना।",
-    firefox: "Firefox के लिए (अस्थायी ऐड-ऑन: हर रीस्टार्ट के बाद दोबारा लोड करें)",
-    otherBrowsers: "यही डाउनलोड Edge, Brave, Arc और Opera में भी चलता है।",
+    firefox: "Firefox: अस्थायी ऐड-ऑन",
+    otherBrowsers: "Edge, Brave, Arc और Opera में भी।",
   },
   demo: {
     initial: "पढ़ाई",

@@ -55,8 +55,8 @@ export const en: Dictionary = {
   shell: { skipToContent: "Skip to content" },
   header: {
     nav: [
-      { href: "/#how", label: "How it works" },
       { href: "/#features", label: "Features" },
+      { href: "/#how", label: "How it works" },
       { href: "/#privacy", label: "Privacy" },
       { href: "/#pricing", label: "Pricing" },
       { href: "/#faq", label: "FAQ" },
@@ -115,8 +115,8 @@ export const en: Dictionary = {
     titleLine1: "Find anything",
     titleLine2: "you saved on X.",
     description: "twtdash turns your X bookmarks into a library that sorts itself, searches instantly and stays in your browser. It’s free, with no account.",
-    firefox: "Firefox build (temporary add-on: reload it after each restart)",
-    otherBrowsers: "The same download works in Edge, Brave, Arc and Opera.",
+    firefox: "Firefox: temporary add-on",
+    otherBrowsers: "Also for Edge, Brave, Arc and Opera.",
   },
   demo: {
     initial: "padhai",

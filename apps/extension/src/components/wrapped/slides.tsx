@@ -1,6 +1,5 @@
 import { ArrowRight, RotateCcw } from 'lucide-react';
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { toast } from 'sonner';
+import { useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Avatar, Logo } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { ColumnChart } from '@/components/ColumnChart';
@@ -13,7 +12,9 @@ import { fmtCompact, fmtDate, fmtNumber } from '@/lib/format';
 import { leader, PART_ORDER, RANK_MIN, type Part, type When } from '@/lib/habits';
 import { hasStreak, storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedAuthor, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { comparedPeriod, dayDate, factText, fmtHour, personaLine, personaName, personaWhy, weekdayName } from '@/lib/wrapped-text';
+import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { bucketLabel, CountUp, delay, periodLabel, periodPhrase, useNarrow } from './shared';
+import { useCoverFit, YearGrid } from './YearGrid';
 
 /*
  * Sizes use the stage's own width and height (cqw / cqh: the stage is a size
@@ -32,23 +33,34 @@ const undatedText = (s: WrappedStats) => (s.undated ? t(s.period === 'all' ? 'wr
 
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
+/** Every post here has a save time, or enough of them do for a picture of the days to be about this library. */
+const isDated = (s: WrappedStats) => s.timed === s.total || s.timed >= RANK_MIN;
+
 export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: boolean; handle?: string | null }) {
   const big = s.period === 'year' ? s.label : periodLabel(s.period);
   const facts = [t('wrapped.introSaves', { count: s.total }), ...(s.interestCount ? [t('wrapped.introInterests', { count: s.interestCount })] : []), t('wrapped.introAccounts', { count: s.authorCount })];
+  const cover = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow();
+  const fit = useCoverFit(cover, s.period === 'year' && !narrow && isDated(s));
+  const gap = fit === 'tight' ? 'mt-4' : 'mt-8';
   return (
-    <div className="flex flex-col items-start">
+    <div ref={cover} className={cn('flex flex-col items-start', fit === 'tight' && '-my-2')}>
       <p className="wr-in inline-flex items-center gap-2 text-[13px] text-muted" style={delay(0, reduced)}>
         <Logo className="size-5" />
         {t('wrapped.brand')}
         {handle ? <span>· @{handle}</span> : null}
       </p>
-      <p className="wr-in mt-8 text-[clamp(22px,min(4.2cqw,6cqh),40px)] leading-tight font-semibold tracking-[-0.03em] text-muted" style={delay(100, reduced)}>
+      <p className={cn(gap, 'wr-in text-[clamp(22px,min(4.2cqw,6cqh),40px)] leading-tight font-semibold tracking-[-0.03em] text-muted')} style={delay(100, reduced)}>
         {s.period === 'all' ? t('wrapped.introAll') : t('wrapped.introPeriod')}
       </p>
-      <h2 className={cn(numeral, 'wr-in mt-[0.06em] -ml-[0.04em] text-[clamp(72px,min(21cqw,28cqh),224px)] leading-[0.9]')} style={delay(180, reduced)}>
+      <h2
+        className={cn(numeral, 'wr-in mt-[0.06em] -ml-[0.04em]', fit === 'off' ? 'text-[clamp(72px,min(21cqw,28cqh),224px)]' : 'text-[clamp(96px,min(15cqw,18cqh),144px)]', 'leading-[0.9]')}
+        // Digits need no room for vowel signs, whatever the language.
+        style={{ ...delay(180, reduced), lineHeight: s.period === 'year' ? 0.9 : undefined }}
+      >
         {big}
       </h2>
-      <p className="wr-in mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-fg-2 tabular-nums sm:text-[16px]" style={delay(320, reduced)}>
+      <p className={cn(fit === 'tight' ? 'mt-4' : 'mt-6', 'wr-in flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-fg-2 tabular-nums sm:text-[16px]')} style={delay(320, reduced)}>
         {facts.map((f, i) => (
           <span key={f} className="inline-flex items-center gap-3">
             {i ? (
@@ -60,12 +72,14 @@ export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: b
           </span>
         ))}
       </p>
-      {s.undated ? (
-        <p className="wr-in mt-3 max-w-[560px] text-[13px] leading-5 text-muted" style={delay(400, reduced)}>
-          {undatedText(s)}
-        </p>
+      {fit === 'off' ? null : <YearGrid s={s} className={cn(gap, 'wr-in')} style={delay(400, reduced)} />}
+      {s.archived || s.undated ? (
+        <div className="wr-in mt-3 max-w-[560px] text-[13px] leading-5 text-muted" style={delay(400, reduced)}>
+          {s.archived ? <p>{t('common.includesArchived', { count: s.archived })}</p> : null}
+          {s.undated ? <p>{undatedText(s)}</p> : null}
+        </div>
       ) : null}
-      <p className="wr-in mt-8 inline-flex items-center gap-2 text-[13px] text-muted" style={delay(480, reduced)}>
+      <p className={cn(gap, 'wr-in inline-flex items-center gap-2 text-[13px] text-muted')} style={delay(480, reduced)}>
         {TOUCH ? t('wrapped.introBeginTouch') : rich(t('wrapped.introBegin'), { k: (k) => <Kbd spoken>{k}</Kbd> })}
       </p>
     </div>
@@ -75,8 +89,7 @@ export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: b
 export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
   const buckets = s.timeline.buckets;
   const peak = s.peak.bucket;
-  /** Every post here has a save time, or enough of them do for a chart to be about this library. */
-  const dated = s.timed === s.total || s.timed >= RANK_MIN;
+  const dated = isDated(s);
   const change = s.previous?.change;
   const perDay = s.perDay >= 10 ? fmtNumber(Math.round(s.perDay)) : s.perDay >= 1 ? s.perDay.toFixed(1) : null;
   const perWeek = (s.perDay * 7).toFixed(1).replace(/\.0$/, '');
@@ -104,10 +117,11 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
         ) : s.previous && s.previous.total === 0 && !s.undated ? (
           <span className="text-[14px] text-muted">{s.yearFinished && s.period === 'year' ? t('wrapped.nothingPrevYear', { year: s.previous.label }) : t('wrapped.nothingPrev', { period: comparedPeriod(s) })}</span>
         ) : null}
+        {s.archived ? <span className="text-[14px] text-muted">{t('common.includesArchived', { count: s.archived })}</span> : null}
       </div>
 
       {buckets.length > 1 && dated ? (
-        <figure className="wr-in mt-8" style={delay(300, reduced)}>
+        <figure className="wr-in mt-(--gap)" style={delay(300, reduced)}>
           <div className="h-[clamp(96px,calc(17cqh+24px),184px)]">
             <ColumnChart
               axis={false}
@@ -161,10 +175,10 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
       </h2>
       {top && lead.kind === 'one' ? (
         <p className="wr-in mt-3 text-[14px] text-muted tabular-nums sm:text-[16px]" style={delay(160, reduced)}>
-          {t('wrapped.catsShare', { pct: Math.round(top.share * 100), count: s.categoryCount })}
+          {t('wrapped.catsShare', { pct: Math.round(top.share * 100), count: s.interestCount })}
         </p>
       ) : null}
-      <ol className="mt-7 sm:mt-9">
+      <ol className="mt-7 sm:mt-(--gap)">
         {s.categories.map((c, i) => (
           <li key={c.id} className="wr-in grid grid-cols-[24px_minmax(0,1fr)_48px] items-center gap-x-3 py-2.5 sm:grid-cols-[32px_minmax(0,1fr)_minmax(0,1.4fr)_56px] sm:gap-x-5 sm:py-3" style={delay(240 + i * 80, reduced)}>
             <span className="row-start-1 text-[13px] text-muted tabular-nums">{i + 1}</span>
@@ -188,7 +202,7 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
 
 function AuthorRows({ authors, from, reduced }: { authors: WrappedAuthor[]; /** Rank of the first row; none when nobody leads. */ from?: number; reduced: boolean }) {
   return (
-    <ol className="mt-7 grid gap-x-8 sm:mt-8 sm:grid-cols-2">
+    <ol className="mt-7 grid gap-x-8 sm:mt-(--gap) sm:grid-cols-2">
       {authors.map((a, i) => (
         <li key={a.handle} className="wr-in flex min-h-[52px] items-center gap-3 py-2" style={delay(260 + i * 80, reduced)}>
           {from ? <span className="w-5 text-[13px] text-muted tabular-nums">{i + from}</span> : null}
@@ -429,7 +443,12 @@ export function PersonaSlide({ s, reduced }: { s: WrappedStats; reduced: boolean
       <p className="wr-in mt-2.5 text-[14px] text-muted" style={delay(reveal + 260, reduced)}>
         {personaWhy(s)}
       </p>
-      {facts.length ? (
+      {facts.length === 1 ? (
+        // One fact is a sentence, not a list.
+        <p className="wr-in mt-8 max-w-[560px] text-[16px] leading-normal text-fg-2" style={delay(reveal + 380, reduced)}>
+          {factText(facts[0]!, s)}
+        </p>
+      ) : facts.length ? (
         <ul className="mt-8 grid w-full max-w-[920px] gap-x-8 sm:grid-cols-3">
           {facts.map((f, i) => (
             <li key={f.id} className={cn('wr-in flex gap-3 border-t border-line pt-3 pb-1 text-[14px] leading-snug text-fg-2', i > 1 && 'max-sm:hidden')} style={delay(reveal + 380 + i * 100, reduced)}>
@@ -456,7 +475,8 @@ export function ShareSlide({ s, reduced, handle, onReplay }: { s: WrappedStats; 
         </Button>
       </div>
       <div className="wr-in" style={delay(100, reduced)}>
-        <ShareStudio stats={s} handle={handle} />
+        {/* Beside the options, the image keeps the heading's left edge. */}
+        <ShareStudio stats={s} handle={handle} className="md:[&>figure]:justify-start" />
       </div>
     </div>
   );
@@ -464,19 +484,6 @@ export function ShareSlide({ s, reduced, handle, onReplay }: { s: WrappedStats; 
 
 export function EmptySlide({ s, counts, libraryEmpty, onPeriod }: { s: WrappedStats; counts: Record<WrappedPeriod, number>; libraryEmpty: boolean; onPeriod: (p: WrappedPeriod) => void }) {
   const alt = (['year', '12m', 'all'] as WrappedPeriod[]).find((p) => p !== s.period && counts[p] >= WRAPPED_MIN_POSTS);
-  const [loadingDemo, setLoadingDemo] = useState(false);
-  const tryDemo = async () => {
-    setLoadingDemo(true);
-    try {
-      const { loadDemoLibrary } = await import('@/lib/demo');
-      await loadDemoLibrary();
-      toast.success(t('wrapped.demoLoaded'), { description: t('wrapped.demoLoadedDesc') });
-    } catch {
-      toast.error(t('wrapped.demoFailed'));
-    } finally {
-      setLoadingDemo(false);
-    }
-  };
   return (
     <div className="flex flex-col items-start">
       <h2 className={cn(headline, 'wr-in')}>{t('wrapped.emptyTitle')}</h2>
@@ -485,20 +492,17 @@ export function EmptySlide({ s, counts, libraryEmpty, onPeriod }: { s: WrappedSt
       </p>
       {!libraryEmpty && s.undated && s.period !== 'all' ? <p className="wr-in mt-3 max-w-[540px] text-[13px] leading-5 text-muted">{undatedText(s)}</p> : null}
       <div className="wr-in mt-8 flex flex-wrap gap-2 [&_svg]:stroke-[1.75]">
-        {alt ? (
+        {libraryEmpty ? (
+          <EmptyLibraryActions />
+        ) : alt ? (
           <Button variant="primary" onClick={() => onPeriod(alt)}>
             {t('wrapped.seeInstead', { period: alt, year: s.year })} <ArrowRight />
           </Button>
         ) : (
-          <Button variant="primary" onClick={() => void startSync('bookmark', libraryEmpty ? 'full' : 'quick')}>
+          <Button variant="primary" onClick={() => void startSync('bookmark', 'quick')}>
             {t('welcome.sync')}
           </Button>
         )}
-        {libraryEmpty ? (
-          <Button variant="outline" onClick={() => void tryDemo()} loading={loadingDemo}>
-            {t('wrapped.previewDemo')}
-          </Button>
-        ) : null}
       </div>
     </div>
   );

@@ -23,6 +23,21 @@ export function Highlight({ text, re }: { text: string; re: RegExp | null }) {
   );
 }
 
+/** About how much of a post stands before the word that was looked for. */
+const LEAD_IN = 60;
+
+/** A post on one line for a list of results, starting shortly before the first match so that the match is in view. */
+export function excerpt(text: string, re: RegExp | null, max = 280): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const at = re ? line.search(re) : -1;
+  if (at <= LEAD_IN) return line.slice(0, max);
+  // Begin with a whole word; in a script without spaces, with a whole character.
+  const space = line.indexOf(' ', at - LEAD_IN);
+  let from = space >= 0 && space < at ? space + 1 : at - LEAD_IN;
+  if (/[\udc00-\udfff]/.test(line[from]!)) from++;
+  return `… ${line.slice(from, from + max)}`;
+}
+
 function displayUrl(url: string): string {
   const s = url.replace(/^https?:\/\/(www\.)?/, '');
   return s.length > 34 ? s.slice(0, 32) + '…' : s;

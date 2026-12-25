@@ -150,8 +150,9 @@ export function SiteHeader({
           </Link>
           <nav aria-label={t.mainNav} className="hidden md:block">
             <ul className="flex items-center gap-1">
-              {t.nav.map((link, i) => (
-                <li key={link.href} className={i === 0 ? "hidden lg:block" : undefined}>
+              {t.nav.map((link) => (
+                // Tablets have room for four links: the steps are also on the install page.
+                <li key={link.href} className={link.href.endsWith("#how") ? "hidden lg:block" : undefined}>
                   <Link
                     href={link.href}
                     className="inline-flex h-8 items-center whitespace-nowrap rounded-md px-2.5 text-[13.5px] text-muted transition-colors duration-150 hover:text-fg"

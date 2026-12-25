@@ -2,8 +2,8 @@
 import { launch } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { hash, keys, setHash } from '../lib/ui.mjs';
-import { demoPage } from './shared.mjs';
+import { clickToastAction, hash, idbGet, keys, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { demoPage, detailPosition } from './shared.mjs';
 
 export const name = 'shortcuts';
 
@@ -40,6 +40,10 @@ export async function run({ base, suite }) {
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('?');
       await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"]')].some((d) => d.querySelectorAll('kbd').length > 10), { timeout: 3000 });
+      const d = await page.$eval('[role="dialog"]', (x) => ({ rows: x.querySelectorAll('tr').length, groups: [...x.querySelectorAll('h3')].map((h) => h.textContent).join(), top: new Set([...x.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size }));
+      assertEq(d.rows, 35, 'shortcuts listed');
+      assertEq(d.groups, 'Posts,General,Select several,Go to', 'groups in reading order');
+      assertEq(d.top, 2, 'columns');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
     });
@@ -95,6 +99,68 @@ export async function run({ base, suite }) {
       assert(!dialog, 'help dialog opened while typing');
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
+    });
+
+    const NEWEST = 'main li button[data-id]';
+    const newest = () => page.$$eval(NEWEST, (els) => els.map((e) => e.dataset.id));
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-id'));
+    const openId = () => page.$eval('main [data-id][aria-current="true"]', (e) => e.dataset.id);
+    const flag = (id, key, on) => waitIdb(page, 'bookmarks', (rows) => !!rows.find((b) => b.id === id)?.[key] === on);
+
+    await suite.check('Home: J, K, S, R and E act on the post that has focus, and Z takes it back', async () => {
+      await setHash(page, '#/home');
+      const ids = await newest();
+      await page.focus(NEWEST);
+      await keys(page, 'j', 'j', 'k');
+      assertEq(await focused(), ids[1], 'focus after J J K');
+      const was = await idbGet(page, 'bookmarks', ids[1]);
+      for (const [key, field] of [['s', 'starred'], ['r', 'read']]) {
+        await keys(page, key);
+        await flag(ids[1], field, !was[field]);
+        await keys(page, 'z');
+        await flag(ids[1], field, !!was[field]);
+      }
+      await keys(page, 'e');
+      await flag(ids[1], 'archived', true);
+      await page.waitForFunction((s, id) => !document.querySelector(`${s}[data-id="${id}"]`), { timeout: 5000 }, NEWEST, ids[1]);
+      assertEq(await focused(), ids[2], 'focus after E');
+      await clickToastAction(page);
+      await flag(ids[1], 'archived', false);
+    });
+
+    await suite.check('Home: beside an open post J, K and the arrows step, E archives and moves on, N goes to the note', async () => {
+      const ids = await newest();
+      await page.click(NEWEST);
+      await page.waitForSelector('[data-detail]', { timeout: 5000 });
+      await settle(page);
+      const { i } = await detailPosition(page);
+      await keys(page, 'j', 'ArrowDown', 'k');
+      await settle(page);
+      assertEq((await detailPosition(page)).i, i + 1, 'position after J, Down, K');
+      assertEq(await openId(), ids[1], 'open post');
+      await keys(page, 'e');
+      await flag(ids[1], 'archived', true);
+      assertEq(await openId(), ids[2], 'open post after E');
+      await keys(page, 'z');
+      await flag(ids[1], 'archived', false);
+      await keys(page, 'n');
+      await page.waitForFunction(() => document.activeElement?.id === 'detail-note', { timeout: 3000 });
+      await keys(page, 'e');
+      assertEq(await page.$eval('#detail-note', (e) => e.value), 'e', 'a letter in the note is a word');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+      assert(!(await idbGet(page, 'bookmarks', ids[2])).archived, 'E in the note archived the post');
+    });
+
+    await suite.check('Home: letters do nothing when no post is open or has focus', async () => {
+      const count = async () => (await waitIdb(page, 'bookmarks', (r) => r)).filter((b) => b.archived).length;
+      const before = await count();
+      await page.evaluate(() => document.activeElement?.blur());
+      await keys(page, 'e', 's', 'd');
+      await sleep(300);
+      assertEq(await count(), before, 'archived posts');
     });
 
     await suite.check('number keys do not switch layouts outside the library', async () => {

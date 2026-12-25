@@ -16,7 +16,7 @@ export function Section({ id, title, note, table, children, className }: { id: s
     <section data-insight={id} aria-labelledby={heading} className={cn('min-w-0', className)}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 max-w-[640px]">
-          <h2 id={heading} className="text-lead text-balance text-fg">
+          <h2 id={heading} className="text-title text-balance text-fg">
             {title}
           </h2>
           {note ? <p className="mt-1 text-[13px] leading-5 text-muted">{note}</p> : null}

@@ -46,7 +46,7 @@ import { DetailPanel } from '@/components/DetailPanel';
 import { Answers } from '@/components/recall/Answers';
 import { CaughtUp, NoLibrary, SessionDone } from '@/components/recall/End';
 import { Progress } from '@/components/recall/Progress';
-import { RecallPost } from '@/components/recall/RecallPost';
+import { AddNote, RecallPost } from '@/components/recall/RecallPost';
 import { SettingsPopover } from '@/components/recall/SettingsPopover';
 import { WeekLine } from '@/components/recall/Week';
 import { hintText, ratingLabel, type Outlook, type PlayableRow, type RecallRow } from '@/components/recall/shared';
@@ -55,7 +55,7 @@ import { Button, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 
 /* Motion */
 
-const EXIT_MS = 140;
+const EXIT_MS = 100;
 const SWIPE_AT = 96;
 
 type ExitDir = 'left' | 'right' | 'fade';
@@ -67,7 +67,7 @@ const RECALL_CSS = `
 @keyframes recall-out-right { from { transform: translateX(var(--dx, 0px)); } to { opacity: 0; transform: translateX(calc(var(--dx, 0px) + 32px)); } }
 @keyframes recall-out-left { from { transform: translateX(var(--dx, 0px)); } to { opacity: 0; transform: translateX(calc(var(--dx, 0px) - 32px)); } }
 @keyframes recall-out-fade { to { opacity: 0; } }
-.recall-in { animation: recall-in 180ms ease-out backwards; }
+.recall-in { animation: recall-in 140ms ease-out backwards; }
 .recall-out-right { animation: recall-out-right ${EXIT_MS}ms ease-out forwards; }
 .recall-out-left { animation: recall-out-left ${EXIT_MS}ms ease-out forwards; }
 .recall-out-fade { animation: recall-out-fade ${EXIT_MS}ms ease-out forwards; }
@@ -104,6 +104,8 @@ interface Exiting {
   row: PlayableRow;
   dir: ExitDir;
   dx: number;
+  /** The answer that sent it away; none when it was skipped. */
+  rating?: RecallRating;
 }
 
 /** `again`: rated "Again" and sent to the back of today's session (still pending). */
@@ -209,6 +211,9 @@ export function RecallView() {
   // Every post starts at its first line (once the one before it has left).
   const shownBefore = useRef(false);
   const onScreen = exiting?.row.id ?? current?.id;
+  /** The post this visit began with: only it carries the swipe hint. */
+  const firstId = useRef<string | undefined>(undefined);
+  firstId.current ??= onScreen;
   useLayoutEffect(() => {
     setNoteOpen(false);
     if (shownBefore.current) window.scrollTo({ top: 0 });
@@ -232,11 +237,11 @@ export function RecallView() {
   }, [upcoming?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startExit = useCallback(
-    (row: PlayableRow, dir: ExitDir, fromDx = 0) => {
+    (row: PlayableRow, dir: ExitDir, fromDx = 0, rating?: RecallRating) => {
       window.clearTimeout(exitTimer.current);
       setDx(0);
       if (reduced) return setExiting(null);
-      setExiting({ row, dir, dx: fromDx });
+      setExiting({ row, dir, dx: fromDx, rating });
       exitTimer.current = window.setTimeout(() => setExiting(null), EXIT_MS);
     },
     [reduced],
@@ -281,7 +286,7 @@ export function RecallView() {
       // "Again" keeps the card in today's session (at the back) unless it is the last one left.
       const requeue = rating === 'again' && againRequeues(row.card, Date.now(), undefined, alone);
       setOps((o) => [...o, { kind: requeue ? 'again' : 'done', id: row.id, seq: n }]);
-      startExit(row, EXIT_FOR[rating], fromDx);
+      startExit(row, EXIT_FOR[rating], fromDx, rating);
       if (alone) setCelebrate(true);
       const label = ratingLabel(rating);
       const marked =
@@ -442,6 +447,8 @@ export function RecallView() {
     return session.reviewed.map((id) => rows?.map.get(id)?.b).filter((b): b is Bookmark => !!b && !b.archived);
   }, [fresh, session, rows]);
   const chrome = !loading && !!lib.counts.total;
+  /** Nothing to go over: the page is as wide as the others, so its title stands where theirs do. */
+  const empty = !loading && !lib.counts.total;
   let inSession = false;
   let body: ReactNode;
 
@@ -475,18 +482,32 @@ export function RecallView() {
     inSession = true;
     /** On screen: the post being answered, or the one on its way out. */
     const row = exiting?.row ?? current;
+    const canSkip = queue.length > 1 || !!exiting;
+    const firstPost = !reviewedCount && row?.id === firstId.current;
+    const skipButton = (place: string) => (
+      <Button size="sm" variant="ghost" className={cn('text-muted hover:text-fg', place)} onClick={skip} aria-keyshortcuts={keys ? 'S' : undefined}>
+        <SkipForward /> {t('recall.skip')} {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">S</Kbd> : null}
+      </Button>
+    );
+    const undoButton = (place: string) =>
+      lastReview ? (
+        <Button size="sm" variant="ghost" className={cn('text-muted hover:text-fg', place)} onClick={() => void undo()} aria-keyshortcuts={keys ? 'Z' : undefined}>
+          <Undo2 /> <span className="min-w-0 truncate leading-5">{t('recall.undoRating', { rating: ratingLabel(lastReview.rating) })}</span> {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">Z</Kbd> : null}
+        </Button>
+      ) : null;
     body = (
       <>
-        <div className="sticky top-under-bar z-10 bg-bg pt-3 pb-2">
-          <Progress done={reviewedCount} total={total} />
-          <div className="mt-1.5 flex min-h-8 items-center justify-between gap-4">
-            <span className="shrink-0 text-[13px] text-muted tabular-nums">{t('recall.position', { n: Math.min(reviewedCount + 1, total), total })}</span>
+        {/* A short window (a laptop at 200%, a phone on its side) has no room for bars around the post: there nothing here sticks. */}
+        <div data-recall-head className="sticky top-under-bar z-10 flex min-h-12 items-center gap-x-4 bg-bg py-2 [@media(max-height:599px)]:static">
+          <span className="shrink-0 text-[13px] text-muted tabular-nums">{t('recall.position', { n: Math.min(reviewedCount + 1, total), total })}</span>
+          <Progress done={reviewedCount} total={total} className="flex-1" />
+          <div className="min-w-0 empty:hidden max-sm:hidden">
             <WeekLine stats={stats} streak={streak} today={today} outlook={outlook} />
           </div>
         </div>
 
         {/* A short post floats in the middle of the page; a long one starts at the top and scrolls with it. */}
-        <div className="relative my-auto overflow-x-clip py-6 sm:py-10">
+        <div className="relative my-auto overflow-x-clip py-6 [@media(max-height:599px)]:py-3">
           {row ? (
             // The same element plays the exit, then the next post takes its place: nothing overlaps and nothing jumps.
             <article
@@ -505,24 +526,20 @@ export function RecallView() {
           ) : null}
         </div>
 
-        <div className="sticky bottom-page z-10 bg-bg pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <div data-recall-dock className="sticky bottom-page z-10 bg-bg pt-3 pb-3 md:pb-[max(12px,env(safe-area-inset-bottom))] [@media(max-height:599px)]:static">
           {dx ? <SwipeLabel dx={dx} /> : null}
-          <Answers card={row?.card} alone={queue.length < 2} now={now} onRate={(r) => rate(r)} disabled={!current || !!exiting} keys={keys} />
-          <div className="mt-2 flex min-h-8 items-center justify-between gap-2">
-            {queue.length > 1 || exiting ? (
-              <Button size="sm" variant="ghost" className="-ml-3 text-muted hover:text-fg" onClick={skip} aria-keyshortcuts={keys ? 'S' : undefined}>
-                <SkipForward /> {t('recall.skip')} {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">S</Kbd> : null}
-              </Button>
-            ) : (
-              <span className="text-[13px] text-muted">{t('recall.lastCard')}</span>
-            )}
-            {lastReview ? (
-              <Button size="sm" variant="ghost" className="-mr-3 min-w-0 text-muted hover:text-fg" onClick={() => void undo()} aria-keyshortcuts={keys ? 'Z' : undefined}>
-                <Undo2 /> {t('recall.undoRating', { rating: ratingLabel(lastReview.rating) })} {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">Z</Kbd> : null}
-              </Button>
-            ) : (
-              <span className="truncate text-[12px] text-muted [@media(hover:hover)]:hidden">{t('recall.swipeHint')}</span>
-            )}
+          {/* Phones: always this tall, whatever is in it, so the answers and Skip stay under the thumb. */}
+          <div data-recall-slot className="-mt-3 flex h-12 items-center justify-between gap-3 sm:hidden">
+            {canSkip ? skipButton('-ml-3 h-11') : <span className="text-[13px] text-muted">{t('recall.lastCard')}</span>}
+            {lastReview ? undoButton('-mr-3 h-11 min-w-0 shrink') : firstPost ? <span className="text-right text-[12px] leading-4 text-balance text-muted [@media(hover:hover)]:hidden">{t('recall.swipeHint')}</span> : null}
+          </div>
+          <Answers card={row?.card} chosen={exiting?.rating} alone={queue.length < 2} now={now} onRate={(r) => rate(r)} disabled={!current || !!exiting} keys={keys} />
+          <div className="mt-2 flex min-h-8 items-center justify-between gap-2 max-sm:hidden">
+            <div className="flex shrink-0 items-center gap-1">
+              {canSkip ? skipButton('-ml-3') : <span className="mr-2 text-[13px] text-muted">{t('recall.lastCard')}</span>}
+              {row && !row.b.note.trim() && !noteOpen ? <AddNote onClick={() => setNoteOpen(true)} keys={keys} /> : null}
+            </div>
+            {lastReview ? undoButton('-mr-3 min-w-0 shrink') : <span className="truncate text-[12px] text-muted [@media(hover:hover)]:hidden">{t('recall.swipeHint')}</span>}
           </div>
         </div>
       </>
@@ -533,7 +550,7 @@ export function RecallView() {
     <>
       <style>{RECALL_CSS}</style>
 
-      <Page width="read" className={cn('flex min-h-page max-w-[744px] flex-col', inSession && 'pb-0')}>
+      <Page className={cn('flex min-h-page flex-col', !empty && 'max-w-[744px]', inSession && 'pb-0')}>
         <PageHeader
           title={t('nav.recall')}
           actions={chrome && prefs ? <SettingsPopover prefs={prefs} categories={lib.categories} counts={lib.counts.categories} onReset={() => setResetOpen(true)} /> : undefined}
@@ -583,7 +600,7 @@ export function RecallView() {
 /** Which answer letting go of the post would give. Sits above the answers, where the thumb is not. */
 function SwipeLabel({ dx }: { dx: number }) {
   return (
-    <span aria-hidden className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-lg bg-ink px-3 py-1.5 text-[13px] font-medium text-ink-fg" style={{ opacity: Math.min(1, Math.abs(dx) / SWIPE_AT) }}>
+    <span aria-hidden className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-lg [@media(max-height:599px)]:fixed [@media(max-height:599px)]:bottom-[calc(var(--tab-bar-h)+12px)] bg-ink px-3 py-1.5 text-[13px] font-medium text-ink-fg" style={{ opacity: Math.min(1, Math.abs(dx) / SWIPE_AT) }}>
       {ratingLabel(dx > 0 ? 'good' : 'again')}
     </span>
   );
@@ -593,18 +610,23 @@ function PostSkeleton({ label }: { label?: string }) {
   const t = useT();
   return (
     <div className="flex flex-1 flex-col" aria-busy="true">
-      <div className="skeleton h-[3px] rounded-full" />
-      <div className="my-auto py-10">
-        <div className="skeleton h-3.5 w-48 rounded" />
-        <div className="mt-5 space-y-3">
+      <div className="flex min-h-12 items-center gap-4">
+        <div className="skeleton h-3.5 w-14 rounded" />
+        <div className="skeleton h-[3px] flex-1 rounded-full" />
+      </div>
+      <div className="my-auto py-6">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="skeleton size-8 rounded-full" />
+          <div className="space-y-1.5">
+            <div className="skeleton h-3 w-28 rounded" />
+            <div className="skeleton h-3 w-44 rounded" />
+          </div>
+        </div>
+        <div className="space-y-3">
           <div className="skeleton h-5 w-full rounded" />
-          <div className="skeleton h-5 w-[92%] rounded" />
           <div className="skeleton h-5 w-[60%] rounded" />
         </div>
-        <div className="mt-8 flex items-center gap-3">
-          <div className="skeleton size-8 rounded-full" />
-          <div className="skeleton h-3.5 w-36 rounded" />
-        </div>
+        <div className="skeleton mt-6 h-60 w-[min(100%,384px)] rounded-lg" />
       </div>
       <p className="pb-6 text-[13px] text-muted" role="status">
         {label ?? t('recall.loading')}

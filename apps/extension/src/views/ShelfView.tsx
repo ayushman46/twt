@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
-import { ChevronDown, Library, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Library, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
@@ -11,10 +11,11 @@ import { useLibrary } from '@/hooks/library';
 import { navigate, searchLibrary, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
-import { TYPE_ICON, typeLabel, useShelf } from '@/components/ShelfWidget';
-import { SyncButton } from '@/components/SyncControl';
+import { typeLabel, useShelf } from '@/components/ShelfWidget';
+import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
+import { KindStrip } from '@/components/shelf/KindStrip';
 import type { ShelfActions } from '@/components/shelf/PostsButton';
-import { ShelfSection } from '@/components/shelf/ShelfSection';
+import { kindHref, OneOfEach, ShelfSection } from '@/components/shelf/ShelfSection';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays';
 import { Button, EmptyState, Input, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
@@ -62,7 +63,7 @@ const subscribeNarrow = (cb: () => void) => {
 };
 const useNarrow = () => useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches);
 
-const filterHash = (f: Filter) => (f === 'all' ? '#/shelf' : `#/shelf/${RESOURCE_META[f].slug}`);
+const filterHash = (f: Filter) => (f === 'all' ? '#/shelf' : kindHref(f));
 const sortLabel = (sort: ShelfSort) => t(`shelf.sort.${sort}`);
 const strong = (s: string) => <span className="font-medium text-fg tabular-nums">{s}</span>;
 
@@ -145,7 +146,11 @@ export function ShelfView({ route }: { route: Route }) {
   }, [shelf, filter]);
 
   const items = filter === 'all' ? matches : (groups.get(filter) ?? []);
-  const sections = filter === 'all' ? kinds.filter((k) => groups.has(k)) : items.length ? [filter] : [];
+  const present = filter === 'all' ? kinds.filter((k) => groups.has(k)) : items.length ? [filter] : [];
+  /** Two or more kinds with a single link each: a section apiece would be mostly headings, so they share the last one. */
+  const singles = filter === 'all' ? present.filter((k) => groups.get(k)!.length === 1) : [];
+  const lone = singles.length > 1 ? singles.map((k) => groups.get(k)![0]!) : [];
+  const sections = lone.length ? present.filter((k) => !singles.includes(k)) : present;
 
   const detailItems = useMemo(() => detailIds.map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b), [detailIds, lib.byId]);
 
@@ -222,7 +227,7 @@ export function ShelfView({ route }: { route: Route }) {
                 {t('shelf.browse')}
               </Button>
             ) : (
-              <SyncButton />
+              <EmptyLibraryActions />
             )
           }
         >
@@ -279,27 +284,6 @@ export function ShelfView({ route }: { route: Route }) {
             <>
               {stacked ? null : field}
               <Menu>
-                <MenuTrigger asChild>
-                  <Button size="sm" variant="ghost" aria-label={`${t('shelf.filterByType')}: ${filter === 'all' ? t('shelf.allKinds') : typeLabel(filter)}`}>
-                    {filter === 'all' ? t('shelf.allKinds') : typeLabel(filter)} <ChevronDown className="!size-3.5 text-muted" />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent className="w-60">
-                  <MenuRadioGroup value={filter} onValueChange={(v) => selectFilter(v as Filter)}>
-                    {(['all', ...kinds] as Filter[]).map((f) => {
-                      const Icon = f === 'all' ? Library : TYPE_ICON[f];
-                      return (
-                        <MenuRadioItem key={f} value={f}>
-                          <Icon />
-                          <span className="min-w-0 flex-1 truncate">{f === 'all' ? t('shelf.allKinds') : typeLabel(f)}</span>
-                          <span className="text-[12px] text-muted tabular-nums">{fmtNumber(f === 'all' ? matches.length : (groups.get(f)?.length ?? 0))}</span>
-                        </MenuRadioItem>
-                      );
-                    })}
-                  </MenuRadioGroup>
-                </MenuContent>
-              </Menu>
-              <Menu>
                 <Tip label={t('shelf.view')} side="bottom">
                   <MenuTrigger asChild>
                     <Button size="icon" variant="ghost" className="size-8 text-muted" aria-label={t('shelf.view')}>
@@ -339,7 +323,11 @@ export function ShelfView({ route }: { route: Route }) {
           }
         />
 
-        {stacked ? <div className="sticky top-under-bar z-10 -mx-1 bg-bg px-1 pb-3">{field}</div> : null}
+        {/* One block that stays put: the search field when the bar has no room for it, then the kinds. */}
+        <div className="sticky top-under-bar z-10 bg-bg">
+          {stacked ? <div className="pb-1.5">{field}</div> : null}
+          <KindStrip active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: filterHash(f) }))} />
+        </div>
 
         <div aria-live="polite">
           {query && items.length ? (
@@ -372,11 +360,12 @@ export function ShelfView({ route }: { route: Route }) {
             {query ? (filter === 'all' ? t('shelf.nothingWords') : t('shelf.nothingQuery')) : t('shelf.nothingKind')}
           </EmptyState>
         ) : (
-          <div className="@container pt-6">
+          <div className="@container pt-4" style={{ '--shelf-top': `calc(var(--spacing-under-bar) + ${stacked ? 90 : 48}px)` } as CSSProperties}>
             <div className="space-y-14">
               {sections.map((k) => (
-                <ShelfSection key={k} type={k} items={groups.get(k)!} compact={layout === 'list'} whole={filter !== 'all'} onAll={() => selectFilter(k)} onBack={() => selectFilter('all')} actions={actions} />
+                <ShelfSection key={k} type={k} items={groups.get(k)!} compact={layout === 'list'} whole={filter !== 'all'} onAll={() => selectFilter(k)} actions={actions} />
               ))}
+              {lone.length ? <OneOfEach items={lone} actions={actions} /> : null}
             </div>
           </div>
         )}

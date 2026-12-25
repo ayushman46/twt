@@ -8,7 +8,9 @@ import { AiError, aiReady, pendingAiCount } from '@/lib/ai-config';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
 import { recoverDrafts } from '@/lib/drafts';
+import { menuHidden, menuShown, onMenuStep } from '@/lib/menu-history';
 import { postEntry } from '@/lib/post-history';
+import { takePlace, watchPlaces } from '@/lib/tab-places';
 import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
@@ -17,16 +19,19 @@ import { beginAiRun, licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
 import { getSettings, unseenItem, type ViewMode } from '@/lib/storage';
 import { useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
-import { navigate, useRoute, type Route } from '@/hooks/route';
+import { navigate, searchLibrary, useRoute, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Wordmark } from '@/components/Brand';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
+import { DetailPanel } from '@/components/DetailPanel';
 import { CollectionDialog, RemovePostsDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
 import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
+import { TabBar, usePhone } from '@/components/TabBar';
 import { TooltipProvider } from '@/components/ui/overlays';
-import { Page, PageChromeContext, cn } from '@/components/ui/primitives';
+import { useToastRoom } from '@/components/use-toast-room';
+import { BAR_SPAN, Page, PageChromeContext, cn } from '@/components/ui/primitives';
 import { ReadingPaneSlot } from '@/components/ui/reading-pane';
 import { HomeView } from '@/views/HomeView';
 import { LibraryView, scopeTitle } from '@/views/LibraryView';
@@ -34,6 +39,8 @@ import { WelcomeView } from '@/views/WelcomeView';
 
 import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped, warmLaterScreens } from '@/lazy-screens';
 import { SettingsView } from '@/views/SettingsView';
+
+const NO_POSTS: never[] = [];
 
 // Heavy, rarely-first screens load on demand (charts library, settings forms).
 const InsightsView = lazy(() => loadInsights().then((m) => ({ default: m.InsightsView })));
@@ -48,13 +55,22 @@ function ScreenFallback() {
   useLayoutEffect(() => register?.(), [register]);
   return (
     <Page>
-      <div className="flex h-page-bar items-center max-lg:pl-9">
+      <div className={cn(BAR_SPAN, 'flex h-page-bar items-center')}>
         <div className="skeleton h-4 w-28 rounded" />
       </div>
       <div className="skeleton mt-4 h-[320px] rounded-xl" />
     </Page>
   );
 }
+
+/*
+ * Toasts float, so they are ink. `!` because sonner styles its parts with longer selectors. The transparent
+ * borders are what forced colours draw as an edge.
+ */
+const TOAST =
+  'on-ink !pointer-events-auto !rounded-xl !border-transparent !bg-ink !font-sans !text-ink-fg !shadow-pop focus-visible:!outline-2 focus-visible:!-outline-offset-4 focus-visible:!outline-ink-fg focus-visible:!outline-solid [&_.sonner-loading-bar]:!bg-ink-fg';
+const TOAST_BUTTON =
+  '!h-7 !rounded-lg !border !border-solid !border-transparent !bg-ink-fg/16 !px-2.5 !text-[13px] !font-medium !text-ink-fg !shadow-none !transition-colors !duration-150 hover:!bg-ink-fg/24 focus-visible:!outline-2 focus-visible:!outline-offset-1 focus-visible:!outline-ink-fg focus-visible:!outline-solid';
 
 const VIEW_KEYS: Record<string, ViewMode> = { '1': 'grid', '2': 'list', '3': 'table', '4': 'gallery' };
 
@@ -103,6 +119,9 @@ function Shell() {
   const [settings, update, loaded] = useSettings();
   const lib = useLibrary();
   const [drawer, setDrawer] = useState(false);
+  const phone = usePhone();
+  // The phone's bulk bar takes the tab bar's place while posts are selected (they only are in the library).
+  const selecting = useUi((s) => s.selection.size > 0) && route.page === 'library';
   const menuButton = useRef<HTMLButtonElement>(null);
   /** The drawer closed because a link in it was followed: focus goes to the new page, not back to the menu button. */
   const drawerNavigated = useRef(false);
@@ -262,6 +281,23 @@ function Shell() {
   const routeKey = `${route.page}|${route.scope.kind}|${route.scope.value ?? ''}`;
   useEffect(() => setDrawer(false), [routeKey]);
 
+  const openMenu = () => {
+    drawerNavigated.current = false;
+    setDrawer(true);
+  };
+
+  // The open menu is a history step: Back closes it, and only it.
+  useEffect(() => {
+    if (!drawer) return;
+    menuShown();
+    const onPop = () => !onMenuStep() && setDrawer(false);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      menuHidden();
+    };
+  }, [drawer]);
+
   // The drawer only exists below the lg breakpoint; widening the window closes it.
   useEffect(() => {
     if (!drawer) return;
@@ -299,6 +335,16 @@ function Shell() {
     return () => cancelAnimationFrame(raf);
   }, [routeKey]);
 
+  // Each screen starts at its top, or where its tab left it (lib/tab-places). Back and Forward keep their own place.
+  useEffect(watchPlaces, []);
+  const firstPage = useRef(true);
+  useLayoutEffect(() => {
+    if (!firstPage.current) return takePlace();
+    firstPage.current = false;
+  }, [route.page]);
+
+  useToastRoom(route.page === 'recall' || route.page === 'ask');
+
   // A post opened on one screen does not follow you to another; Back to a screen (or a reload) shows the post it had open.
   useEffect(() => useUi.getState().openDetail(postEntry()?.id ?? null), [route.page]);
 
@@ -316,6 +362,18 @@ function Shell() {
     return () => setBars((n) => n - 1);
   }, []);
   const chrome = useMemo(() => ({ register, below: <DemoBanner />, menu: true }), [register]);
+
+  // The page bar spans the sheet whatever column its page has: it needs the sheet's width (see BAR_SPAN).
+  const sheet = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = sheet.current;
+    if (!el) return;
+    const measure = () => el.style.setProperty('--sheet-w', `${el.getBoundingClientRect().width}px`);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const page =
     route.page === 'library' ? (
@@ -351,7 +409,7 @@ function Shell() {
       >
         {t('app.skipToContent')}
       </a>
-      <div className={cn('flex min-h-screen text-fg', fullBleedWelcome ? 'bg-bg' : 'on-ground bg-ground')}>
+      <div className={cn('on-ground flex min-h-screen bg-ground text-fg', !fullBleedWelcome && 'max-md:bg-bg')}>
         {!fullBleedWelcome ? (
           // Above the sheet frame, whose ground-coloured mask would otherwise cover its right edge.
           <div className="sticky top-0 z-[36] hidden h-screen lg:block">
@@ -359,7 +417,7 @@ function Shell() {
           </div>
         ) : null}
 
-        {/* Phones, small windows and 200% zoom: the sidebar is a modal drawer (focus moves in, Esc closes, focus returns). */}
+        {/* Small windows and 200% zoom: the sidebar is a modal drawer; on a phone it is a sheet from the bottom (focus moves in, Esc closes, focus returns). */}
         <D.Root
           open={drawer}
           onOpenChange={(o) => {
@@ -368,7 +426,7 @@ function Shell() {
           }}
         >
           <D.Portal>
-            <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-black/40 lg:hidden" />
+            <D.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in lg:hidden" />
             <D.Content
               id="app-drawer"
               aria-describedby={undefined}
@@ -376,11 +434,17 @@ function Shell() {
                 e.preventDefault();
                 if (!drawerNavigated.current) menuButton.current?.focus();
               }}
-              className="fixed inset-y-0 left-0 z-50 flex h-dvh w-fit max-w-[calc(100vw-40px)] animate-fade-in shadow-pop outline-none lg:hidden"
+              className={cn(
+                'fixed z-50 flex shadow-pop outline-none lg:hidden',
+                phone
+                  ? 'inset-x-0 bottom-0 max-h-[86dvh] flex-col overflow-y-auto overscroll-contain rounded-t-2xl bg-panel pb-[env(safe-area-inset-bottom)] data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in'
+                  : 'inset-y-0 left-0 h-dvh w-fit max-w-[calc(100vw-40px)] data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in',
+              )}
             >
               <D.Title className="sr-only">{t('app.menu')}</D.Title>
               <Sidebar
                 route={route}
+                variant={phone ? 'sheet' : 'drawer'}
                 onNavigate={() => {
                   drawerNavigated.current = true;
                   setDrawer(false);
@@ -395,28 +459,27 @@ function Shell() {
           scrolling (virtual lists, scroll restore and the browser's own keys rely on it); the frame stays
           put and masks what scrolls past the rounded edge. Full-bleed below 768px (--sheet-gap is 0).
         */}
-        <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'md:py-2 md:pr-2 max-lg:md:pl-2')}>
+        <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'pb-(--tab-bar-h) md:py-2 md:pr-2 max-lg:md:pl-2')}>
           {!fullBleedWelcome ? <div aria-hidden className="sheet-frame sticky top-page z-[35] mb-[calc(2*var(--sheet-gap)-100dvh)] h-page max-md:hidden" /> : null}
-          <div className={cn('flex bg-bg', fullBleedWelcome ? 'min-h-screen' : 'min-h-page md:rounded-xl')}>
-            <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-              {!fullBleedWelcome ? (
-                // The menu button sits in the page bar's left end (PageHeader leaves room for it below lg); a screen without a page bar gets a plain one.
-                <div className={cn('sticky top-page z-30 lg:hidden', bars ? 'h-0' : 'flex h-page-bar shrink-0 items-center gap-2 bg-bg pl-14')}>
-                  <button
-                    ref={menuButton}
-                    type="button"
-                    onClick={() => {
-                      drawerNavigated.current = false;
-                      setDrawer(true);
-                    }}
-                    className="absolute top-2 left-2 grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active sm:left-4"
-                    aria-label={t('nav.openMenu')}
-                    aria-haspopup="dialog"
-                    aria-expanded={drawer}
-                    aria-controls={drawer ? 'app-drawer' : undefined}
-                  >
-                    <MenuIcon className="size-[18px]" />
-                  </button>
+          <div className={cn('flex', fullBleedWelcome ? 'min-h-screen' : 'min-h-page bg-bg md:rounded-xl')}>
+            <main ref={sheet} id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+              {!fullBleedWelcome && !(phone && bars) ? (
+                // From 768 to 1023px the menu button sits in the page bar's left end (PageHeader and the library's bar leave room for it). A screen without a page bar gets a plain one.
+                <div className={cn('sticky top-page z-30 lg:hidden', bars ? 'h-0' : 'flex h-page-bar shrink-0 items-center gap-2 bg-bg px-5 md:pl-[68px]')}>
+                  {phone ? null : (
+                    <button
+                      ref={menuButton}
+                      type="button"
+                      onClick={openMenu}
+                      className="absolute top-2 left-4 grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
+                      aria-label={t('nav.openMenu')}
+                      aria-haspopup="dialog"
+                      aria-expanded={drawer}
+                      aria-controls={drawer ? 'app-drawer' : undefined}
+                    >
+                      <MenuIcon className="size-[18px]" />
+                    </button>
+                  )}
                   {bars ? null : <Wordmark className="text-[15px]" />}
                 </div>
               ) : null}
@@ -425,7 +488,7 @@ function Shell() {
                   <DemoBanner />
                 </Page>
               )}
-              <div key={route.page} className="flex-1 animate-fade-in">
+              <div key={route.page} className="flex-1">
                 <ScreenErrorBoundary resetKey={route.page + route.scope.kind + (route.scope.value ?? '')}>
                   <PageChromeContext value={fullBleedWelcome ? null : chrome}>
                     <Suspense fallback={<ScreenFallback />}>
@@ -433,6 +496,8 @@ function Shell() {
                       {lib.failed && route.page !== 'settings' ? <LibraryFailed /> : page}
                     </Suspense>
                   </PageChromeContext>
+                  {/* The command palette opens posts from every page. Pages with posts bring their own panel, to step through them; these two have none. */}
+                  {(route.page === 'wrapped' || route.page === 'welcome') && !fullBleedWelcome && !lib.failed ? <DetailPanel items={NO_POSTS} onSearch={searchLibrary} /> : null}
                 </ScreenErrorBoundary>
               </div>
             </main>
@@ -440,6 +505,7 @@ function Shell() {
             <ReadingPaneSlot />
           </div>
         </div>
+        {phone && !fullBleedWelcome && !selecting ? <TabBar route={route} menuOpen={drawer} menuRef={menuButton} onMenu={openMenu} /> : null}
       </div>
       {/* The one polite status region: search results, selection counts, "Tag added", "Note saved" … */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -454,12 +520,12 @@ function Shell() {
         position="bottom-right"
         theme={settings.theme === 'system' ? 'system' : settings.theme}
         containerAriaLabel={t('app.notifications')}
-        // Above the bulk bar while posts are selected (BulkBar sets the height), above dialogs, below open menus.
-        offset={{ bottom: 'var(--toast-bottom, 24px)' }}
-        mobileOffset={{ bottom: 'var(--toast-bottom, 16px)' }}
+        // Above the phone's tab bar, and above the bulk bar while posts are selected (BulkBar sets the height); above dialogs, below open menus.
+        offset={{ bottom: 'var(--toast-bottom)' }}
+        mobileOffset={{ bottom: 'var(--toast-bottom)' }}
         style={{ zIndex: 65 }}
         // Toasts stay clickable while a modal (the post panel, a dialog) is open.
-        toastOptions={{ className: '!pointer-events-auto !rounded-xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
+        toastOptions={{ className: TOAST, descriptionClassName: '!text-[color:color-mix(in_srgb,var(--ink-fg)_75%,transparent)]', classNames: { actionButton: TOAST_BUTTON, cancelButton: TOAST_BUTTON, error: '[&_[data-icon]]:text-bad' } }}
       />
     </TooltipProvider>
   );

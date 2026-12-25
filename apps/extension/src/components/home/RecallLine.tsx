@@ -14,12 +14,12 @@ function countdown(ms: number): string {
   return m ? t('recall.countdownM', { m }) : t('recall.countdownSoon');
 }
 
-/** Today's Recall in one line: the first card's opening words are the invitation. Nothing to review, no line. */
+/** Today's Recall: the first card's opening words are the invitation. Nothing to review, no block. */
 export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
   useT();
   const s = useRecallSummary();
   const now = useClock(60_000);
-  if (!s || first === undefined) return <div className="skeleton h-12 rounded-xl" aria-hidden />;
+  if (!s || first === undefined) return <div className="fp-recall skeleton h-[129px] rounded-xl" aria-hidden />;
   const done = s.doneToday || !first;
   if (done && !s.reviewedToday) return null;
 
@@ -37,18 +37,20 @@ export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
       onClick={() => navigate('#/recall')}
       onPointerEnter={() => void loadRecall()}
       onFocus={() => void loadRecall()}
-      className="group flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-tile px-4 py-3 text-left transition-colors duration-150 ease-out hover:bg-tile-hover @2xl:flex-nowrap"
+      className="fp-recall group block rounded-xl bg-tile p-4 text-left transition-colors duration-150 ease-out hover:bg-tile-hover"
     >
-      <span className="shrink-0 text-[13px] font-medium text-fg">{done ? t('recall.todayDone') : t('recall.widgetTitle')}</span>
+      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+        <span className="text-section text-fg">{done ? t('recall.todayDone') : t('recall.widgetTitle')}</span>
+        <span className="flex items-center gap-2 text-[13px] leading-5 text-muted tabular-nums">
+          {detail}
+          <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+        </span>
+      </span>
       {!done && words ? (
-        <span lang={postLang(first!.lang)} dir="auto" className="order-last w-full min-w-0 truncate text-[15px] leading-6 text-fg-2 @2xl:order-none @2xl:w-auto @2xl:flex-1">
+        <span lang={postLang(first!.lang)} dir="auto" className="fp-words mt-1.5 line-clamp-3 text-body text-pretty break-words text-fg-2">
           {words}
         </span>
       ) : null}
-      <span className="ml-auto flex shrink-0 items-center gap-2 text-[13px] text-muted tabular-nums">
-        {detail}
-        <ArrowRight aria-hidden className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" />
-      </span>
     </button>
   );
 }

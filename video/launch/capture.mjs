@@ -18,7 +18,7 @@ mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 buildPreview({ skip: process.argv.includes('--skip-build') });
-const server = await serveStatic(PREVIEW_DIST, 5440);
+const server = await serveStatic(PREVIEW_DIST, Number(process.env.CAPTURE_PORT) || 5440);
 const { browser, close } = await launch('launch-video');
 
 /** [file, theme, hash, viewport height, setup] at 1920 wide. Tall shots scroll as footage. */

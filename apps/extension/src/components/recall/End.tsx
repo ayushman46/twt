@@ -1,6 +1,6 @@
 import { Brain, Check, FlaskConical, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { announce } from '@/store/ui';
 import { rich, useT } from '@/i18n';
 import { navigate } from '@/hooks/route';
 import { loadDemoLibrary } from '@/lib/demo';
@@ -122,7 +122,7 @@ export function NoLibrary() {
       title={t('recall.emptyTitle')}
       action={
         <>
-          <SyncButton />
+          <SyncButton size="md" />
           <Button
             variant="ghost"
             loading={loading}
@@ -130,13 +130,13 @@ export function NoLibrary() {
               setLoading(true);
               try {
                 const n = await loadDemoLibrary();
-                toast.success(t('welcome.demoLoaded', { count: n }), { description: t('recall.demoReady') });
+                announce(`${t('welcome.demoLoaded', { count: n })} ${t('recall.demoReady')}`);
               } finally {
                 setLoading(false);
               }
             }}
           >
-            <FlaskConical /> {t('recall.tryDemo')}
+            {loading ? null : <FlaskConical />} {t('recall.tryDemo')}
           </Button>
         </>
       }

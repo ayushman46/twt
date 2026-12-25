@@ -1,4 +1,4 @@
-import { Keyboard, Monitor, Moon, Sun } from 'lucide-react';
+import { Keyboard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LANGUAGES, resolveLocale, setLocale, useT, type LanguagePref } from '@/i18n';
 import type { Settings, ViewMode } from '@/lib/storage';
@@ -6,6 +6,7 @@ import { useUi } from '@/store/ui';
 import { setSidebarRail, useSidebarRail } from '@/components/Sidebar';
 import { Button, Select } from '@/components/ui/primitives';
 import { Group, Row, RowSegmented, Section, SwitchRow, type Update } from './parts';
+import { ThemePicker } from './ThemePicker';
 
 function LanguagePicker({ settings, update }: { settings: Settings; update: Update }) {
   const t = useT();
@@ -82,15 +83,7 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
       <Group>
         <LanguagePicker settings={settings} update={update} />
         <Row id="theme" stack label={t('settings.theme')}>
-          <RowSegmented
-            value={settings.theme}
-            onChange={(theme) => void update({ theme })}
-            options={[
-              { value: 'system', label: t('settings.themeSystem'), icon: <Monitor /> },
-              { value: 'light', label: t('settings.themeLight'), icon: <Sun /> },
-              { value: 'dark', label: t('settings.themeDark'), icon: <Moon /> },
-            ]}
-          />
+          <ThemePicker value={settings.theme} onChange={(theme) => void update({ theme })} />
         </Row>
         <Row id="layout" stack label={t('settings.defaultLayout')} description={<span className="kbd-hint">{t('settings.defaultLayoutDesc')}</span>}>
           <RowSegmented<ViewMode>
@@ -127,7 +120,7 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
       <div className="kbd-hint">
         <Group title={t('settings.keyboard')}>
           <SwitchRow id="single-key" label={t('settings.singleKey')} description={t('settings.singleKeyDesc')} checked={settings.singleKeyShortcuts} onChange={(v) => void update({ singleKeyShortcuts: v })} />
-          <Row id="shortcuts" label={t('shortcuts.title')} description={t('settings.shortcutsDesc')}>
+          <Row id="shortcuts" stack label={t('shortcuts.title')} description={t('settings.shortcutsDesc')}>
             <Button size="sm" variant="outline" onClick={() => setShortcutsOpen(true)}>
               <Keyboard /> {t('common.view')}
             </Button>

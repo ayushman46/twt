@@ -16,21 +16,27 @@ export const DESTRUCTIVE = 'border-bad/50 text-bad hover:bg-bad/10 active:bg-bad
 export function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
     <section className="animate-fade-in">
-      <h2 tabIndex={-1} className="text-[19px] leading-[27px] font-semibold tracking-[-0.014em] text-fg">
+      <h2 tabIndex={-1} className="text-title text-fg">
         {title}
       </h2>
       {description ? <p className="mt-1.5 max-w-[62ch] text-[13px] leading-5 text-muted">{description}</p> : null}
-      <div className="mt-5 space-y-9">{children}</div>
+      <div className="mt-5 space-y-10">{children}</div>
     </section>
   );
 }
 
-/** Rows that belong together. Space separates groups; there is no box around them. `apart` is for what cannot be undone. */
-export function Group({ title, children, apart }: { title?: string; children: ReactNode; apart?: boolean }) {
+/**
+ * The tile rows sit in. It clips its corners, so a control that fills a row draws its focus ring inside
+ * (`-outline-offset-2`), with the tile's own radius.
+ */
+export const TILE = 'divide-y divide-line overflow-hidden rounded-xl bg-tile px-4';
+
+/** Rows that belong together, on one tile with a hairline between them. `plain`: no tile (a form, running text). `apart`: a little further down, for what cannot be undone. */
+export function Group({ title, children, apart, plain }: { title?: string; children: ReactNode; apart?: boolean; plain?: boolean }) {
   return (
-    <div className={apart ? 'border-t border-line pt-6' : undefined}>
-      {title ? <h3 className="mb-1.5 text-section text-fg">{title}</h3> : null}
-      <div>{children}</div>
+    <div className={apart ? 'pt-2' : undefined}>
+      {title ? <h3 className="mb-2 text-section text-fg">{title}</h3> : null}
+      <div className={plain ? undefined : TILE}>{children}</div>
     </div>
   );
 }
@@ -43,7 +49,7 @@ export function Row({ id, label, description, children, htmlFor, stack }: { id?:
   const labelId = useId();
   const Text = htmlFor ? 'label' : 'div';
   return (
-    <div data-setting={id} className={cn(ROW, stack ? 'grid-cols-1 sm:grid-cols-[1fr_auto]' : 'grid-cols-[1fr_auto]')}>
+    <div data-setting={id} className={cn(ROW, stack ? 'grid-cols-1 @min-[520px]:grid-cols-[1fr_auto]' : 'grid-cols-[1fr_auto]')}>
       <Text {...(htmlFor ? { htmlFor } : {})} className="min-w-0">
         <span id={labelId} className="block text-[13px] leading-5 font-medium text-fg">
           {label}
@@ -53,15 +59,17 @@ export function Row({ id, label, description, children, htmlFor, stack }: { id?:
       {children ? (
         // Switches and segmented controls inside are named by this row's label.
         <FieldLabelContext.Provider value={labelId}>
-          <div className={cn('flex min-w-0 items-center gap-2', stack ? 'sm:justify-self-end' : 'justify-self-end')}>{children}</div>
+          <div className={cn('flex min-w-0 items-center gap-2', stack ? '@min-[520px]:justify-self-end' : 'justify-self-end')}>{children}</div>
         </FieldLabelContext.Provider>
       ) : null}
     </div>
   );
 }
 
-/** The negative margin gives the "here it is" highlight of settings search some air without moving the text. */
-export const ROW = '-mx-3 grid min-h-12 items-center gap-x-8 gap-y-2.5 rounded-lg px-3 py-2.5 transition-colors duration-150 data-[found]:bg-accent-soft';
+/** The "here it is" highlight of settings search reaches the tile's edges without moving the text. */
+export const FOUND = 'transition-colors duration-150 data-[found]:-mx-4 data-[found]:bg-accent-soft data-[found]:px-4';
+
+export const ROW = `grid min-h-12 items-center gap-x-8 gap-y-2.5 py-3 ${FOUND}`;
 
 /** A row whose whole label toggles the switch. */
 export function SwitchRow({ id, label, description, checked, onChange, disabled }: { id?: string; label: ReactNode; description?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -73,10 +81,10 @@ export function SwitchRow({ id, label, description, checked, onChange, disabled 
   );
 }
 
-/** The shared segmented control, named by the row it sits in. */
+/** The shared segmented control, named by the row it sits in. Its track is a step darker than the tile under it. */
 export function RowSegmented<T extends string>(props: { value: T; onChange: (v: T) => void; options: ReadonlyArray<SegmentedOption<T>> }) {
   const labelledBy = useContext(FieldLabelContext);
-  return <Segmented {...props} labelledBy={labelledBy} />;
+  return <Segmented {...props} labelledBy={labelledBy} className="bg-active" />;
 }
 
 /** An in-app question with Cancel and one confirming button (never the browser's own confirm box). */

@@ -7,11 +7,15 @@
  * below — adapt that one table when strings change. Each entry accepts
  * several alternatives (English first, then translations).
  */
-import { sleep } from './env.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { EXT_ROOT, sleep } from './env.mjs';
+
+const AXE = join(EXT_ROOT, 'node_modules', 'axe-core', 'axe.min.js');
 
 export const L = {
   // aria-labels (exact match, any alternative)
-  openMenu: ['Open menu', 'मेनू खोलें'],
+  openMenu: ['Open menu', 'मेन्यू खोलें'],
   toggleTheme: ['Toggle theme', 'थीम बदलें'],
   star: ['Star', 'स्टार'],
   moreActions: ['More actions', 'और कार्रवाइयां'],
@@ -148,6 +152,34 @@ export async function domClick(page, selector, { within } = {}) {
   if (!ok) throw new Error(`no element for ${selector}${within ? ` within ${within}` : ''}`);
 }
 
+/** The sidebar's New collection: a labelled row while there is none, the plus in the heading after that. */
+export async function openNewCollection(page) {
+  const how = await page.waitForFunction(
+    (names) => {
+      const plus = [...document.querySelectorAll('aside nav button[aria-label]')].find((b) => names.includes(b.getAttribute('aria-label')));
+      const row = [...document.querySelectorAll('aside nav button[data-nav-item]')].find((b) => names.includes(b.textContent.trim()));
+      if (!plus && !row) return null;
+      (plus ?? row).click();
+      return plus && row ? 'both' : plus ? 'plus' : 'row';
+    },
+    { timeout: 3000 },
+    L.newCollection,
+  );
+  return how.jsonValue();
+}
+
+/**
+ * axe (WCAG 2 A and AA) on one part of the screen: "rule: target" per violation, [] when clean. Contrast that
+ * axe could not decide is not in it: see `ratios` in the theme group.
+ */
+export async function axeViolations(page, selector) {
+  if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(readFileSync(AXE, 'utf8'));
+  return page.evaluate(async (sel) => {
+    const r = await window.axe.run(sel, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+    return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')} ${n.any[0]?.message ?? ''}`));
+  }, selector);
+}
+
 /** The count pill next to the library title. */
 export async function readCount(page) {
   return page.evaluate(() => {
@@ -188,7 +220,8 @@ export function currentLayout(page) {
 /** Horizontal overflow + the widest offenders (to point at the culprit). */
 export function overflowReport(page) {
   return page.evaluate(() => {
-    const vw = window.innerWidth;
+    // Not innerWidth: a phone zooms out to fit a page that is too wide, and innerWidth grows with it.
+    const vw = document.documentElement.clientWidth;
     const sw = document.documentElement.scrollWidth;
     const offenders = [];
     if (sw > vw + 1) {

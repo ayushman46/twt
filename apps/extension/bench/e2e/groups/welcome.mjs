@@ -82,7 +82,10 @@ export async function run({ base, suite }) {
           const rows = await waitIdb(page, 'bookmarks', (r) => (r.length > 0 ? r : null), { timeout: 15000 });
           assert(rows.every((b) => b.id.startsWith('demo-')), 'non-demo ids');
           await page.waitForSelector('main [data-demo-banner]', { timeout: 8000 });
+          // The banner says it to the eye; screen readers hear it. No message on top of the page (newcomer-5).
+          await page.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some((e) => /Loaded \d+ sample posts/.test(e.textContent)), { timeout: 5000 });
           await settle(page);
+          assertEq(await page.$$eval('[data-sonner-toast]', (l) => l.length), 0, 'messages over the page');
           const w = await isWelcome(page);
           assert(!w.fileInput, 'still on the welcome screen after loading samples');
           return { data: { demoPosts: rows.length } };
@@ -130,6 +133,42 @@ export async function run({ base, suite }) {
       assertEq(w.steps, 3, 'steps');
       assert(/never asks for your X password/i.test(w.text), 'the password promise is missing');
       assert(w.buttons <= 1, `${w.buttons} filled buttons`);
+    });
+    await suite.check('a picture of a sorted library from 1024px up: still, unread by screen readers, captioned', async () => {
+      const { page } = sync;
+      const p = await page.evaluate(() => {
+        const pic = document.querySelector('main [data-sample-preview]');
+        return { hidden: pic?.getAttribute('aria-hidden'), shown: !!pic?.offsetParent, tiles: pic?.querySelectorAll('p[lang]').length, hindi: !!pic?.querySelector('p[lang="hi"]'), focusable: pic?.querySelectorAll('a,button,input,[tabindex]').length, caption: pic?.closest('figure')?.querySelector('figcaption')?.textContent };
+      });
+      assertEq(JSON.stringify(p), JSON.stringify({ hidden: 'true', shown: true, tiles: 4, hindi: true, focusable: 0, caption: 'Sample posts, sorted by topic' }), 'picture');
+      for (const [width, shown] of [[1024, true], [1000, false], [768, false], [360, false]]) {
+        await page.setViewport({ width, height: 900 });
+        assertEq(await page.$eval('main [data-sample-preview]', (e) => !!e.offsetParent), shown, `picture at ${width}px`);
+        const o = await overflowReport(page);
+        assert(!o.overflow, `overflow at ${width}: ${o.sw}>${o.vw}`);
+      }
+      await page.setViewport({ width: 1440, height: 900 });
+    });
+    await suite.check('at 1280x720 the three steps and the privacy promise are on the first screen, in English and Hindi (newcomer-3)', async () => {
+      const { page } = sync;
+      const data = {};
+      try {
+        for (const l of ['hi', 'en']) {
+          await openApp(page, base, { hash: '#/settings/general' });
+          await page.select('#settings-language', l);
+          await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), {}, l);
+          await page.setViewport({ width: 1280, height: 720 });
+          for (const hash of ['#/home', '#/welcome']) {
+            await openApp(page, base, { hash });
+            const r = await page.evaluate(() => ({ y: scrollY, end: Math.round(document.querySelector('main [aria-labelledby="what-happens"]').getBoundingClientRect().bottom), picture: !!document.querySelector('main [data-sample-preview]')?.offsetParent }));
+            assert(r.y === 0 && r.end <= 704 && r.picture, `${l} ${hash}: ${JSON.stringify(r)}`);
+            data[`${l}${hash}`] = r.end;
+          }
+        }
+      } finally {
+        await page.setViewport({ width: 1440, height: 900 });
+      }
+      return { data };
     });
     await suite.check('during an import: progress, then the newest posts as they arrive', async () => {
       await openApp(sync.page, base, { query: 'sync=syncing', hash: '#/welcome' });

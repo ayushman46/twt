@@ -17,6 +17,8 @@ export interface DemoPost {
   title?: string;
   /** Searched like the extension does, not shown: the link's description and address. */
   more?: string;
+  /** The post's first picture in the app: a file in public/media/demo, copied from apps/extension/public/demo. */
+  image?: string;
 }
 
 export const DEMO_POSTS: DemoPost[] = [
@@ -57,6 +59,7 @@ export const DEMO_POSTS: DemoPost[] = [
     category: "other",
     text: "मानसून की शाम के लिए अदरक वाली चाय: पानी में अदरक कूटकर उबालें, फिर दूध और चायपत्ती डालें। आख़िर में इलायची। सादा, पर सबसे अच्छा।",
     tags: ["recipe"],
+    image: "chai",
   },
   {
     id: "028",
@@ -75,6 +78,7 @@ export const DEMO_POSTS: DemoPost[] = [
     category: "design",
     text: "New Figma plugin drop: generates an accessible color palette from one brand color, with contrast scores for every pair.",
     tags: ["figma", "color"],
+    image: "palette",
   },
   {
     id: "048",
@@ -175,6 +179,7 @@ export const DEMO_POSTS: DemoPost[] = [
     tags: ["roadmap"],
     title: "Machine Learning Specialization | Coursera",
     more: "Build ML models with NumPy & scikit-learn, build & train supervised models for prediction & binary classification tasks. www.coursera.org/specializat…",
+    image: "roadmap",
   },
   {
     id: "in-05",
@@ -215,6 +220,7 @@ export const DEMO_POSTS: DemoPost[] = [
     tags: ["quantum"],
     title: "Quantum computing, honestly explained",
     more: "example.com/quantum-explaine…",
+    image: "quantum",
   },
   {
     id: "041",

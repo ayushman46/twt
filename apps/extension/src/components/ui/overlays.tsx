@@ -73,15 +73,17 @@ const tipCls = 'z-[80] flex items-center gap-2 rounded-lg border border-line bg-
 
 function TipShortcut({ children }: { children: ReactNode }) {
   return (
-    <span aria-hidden className="rounded bg-panel-2 px-1 text-[11px] text-muted">
+    <span aria-hidden className="kbd-hint rounded bg-panel-2 px-1 text-[11px] text-muted">
       {children}
     </span>
   );
 }
 
 export function Tip({ label, children, side = 'top', shortcut }: { label: ReactNode; children: ReactNode; side?: 'top' | 'bottom' | 'left' | 'right'; shortcut?: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <T.Root>
+    // Not for a finger: it cannot hover, and a tooltip that opened as focus came back from a menu took the next tap.
+    <T.Root open={open} onOpenChange={(o) => setOpen(o && !window.matchMedia('(pointer: coarse)').matches)}>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
         {/* No animation once closed: Radix then unmounts it at once, so a closed tooltip can never linger and swallow Escape. */}
@@ -202,7 +204,7 @@ export const MenuSub = M.Sub;
 export const MenuGroup = M.Group;
 
 const menuPanel =
-  'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-[13px] text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto';
+  'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-[13px] text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain';
 
 export function MenuContent({ className, align = 'end', ...props }: ComponentPropsWithRef<typeof M.Content>) {
   return (
@@ -219,8 +221,9 @@ export function MenuContent({ className, align = 'end', ...props }: ComponentPro
 export const highlightCls =
   'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0 forced-colors:before:hidden';
 
+/** 32px for a mouse, 44px (and a size up) for a finger, in every menu. */
 const itemCls = cn(
-  'relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted',
+  'relative flex h-8 pointer-coarse:min-h-11 pointer-coarse:text-[15px] cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted',
   highlightCls,
   'data-[highlighted]:bg-active data-[highlighted]:text-fg data-[highlighted]:before:opacity-100 forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:outline-offset-[-2px] forced-colors:data-[highlighted]:outline-solid',
 );
@@ -228,7 +231,7 @@ const itemCls = cn(
 /** A shortcut hint shown at the end of a menu item. Hidden from screen readers; the item carries aria-keyshortcuts. */
 function ItemShortcut({ children }: { children: ReactNode }) {
   return (
-    <span aria-hidden className="ml-auto pl-4 text-[11px] text-muted">
+    <span aria-hidden className="kbd-hint ml-auto pl-4 text-[11px] text-muted">
       {children}
     </span>
   );
@@ -422,7 +425,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, label }: { chec
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full bg-panel-3 shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors data-[state=checked]:bg-accent-fill data-[state=checked]:shadow-none disabled:opacity-50"
+      className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full bg-switch-off transition-colors data-[state=checked]:bg-accent-fill disabled:opacity-50"
     >
       <S.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-150 data-[state=checked]:translate-x-[18px]" />
     </S.Root>

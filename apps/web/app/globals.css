@@ -10,13 +10,13 @@
 
 :root {
   color-scheme: dark;
-  --bg: #09090a;
+  --bg: #0a0a0b;
   --bg-2: #0e0e10;
-  --panel: #111113;
+  --panel: #131315;
   --panel-2: #1a1a1d;
   --panel-3: #232327;
-  --inset: #19191c;
-  --tile: #19191c;
+  --inset: #1c1c1f;
+  --tile: #1c1c1f;
   --line: rgb(255 255 255 / 0.085);
   --line-strong: rgb(255 255 255 / 0.16);
   --ink: #f2f2f0;
@@ -36,13 +36,13 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #eeeeeb;
-    --bg-2: #e7e7e3;
+    --bg: #ebeae7;
+    --bg-2: #e4e3df;
     --panel: #ffffff;
-    --panel-2: #f0f0ed;
-    --panel-3: #e4e4e0;
-    --inset: #f6f6f4;
-    --tile: #f6f6f4;
+    --panel-2: #f2f1ef;
+    --panel-3: #e6e5e2;
+    --inset: #f4f3f1;
+    --tile: #f4f3f1;
     --line: rgb(17 17 17 / 0.1);
     --line-strong: rgb(17 17 17 / 0.18);
     --ink: #18181a;
@@ -50,7 +50,7 @@
     --ink-fg: #ffffff;
     --fg: #141414;
     --fg-2: #3b3b39;
-    --muted: #5f5f5b;
+    --muted: #5d5c59;
     --faint: #8a8a85;
     --accent: #3d5bd9;
     --good: #17803d;

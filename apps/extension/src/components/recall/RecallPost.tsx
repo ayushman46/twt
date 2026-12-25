@@ -1,19 +1,20 @@
-import { ExternalLink, Pencil, Star, StickyNote } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ExternalLink, Pencil, StickyNote } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useT } from '@/i18n';
 import { editNote } from '@/lib/drafts';
 import { starPosts } from '@/lib/library-ops';
-import { fmtLongDate, fmtShortDate } from '@/lib/format';
+import { fmtLongDate } from '@/lib/format';
 import { recallReasons } from '@/lib/recall';
 import type { Bookmark, Category, RecallCard } from '@/lib/types';
 import { Avatar, Verified } from '../Brand';
 import { MediaGrid } from '../Media';
-import { CategoryChip } from '../TweetCard';
+import { CategoryChip, StarIcon } from '../TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from '../TweetParts';
 import { TweetText } from '../TweetText';
 import { Tip } from '../ui/overlays';
 import { Button, Kbd, Textarea, cn } from '../ui/primitives';
 import { savedTimeKnown } from '../home/saved-time';
+import { usePictureRoom } from './room';
 import { savedAgo } from './shared';
 
 /** The open note field. It shares the reading pane's editor, so words survive a closed tab and never overwrite another tab's. */
@@ -38,7 +39,7 @@ function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => voi
     };
   }, [note]);
   return (
-    <div className="mt-6 scroll-mt-24 scroll-mb-40" ref={box}>
+    <div className="mt-6 scroll-mt-24 scroll-mb-40 max-sm:scroll-mb-60 [@media(max-height:599px)]:scroll-mb-20" ref={box}>
       <Textarea
         autoFocus
         rows={3}
@@ -46,9 +47,11 @@ function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => voi
         aria-label={t('recall.noteLabel')}
         placeholder={t('recall.notePlaceholder')}
         onChange={(e) => note.change(e.target.value)}
-        onBlur={() => {
+        onBlur={(e) => {
           void note.save();
-          close(false);
+          // A press on an answer lands first: in a short window the answers move up as the field goes.
+          if (e.relatedTarget?.closest('[data-recall-dock]')) window.setTimeout(() => close(false), 200);
+          else close(false);
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -60,7 +63,15 @@ function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => voi
         }}
         className="text-[15px] leading-[23px]"
       />
-      <div className="mt-1.5 text-[12px] text-muted">{t('recall.noteHint')}</div>
+      {/* A phone's keyboard has no Esc: a button closes the note instead. */}
+      <div className="mt-1.5 text-[12px] text-muted [@media(hover:none)]:hidden">{t('recall.noteHint')}</div>
+      <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px] text-muted [@media(hover:hover)]:hidden">
+        <span>{t('recall.noteHintTouch')}</span>
+        {/* Keeping the focus in the field until the click: losing it closes the note, and the button with it. */}
+        <Button size="sm" className="h-11 px-4" onMouseDown={(e) => e.preventDefault()} onClick={() => (void note.save(), close(true))}>
+          {t('recall.noteDone')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -74,7 +85,7 @@ function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean;
         b={b}
         close={(refocus) => {
           setEditing(false);
-          if (refocus) requestAnimationFrame(() => button.current?.focus());
+          if (refocus) requestAnimationFrame(() => (button.current ?? [...document.querySelectorAll<HTMLElement>('[data-add-note]')].find((x) => x.offsetWidth))?.focus({ preventScroll: true }));
         }}
       />
     );
@@ -101,19 +112,31 @@ function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean;
       </div>
     );
   }
+  return <AddNote onClick={() => setEditing(true)} keys={keys} className="mt-3 -ml-3 h-11 sm:hidden" />;
+}
+
+/** Under the post on a phone; from 640px beside Skip, where the answers cannot cover it. */
+export function AddNote({ onClick, keys, className }: { onClick: () => void; keys: boolean; className?: string }) {
+  const t = useT();
   return (
-    <Button ref={button} size="sm" variant="ghost" onClick={() => setEditing(true)} aria-keyshortcuts={keys ? 'N' : undefined} className="mt-4 -ml-3 text-muted hover:text-fg">
+    <Button data-add-note size="sm" variant="ghost" onClick={onClick} aria-keyshortcuts={keys ? 'N' : undefined} className={cn('text-muted hover:text-fg', className)}>
       <StickyNote /> {t('recall.addNote')}
       {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">N</Kbd> : null}
     </Button>
   );
 }
 
-/** The words set the size: a line or two is a statement, a paragraph is a page to read. */
+/** A picture stands whole in the middle of a tile as wide as the text and the answers, so the frame never moves from post to post. */
+const FRAME = 'mt-6 flex justify-center overflow-hidden rounded-xl bg-tile';
+/** The same for a link's picture, whose name stays under it: the picture itself is the tile, never enlarged. */
+const LINK_FRAME = 'mt-6 [&_a>img]:max-h-(--room) [&_a>img]:w-full! [&_a>img]:rounded-xl [&_a>img]:bg-tile [&_a>img]:object-scale-down';
+
+/** The words set the size: a line or two is a statement, a paragraph is a page to read. Indian scripts take more line height, no tracking, and no medium: their fonts jump to bold. */
 function textClass(b: Bookmark): string {
   const n = b.text.length;
-  if (n <= 140 && !b.media.length) return 'text-[24px] leading-[34px] font-medium tracking-[-0.018em] max-sm:text-[21px] max-sm:leading-[30px] [&:lang(hi)]:leading-[40px] max-sm:[&:lang(hi)]:leading-[36px]';
-  if (n <= 420) return 'text-[19px] leading-[30px] tracking-[-0.01em] [&:lang(hi)]:leading-[34px]';
+  if (n <= 140 && !b.media.length)
+    return 'text-[24px] leading-[34px] font-medium tracking-[-0.018em] max-sm:text-[21px] max-sm:leading-[30px] [&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:leading-[40px] [&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:font-normal [&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:tracking-normal max-sm:[&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:leading-[36px]';
+  if (n <= 420) return 'text-[19px] leading-[30px] tracking-[-0.01em] [&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:leading-[34px] [&:lang(hi,mr,bn,pa,gu,ta,te,kn,ml)]:tracking-normal';
   return 'text-read';
 }
 
@@ -142,56 +165,75 @@ export function RecallPost({
   const dated = savedTimeKnown(b);
   const why = [...(dated ? [savedAgo(b.savedAt, now)] : []), ...reasons.filter((r) => r === 'again' || r === 'due' || r === 'unopened').map((r) => t(`recall.reason.${r}`)), ...(card?.reviews ? [t('recall.seen', { count: card.reviews })] : [])];
   const wordless = !b.text && !b.media.length && !b.card && !b.article && !b.quoted && !b.poll;
-  const iconBtn = 'grid size-9 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
+  const iconBtn = 'grid size-9 place-items-center rounded-lg max-md:size-11 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
   const name = b.author.name || b.author.handle;
+  const posted = t('card.postedOn', { date: fmtLongDate(b.createdAt) });
+  const picture = useRef<HTMLDivElement>(null);
+  const room = usePictureRoom(picture);
+  /** The link picture's own height: the tile is no taller than that. */
+  const [linkHeight, setLinkHeight] = useState(Infinity);
 
   return (
     <>
-      <p className="text-[13px] leading-5 text-muted" title={dated ? t('recall.savedOn', { date: fmtLongDate(b.savedAt) }) : undefined}>
-        {why.join(' · ')}
-      </p>
+      {/* Who said it and why it is back, then the words. The handle and the post's own date are a hover, or a listen, away. */}
+      <div className="mb-4 flex items-center gap-3">
+        <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={32} />
+        <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
+          <div className="flex min-w-0 items-center gap-1" title={`@${b.author.handle} · ${posted}`}>
+            <span className="truncate font-medium text-fg">{name}</span>
+            {b.author.verified ? <Verified className="size-3.5" /> : null}
+            <span className="sr-only">
+              , @{b.author.handle}, <time dateTime={new Date(b.createdAt).toISOString()}>{posted}</time>
+            </span>
+          </div>
+          <div className="text-pretty text-muted" title={dated ? t('recall.savedOn', { date: fmtLongDate(b.savedAt) }) : undefined}>
+            {why.length ? why.join(' · ') : `@${b.author.handle}`}
+          </div>
+        </div>
+        <CategoryChip category={category} className="max-sm:hidden" />
+        <div className="-mr-2 flex shrink-0 items-center max-md:-mr-3.5">
+          <Tip label={b.starred ? t('common.unstar') : t('common.star')}>
+            <button type="button" onClick={() => void starPosts([b], !b.starred)} className={iconBtn} aria-label={t('common.star')} aria-pressed={!!b.starred}>
+              <StarIcon b={b} className="size-4 max-md:size-[18px]" />
+            </button>
+          </Tip>
+          <Tip label={t('common.openOnX')} shortcut={keys ? 'O' : undefined}>
+            <button type="button" onClick={onOpen} className={iconBtn} aria-label={t('common.openOnX')} aria-keyshortcuts={keys ? 'O' : undefined}>
+              <ExternalLink className="size-4 max-md:size-[18px]" />
+            </button>
+          </Tip>
+        </div>
+      </div>
 
-      {b.text ? <TweetText text={b.text} lang={b.lang} className={cn('mt-3 text-fg', textClass(b))} /> : wordless ? <p className="mt-3 text-[15px] leading-[23px] text-fg-2">{t('recall.noText')}</p> : null}
+      {b.text ? <TweetText text={b.text} lang={b.lang} className={cn('text-pretty text-fg', textClass(b))} /> : wordless ? <p className="text-[15px] leading-[23px] text-fg-2">{t('recall.noText')}</p> : null}
 
       {b.article ? (
         <div className="mt-6">
           <ArticleCard article={b.article} url={b.url} />
         </div>
       ) : null}
-      {b.media.length ? <MediaGrid media={b.media} className="mt-6 border-0" /> : null}
+      {b.media.length ? (
+        <div ref={picture} data-recall-picture className={b.media.length === 1 ? FRAME : 'mt-6'}>
+          <MediaGrid media={b.media} className={cn('border-0', b.media.length === 1 && 'rounded-none')} fit={room} />
+        </div>
+      ) : null}
       {b.poll ? (
         <div className="mt-6">
           <PollView poll={b.poll} />
         </div>
       ) : null}
-      {!b.media.length && b.card ? <LinkPreview card={b.card} className="mt-6 [&>div:not(:last-child)]:aspect-auto [&>div:not(:last-child)]:h-[min(300px,34vh)]" noImage={!!b.article} /> : null}
+      {!b.media.length && b.card ? (
+        <div
+          ref={picture}
+          data-recall-picture
+          className={LINK_FRAME}
+          style={{ '--room': `${Math.min(room, linkHeight)}px` } as CSSProperties}
+          onLoadCapture={(e) => e.target instanceof HTMLImageElement && setLinkHeight(e.target.naturalHeight || Infinity)}
+        >
+          <LinkPreview card={b.card} noImage={!!b.article} fit={room} />
+        </div>
+      ) : null}
       {b.quoted ? <QuotedPost q={b.quoted} className="mt-6" /> : null}
-
-      <footer className="mt-6 flex items-center gap-3">
-        <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={32} />
-        <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
-          <div className="flex min-w-0 items-center gap-1">
-            <span className="truncate font-medium text-fg">{name}</span>
-            {b.author.verified ? <Verified className="size-3.5" /> : null}
-          </div>
-          <div className="truncate text-muted">
-            @{b.author.handle} · <time dateTime={new Date(b.createdAt).toISOString()} title={fmtLongDate(b.createdAt)}>{fmtShortDate(b.createdAt)}</time>
-          </div>
-        </div>
-        <CategoryChip category={category} className="max-sm:hidden" />
-        <div className="-mr-2 flex shrink-0 items-center">
-          <Tip label={b.starred ? t('common.unstar') : t('common.star')}>
-            <button type="button" onClick={() => void starPosts([b], !b.starred)} className={iconBtn} aria-label={t('common.star')} aria-pressed={!!b.starred}>
-              <Star className={cn('size-4', b.starred && 'fill-amber-400 text-amber-400')} />
-            </button>
-          </Tip>
-          <Tip label={t('common.openOnX')} shortcut={keys ? 'O' : undefined}>
-            <button type="button" onClick={onOpen} className={iconBtn} aria-label={t('common.openOnX')} aria-keyshortcuts={keys ? 'O' : undefined}>
-              <ExternalLink className="size-4" />
-            </button>
-          </Tip>
-        </div>
-      </footer>
 
       <Note key={b.id} b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />
     </>

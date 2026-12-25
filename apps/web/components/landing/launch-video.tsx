@@ -2,7 +2,7 @@ import type { Dictionary } from "@/lib/i18n/types";
 import { launchVideo } from "@/lib/launch-video";
 import { VideoPlayer } from "./video-player";
 
-/** The launch video, after the three steps. Renders nothing until the file exists (lib/launch-video.ts). */
+/** The launch video, before the three steps. Renders nothing until the file exists (lib/launch-video.ts). */
 export function LaunchVideo({ t, locale }: { t: Dictionary["video"]; locale: Dictionary["locale"] }) {
   const video = launchVideo();
   if (!video) return null;

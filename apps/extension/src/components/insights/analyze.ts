@@ -9,6 +9,18 @@ import type { Bookmark, Facet } from '@/lib/types';
 
 export { leader, PART_ORDER, PARTS, WHEN_MIN, type Leader, type Part, type Ranked, type When } from '@/lib/habits';
 
+/** Hours in one block of the week grid when the saves are too few for single hours. */
+export const BLOCK = 3;
+
+/**
+ * The week in 3-hour blocks, or null when single hours are worth showing: some hour of the week holds five
+ * saves or more, or the headline is about a time of day. A handful of ones over 168 cells reads as noise.
+ */
+export function weekBlocks({ hours, finding }: Pick<When, 'hours' | 'finding'>): number[][] | null {
+  if ((finding.kind !== 'even' && finding.kind !== 'day') || hours.some((row) => row.some((n) => n >= 5))) return null;
+  return hours.map((row) => Array.from({ length: 24 / BLOCK }, (_, i) => row.slice(i * BLOCK, (i + 1) * BLOCK).reduce((a, b) => a + b, 0)));
+}
+
 export type Range = '30d' | '90d' | '12m' | 'all';
 export type Unit = 'day' | 'week' | 'month' | 'year';
 

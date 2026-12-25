@@ -7,7 +7,7 @@ import { fmtDate } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
 import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, EMPTY_UPDATE_STATE, notesIn, updateStateItem, type UpdateState } from '@/lib/update-check';
 import { Button, cn } from '@/components/ui/primitives';
-import { Group, openTab, Row, ROW, Section, SwitchRow, type Update } from './parts';
+import { FOUND, Group, openTab, Row, ROW, Section, SwitchRow, type Update } from './parts';
 
 export function useUpdateState(): UpdateState {
   const [state, setState] = useState<UpdateState>(EMPTY_UPDATE_STATE);
@@ -28,7 +28,7 @@ export function useUpdateState(): UpdateState {
 
 function LinkRow({ label, description, href }: { label: string; description?: string; href: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, 'grid-cols-[1fr_auto] hover:bg-hover focus-visible:-outline-offset-2')}>
+    <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, '-mx-4 grid-cols-[1fr_auto] px-4 hover:bg-tile-hover focus-visible:rounded-xl focus-visible:-outline-offset-2')}>
       <span className="min-w-0">
         <span className="block text-[13px] leading-5 font-medium text-fg">{label}</span>
         {description ? <span className="block text-[13px] leading-5 break-words text-muted">{description}</span> : null}
@@ -90,10 +90,10 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
         <SwitchRow id="update-check" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesDesc')} checked={settings.updateCheck} onChange={(v) => void update({ updateCheck: v })} />
       </Group>
       <Group>
-        <div data-setting="links">
-        <LinkRow label={t('settings.website')} description={BRAND.website.replace('https://', '')} href={BRAND.website} />
-        <LinkRow label={t('settings.privacy')} description={t('settings.privacyDesc')} href={`${BRAND.website}/privacy`} />
-        <LinkRow label={t('settings.support')} description={BRAND.supportLabel} href={BRAND.supportUrl} />
+        <div data-setting="links" className={cn('divide-y divide-line', FOUND)}>
+          <LinkRow label={t('settings.website')} description={BRAND.website.replace('https://', '')} href={BRAND.website} />
+          <LinkRow label={t('settings.privacy')} description={t('settings.privacyDesc')} href={`${BRAND.website}/privacy`} />
+          <LinkRow label={t('settings.support')} description={BRAND.supportLabel} href={BRAND.supportUrl} />
         </div>
       </Group>
       <p className="text-[13px] leading-5 text-muted">{t('settings.notAffiliated')}</p>

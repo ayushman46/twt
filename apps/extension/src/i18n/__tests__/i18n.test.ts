@@ -129,6 +129,12 @@ describe('dictionaries', () => {
   });
 
   for (const code of LOCALES.filter((l) => l !== 'en')) {
+    it(`${code}: a screen has one name, in the sidebar, its title, the palette and the shortcuts`, async () => {
+      const msgs = (await load(code)) as Record<string, string>;
+      expect(msgs['nav.all']).toBe(msgs['sidebar.library']);
+      expect([msgs['nav.ask'], msgs['nav.askShort']]).toEqual([msgs['sidebar.ask'], msgs['sidebar.ask']]);
+    });
+
     it(`${code}: keys exist, placeholders and tags match English, coverage`, async () => {
       const msgs = (await load(code)) as Record<string, string>;
       const problems: string[] = [];

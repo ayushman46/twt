@@ -1,6 +1,24 @@
 @import 'tailwindcss' source('..');
 @import '@fontsource-variable/geist';
 
+/*
+ * Indian scripts from the system's own fonts, with the weights we use mapped by hand: Nirmala UI has no
+ * medium cut, so 500 and up is its Bold, where the browser would fall back to Regular. No size-adjust: even
+ * 103% adds lines on phones. Where no name matches, --font-indic takes over.
+ */
+@font-face {
+  font-family: 'Indic UI';
+  font-weight: 100 499;
+  unicode-range: U+0900-0DFF, U+1CD0-1CFF, U+A8E0-A8FF;
+  src: local('Nirmala UI'), local('NirmalaUI'), local('KohinoorDevanagari-Regular'), local('NotoSansDevanagari-Regular'), local('Noto Sans Devanagari');
+}
+@font-face {
+  font-family: 'Indic UI';
+  font-weight: 500 900;
+  unicode-range: U+0900-0DFF, U+1CD0-1CFF, U+A8E0-A8FF;
+  src: local('Nirmala UI Bold'), local('NirmalaUI-Bold'), local('KohinoorDevanagari-Semibold');
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
@@ -14,39 +32,42 @@
   color-scheme: light;
   /* Geist has no Indian scripts: fall back to the OS's Indic UI fonts (Windows: Nirmala UI; macOS/iOS: Kohinoor & Sangam; Android/ChromeOS/Linux: Noto). */
   --font-indic: 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Bengali', 'Noto Sans Gurmukhi', 'Noto Sans Gujarati', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Kohinoor Devanagari', 'Kohinoor Bangla', 'Kohinoor Gujarati', 'Kohinoor Telugu', 'Tamil Sangam MN', 'Kannada Sangam MN', 'Malayalam Sangam MN', 'Gurmukhi MN', 'Mangal', 'Vrinda', 'Raavi', 'Shruti', 'Latha', 'Gautami', 'Tunga', 'Kartika';
-  --ground: #eeeeeb;
+  --ground: #ebeae7;
   --bg: #ffffff;
-  --bg-2: #f8f8f6;
-  --tile: #f6f6f4;
-  --tile-hover: #f0f0ed;
+  --bg-2: #f8f7f5;
+  --tile: #f4f3f1;
+  --tile-hover: #edecea;
   --panel: #ffffff;
-  --panel-2: #f4f4f2;
-  --panel-3: #e9e9e5;
+  --panel-2: #f2f1ef;
+  --panel-3: #e6e5e2;
   --sidebar: var(--ground);
   /* Primary actions. */
   --ink: #18181a;
   --ink-hover: #343437;
   --ink-fg: #ffffff;
-  --line: rgb(17 17 17 / 0.08);
-  --line-strong: rgb(17 17 17 / 0.14);
+  --line: rgb(17 17 17 / 0.09);
+  --line-strong: rgb(17 17 17 / 0.16);
   --fg: #141414;
-  --fg-2: #3b3b39;
-  /* muted is the quiet text colour (≥4.5:1 on ground, bg, tile, panel, panel-2, and on the hover/active fills over them). */
-  --muted: #5f5f5b;
+  --fg-2: #3b3a38;
+  /* muted is the quiet text colour (≥4.5:1 on ground, bg, tile, panel, panel-2, and on the hover/active fills over them; dark panel-3 under --active is 4.4:1, use fg-2 there). */
+  --muted: #5d5c59;
   /* faint is NOT a text colour: placeholders, disabled states and decorative icons only (≥3:1). */
-  --faint: #858580;
+  --faint: #7f7e7a;
   /* Interaction fills: translucent, so they read on ground, bg, tile and panel alike. */
   --hover: rgb(17 17 17 / 0.045);
   --active: rgb(17 17 17 / 0.075);
   --accent: #3d5bd9;
   --accent-hover: #3149bf;
+  /* Accent words on this tint pass on bg, tile and panel, not on ground: no tinted chips in the sidebar. */
   --accent-soft: rgb(61 91 217 / 0.08);
   --accent-fg: #ffffff;
   /* Solid accent fill for switches and the logo (white on it ≥4.5:1 in both themes). Buttons use --ink. */
   --accent-fill: #3d5bd9;
   --accent-fill-hover: #3149bf;
   --accent-fill-fg: #ffffff;
-  /* Focus ring: the solid accent (4.9:1 or more on every surface). */
+  /* A switch that is off: 3:1 or more against ground, bg, tile and panel, and against its white knob. */
+  --switch-off: #82817c;
+  /* Focus ring: the solid accent (4.5:1 or more on every surface). */
   --ring: var(--accent);
   --selection: rgb(61 91 217 / 0.2);
   --mark: rgb(250 204 21 / 0.35);
@@ -60,20 +81,20 @@
 
 .dark {
   color-scheme: dark;
-  --ground: #09090a;
-  --bg: #111113;
-  --bg-2: #141416;
-  --tile: #19191c;
-  --tile-hover: #1f1f23;
-  --panel: #1a1a1d;
-  --panel-2: #202024;
-  --panel-3: #28282d;
+  --ground: #0a0a0b;
+  --bg: #131315;
+  --bg-2: #161618;
+  --tile: #1c1c1f;
+  --tile-hover: #232327;
+  --panel: #1d1d20;
+  --panel-2: #222226;
+  --panel-3: #2a2a2f;
   --sidebar: var(--ground);
   --ink: #f2f2f0;
   --ink-hover: #d9d9d5;
   --ink-fg: #111113;
-  --line: rgb(255 255 255 / 0.075);
-  --line-strong: rgb(255 255 255 / 0.13);
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.15);
   --fg: #f2f2f0;
   --fg-2: #cfcfcb;
   --muted: #a3a39e;
@@ -88,7 +109,8 @@
   --accent-fill: #5566e8;
   --accent-fill-hover: #4c5ce0;
   --accent-fill-fg: #ffffff;
-  /* Focus ring: the solid accent (6.3:1 or more on every surface). */
+  --switch-off: #75757b;
+  /* Focus ring: the solid accent (5.5:1 or more on every surface). */
   --ring: var(--accent);
   --selection: rgb(139 153 255 / 0.3);
   --mark: rgb(250 204 21 / 0.26);
@@ -101,20 +123,54 @@
 }
 
 /*
+ * What floats is ink (toasts, the desktop bulk bar): `on-ink` on a `bg-ink text-ink-fg` surface turns the
+ * tokens inside it round, so ghost buttons, hairlines and focus rings are right without their own colours.
+ * ≥4.5:1 on plain ink. On an --active fill only --fg and --fg-2 are: use those there.
+ */
+.on-ink {
+  --fg: #f2f2f0;
+  --fg-2: #cfcfcb;
+  --muted: #a3a39e;
+  --hover: rgb(255 255 255 / 0.1);
+  --active: rgb(255 255 255 / 0.16);
+  --line: rgb(255 255 255 / 0.16);
+  --accent: #8b99ff;
+  --ring: #8b99ff;
+  --bad: #ff7a70;
+}
+.dark .on-ink {
+  --fg: #111113;
+  --fg-2: #3b3a38;
+  --muted: #5d5c59;
+  --hover: rgb(17 17 17 / 0.07);
+  --active: rgb(17 17 17 / 0.12);
+  --line: rgb(17 17 17 / 0.14);
+  --accent: #3d5bd9;
+  --ring: #3d5bd9;
+  --bad: #b42318;
+}
+
+/*
  * Page geometry. The window scrolls, not the sheet: the sheet's edge is drawn by a fixed-size sticky
  * frame (.sheet-frame, in App.tsx) that masks what scrolls past it. Everything that sticks, sticks inside:
  *   top-page        the page bar (PageHeader)
  *   top-under-bar   a view's own sticky toolbar, right beneath the page bar
- *   bottom-page     something docked to the sheet's bottom edge
+ *   bottom-page     something docked to the sheet's bottom edge (above the phone's tab bar)
  *   min-h-page / h-page   the visible height of the sheet
+ * --tab-bar-h is the phone's tab bar with its safe area, 0 from 768px. --toast-bottom is where toasts
+ * sit; whatever docks at the bottom (the bulk bar, Recall's answers, Ask's field) raises it on <html>.
  */
 :root {
   --sheet-gap: 0px;
   --page-bar-h: 52px;
+  --tab-bar-h: calc(56px + env(safe-area-inset-bottom, 0px));
+  --toast-bottom: calc(var(--tab-bar-h) + 12px);
 }
 @media (min-width: 768px) {
   :root {
     --sheet-gap: 8px;
+    --tab-bar-h: 0px;
+    --toast-bottom: 24px;
   }
 }
 
@@ -151,13 +207,16 @@
   --color-accent-fill: var(--accent-fill);
   --color-accent-fill-hover: var(--accent-fill-hover);
   --color-accent-fill-fg: var(--accent-fill-fg);
+  --color-switch-off: var(--switch-off);
   --color-ring: var(--ring);
   /*
-   * Type scale: 11 · 12 · 13 · 15 · 19 · 24. Use text-[11px]…text-[13px] for UI text and:
+   * Type scale: 11 · 12 · 13 · 15 · 18 · 24, with 22 for display tiles. 600 is the app speaking; 500 and
+   * 400 are the words you saved. Use text-[11px]…text-[13px] for UI text and:
    *   text-bar      15/20 600  the page bar's title
-   *   text-section  15/22 600  section titles
+   *   text-title    18/26 600  a page's section titles
+   *   text-section  15/22 600  sub-sections, dialogs, empty states
    *   text-body     15/23      a post's words
-   *   text-lead     19/27 500  a short post's words (see isLeadPost in TweetCard)
+   *   text-lead     18/26 500  a saved title set large
    *   text-read     18/28      a post in the reading pane
    *   text-page     24/30 600  a figure or statement that is the screen (Wrapped, Welcome)
    * cn() knows these are sizes: it never drops them for a text colour.
@@ -166,16 +225,20 @@
   --text-bar--line-height: 20px;
   --text-bar--font-weight: 600;
   --text-bar--letter-spacing: -0.01em;
+  --text-title: 18px;
+  --text-title--line-height: 26px;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.014em;
   --text-section: 15px;
   --text-section--line-height: 22px;
   --text-section--font-weight: 600;
   --text-section--letter-spacing: -0.01em;
   --text-body: 15px;
   --text-body--line-height: 23px;
-  --text-lead: 19px;
-  --text-lead--line-height: 27px;
+  --text-lead: 18px;
+  --text-lead--line-height: 26px;
   --text-lead--font-weight: 500;
-  --text-lead--letter-spacing: -0.014em;
+  --text-lead--letter-spacing: -0.011em;
   --text-read: 18px;
   --text-read--line-height: 28px;
   --text-page: 24px;
@@ -185,7 +248,7 @@
   --color-good: var(--good);
   --color-bad: var(--bad);
   --color-glass: var(--glass);
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, var(--font-indic), sans-serif, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
+  --font-sans: 'Geist Variable', 'Indic UI', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, var(--font-indic), sans-serif, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
   --font-serif: var(--font-sans);
   --shadow-card: var(--shadow-card);
   --shadow-hover: var(--shadow-hover);
@@ -196,6 +259,15 @@
   --animate-indeterminate: indeterminate 1.3s ease-in-out infinite;
   --animate-pop: pop 0.18s ease-out;
   --animate-slide-in: slide-in 0.18s ease-out both;
+  /* Full-width moves: a phone page pushed over another, a sheet from the bottom, the drawer. Transform only. */
+  --animate-push-in: push-in 220ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  --animate-push-out: push-out 180ms ease-in both;
+  --animate-sheet-in: sheet-in 220ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  --animate-sheet-out: sheet-out 180ms ease-in both;
+  --animate-drawer-in: drawer-in 180ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  --animate-drawer-out: drawer-out 180ms ease-in both;
+  /* For what dims behind them. */
+  --animate-fade-out: fade-out 180ms ease-in both;
 }
 
 @keyframes fade-in {
@@ -226,6 +298,48 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes push-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes push-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
   }
 }
 
@@ -270,6 +384,10 @@
   body,
   #root {
     height: 100%;
+  }
+  /* What gets focus at the bottom of a phone screen scrolls clear of the tab bar. */
+  html {
+    scroll-padding-bottom: var(--tab-bar-h);
   }
   body {
     background: var(--bg);
@@ -319,13 +437,13 @@
   top: var(--sheet-gap);
 }
 @utility bottom-page {
-  bottom: var(--sheet-gap);
+  bottom: calc(var(--sheet-gap) + var(--tab-bar-h));
 }
 @utility min-h-page {
-  min-height: calc(100dvh - 2 * var(--sheet-gap));
+  min-height: calc(100dvh - 2 * var(--sheet-gap) - var(--tab-bar-h));
 }
 @utility h-page {
-  height: calc(100dvh - 2 * var(--sheet-gap));
+  height: calc(100dvh - 2 * var(--sheet-gap) - var(--tab-bar-h));
 }
 
 @layer utilities {
@@ -449,7 +567,7 @@
   line-height: 1.45;
 }
 :is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :is(h1, h2) {
-  line-height: 1.35;
+  line-height: 1.45;
 }
 :is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) .serif-accent {
   font-family: var(--font-sans);
@@ -465,6 +583,10 @@
 }
 :is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :is(.text-xs, .text-\[12px\]) {
   font-size: 13px;
+}
+/* The tab bar's labels: 12/16, so no vowel sign is cut. */
+:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) .leading-\[14px\] {
+  line-height: 16px;
 }
 /* A post in an Indian language (its own lang attribute): room for the matras. The tile estimates in Layouts use the same numbers. */
 .text-body:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
@@ -534,7 +656,264 @@
   }
 }
 
+/* Toasts arrive in 180ms. Sonner's own 400ms outlasts the 200ms it keeps a leaving toast for, so its exit was cut off. */
+[data-sonner-toaster] [data-sonner-toast] {
+  transition-duration: 180ms;
+  transition-timing-function: ease-out;
+}
+
 /* Text inside a primary button that still names the old indigo pair (RecallView) follows the ink button. */
 .btn-brand .text-accent-fill-fg {
   color: var(--ink-fg);
+}
+
+/*
+ * Home's front page. Four parts in phone order (lead, recall, newest, shelf); from 54rem of content they sit on
+ * thirds: the lead over two, recall and shelf in the last, the newest saves under both. Widths are the page's own,
+ * so a docked reading pane counts. The type of the lead (`leadParts` picks the step) goes above the app's scale:
+ * here and nowhere else.
+ */
+.front-page {
+  padding-top: 20px;
+}
+.fp-recall {
+  width: 100%;
+  margin-top: 32px;
+}
+.fp-newest {
+  margin-top: 36px;
+  border-top: 1px solid var(--fg);
+  padding-top: 14px;
+}
+.fp-shelf {
+  margin-top: 36px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.fp-story {
+  display: grid;
+  gap: 20px;
+  margin-top: 16px;
+}
+.fp-next {
+  display: none;
+}
+.fp-columns {
+  margin-top: 10px;
+}
+.fp-columns > li {
+  break-inside: avoid;
+}
+/* Two sizes, one weight. A post too long for its room is cut, never set smaller. */
+.fp-headline {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.fp-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+.fp-l {
+  font-size: 32px;
+  line-height: 38px;
+  letter-spacing: -0.028em;
+}
+.fp-m {
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.024em;
+}
+.fp-body {
+  font-size: 17px;
+  line-height: 27px;
+  letter-spacing: 0;
+}
+.fp-type:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+  letter-spacing: 0;
+  &.fp-l {
+    font-size: 28px;
+    line-height: 43px;
+  }
+  &.fp-m {
+    font-size: 23px;
+    line-height: 36px;
+  }
+  &.fp-body {
+    line-height: 31px;
+  }
+}
+.fp-words:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+  line-height: 26px;
+}
+@container (max-width: 35.99rem) {
+  .fp-l {
+    font-size: 26px;
+    line-height: 32px;
+  }
+  .fp-m {
+    font-size: 23px;
+    line-height: 29px;
+  }
+  .fp-type.fp-l:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+    font-size: 24px;
+    line-height: 37px;
+  }
+  .fp-type.fp-m:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+    font-size: 21px;
+    line-height: 33px;
+  }
+  .fp-body {
+    -webkit-line-clamp: 4;
+  }
+  .fp-item {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .fp-thumb {
+    flex: none;
+    width: 72px;
+    height: 72px;
+    margin-top: 2px;
+    border-radius: 8px;
+  }
+}
+@container (min-width: 36rem) {
+  /* One height for every post, and the same one beside an open post: the buttons and all that follows keep their place. */
+  .fp-lead {
+    display: flex;
+    flex-direction: column;
+    min-height: 400px;
+  }
+  .fp-few {
+    min-height: 200px;
+  }
+  .fp-story {
+    margin-bottom: 20px;
+  }
+  /* Two lines of an Indian script fit, so the hairline above keeps its place whatever the posts are. */
+  .fp-next {
+    margin-top: auto;
+    min-height: 107px;
+  }
+  .fp-headline {
+    -webkit-line-clamp: var(--head-lines);
+  }
+  /* Words alone: a tile as tall as the lead, so nothing below the byline stays empty. */
+  .fp-solo {
+    flex: 1;
+    border-radius: 12px;
+    background: var(--tile);
+    padding: 16px 20px;
+    > div {
+      display: flex;
+      flex-direction: column;
+    }
+    .fp-byline {
+      margin-top: auto;
+      padding-top: 16px;
+    }
+  }
+  .fp-pictured {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    gap: 32px;
+  }
+  .fp-next {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 48px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .fp-columns {
+    columns: min(2, var(--n));
+    column-gap: 48px;
+    column-rule: 1px solid var(--line);
+  }
+  .fp-thumb {
+    width: 100%;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    aspect-ratio: 16 / 9;
+  }
+}
+/* Up to a 1024px window their buttons take a line of their own. */
+@container (min-width: 36rem) and (max-width: 59.99rem) {
+  .fp-lead:not(.fp-few):is(:lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+    min-height: 430px;
+  }
+}
+/* Where the columns begin (NewestList): the browser's own split leaves the last one nearly empty. */
+@container (min-width: 36rem) and (max-width: 53.99rem) {
+  .fp-of-2 {
+    break-before: column;
+  }
+}
+@container (min-width: 54rem) {
+  .front-page {
+    display: grid;
+    grid-template: auto 1fr auto / minmax(0, 1fr) calc((100% - 96px) / 3 + 24px);
+  }
+  .fp-lead {
+    grid-area: 1 / 1 / 3 / 2;
+    border-right: 1px solid var(--line);
+    padding-right: 24px;
+  }
+  .fp-recall {
+    grid-area: 1 / 2;
+    width: auto;
+    margin: 0 0 0 24px;
+  }
+  .fp-shelf {
+    grid-area: 2 / 2;
+    margin-top: 24px;
+    border-top: 0;
+    padding: 0 0 0 24px;
+  }
+  .fp-newest {
+    grid-area: 3 / 1 / 4 / 3;
+    margin-top: 28px;
+  }
+  .fp-columns {
+    columns: var(--n);
+  }
+  .fp-of-3 {
+    break-before: column;
+  }
+  /* Without recall the shelf moves up; without either, the lead has the whole width. */
+  .front-page:not(:has(> .fp-recall)) > .fp-shelf {
+    grid-area: 1 / 2 / 3 / 3;
+    margin-top: 0;
+  }
+  .front-page:not(:has(> .fp-recall, > .fp-shelf)) > .fp-lead {
+    grid-column: 1 / 3;
+    border-right: 0;
+    padding-right: 0;
+  }
+  /* Every post hidden from Home: recall takes the lead's place, and one of the two alone takes the row. */
+  .front-page:not(:has(> .fp-lead)) {
+    > .fp-recall {
+      grid-area: 1 / 1;
+      align-self: start;
+      margin-left: 0;
+    }
+    > .fp-shelf {
+      grid-area: 1 / 2;
+      margin-top: 0;
+    }
+    &:not(:has(> .fp-shelf)) > .fp-recall {
+      grid-column: 1 / 3;
+    }
+    &:not(:has(> .fp-recall)) > .fp-shelf {
+      grid-column: 1 / 3;
+      padding-left: 0;
+    }
+  }
 }

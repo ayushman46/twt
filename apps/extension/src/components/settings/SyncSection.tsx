@@ -8,7 +8,7 @@ import { syncFixText, syncRunText } from '@/lib/sync-text';
 import { useSyncView } from '@/hooks/sync';
 import { startSync } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
-import { Group, Row, Section, SwitchRow, type Update } from './parts';
+import { FOUND, Group, Row, Section, SwitchRow, type Update } from './parts';
 
 export function SyncSection({ settings, update }: { settings: Settings; update: Update }) {
   const t = useT();
@@ -21,26 +21,26 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
       <Group title={t('settings.syncNow')}>
         {/* Until every bookmark has been read once there is only one bookmark sync, and it is not a matter of seconds. */}
         {view.firstImport ? (
-          <Row id="sync-quick" label={firstLabel} description={interrupted ? syncFixText(view) : t('sync.firstDesc')}>
+          <Row id="sync-quick" stack label={firstLabel} description={interrupted ? syncFixText(view) : t('sync.firstDesc')}>
             <Button variant="primary" size="sm" onClick={() => void startSync('bookmark', 'full')}>
               <RefreshCw /> {firstLabel}
             </Button>
           </Row>
         ) : (
           <>
-            <Row id="sync-quick" label={t('sync.quick')} description={t('sync.quickDesc')}>
+            <Row id="sync-quick" stack label={t('sync.quick')} description={t('sync.quickDesc')}>
               <Button variant="primary" size="sm" onClick={() => void startSync('bookmark', 'quick')}>
                 <RefreshCw /> {t('sync.quick')}
               </Button>
             </Row>
-            <Row id="sync-full" label={t('sync.full')} description={t('sync.fullDesc')}>
+            <Row id="sync-full" stack label={t('sync.full')} description={t('sync.fullDesc')}>
               <Button variant="outline" size="sm" aria-label={`${t('settings.start')}: ${t('sync.full')}`} onClick={() => void startSync('bookmark', 'full')}>
                 {t('settings.start')}
               </Button>
             </Row>
           </>
         )}
-        <Row id="sync-likes" label={t('sync.importLikes')} description={t('sync.importLikesDesc')}>
+        <Row id="sync-likes" stack label={t('sync.importLikes')} description={t('sync.importLikesDesc')}>
           <Button variant="outline" size="sm" aria-label={`${t('settings.start')}: ${t('sync.importLikes')}`} onClick={() => void startSync('like', 'full')}>
             {t('settings.start')}
           </Button>
@@ -57,11 +57,11 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
       {runs.length ? (
         <Group title={t('settings.recentSyncs')}>
           {/* A stopped or failed run says why in words; the dot is only for the eye. */}
-          <ul data-setting="recent-syncs" className="-mx-3 rounded-lg px-3 transition-colors duration-150 data-[found]:bg-accent-soft">
+          <ul data-setting="recent-syncs" className={cn('divide-y divide-line', FOUND)}>
             {runs.map((r) => {
               const note = syncRunText(r);
               return (
-                <li key={r.id} className="grid grid-cols-[1fr_auto] gap-x-6 border-b border-line py-2 text-[13px] leading-5 last:border-0">
+                <li key={r.id} className="grid grid-cols-[1fr_auto] gap-x-6 py-2.5 text-[13px] leading-5">
                   <span className="min-w-0 text-fg-2">
                     {fmtLongDate(r.startedAt)}
                     <span className="text-muted">

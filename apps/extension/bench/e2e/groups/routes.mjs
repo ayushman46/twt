@@ -5,7 +5,7 @@
  */
 import { launch, newPage } from '../lib/browser.mjs';
 import { assert, assertEq, countScope } from '../lib/oracle.mjs';
-import { idbAll, openApp, overflowReport, readCount, screenSanity, setHash, waitMark } from '../lib/ui.mjs';
+import { ctrlK, idbAll, openApp, overflowReport, readCount, screenSanity, setHash, waitMark } from '../lib/ui.mjs';
 import { enrichDemo, scopeValues } from './shared.mjs';
 
 export const name = 'routes';
@@ -59,7 +59,7 @@ export async function run({ base, suite, opts = {} }) {
       await openApp(page, base, { hash: '#/home' });
       const read = () =>
         page.$eval('aside nav', (nav) => {
-          const more = [...nav.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent.trim() === 'More');
+          const more = [...nav.querySelectorAll('button[data-nav-item][aria-expanded]')].find((b) => b.textContent.trim() === 'More');
           const edge = nav.getBoundingClientRect().bottom;
           return { scrolls: nav.scrollHeight - nav.clientHeight > 1, mask: getComputedStyle(nav).maskImage, moreVisible: !!more && more.getBoundingClientRect().bottom < edge, last: edge - nav.lastElementChild.getBoundingClientRect().bottom };
         });
@@ -71,6 +71,36 @@ export async function run({ base, suite, opts = {} }) {
       await page.waitForFunction(() => getComputedStyle(document.querySelector('aside nav')).maskImage === 'none', { timeout: 3000 });
       const end = await read();
       assert(end.last >= 0, `the last row is cut by ${-end.last}px`);
+    });
+    await suite.check('sidebar: More is a row, its screens are rows under it, and it is open while one of them is on', async () => {
+      const { page } = frame;
+      const read = () =>
+        page.$eval('aside nav', (nav) => {
+          const more = [...nav.querySelectorAll('button[data-nav-item][aria-expanded]')].find((b) => b.textContent.trim() === 'More');
+          const group = [...more.closest('[role="group"]').querySelectorAll('[data-nav-item]')];
+          return { open: more.getAttribute('aria-expanded'), h: more.getBoundingClientRect().height, ask: group[0].getBoundingClientRect().height, after: group.slice(group.indexOf(more) + 1).map((b) => b.textContent.trim()) };
+        });
+      const press = () => page.evaluate(() => [...document.querySelectorAll('aside nav button[aria-expanded]')].find((b) => b.textContent.trim() === 'More').click());
+      await setHash(page, '#/home');
+      let s = await read();
+      assertEq(s.open, 'false', 'folded to begin with');
+      assertEq(s.h, s.ask, 'as tall as the rows above it');
+      assertEq(s.after.length, 0, 'rows under a folded More');
+      await press();
+      s = await read();
+      assert(s.open === 'true' && s.after.join() === 'Insights,Wrapped', `opened: ${JSON.stringify(s)}`);
+      // Arrow keys walk from More into its rows: one group.
+      await page.evaluate(() => [...document.querySelectorAll('aside nav button[aria-expanded]')].find((b) => b.textContent.trim() === 'More').focus());
+      await page.keyboard.press('ArrowDown');
+      assertEq(await page.evaluate(() => document.activeElement.textContent.trim()), 'Insights', 'ArrowDown from More');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await waitMark(page, 'data:complete');
+      assertEq((await read()).open, 'true', 'the choice after a reload');
+      await press();
+      await setHash(page, '#/insights');
+      assertEq((await read()).open, 'true', 'open on one of its screens');
+      await setHash(page, '#/home');
+      assertEq((await read()).open, 'false', 'and folded again as chosen');
     });
     await suite.check('page bar: the same title line and search field on every screen (D8)', async () => {
       const { page } = frame;
@@ -87,6 +117,55 @@ export async function run({ base, suite, opts = {} }) {
         return el.evaluate((e) => { const c = getComputedStyle(e); return `${e.getBoundingClientRect().height} ${c.backgroundColor} ${c.borderTopColor}`; });
       };
       assertEq(await field('#/shelf'), await field('#/library/all'), 'search field height, fill and border');
+    });
+    await suite.check('page bar: title and sample-data line at one x on every screen, whatever its column (1920, 1440, 1024, 768)', async () => {
+      const { page } = frame;
+      try {
+        for (const width of [1920, 1440, 1024, 768]) {
+          await page.setViewport({ width, height: 900 });
+          const seen = {};
+          for (const h of ['home', 'library/all', 'shelf', 'recall', 'ask', 'insights', 'wrapped', 'settings/general']) {
+            await setHash(page, `#/${h}`);
+            await page.waitForSelector('main [data-page-bar] h1');
+            seen[h] = await page.evaluate(() => {
+              const x = (s) => Math.round(document.querySelector(s).getBoundingClientRect().left);
+              return `${x('main [data-page-bar] h1')} ${x('main [data-demo-banner]')}`;
+            });
+          }
+          assertEq(new Set(Object.values(seen)).size, 1, `${width}px, title and line left: ${JSON.stringify(seen)}`);
+          // The columns of Recall and Ask are still in the middle of the sheet.
+          for (const h of width >= 1024 ? ['#/recall', '#/ask'] : []) {
+            await setHash(page, h);
+            const off = await page.evaluate(() => {
+              const mid = (e) => e.getBoundingClientRect().left + e.getBoundingClientRect().width / 2;
+              return Math.abs(mid(document.querySelector('[data-page-bar]').parentElement) - mid(document.getElementById('main')));
+            });
+            assert(off <= 1, `${h} is ${off}px off the middle at ${width}px`);
+          }
+          if (width === 1440) assert(await page.$eval('[data-demo-banner] p', (e) => e.scrollWidth <= e.clientWidth), 'the sample-data line is cut on Ask');
+        }
+      } finally {
+        await page.setViewport({ width: 1440, height: 900 });
+      }
+    });
+    await suite.check('one name per place: Library and Ask in the title, the palette and the shortcuts', async () => {
+      const { page } = frame;
+      await setHash(page, '#/library/all');
+      assertEq(await page.$eval('main h1', (e) => e.textContent), 'Library', 'title');
+      await page.keyboard.press('?');
+      await page.waitForSelector('[role=dialog] table');
+      const rows = await page.$$eval('[role=dialog] th', (l) => l.map((e) => e.textContent));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+      await ctrlK(page);
+      await page.waitForSelector('[cmdk-item]');
+      const items = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.innerText.split('\n')[0]));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+      for (const list of [rows, items]) {
+        assert(list.includes('Library') && list.includes('Ask'), `names: ${list.join()}`);
+        assert(!list.some((n) => /all bookmarks|ask your/i.test(n)), `a second name: ${list.join()}`);
+      }
     });
     await suite.check('Hindi: the sidebar says how long ago the sync was, in full (H5, H10)', async () => {
       const { page } = frame;
@@ -106,6 +185,17 @@ export async function run({ base, suite, opts = {} }) {
         await openApp(page, base, { query: 'sync=failed', hash: '#/home' });
         const notice = await page.$eval('main [data-sync-notice] > span', (e) => e.textContent);
         assert(notice.includes('कहा। ') && !notice.includes('.'), `mixed sentence endings: "${notice}"`);
+        // The longest ones go on a second line instead of losing their end.
+        for (const lang of ['ta', 'ml']) {
+          await page.evaluate((k, l) => {
+            const v = JSON.parse(localStorage.getItem(k) ?? '{}');
+            localStorage.setItem(k, JSON.stringify({ ...v, settings: { ...v.settings, language: l } }));
+          }, KEY, lang);
+          await openApp(page, base, { query: `sync=synced&${lang}`, hash: '#/home' });
+          await page.waitForFunction((l) => document.documentElement.lang === l, {}, lang);
+          const w = await page.waitForSelector('aside [data-sync-status=synced]').then((h) => h.evaluate((e) => ({ text: e.textContent, w: e.scrollWidth - e.clientWidth, h: e.scrollHeight - e.clientHeight })));
+          assert(w.w <= 0 && w.h <= 1, `${lang}: the status is cut off: ${JSON.stringify(w)}`);
+        }
       } finally {
         // The checks below share this profile and expect English and no sync.
         await page.evaluate((k, v) => (v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)), KEY, before);
@@ -144,11 +234,11 @@ export async function run({ base, suite, opts = {} }) {
             assert(!o.overflow, `horizontal overflow: scrollWidth ${o.sw} > ${o.vw}; offenders ${JSON.stringify(o.offenders)}`);
             if (vp === 'mobile' && r.kind !== 'welcome') {
               const bar = await page.evaluate(() => {
-                const b = document.querySelector('main > div.sticky button');
-                const rect = b?.getBoundingClientRect();
-                return rect ? rect.width > 0 && rect.height > 0 : false;
+                const nav = document.querySelector('[data-tab-bar]');
+                const menu = nav?.querySelector('[aria-haspopup="dialog"]')?.getBoundingClientRect();
+                return !!menu && menu.width > 0 && menu.height > 0 && nav.getBoundingClientRect().bottom === innerHeight;
               });
-              assert(bar, 'mobile top bar / menu button not visible');
+              assert(bar, 'tab bar / menu button not visible');
             }
             if (!s.h1 && r.kind !== 'new') return { warn: 'no <h1> on this screen' };
           });
