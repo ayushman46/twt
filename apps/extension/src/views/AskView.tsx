@@ -105,6 +105,8 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     else {
       store.add(turn);
       setValue('');
+      // The first question takes the large field away: the cursor goes on in the one below. Not on a phone, where that opens the keyboard over the answer.
+      if (!store.turns.length && window.matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => dockRef.current?.focus({ preventScroll: true }));
     }
 
     // Registered before the search, so Stop works from the first moment. Turning AI off or removing the key stops it too.
@@ -119,9 +121,9 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
       const patch = (p: Partial<Turn>) => useAsk.getState().patch(turn.id, p);
       let frame = 0;
       let pending = '';
-      /** A retry that came to nothing: the old answer again, unchanged, with a line that says so. */
+      /** A retry that came to nothing: the old answer again, unchanged, with a line that says so. Stopping it is no failure: no line then. */
       const restore = (why: NonNullable<Turn['retry']> = {}) => {
-        useAsk.getState().replace({ ...replacing!, retry: { ...why, failed: true } });
+        useAsk.getState().replace({ ...replacing!, retry: controller.signal.aborted ? undefined : { ...why, failed: true } });
       };
       let swapped = !replacing;
       /** The new answer has begun: from here on the old one is gone. */
@@ -259,6 +261,19 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     setRecent([]);
     toast.success(t('ask.cleared'));
   };
+
+  // Esc stops the answer from anywhere on the page (the question field does it itself). An open post closes first.
+  useEffect(() => {
+    if (!busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      const ui = useUi.getState();
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || ui.activeId || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
+      stop();
+    };
+    // Capture: the Stop button's own tooltip, which names this key, would otherwise use it up to close itself.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [busy]);
 
   // Esc closes the post, J/K walk the posts behind the answers (as in the library).
   useEffect(() => {

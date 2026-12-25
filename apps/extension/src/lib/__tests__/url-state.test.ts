@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { postEntry, postHidden, postPopped, postShown } from '../post-history';
-import { followSearch, hashPath, isLibraryHash, readLibraryAddress, readLibraryEntry, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '../url-state';
+import { followSearch, hashPath, isLibraryHash, readLibraryAddress, readLibraryEntry, restoreScroll, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '../url-state';
 
 describe('library search in the address', () => {
   it('writes the search and a non-default sort as the hash query', () => {
@@ -137,5 +137,63 @@ describe('Back in the library', () => {
     postHidden();
     expect(postEntry()).toBeNull();
     expect(h.back).not.toHaveBeenCalled();
+  });
+});
+
+describe('restoreScroll', () => {
+  const page = { height: 0 };
+  let frames: Array<() => void>;
+  let scrolled: number[];
+  const frame = () => frames.splice(0).forEach((f) => f());
+  beforeEach(() => {
+    frames = [];
+    scrolled = [];
+    page.height = 5000;
+    vi.stubGlobal('window', { innerHeight: 800, addEventListener: () => undefined, removeEventListener: () => undefined, scrollTo: ({ top }: { top: number }) => scrolled.push(top) });
+    vi.stubGlobal('document', { documentElement: { get scrollHeight() { return page.height; } } });
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    vi.stubGlobal('cancelAnimationFrame', () => (frames = []));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('waits for the page to be tall enough and for the list to be laid out as it was, then scrolls once', () => {
+    let ready = false;
+    page.height = 1000;
+    restoreScroll(2957, () => ready);
+    frame();
+    page.height = 9000;
+    frame();
+    expect(scrolled).toEqual([]);
+    ready = true;
+    frame();
+    frame();
+    expect(scrolled).toEqual([2957]);
+  });
+
+  it('the top of the page on the way there is not remembered as the place', () => {
+    vi.unstubAllGlobals();
+    const h = fakeBrowserHistory('#/library/all');
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    writeLibraryAddress({ q: '', sort: 'saved' });
+    h.scrollTo(900);
+    saveLibraryScroll();
+    h.scrollTo(0);
+    const cancel = restoreScroll(900, () => false);
+    saveLibraryScroll();
+    readLibraryEntry();
+    expect(takePendingScroll()).toBe(900);
+    // The user took over: from here on it counts again.
+    cancel();
+    h.scrollTo(40);
+    saveLibraryScroll();
+    readLibraryEntry();
+    expect(takePendingScroll()).toBe(40);
+  });
+
+  it('goes there anyway when the list never gets ready', () => {
+    restoreScroll(900, () => false, 3);
+    for (let i = 0; i < 10; i++) frame();
+    expect(scrolled).toEqual([900]);
   });
 });

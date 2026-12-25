@@ -636,6 +636,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {ഇതിലെ # പോസ്റ്റ് “മറ്റുള്ളവ” എന്നതിലേക്ക് മാറും. പോസ്റ്റ് ഡിലീറ്റ് ആവില്ല.} other {ഇതിലെ # പോസ്റ്റുകൾ “മറ്റുള്ളവ” എന്നതിലേക്ക് മാറും. പോസ്റ്റുകൾ ഡിലീറ്റ് ആവില്ല.}}',
   'settings.categoryRenamed': 'പേര് മാറ്റി: {from} → {to}',
   'settings.categoryDeleted': '{name} ഡിലീറ്റ് ചെയ്തു',
+  'settings.categoryOn': '{name} ഓണാക്കി',
+  'settings.categoryOff': '{name} ഓഫാക്കി',
   'settings.resorted': '{count, plural, one {# പോസ്റ്റ് വീണ്ടും തരംതിരിച്ചു} other {# പോസ്റ്റുകൾ വീണ്ടും തരംതിരിച്ചു}}',
   'settings.alreadySorted': 'എല്ലാം ഇപ്പോൾത്തന്നെ ശരിയായ സ്ഥലത്താണ്',
   'settings.categoriesDesc': 'പോസ്റ്റുകളിലെ വാക്കുകൾ നോക്കി twtdash നിങ്ങളുടെ ഡിവൈസിൽ തന്നെ തരംതിരിക്കുന്നു. സ്വന്തം കീവേഡുകൾ ചേർക്കാം, പുതിയ വിഭാഗങ്ങൾ ഉണ്ടാക്കാം, എന്നിട്ട് വീണ്ടും തരംതിരിക്കൂ.',

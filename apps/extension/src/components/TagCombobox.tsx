@@ -58,7 +58,7 @@ interface Props {
   draftFor?: string;
   /** The first Escape already closes whatever this is in: it cancels what was typed. */
   escapeCancels?: boolean;
-  /** Backspace in an empty field (remove the last tag). */
+  /** Backspace pressed in an empty field (remove the last tag). */
   onBackspaceEmpty?: () => void;
   label: string;
   placeholder?: string;
@@ -141,7 +141,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
     } else if (e.key === ',') {
       e.preventDefault();
       if (value.trim()) commitTyped();
-    } else if (e.key === 'Backspace' && !value) {
+    } else if (e.key === 'Backspace' && !value && !e.repeat) {
+      // A fresh press only: holding the key to clear the field must not go on into the saved tags.
       onBackspaceEmpty?.();
     } else if (e.key === 'Escape') {
       if (shown) {

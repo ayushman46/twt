@@ -26,10 +26,13 @@ export const personaName = (s: WrappedStats) => t(`wrapped.persona.${s.persona.i
 export const personaLine = (s: WrappedStats) => t(`wrapped.personaLine.${s.persona.id}` as MessageKey);
 export const personaWhy = (s: WrappedStats) => t(`wrapped.why.${s.persona.why.key}` as MessageKey, s.persona.why.vars);
 
+/** The period a comparison is worded for: 12 months are compared with the same stretch a year earlier, as this year is. */
+export const comparedPeriod = (s: Pick<WrappedStats, 'period'>) => (s.period === '12m' ? 'year' : s.period);
+
 /** A fun fact in the UI language (weekday numbers become names, day numbers dates). */
 export function factText(f: FunFact, s: WrappedStats): string {
   const v = f.vars;
-  const vars: Vars = { ...v, period: s.period };
+  const vars: Vars = { ...v, period: comparedPeriod(s) };
   if (typeof v.day === 'number') vars.day = weekdayName(v.day);
   if (typeof v.quiet === 'number') vars.quiet = weekdayName(v.quiet);
   if (typeof v.date === 'number') vars.date = dayDate(v.date, f.key === 'bigDay' ? { month: 'short', day: 'numeric', year: 'numeric' } : undefined);

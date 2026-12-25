@@ -1,14 +1,14 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "released": "2026-12-25",
-  "notes": "More of your changes can be undone, including deleting a collection. Notes and tags stay safe when you switch posts, tabs or close the page. Search understands whole Hindi and Hinglish phrases, and a damaged backup brings back everything it can.",
-  "notesHi": "अब कलेक्शन हटाने जैसे और भी कई बदलाव वापस लिए जा सकते हैं। पोस्ट या टैब बदलने पर, या पेज बंद करने पर भी नोट और टैग सुरक्षित रहते हैं। सर्च हिंदी और हिंग्लिश के पूरे वाक्य समझता है, और खराब बैकअप से भी जितना हो सके उतना वापस आ जाता है।",
+  "notes": "Undo no longer touches words you wrote in another tab, Back returns you to the same place in your library, and Ask and Shelf search understand more of the ways people type.",
+  "notesHi": "दूसरे टैब में लिखे शब्द अब वापस लेने पर नहीं मिटते, पीछे जाने पर लाइब्रेरी वहीं खुलती है जहां आप थे, और “पूछें” व शेल्फ़ की सर्च लोगों के लिखने के और भी तरीके समझती है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "7f4dcaf51e949a1e5767442bc30741f45fb5dd9ce90eecbd9803e98d13949c2c",
-    "firefox": "c32820e381f2d2d7f612b77ffdc932260491ae530404b7792dcaf9823a86ee43"
+    "chrome": "d941c2827bd0bf71441664d64d2bb42fa262ebcd8e0e8a762c088e264f89db67",
+    "firefox": "1351c1db2285cd94cce66450434e373233d287db14408898980e736cc81b48f2"
   }
 }

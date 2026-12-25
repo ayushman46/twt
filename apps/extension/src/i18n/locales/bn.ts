@@ -639,6 +639,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {এর #টি পোস্ট “অন্যান্য” ক্যাটেগরিতে চলে যাবে। পোস্টটি মোছা হবে না।} other {এর #টি পোস্ট “অন্যান্য” ক্যাটেগরিতে চলে যাবে। পোস্টগুলো মোছা হবে না।}}',
   'settings.categoryRenamed': 'নাম বদলানো হয়েছে: {from} → {to}',
   'settings.categoryDeleted': '{name} মুছে ফেলা হয়েছে',
+  'settings.categoryOn': '{name} চালু হয়েছে',
+  'settings.categoryOff': '{name} বন্ধ হয়েছে',
   'settings.resorted': '{count}টি পোস্ট আবার সাজানো হয়েছে',
   'settings.alreadySorted': 'সবকিছু আগেই ঠিক জায়গায় আছে',
   'settings.categoriesDesc': 'পোস্টের শব্দ দেখে twtdash আপনার ডিভাইসেই সেগুলো সাজায়। নিজের কীওয়ার্ড যোগ করুন বা নতুন ক্যাটেগরি বানান, তারপর আবার সাজান।',

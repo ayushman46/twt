@@ -638,6 +638,8 @@ export const en = {
   'settings.deleteCategoryBody': '{count, plural, one {Its # post moves to Other. The post itself is not deleted.} other {Its # posts move to Other. The posts themselves are not deleted.}}',
   'settings.categoryRenamed': 'Renamed {from} to {to}',
   'settings.categoryDeleted': 'Deleted {name}',
+  'settings.categoryOn': 'Turned on {name}',
+  'settings.categoryOff': 'Turned off {name}',
   'settings.resorted': '{count, plural, one {Sorted # post again} other {Sorted # posts again}}',
   'settings.alreadySorted': 'Everything is already in the right place',
   'settings.categoriesDesc': 'twtdash sorts posts on your device by the words in them. Add your own keywords or make your own categories, then sort again.',

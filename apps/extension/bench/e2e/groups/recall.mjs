@@ -1,6 +1,7 @@
 /** Recall: one post at a time, the answers and what they promise, undo, shortcuts on and off, the end screen. */
 import { launch } from '../lib/browser.mjs';
-import { sleep } from '../lib/env.mjs';
+import { join } from 'node:path';
+import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { clickText, clippedText, idbAll, openApp, overflowReport, settle } from '../lib/ui.mjs';
 import { demoPage, detailOpen } from './shared.mjs';
@@ -179,6 +180,24 @@ export async function run({ base, suite }) {
       await answerable(c.page);
       await c.page.mouse.click(x, y);
       await waitProgress(c.page, 2);
+      await c.page.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('Z after "Not useful" also takes away its message, so no used-up Undo stays on screen', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', viewport: { width: 1366, height: 768 }, label: 'recall:stale-toast' });
+      await c.page.evaluate(() => localStorage.clear());
+      await reopen(c.page, base);
+      await answerable(c.page);
+      const shown = (on) => c.page.waitForFunction((v) => [...document.querySelectorAll('[data-sonner-toast]')].some((x) => /Archived/.test(x.textContent)) === v, { timeout: 2500 }, on);
+      await c.page.keyboard.press('4');
+      await waitProgress(c.page, 1);
+      await shown(true);
+      await answerable(c.page);
+      await c.page.keyboard.press('z');
+      await waitProgress(c.page, 0);
+      await shown(false);
+      await c.page.screenshot({ path: join(SHOTS_DIR, 'recall-after-z.png') });
       await c.page.close();
       suite.untrack(c);
     });

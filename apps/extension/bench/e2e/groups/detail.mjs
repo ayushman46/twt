@@ -1,8 +1,9 @@
 /** Detail panel: open, j/k navigation, header buttons, notes, tags, Esc / backdrop close. */
-import { launch } from '../lib/browser.mjs';
-import { sleep } from '../lib/env.mjs';
+import { join } from 'node:path';
+import { launch, newPage } from '../lib/browser.mjs';
+import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, ariaIn, icon, idbGet, idbPut, keys, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, ariaIn, icon, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, detailOpen, detailPosition, search } from './shared.mjs';
 
 export const name = 'detail';
@@ -103,6 +104,18 @@ export async function run({ base, suite }) {
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === firstId)?.tags.includes('qa-detail'));
       await page.type(input, 'second,', { delay: 5 });
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === firstId)?.tags.includes('second'));
+      // Holding Backspace to clear a half-typed tag stops at the empty field (key repeats)…
+      await page.type(input, 'desgn', { delay: 5 });
+      for (let i = 0; i < 14; i++) {
+        await page.keyboard.down('Backspace');
+        await sleep(33);
+      }
+      await page.keyboard.up('Backspace');
+      await sleep(300);
+      assertEq(await page.$eval(input, (i) => i.value), '', 'the half-typed tag');
+      const kept = (await idbGet(page, 'bookmarks', firstId)).tags;
+      assert(kept.includes('second') && kept.includes('qa-detail'), `holding Backspace removed saved tags: ${kept.join()}`);
+      // …and a fresh press removes the last one.
       await page.keyboard.press('Backspace');
       await waitIdb(page, 'bookmarks', (r) => !r.find((b) => b.id === firstId)?.tags.includes('second'));
       await page.keyboard.press('Escape');
@@ -432,6 +445,54 @@ export async function run({ base, suite }) {
       await sleep(600);
       assertEq(await page.evaluate(() => Math.round(scrollY)), 0, 'the next view starts at the top');
     });
+
+    // [window, how far down, with a post open beside the list]
+    for (const [width, height, down, open] of [[1366, 768, 900, true], [1600, 900, 900, true], [1366, 768, 6000, true], [1366, 768, 900, false], [390, 844, 900, false]]) {
+      await suite.check(`${width}px, ${down} down, ${open ? 'a post open' : 'no post open'}: leaving for Shelf and coming Back, twice, and a reload land on the same place`, async () => {
+        const c = suite.track(await newPage(browser, { viewport: { width, height }, label: `detail:back-${width}` }));
+        try {
+          await openApp(c.page, base, { query: 'demo', hash: '#/library/all' });
+          await c.page.evaluate((y) => window.scrollTo(0, y), down);
+          await sleep(600);
+          const id = await c.page.evaluate(() => [...document.querySelectorAll('main article[data-id]')].find((e) => { const r = e.getBoundingClientRect(); return r.top > 140 && r.bottom < innerHeight; })?.dataset.id);
+          assert(id, 'no whole post on screen');
+          if (open) {
+            await c.page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
+            await c.page.waitForSelector('[data-reading-pane]', { timeout: 3000 });
+            await sleep(900);
+          }
+          const at = () => c.page.evaluate((i) => ({ y: Math.round(scrollY), top: Math.round(document.querySelector(`main article[data-id="${i}"]`)?.getBoundingClientRect().top ?? NaN), pane: !!document.querySelector('[data-reading-pane]') }), id);
+          const before = await at();
+          // Far down, the posts passed on the way were measured and are estimates again after a new start: some pixels of difference are expected there.
+          const near = down > 1000 ? 120 : 50;
+          assert(before.y > 300, `not scrolled (${before.y})`);
+          const same = async (when) => {
+            // Coming back takes a moment; then it has to stay there.
+            await c.page.waitForFunction((i, top, max) => Math.abs((document.querySelector(`main article[data-id="${i}"]`)?.getBoundingClientRect().top ?? NaN) - top) <= max, { timeout: 5000 }, id, before.top, near).catch(() => undefined);
+            await sleep(900);
+            const now = await at();
+            assertEq(now.pane, open, `pane ${when}`);
+            assert(Math.abs(now.top - before.top) <= near, `${when} the post is at ${now.top} (scroll ${now.y}), was at ${before.top} (scroll ${before.y})`);
+            if (!open && down < 1000) assertEq(now.y, before.y, `scroll ${when}`);
+          };
+          for (const when of ['after Back', 'after a second Back']) {
+            await setHash(c.page, '#/shelf');
+            await c.page.waitForFunction(() => !document.querySelector('[data-reading-pane]') && !document.querySelector('[data-library-toolbar]'), { timeout: 3000 });
+            await sleep(400);
+            await c.page.goBack();
+            await same(when);
+          }
+          await c.page.screenshot({ path: join(SHOTS_DIR, `detail-back-${width}-${down}-${open ? 'open' : 'closed'}.png`) });
+          await c.page.reload({ waitUntil: 'domcontentloaded' });
+          await same('after a reload');
+          return { data: { before, after: await at() } };
+        } finally {
+          await c.page.close();
+          suite.untrack(c);
+          await page.bringToFront();
+        }
+      });
+    }
 
     for (const width of [1200, 390]) {
       await suite.check(`${width}px: Back closes the open post and leaves the library as it was; closing it leaves no dead step`, async () => {

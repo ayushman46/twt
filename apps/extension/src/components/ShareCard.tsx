@@ -401,7 +401,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
   const tiles: Array<{ value: string; label: string }> = [
     { value: compactNumber(s.total), label: tr('wrapped.cardPostsSaved', { count: s.total }) },
     // A streak or an hour goes on the card only when the dates carry it; otherwise a plain count.
-    hasStreak(s) && s.streak!.days > 1 ? { value: String(s.streak!.days), label: tr('wrapped.cardDayStreak') } : { value: compactNumber(s.categoryCount), label: tr('wrapped.cardTopics', { count: s.categoryCount }) },
+    hasStreak(s) && s.streak!.days > 1 ? { value: String(s.streak!.days), label: tr('wrapped.cardDayStreak') } : { value: compactNumber(s.interestCount), label: tr('wrapped.cardTopics', { count: s.interestCount }) },
     s.when.hour !== undefined ? { value: fmtHour(s.when.hour), label: tr('wrapped.peakHour') } : { value: compactNumber(s.authorCount), label: tr('wrapped.cardAccounts', { count: s.authorCount }) },
   ];
   const tileH = story ? 220 : 200;

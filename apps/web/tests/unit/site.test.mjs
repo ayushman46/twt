@@ -167,6 +167,16 @@ describe("what the pages promise", () => {
   });
 });
 
+describe("privacy policy", () => {
+  it("sends people who withdraw AI consent to the setting the app really has", async () => {
+    // Read, not imported: the app's string files start its storage code, which needs a browser.
+    const label = (file) => readFileSync(join(web, "../extension/src/i18n", file), "utf8").match(/'settings\.aiFeatures': '([^']+)'/)[1];
+    const [en, hi] = [await import("@/app/(en)/privacy/page"), await import("@/app/hi/privacy/page")].map((page) => text(html(page.default)));
+    expect(en).toContain(`Settings → ${label("en.ts")}`);
+    expect(hi.normalize("NFC")).toContain(`सेटिंग्स → ${label("locales/hi.ts")}`.normalize("NFC"));
+  });
+});
+
 describe("release notes for version.json", () => {
   const previous = { version: "1.1.0", notes: "New look", notesHi: "नया रूप" };
   it("keeps both languages while the version stays the same", () => {

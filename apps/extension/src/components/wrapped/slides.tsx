@@ -12,7 +12,7 @@ import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { fmtCompact, fmtDate, fmtNumber } from '@/lib/format';
 import { leader, PART_ORDER, RANK_MIN, type Part, type When } from '@/lib/habits';
 import { hasStreak, storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedAuthor, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
-import { dayDate, factText, fmtHour, personaLine, personaName, personaWhy, weekdayName } from '@/lib/wrapped-text';
+import { comparedPeriod, dayDate, factText, fmtHour, personaLine, personaName, personaWhy, weekdayName } from '@/lib/wrapped-text';
 import { bucketLabel, CountUp, delay, periodLabel, periodPhrase, useNarrow } from './shared';
 
 /*
@@ -34,7 +34,7 @@ const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coar
 
 export function IntroSlide({ s, reduced, handle }: { s: WrappedStats; reduced: boolean; handle?: string | null }) {
   const big = s.period === 'year' ? s.label : periodLabel(s.period);
-  const facts = [t('wrapped.introSaves', { count: s.total }), t('wrapped.introInterests', { count: s.categoryCount }), t('wrapped.introAccounts', { count: s.authorCount })];
+  const facts = [t('wrapped.introSaves', { count: s.total }), ...(s.interestCount ? [t('wrapped.introInterests', { count: s.interestCount })] : []), t('wrapped.introAccounts', { count: s.authorCount })];
   return (
     <div className="flex flex-col items-start">
       <p className="wr-in inline-flex items-center gap-2 text-[13px] text-muted" style={delay(0, reduced)}>
@@ -99,10 +99,10 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
           <span className="inline-flex items-center gap-1 text-[14px] text-muted tabular-nums">
             {s.yearFinished && s.period === 'year'
               ? t('wrapped.vsPrevYear', { arrow: change >= 0 ? '↑' : '↓', pct: Math.abs(Math.round(change * 100)), year: s.previous.label })
-              : t('wrapped.vsPrev', { arrow: change >= 0 ? '↑' : '↓', pct: Math.abs(Math.round(change * 100)), period: s.period })}
+              : t('wrapped.vsPrev', { arrow: change >= 0 ? '↑' : '↓', pct: Math.abs(Math.round(change * 100)), period: comparedPeriod(s) })}
           </span>
         ) : s.previous && s.previous.total === 0 && !s.undated ? (
-          <span className="text-[14px] text-muted">{s.yearFinished && s.period === 'year' ? t('wrapped.nothingPrevYear', { year: s.previous.label }) : t('wrapped.nothingPrev', { period: s.period })}</span>
+          <span className="text-[14px] text-muted">{s.yearFinished && s.period === 'year' ? t('wrapped.nothingPrevYear', { year: s.previous.label }) : t('wrapped.nothingPrev', { period: comparedPeriod(s) })}</span>
         ) : null}
       </div>
 

@@ -6,12 +6,14 @@
  * Ctrl+Z reversing the action before it.
  */
 import { toast } from 'sonner';
-import { t } from '@/i18n';
+import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
+import { catName, t } from '@/i18n';
 import { navigate, parseHash, scopeHash } from '@/hooks/route';
 import { announce, useUi } from '@/store/ui';
 import {
   addTags,
   addToCollection,
+  createCategory,
   createCollection,
   deleteBookmarks,
   deleteCategory,
@@ -308,11 +310,55 @@ export function removeCollection(id: string) {
   });
 }
 
-/** Rename a category or change its keywords. `label` says which. A new name is on screen already, so it gets no toast (Ctrl+Z works). */
+/** Rename a category, change its keywords or switch it on or off. `label` says which. A name or a switch shows the change itself: no toast (Ctrl+Z works). */
 export function editCategory(id: string, patch: Partial<Category>, label: string) {
   return inOrder(async () => {
     const before = await updateCategory(id, patch);
-    if (before) record(label, [], () => restoreCategoryFields(id, before, patch), { toast: patch.name === undefined });
+    if (before) record(label, [], () => restoreCategoryFields(id, before, patch), { toast: patch.keywords !== undefined });
+  });
+}
+
+/** Make a category. Undo removes it again, but not once posts were sorted into it or it was edited: that has to be undone first. */
+export function newCategory(input: Parameters<typeof createCategory>[0]): Promise<Category> {
+  return inOrder(async () => {
+    const cat = await createCategory(input);
+    const uncreate = () =>
+      db.transaction('rw', db.categories, db.bookmarks, async () => {
+        const row = await db.categories.get(cat.id);
+        const edited = !row || row.name !== cat.name || row.keywords !== cat.keywords;
+        if (edited || (await db.bookmarks.where('category').equals(cat.id).count())) return 0;
+        return (await deleteCategory(cat.id)) ? 1 : 0;
+      });
+    record(t('settings.categoryAdded', { name: cat.name }), [], uncreate, { toast: true });
+    return cat;
+  });
+}
+
+/** Move a category one place up or down. The whole move is one step to undo; "Other" always comes last. */
+export function moveCategory(id: string, dir: -1 | 1) {
+  return inOrder(async () => {
+    const rows = await db.categories.orderBy('order').toArray();
+    const next = rows.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+    const from = next.findIndex((c) => c.id === id);
+    const to = from + dir;
+    if (from < 0 || to < 0 || to >= next.length) return;
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved!);
+    // Renumber from 0 so the order stays clean.
+    const changed = [...next, ...rows.filter((c) => c.id === FALLBACK_CATEGORY_ID)].map((c, order) => ({ id: c.id, was: c.order, order })).filter((c) => c.was !== c.order);
+    await db.transaction('rw', db.categories, async () => {
+      for (const c of changed) await updateCategory(c.id, { order: c.order });
+    });
+    const putBack = () =>
+      db.transaction('rw', db.categories, async () => {
+        const now = new Map((await db.categories.toArray()).map((c) => [c.id, c.order]));
+        // Moved again elsewhere: half an old order on top of a new one would be neither. "Other" also shifts when a category is added.
+        if (changed.some((c) => c.id !== FALLBACK_CATEGORY_ID && now.get(c.id) !== c.order)) return 0;
+        let n = 0;
+        for (const c of changed) n += await restoreCategoryFields(c.id, { order: c.was }, { order: c.order });
+        return n;
+      });
+    record(t('settings.categoryMoved', { name: catName(moved!), position: to + 1 }), [], putBack, { toast: false });
   });
 }
 
@@ -331,7 +377,8 @@ const SAME_EDIT_MS = 60_000;
 /** A post's note was stored: remember how it was. */
 export function noteStored(id: string, before: string, note: string) {
   if (before === note) return;
-  if (writing && writing.id === id && peekUndo()?.id === writing.entry && Date.now() - writing.at < SAME_EDIT_MS) {
+  // Joined only when it goes on from this page's own last save: words another tab wrote in between are a step of their own.
+  if (writing && writing.id === id && writing.now === before && peekUndo()?.id === writing.entry && Date.now() - writing.at < SAME_EDIT_MS) {
     writing.now = note;
     writing.at = Date.now();
     return;

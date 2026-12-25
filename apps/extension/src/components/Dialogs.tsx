@@ -85,12 +85,13 @@ export function CollectionDialog() {
   const descId = useId();
   const iconLabelId = useId();
 
+  // Filled once per opening: `editing` is a new object after every change to any collection, and must not wipe what is being typed.
   useEffect(() => {
     if (!state.open) return;
     setName(editing?.name ?? '');
     setIcon(editing ? collectionIconId(editing) : DEFAULT_COLLECTION_ICON);
     setDescription(editing?.description ?? '');
-  }, [state.open, editing]);
+  }, [state.open, state.editId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async () => {
     if (!name.trim()) return;

@@ -638,6 +638,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {இதிலுள்ள # போஸ்ட் “மற்றவை” வகைக்கு மாறும். போஸ்ட் நீக்கப்படாது.} other {இதிலுள்ள # போஸ்ட்கள் “மற்றவை” வகைக்கு மாறும். போஸ்ட்கள் நீக்கப்படாது.}}',
   'settings.categoryRenamed': 'பெயர் மாற்றப்பட்டது: {from} → {to}',
   'settings.categoryDeleted': '{name} நீக்கப்பட்டது',
+  'settings.categoryOn': '{name} ஆன் செய்யப்பட்டது',
+  'settings.categoryOff': '{name} ஆஃப் செய்யப்பட்டது',
   'settings.resorted': '{count, plural, one {# போஸ்ட் மீண்டும் வகைப்படுத்தப்பட்டது} other {# போஸ்ட்கள் மீண்டும் வகைப்படுத்தப்பட்டன}}',
   'settings.alreadySorted': 'எல்லாம் ஏற்கனவே சரியான இடத்தில் உள்ளன',
   'settings.categoriesDesc': 'போஸ்ட்டில் உள்ள வார்த்தைகளை வைத்து twtdash உங்கள் சாதனத்திலேயே வகைப்படுத்தும். உங்கள் கீவேர்டுகளைச் சேர்த்துக்கொள்ளுங்கள் அல்லது புதிய வகைகளை உருவாக்குங்கள், பிறகு மீண்டும் வகைப்படுத்துங்கள்.',

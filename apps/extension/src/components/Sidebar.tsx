@@ -29,6 +29,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Square,
   Star,
   Sun,
 } from 'lucide-react';
@@ -397,6 +398,23 @@ function ThemeToggle({ rail }: { rail?: boolean }) {
   );
 }
 
+/** AI sorting in the rail: how far it is, as a ring, around the one thing to do about it. */
+function RailAiRun({ done, total }: { done: number; total: number }) {
+  const t = useT();
+  const stop = t('settings.stopSorting');
+  return (
+    <Tip label={`${total ? t('settings.organizing', { done, total }) : t('sidebar.aiOrganizing')} · ${stop}`} side="right">
+      <button type="button" data-ai-run onClick={stopAiRun} aria-label={stop} className={cn(ICON_BTN, 'relative size-9')}>
+        <svg aria-hidden viewBox="0 0 24 24" fill="none" strokeWidth="2" className="size-6! -rotate-90">
+          <circle cx="12" cy="12" r="10" className="stroke-line-strong" />
+          <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${total ? (done / total) * 100 : 0} 100`} className="stroke-ink transition-[stroke-dasharray] duration-150" />
+        </svg>
+        <Square aria-hidden className="absolute size-2! fill-current" />
+      </button>
+    </Tip>
+  );
+}
+
 /** The rail's More group: the same screens as the sidebar's, behind one icon. */
 function RailMore({ items, onGo }: { items: NavEntry[]; onGo: (hash: string) => void }) {
   const t = useT();
@@ -519,6 +537,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
           </RovingGroup>
         </nav>
         <div className="flex w-full flex-col items-center gap-0.5 pt-2 pb-3">
+          {aiState.running ? <RailAiRun done={aiState.done} total={aiState.total} /> : null}
           {showSync ? <RailSync /> : null}
           <Tip label={settingsTip} side="right">
             <button

@@ -43,7 +43,11 @@ function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; o
 }
 
 /** Lets keyboard navigation scroll to items that aren't mounted yet. */
-export const virtualRegistry: { scrollToKey?: (key: string) => boolean } = {};
+export const virtualRegistry: {
+  scrollToKey?: (key: string) => boolean;
+  /** Before putting the page at a saved position: false while the columns still have to follow a new width. Once true, no post is being held in place any more. */
+  settle?: () => boolean;
+} = {};
 
 /** Where the page's sticky bars end, measured from the top of the window: a post above this line is hidden under them. */
 export function stickyBottom(): number {
@@ -169,6 +173,17 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     setRange({ top, bottom: top + window.innerHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, colWidth, items]);
+
+  useEffect(() => {
+    virtualRegistry.settle = () => {
+      if (ref.current?.clientWidth !== width) return false;
+      hold.current = null;
+      return true;
+    };
+    return () => {
+      virtualRegistry.settle = undefined;
+    };
+  }, [width]);
 
   // Latest layout/range for the ResizeObserver callback.
   const live = useRef({ layout, range, keyIndex });

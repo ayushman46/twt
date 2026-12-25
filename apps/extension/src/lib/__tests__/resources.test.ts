@@ -453,6 +453,40 @@ describe('sort, filter, export, library query', () => {
     expect(filterResources(shelf.resources, '')).toHaveLength(3);
   });
 
+  it('reads joining words, OR and minus as the library does', () => {
+    const { resources } = buildShelf([
+      bm({ text: 'x', urls: ['https://example.com/a-guide-to-useeffect'], card: { url: 'https://example.com/a-guide-to-useeffect', title: 'A Complete Guide to useEffect' } }),
+      bm({ author: ben, text: 'Backend Engineer jobs', urls: ['https://jobs.example.org/postgres-backend'] }),
+      bm({ author: cy, text: 'x', urls: ['https://github.com/zig/zig'] }),
+    ]);
+    const found = (q: string, type: Parameters<typeof filterResources>[2] = 'all') => filterResources(resources, q, type).map((r) => (r.url.includes('useeffect') ? 'guide' : r.url.includes('postgres') ? 'job' : 'zig')).sort().join();
+    const want: Record<string, string> = {
+      'jobs for postgres': 'job',
+      'postgres jobs': 'job',
+      'useEffect ka guide': 'guide',
+      'useEffect OR postgres': 'guide,job',
+      'useEffect | postgres': 'guide,job',
+      'complete OR backend jobs': 'job',
+      'from:ben OR zig': 'job,zig',
+      'useEffect -guide': '',
+      '-guide': 'job,zig',
+      '-"complete guide"': 'job,zig',
+      '-from:ben': 'guide,zig',
+      '-type:repo': 'guide,job',
+      'postgres OR': 'job',
+      'OR postgres': 'job',
+      'useEffect or postgres': '',
+      '"useEffect OR postgres"': '',
+      '“complete guide”': 'guide',
+      // Nothing but joining words: they are looked for after all.
+      to: 'guide,job',
+      '"to"': 'guide,job',
+    };
+    expect(Object.fromEntries(Object.keys(want).map((q) => [q, found(q)]))).toEqual(want);
+    expect(found('zig OR postgres', 'repo')).toBe('zig');
+    expect(found('type:repo', 'article')).toBe('zig');
+  });
+
   it('finds a link by what its posts said, after links that match by themselves', () => {
     const said = bm({ text: 'Free course: a complete roadmap to learn data engineering in 2026', tags: ['upskill'], note: 'for the हिन्दी batch', urls: ['https://www.coursera.org/learn/abc-xyz'] });
     const titled = bm({ text: 'nice', urls: ['https://example.com/a-data-engineering-guide'] });

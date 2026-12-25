@@ -642,6 +642,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {ਇਸ ਦੀ # ਪੋਸਟ “ਹੋਰ” ਵਿੱਚ ਚਲੀ ਜਾਵੇਗੀ। ਪੋਸਟ ਮਿਟੇਗੀ ਨਹੀਂ।} other {ਇਸ ਦੀਆਂ # ਪੋਸਟਾਂ “ਹੋਰ” ਵਿੱਚ ਚਲੀਆਂ ਜਾਣਗੀਆਂ। ਪੋਸਟਾਂ ਮਿਟਣਗੀਆਂ ਨਹੀਂ।}}',
   'settings.categoryRenamed': '{from} ਦਾ ਨਾਂ ਬਦਲ ਕੇ {to} ਰੱਖਿਆ ਗਿਆ',
   'settings.categoryDeleted': '{name} ਮਿਟਾਈ ਗਈ',
+  'settings.categoryOn': '{name} ਚਾਲੂ ਕੀਤੀ',
+  'settings.categoryOff': '{name} ਬੰਦ ਕੀਤੀ',
   'settings.resorted': '{count, plural, one {# ਪੋਸਟ ਦੁਬਾਰਾ ਛਾਂਟੀ ਗਈ} other {# ਪੋਸਟਾਂ ਦੁਬਾਰਾ ਛਾਂਟੀਆਂ ਗਈਆਂ}}',
   'settings.alreadySorted': 'ਸਭ ਕੁਝ ਪਹਿਲਾਂ ਹੀ ਸਹੀ ਥਾਂ ’ਤੇ ਹੈ',
   'settings.categoriesDesc': 'twtdash ਤੁਹਾਡੇ ਡੀਵਾਈਸ ’ਤੇ ਹੀ ਪੋਸਟਾਂ ਨੂੰ ਉਹਨਾਂ ਦੇ ਸ਼ਬਦ ਦੇਖ ਕੇ ਛਾਂਟਦਾ ਹੈ। ਆਪਣੇ ਕੀਵਰਡ ਜੋੜੋ ਜਾਂ ਆਪਣੀਆਂ ਕੈਟੇਗਰੀਆਂ ਬਣਾਓ, ਫਿਰ ਦੁਬਾਰਾ ਛਾਂਟੋ।',

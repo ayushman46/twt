@@ -167,7 +167,7 @@ export interface PeriodRange {
   prevEnd: number;
   /** "2026", "Last 12 months"… */
   label: string;
-  /** Comparison phrase: "this time last year", "2025" (for a finished year), "the 30 days before". */
+  /** Comparison phrase: "this time last year" (also for 12 months), "2025" (for a finished year), "the 30 days before". */
   prevLabel: string | null;
   /** The calendar year the 'year' period stands for (also set for the other periods, for its tab). */
   year: number;
@@ -196,19 +196,22 @@ export function periodRange(period: WrappedPeriod, now: number, offset: OffsetFn
       prevLabel: yearFinished ? String(year - 1) : 'this time last year',
     };
   }
-  if (period === '12m' || period === '30d') {
-    // Whole local days, today included, so the totals and the chart cover the same saves.
-    const days = period === '12m' ? 365 : 30;
-    const start = localMidnight(today - days + 1, offset);
-    return {
-      ...base,
-      start,
-      end: now + 1,
-      prevStart: localMidnight(today - 2 * days + 1, offset),
-      prevEnd: start,
-      label: period === '12m' ? 'Last 12 months' : 'Last 30 days',
-      prevLabel: period === '12m' ? 'the 12 months before' : 'the 30 days before',
+  if (period === '12m') {
+    // This month and the eleven before it, whole, as in Insights: the same total, and no month cut short in the chart.
+    // A year earlier the same span ends at the same point of its month.
+    const { m, d } = civilFromDays(today);
+    const first = (back: number) => {
+      const key = thisYear * 12 + (m - 1) - back;
+      return localMidnight(daysFromCivil(Math.floor(key / 12), mod(key, 12) + 1, 1), offset);
     };
+    const start = first(11);
+    const yearAgo = localMidnight(daysFromCivil(thisYear - 1, m, d), offset) + (now - localMidnight(today, offset));
+    return { ...base, start, end: now + 1, prevStart: first(23), prevEnd: Math.min(yearAgo, start), label: 'Last 12 months', prevLabel: 'this time last year' };
+  }
+  if (period === '30d') {
+    // Whole local days, today included, so the total and the chart cover the same saves.
+    const start = localMidnight(today - 29, offset);
+    return { ...base, start, end: now + 1, prevStart: localMidnight(today - 59, offset), prevEnd: start, label: 'Last 30 days', prevLabel: 'the 30 days before' };
   }
   return { ...base, start: -Infinity, end: Infinity, prevStart: 0, prevEnd: 0, label: 'All time', prevLabel: null };
 }
@@ -458,7 +461,7 @@ export function pickPersona(f: PersonaFeatures): Persona {
     candidates.push({ id: 'weekend', strength: f.weekendShare / 0.5, reason: `${pct(f.weekendShare)}% of your saves happened on weekends`, why: { key: 'weekend', vars: { pct: pct(f.weekendShare) } }, category: false });
   }
   if (maxShare < 0.25 && diverse >= 5) {
-    candidates.push({ id: 'polymath', strength: 1.05, reason: `${diverse} different interests, none above ${pct(maxShare)}%`, why: { key: 'polymath', vars: { count: diverse, pct: pct(maxShare) } }, category: false });
+    candidates.push({ id: 'polymath', strength: 1.05, reason: `${shares.length} different interests, none above ${pct(maxShare)}%`, why: { key: 'polymath', vars: { count: shares.length, pct: pct(maxShare) } }, category: false });
   }
 
   const rank = (a: (typeof candidates)[number], b: (typeof candidates)[number]) => b.strength - a.strength || PERSONA_ORDER.indexOf(a.id) - PERSONA_ORDER.indexOf(b.id);
@@ -596,7 +599,10 @@ export interface WrappedStats {
   /** "Jan 2, 2026" in the zone. */
   firstSaveLabel: string | null;
   categories: WrappedCategory[];
+  /** Every category with a save, "Other" included. */
   categoryCount: number;
+  /** The same without "Other", which is what no topic matched. */
+  interestCount: number;
   authors: WrappedAuthor[];
   authorCount: number;
   /** Saves per local hour (0-23). */
@@ -619,6 +625,7 @@ export interface WrappedStats {
   mix: WrappedMix;
   mostLiked: WrappedPost | null;
   mostViewed: WrappedPost | null;
+  /** These three are shares of `timed`, not of `total`. */
   nightShare: number;
   morningShare: number;
   weekendShare: number;
@@ -826,9 +833,11 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
   const effEnd = Math.min(Number.isFinite(end) ? end : now, Math.max(now, effStart));
   const periodDays = Math.max(1, (effEnd - effStart) / DAY);
 
-  const nightShare = share(hours[23]! + hours[0]! + hours[1]! + hours[2]! + hours[3]! + hours[4]!);
-  const morningShare = share(hours[5]! + hours[6]! + hours[7]! + hours[8]!);
-  const weekendShare = share(weekdays[0]! + weekdays[6]!);
+  // Of the posts with a known time: the others say nothing about when.
+  const timedShare = (n: number) => (timed ? n / timed : 0);
+  const nightShare = timedShare(hours[23]! + hours[0]! + hours[1]! + hours[2]! + hours[3]! + hours[4]!);
+  const morningShare = timedShare(hours[5]! + hours[6]! + hours[7]! + hours[8]!);
+  const weekendShare = timedShare(weekdays[0]! + weekdays[6]!);
   const readShare = share(readCount);
   const perDay = timed / periodDays;
   const habits = when.result();
@@ -868,6 +877,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     firstSaveLabel: Number.isFinite(firstIn) ? dayLabel(localDay(firstIn, offset), true) : null,
     categories,
     categoryCount: catCounts.size,
+    interestCount: catCounts.size - Number(catCounts.has(FALLBACK_CATEGORY_ID)),
     authors,
     authorCount: merged.size,
     hours,
@@ -925,7 +935,6 @@ function buildTimeline(
   let fromKey: number;
   if (period === 'year') fromKey = range.year * 12;
   else if (period === '12m') {
-    // From the month the window starts in: usually 13 columns, the first one partial.
     const { y, m } = civilFromDays(localDay(range.start, offset));
     fromKey = y * 12 + (m - 1);
   }
@@ -974,8 +983,8 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
     if (lo > 0 && hi / lo >= 1.5) {
       const ratio = ratioText(hi / lo);
       facts.push({ id: 'weekday', emoji: '📅', text: `You save ${ratio} more on ${s.busiestWeekday.label}s than on ${WEEKDAYS[quiet]}s.`, key: 'weekdayRatio', vars: { ratio, day, quiet }, score: 0.6 + Math.min(hi / lo, 5) / 25 });
-    } else if (hi / (n / 7) >= 1.25) {
-      const ratio = ratioText(hi / (n / 7));
+    } else if (hi / (s.timed / 7) >= 1.25) {
+      const ratio = ratioText(hi / (s.timed / 7));
       facts.push({ id: 'weekday', emoji: '📅', text: `${s.busiestWeekday.label}s are your power day — ${ratio} your daily average.`, key: 'weekdayPower', vars: { ratio, day }, score: 0.55 });
     }
   }

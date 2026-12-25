@@ -244,6 +244,7 @@ export function RecallView() {
 
   /** Answers are on the same Ctrl+Z stack as everything else, so it always reverses the newest thing done. */
   const undoIds = useRef(new Map<ReviewResult, number>());
+  const undoToasts = useRef(new Map<ReviewResult, string | number>());
   const undo = useCallback(
     async (r?: ReviewResult | null) => {
       const target = r ?? lastReview;
@@ -251,6 +252,10 @@ export function RecallView() {
       // An older toast can undo an earlier answer: the bar keeps offering the latest one.
       setLastReview((l) => (l === target ? null : l));
       takeUndo(undoIds.current.get(target) ?? -1);
+      // Its message must not stay behind offering an Undo that is already used up.
+      const shown = undoToasts.current.get(target);
+      if (shown !== undefined) toast.dismiss(shown);
+      undoToasts.current.delete(target);
       setCelebrate(false);
       try {
         const res = await undoReview(target);
@@ -292,12 +297,15 @@ export function RecallView() {
           const current = async () => (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt;
           undoIds.current.set(r, pushUndo({ label, ids: [], run: async () => ((await current()) ? undo(r) : 0) }).id);
           if (rating === 'notUseful')
-            toast(t('recall.archived'), {
-              description: t('recall.archivedDesc'),
-              action: { label: t('common.undo'), onClick: () => void undo(r) },
-              // The default (bottom) spot is where the answers are, at any width.
-              position: 'top-center',
-            });
+            undoToasts.current.set(
+              r,
+              toast(t('recall.archived'), {
+                description: t('recall.archivedDesc'),
+                action: { label: t('common.undo'), onClick: () => void undo(r) },
+                // The default (bottom) spot is where the answers are, at any width.
+                position: 'top-center',
+              }),
+            );
         })
         .catch((err) => {
           console.error('[twtdash] recall review failed', err);

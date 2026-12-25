@@ -75,7 +75,7 @@ export function writeLibraryAddress(address: LibraryAddress) {
 /** Remember how far this library entry is scrolled. */
 export function saveLibraryScroll() {
   const entry = savedEntry();
-  if (!entry || !isLibraryHash(location.hash)) return;
+  if (!entry || restoring || !isLibraryHash(location.hash)) return;
   const y = Math.round(window.scrollY);
   if (y !== entry.y) replaceEntry({ ...entry, y });
 }
@@ -89,6 +89,8 @@ export function followSearch(address: LibraryAddress) {
 }
 
 let pendingScroll: number | null = null;
+/** On the way back to a saved position: the page is still at its top, which is not where the entry was. */
+let restoring = false;
 
 /** The scroll position to restore for the entry just navigated to (once). */
 export function takePendingScroll(): number | null {
@@ -117,19 +119,22 @@ export function readLibraryEntry({ preferLink = false } = {}): { q: string; sort
 
 /**
  * Scroll back to `y` once the page is tall enough for it (results are still mounting right after a
- * navigation). Gives up after a few seconds, or as soon as the user scrolls, types or taps. Returns a cancel function.
+ * navigation) and `ready`: laid out as it was when `y` was saved, with the post that was open beside it.
+ * Gives up after a few seconds, or as soon as the user scrolls, types or taps. Returns a cancel function.
  */
-export function restoreScroll(y: number, frames = 300): () => void {
+export function restoreScroll(y: number, ready: () => boolean = () => true, frames = 300): () => void {
   let raf = 0;
   let left = frames;
   const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+  restoring = true;
   const stop = () => {
+    restoring = false;
     cancelAnimationFrame(raf);
     for (const e of events) window.removeEventListener(e, stop, true);
   };
   const step = () => {
     const max = document.documentElement.scrollHeight - window.innerHeight;
-    if (max >= y - 1 || left-- <= 0) {
+    if ((max >= y - 1 && ready()) || left-- <= 0) {
       window.scrollTo({ top: Math.max(0, Math.min(y, max)) });
       stop();
       return;

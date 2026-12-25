@@ -3,13 +3,11 @@ import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { catName, useT } from '@/i18n';
-import { createCategory, updateCategory } from '@/lib/actions';
-import { editCategory, removeCategory, sortAgain } from '@/lib/library-ops';
+import { editCategory, moveCategory, newCategory, removeCategory, sortAgain } from '@/lib/library-ops';
 import { fmtNumber } from '@/lib/format';
 import { send } from '@/lib/messages';
 import type { Category } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
-import { announce } from '@/store/ui';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { Switch } from '@/components/ui/overlays';
 import { Button, Input, cn } from '@/components/ui/primitives';
@@ -50,10 +48,9 @@ function CategoryRow({
   const [name, setName] = useState(shownName);
   const [keywords, setKeywords] = useState(c.keywords);
   const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    setName(shownName);
-    setKeywords(c.keywords);
-  }, [c, shownName]);
+  // Each field follows only its own stored value: saving one must not reset the other while it is being typed in.
+  useEffect(() => setName(shownName), [shownName]);
+  useEffect(() => setKeywords(c.keywords), [c.keywords]);
   const isOther = c.id === FALLBACK_CATEGORY_ID;
   const panelId = useId();
   const nameId = useId();
@@ -98,7 +95,7 @@ function CategoryRow({
           ) : null}
           {!isOther ? (
             <span className="ml-1 flex">
-              <Switch label={shownName} checked={c.enabled} onCheckedChange={(v) => void updateCategory(c.id, { enabled: v }).then(onChanged)} />
+              <Switch label={shownName} checked={c.enabled} onCheckedChange={(v) => void editCategory(c.id, { enabled: v }, t(v ? 'settings.categoryOn' : 'settings.categoryOff', { name: shownName })).then(onChanged)} />
             </span>
           ) : null}
         </div>
@@ -214,21 +211,6 @@ export function CategoriesSection() {
     }
   };
 
-  const move = async (id: string, dir: -1 | 1) => {
-    const from = movable.findIndex((c) => c.id === id);
-    const to = from + dir;
-    if (from < 0 || to < 0 || to >= movable.length) return;
-    const next = [...movable];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved!);
-    // Renumber from 0 so the order stays clean; "Other" always comes last.
-    const writes = next.map((c, i) => (c.order === i ? null : updateCategory(c.id, { order: i })));
-    const other = categories.find((c) => c.id === FALLBACK_CATEGORY_ID);
-    if (other && other.order !== next.length) writes.push(updateCategory(other.id, { order: next.length }));
-    await Promise.all(writes);
-    announce(t('settings.categoryMoved', { name: catName(moved!), position: to + 1 }));
-  };
-
   return (
     <Section title={t('settings.categories')} description={t('settings.categoriesDesc')}>
       <Group>
@@ -250,8 +232,7 @@ export function CategoriesSection() {
             e.preventDefault();
             const clean = name.trim();
             if (!clean) return;
-            const cat = await createCategory({ name: clean, emoji: '', color: '#71717A', keywords });
-            toast.success(t('settings.categoryAdded', { name: clean }));
+            const cat = await newCategory({ name: clean, emoji: '', color: '#71717A', keywords });
             setName('');
             setKeywords('');
             setDirty(true);
@@ -277,7 +258,7 @@ export function CategoriesSection() {
               count={lib.counts.categories.get(c.id) ?? 0}
               open={openId === c.id}
               onToggle={() => setOpenId(openId === c.id ? null : c.id)}
-              onMove={(dir) => void move(c.id, dir)}
+              onMove={(dir) => void moveCategory(c.id, dir)}
               canUp={i > 0}
               canDown={i >= 0 && i < movable.length - 1}
               onChanged={() => setDirty(true)}

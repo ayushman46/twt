@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUi } from '@/store/ui';
 import { db, ensureCategories } from '../db';
 import type { Bookmark, CategorySource, Collection } from '../types';
+import { storeNote } from '../store-note';
 import { clearUndo, undoSize } from '../undo';
 
 type Shown = { label: string; description?: string; undo?: () => void };
@@ -106,6 +107,86 @@ describe('category', () => {
     });
     await ops.undoLast();
     expect(await state()).toEqual(before);
+  });
+});
+
+describe('Settings > Categories: every change is a step of its own', () => {
+  const cats = async () => (await db.categories.orderBy('order').toArray()).map((c) => c.id);
+  const starredFirst = async () => {
+    await db.bookmarks.add(post('1'));
+    await ops.starPosts(await all(), true);
+  };
+
+  it('the switch: Ctrl+Z turns the category back on, and the star before it stays', async () => {
+    await starredFirst();
+    const before = await state();
+    await ops.editCategory('dev', { enabled: false }, 'Turned off Dev');
+    expect((await db.categories.get('dev'))!.enabled).toBe(false);
+    expect(toasts, 'the switch shows its own state').toEqual([]);
+    await ops.undoLast();
+    expect(await state()).toEqual(before);
+    expect(last().label).toBe('Undone: Turned off Dev');
+  });
+
+  it('adding: Ctrl+Z takes the new category away, and the star before it stays', async () => {
+    await starredFirst();
+    const before = await cats();
+    const cat = await ops.newCategory({ name: 'Oops', emoji: '', color: '#000', keywords: 'oops' });
+    expect(last().label).toBe('Added Oops. Sort again to apply it.');
+    expect((await cats()).slice(-2)).toEqual([cat.id, 'other']);
+    await ops.undoLast();
+    expect(await cats()).toEqual(before);
+    expect((await all())[0]!.starred).toBe(1);
+  });
+
+  it('adding: its toast does not take away a category that has posts or was edited since', async () => {
+    await db.bookmarks.add(post('1'));
+    const cat = await ops.newCategory({ name: 'Climbing', emoji: '', color: '#000', keywords: '' });
+    const added = last();
+    await ops.categorizePosts(await all(), cat.id, 'Climbing');
+    added.undo!();
+    await vi.waitFor(() => expect(last().label).toMatch(/^Not undone/));
+    expect((await all())[0]!.category).toBe(cat.id);
+    await ops.undoLast();
+    await ops.editCategory(cat.id, { keywords: 'crag' }, 'Saved');
+    await ops.undoLast();
+    await ops.undoLast();
+    expect(await cats()).not.toContain(cat.id);
+  });
+
+  it('the arrows: one step per move, back to the exact order; the ends do nothing', async () => {
+    const before = await state();
+    const [first, second, third] = await cats();
+    await ops.moveCategory(first!, -1);
+    expect(undoSize()).toBe(0);
+    await ops.moveCategory(third!, -1);
+    await ops.moveCategory(third!, -1);
+    expect((await cats()).slice(0, 3)).toEqual([third, first, second]);
+    expect((await cats()).at(-1)).toBe('other');
+    expect(undoSize()).toBe(2);
+    await ops.undoLast();
+    expect((await cats()).slice(0, 3)).toEqual([first, third, second]);
+    await ops.undoLast();
+    expect(await state()).toEqual(before);
+  });
+
+  it('a move, then an add: Ctrl+Z twice walks back through both', async () => {
+    const before = await cats();
+    await ops.moveCategory(before[1]!, -1);
+    await ops.newCategory({ name: 'Oops', emoji: '', color: '#000', keywords: '' });
+    await ops.undoLast();
+    await ops.undoLast();
+    expect(await cats()).toEqual(before);
+  });
+
+  it('an order changed again elsewhere is left alone', async () => {
+    const [first, second] = await cats();
+    await ops.moveCategory(second!, -1);
+    await db.categories.update(first!, { order: 7.5 });
+    const now = await cats();
+    await ops.undoLast();
+    expect(await cats()).toEqual(now);
+    expect(last().label).toMatch(/^Not undone/);
   });
 });
 
@@ -266,6 +347,18 @@ describe('order and honesty', () => {
     await db.bookmarks.update('1', { note: 'from another tab' });
     await ops.undoLast();
     expect((await all())[0]!.note).toBe('from another tab');
+    expect(last().label).toMatch(/^Not undone/);
+  });
+
+  it('Ctrl+Z on a note never takes away what another tab wrote between two saves', async () => {
+    await db.bookmarks.add(post('1'));
+    await ops.saveNote('1', 'Tab A.');
+    await storeNote('1', 'Tab A. Tab B.', ['Tab A.']);
+    await ops.saveNote('1', 'Tab A. Tab B. x');
+    await ops.undoLast();
+    expect((await all())[0]!.note).toBe('Tab A. Tab B.');
+    await ops.undoLast();
+    expect((await all())[0]!.note).toBe('Tab A. Tab B.');
     expect(last().label).toMatch(/^Not undone/);
   });
 });

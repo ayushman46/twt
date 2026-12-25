@@ -74,12 +74,12 @@ const STOPWORDS = new Set(
     'kya kyaa kia hai hain mein mai main maine mene mujhe mera meri mere ke ka ki ko se par pe baare bare kaise kaisa kyun kyon kyu',
     'kahan kab kaun batao bataiye bataao dikhao dikha nahi nahin aur ya kuch koi sab saare sare wala wali wale karna karo kiya kiye',
     'tha thi the raha rahi rahe hoga hua hui hue gaya gayi chahiye liye lie apne apna apni isme usme abhi bhi sirf toh hota hoti',
-    'hum humne tum aap aapne yeh ye woh wo is us jo ek do kar padha padhe padhi bata aaj kal hafte hafta mahine mahina saal din pichle pichhle',
+    'hum humne tum aap aapne yeh ye woh wo is us jo ek do kar padha padhe padhi bata aaj kal aajkal hafte hafta mahine mahina saal din pichle pichhle',
     // Hindi (Devanagari)
     'क्या मैंने मैने मेरे मेरी मेरा मुझे मैं के का की को से में पर बारे है हैं था थी थे और या भी कुछ कोई कौन कब कैसे क्यों कहां कहाँ',
     'सब सारे वाला वाली वाले यह ये वह वो इस उस इसमें उसमें लिए कर करो किया किए किये करना बताओ बताइए बताएं बताये दिखाओ चाहिए',
     'रहा रही रहे हुआ हुई हुए गया गई एक ना नहीं तो अब अभी सिर्फ बस अपने अपना अपनी हम हमने तुम आप आपने ने हो होता होती जो तक साथ',
-    'सेव सहेजा सहेजे सहेजी पोस्ट पोस्ट्स ट्वीट बुकमार्क संक्षेप सारांश पढ़ा पढ़े आज कल हफ्ते सप्ताह महीने महीना माह साल दिन पिछले हाल नए नई',
+    'सेव सहेजा सहेजे सहेजी पोस्ट पोस्ट्स ट्वीट बुकमार्क संक्षेप सारांश पढ़ा पढ़े आज कल आजकल हफ्ते सप्ताह महीने महीना माह साल दिन पिछले हाल नए नई',
   ]
     .join(' ')
     .split(/\s+/)
@@ -157,6 +157,8 @@ export interface QuestionAnalysis {
   words: string[];
   /** Per term: translations from the Hindi/Hinglish ↔ English dictionary (stems). */
   alts: string[][];
+  /** The terms that are also everyday words (IT, US, WHO): only a post that has them in capitals matches. */
+  acronyms: string[];
   /** Handles mentioned as @handle (lowercase). */
   authors: string[];
   since?: number;
@@ -171,24 +173,50 @@ interface TimeRule {
   window: (now: Date, m: RegExpExecArray) => { since?: number; until?: number };
 }
 
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const startOfDay = (d: Date, offset = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime();
+/** Monday of this week, or of the one `offset` weeks away. */
+const startOfWeek = (d: Date, offset = 0) => startOfDay(d, offset * 7 - ((d.getDay() + 6) % 7));
 const startOfMonth = (d: Date, offset = 0) => new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime();
 
 const UNIT_DAYS: Record<string, number> = { day: 1, days: 1, din: 1, दिन: 1, week: 7, weeks: 7, hafte: 7, hafton: 7, हफ्ते: 7, हफ्तों: 7, month: 30, months: 30, mahine: 30, महीने: 30, महीनों: 30 };
 
+/** Not inside a longer word: \b knows only Latin letters, and कल is also in निकल and कलकत्ता. */
+const WORD_START = String.raw`(?<![\p{L}\p{M}])`;
+const WORD_END = String.raw`(?![\p{L}\p{M}])`;
+
+/** "Last week" as Ask suggests it in each language of the dashboard (`ask.needTopic`), besides English, Hindi and Hinglish. */
+const LAST_WEEK = ['গত সপ্তাহ', 'ગયા અઠવાડિયે', 'ಕಳೆದ ವಾರ', 'കഴിഞ്ഞ ആഴ്ച', 'मागचा आठवडा', 'मागच्या आठवड्यात', 'ਪਿਛਲੇ ਹਫ਼ਤੇ', 'கடந்த வாரம்', 'గత వారం'].map(normalizeText).join('|');
+
 const TIME_RULES: TimeRule[] = [
   { re: /\b(?:last|past|pichle|pichhle)\s+(\d{1,3})\s+(days?|din|weeks?|hafte|hafton|months?|mahine)\b|पिछले\s+(\d{1,3})\s+(दिन|हफ्ते|हफ्तों|महीने|महीनों)/, window: (now, m) => ({ since: now.getTime() - Number(m[1] ?? m[3]) * (UNIT_DAYS[m[2] ?? m[4] ?? 'day'] ?? 1) * DAY }) },
-  { re: /\btoday\b|\baaj\b|आज/, window: (now) => ({ since: startOfDay(now) }) },
-  { re: /\byesterday\b/, window: (now) => ({ since: startOfDay(now) - DAY, until: startOfDay(now) }) },
-  { re: /\b(?:this|is)\s+(?:week|hafte|hafta)\b|इस\s+(?:हफ्ते|सप्ताह)/, window: (now) => ({ since: now.getTime() - 7 * DAY }) },
-  { re: /\b(?:last|past|pichle|pichhle)\s+(?:week|hafte|hafta)\b|पिछले\s+(?:हफ्ते|सप्ताह)/, window: (now) => ({ since: now.getTime() - 14 * DAY }) },
-  { re: /\b(?:this|is)\s+(?:month|mahine|mahina)\b|इस\s+(?:महीने|माह)/, window: (now) => ({ since: startOfMonth(now) }) },
-  { re: /\b(?:last|past|pichle|pichhle)\s+(?:month|mahine|mahina)\b|पिछले\s+(?:महीने|माह)/, window: (now) => ({ since: startOfMonth(now, -1), until: startOfMonth(now) }) },
+  // "aaj kal" is "these days", neither today nor yesterday. कल is also tomorrow, but nothing was saved then.
+  { re: new RegExp(String.raw`\btoday\b|\baaj\b(?![\s-]*kal\b)|${WORD_START}आज${WORD_END}(?![\s-]*कल${WORD_END})`, 'u'), window: (now) => ({ since: startOfDay(now) }) },
+  {
+    re: new RegExp(String.raw`\byesterday\b|(?<!\baaj[\s-]*)\bkal\b(?!\s+ho\b)|(?<!आज[\s-]*)${WORD_START}कल${WORD_END}(?!\s+हो${WORD_END})`, 'u'),
+    window: (now) => ({ since: startOfDay(now, -1), until: startOfDay(now) }),
+  },
+  { re: /\b(?:this|is)\s+(?:week|hafte|hafta)\b|इस\s+(?:हफ्ते|हफ्ता|सप्ताह)/, window: (now) => ({ since: now.getTime() - 7 * DAY }) },
+  // "The past month" runs up to now; "last month" is the whole one before this.
+  { re: /\bpast\s+(week|month|year)\b/, window: (now, m) => ({ since: now.getTime() - ({ week: 7, month: 30, year: 365 }[m[1]!] ?? 7) * DAY }) },
+  // The Monday to Sunday before this one, as last month and last year are whole ones.
+  { re: new RegExp(String.raw`\b(?:last|pichh?l[aei])\s+(?:week|hafte|hafta)\b|पिछल[ाीे]\s+(?:हफ्ते|हफ्ता|सप्ताह)|${LAST_WEEK}`), window: (now) => ({ since: startOfWeek(now, -1), until: startOfWeek(now) }) },
+  { re: /\b(?:this|is)\s+(?:month|mahine|mahina)\b|इस\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now) }) },
+  { re: /\b(?:last|pichh?l[aei])\s+(?:month|mahine|mahina)\b|पिछल[ाीे]\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now, -1), until: startOfMonth(now) }) },
   { re: /\b(?:this|is)\s+(?:year|saal|sal)\b|इस\s+साल/, window: (now) => ({ since: new Date(now.getFullYear(), 0, 1).getTime() }) },
-  { re: /\b(?:last|past|pichle|pichhle)\s+(?:year|saal|sal)\b|पिछले\s+साल/, window: (now) => ({ since: new Date(now.getFullYear() - 1, 0, 1).getTime(), until: new Date(now.getFullYear(), 0, 1).getTime() }) },
+  { re: /\b(?:last|pichh?l[aei])\s+(?:year|saal|sal)\b|पिछल[ाीे]\s+साल/, window: (now) => ({ since: new Date(now.getFullYear() - 1, 0, 1).getTime(), until: new Date(now.getFullYear(), 0, 1).getTime() }) },
 ];
 
-const RECENCY = /\b(?:recent|recently|latest|lately|newest|new)\b|haal\s+hi|हाल\s+(?:ही|में)|नए|नई/;
+const RECENCY = /\b(?:recent|recently|latest|lately|newest|new)\b|haal\s+hi|\baaj[\s-]*kal\b|आज[\s-]*कल|हाल\s+(?:ही|में)|नए|नई/;
+
+/** Everyday words that are also a topic when typed in capitals: IT jobs, a US visa, WHO guidelines (see FILLERS in lib/query). */
+const ACRONYM = /(?<![\p{L}\p{N}_@])(?:IT|US|WHO)(?![\p{L}\p{N}_])/gu;
+
+/** The acronyms in a question, in lower case. One written in capitals throughout says nothing about any one word. */
+function acronymsIn(question: string): Set<string> {
+  const latin = question.match(/[A-Za-z][A-Za-z0-9]*/g) ?? [];
+  if (latin.length > 2 && !/[a-z]/.test(question)) return new Set();
+  return new Set((question.match(ACRONYM) ?? []).map((w) => w.toLowerCase()));
+}
 
 export function analyzeQuestion(question: string, now = Date.now()): QuestionAnalysis {
   let text = normalizeText(question);
@@ -201,14 +229,24 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
     const w = rule.window(new Date(now), m);
     since = w.since;
     until = w.until;
-    text = text.replace(m[0], ' ');
+    text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     break;
   }
   const recency = RECENCY.test(text) || since !== undefined;
   const words: string[] = [];
   const terms: string[] = [];
   const alts: string[][] = [];
+  const capitals = acronymsIn(question);
+  const acronyms: string[] = [];
   for (const tok of rawTokens(text)) {
+    if (capitals.has(tok)) {
+      if (acronyms.includes(tok)) continue;
+      acronyms.push(tok);
+      terms.push(tok);
+      words.push(tok);
+      alts.push([]);
+      continue;
+    }
     if (isStopword(tok)) continue;
     const s = stem(tok);
     if (isStopword(s) || terms.includes(s)) continue;
@@ -216,7 +254,7 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
     words.push(tok);
     alts.push([...new Set([...synonymsOf(s), ...synonymsOf(tok), ...(RELATED.get(s) ?? [])])]);
   }
-  return { terms, words, alts, authors, since, until, recency, language: detectQuestionLanguage(question) };
+  return { terms, words, alts, acronyms, authors, since, until, recency, language: detectQuestionLanguage(question) };
 }
 
 /* ------------------------------------------------------------- Ranking */
@@ -266,6 +304,12 @@ function docStats(b: Bookmark, catName: string): DocStats {
 
 function catNameOf(b: Bookmark, categories?: Map<string, Category>): string {
   return categories?.get(b.category)?.name ?? '';
+}
+
+/** Does the post itself write this word in capitals? The index is in lower case, where "IT" and "it" are one word. */
+function hasInCapitals(b: Bookmark, acronym: RegExp): boolean {
+  const { author, card, quoted } = b;
+  return [postBody(b), b.note, b.summary, ...b.tags, author.name, author.handle, card?.title, card?.description, quoted?.author.name, quoted?.text, ...b.links.map((l) => l.display)].some((s) => !!s && acronym.test(s));
 }
 
 type Categories = Map<string, Category> | undefined;
@@ -468,7 +512,13 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   // Each query term, plus: prefix expansions ("crypto" → "cryptocurrency"), dictionary
   // translations ("निवेश" → "invest") and same-sounding words in the other script
   // ("क्रिकेट" → "cricket"), each at a lower weight.
+  const inCapitals = new Map(q.acronyms.map((t) => {
+    const re = new RegExp(`\\b${t.toUpperCase()}\\b`);
+    return [t, new Set(bookmarks.filter((b) => hasInCapitals(b, re)).map((b) => b.id))] as const;
+  }));
   const expansions = q.terms.map((t, i) => {
+    const posts = inCapitals.get(t);
+    if (posts) return [[t, 1, Math.log(1 + (corpus.size - posts.size + 0.5) / (posts.size + 0.5))]] as Array<[string, number, number]>;
     const list: Array<[string, number, number]> = [[t, 1, idf(t)]];
     const seen = new Set([t]);
     const push = (v: string, w: number) => {
@@ -505,7 +555,8 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
     for (const list of expansions) {
       let termScore = 0;
       for (const [t, w, termIdf] of list) {
-        const f = s.tf.get(t);
+        const posts = inCapitals.get(t);
+        const f = posts ? Number(posts.has(b.id)) : s.tf.get(t);
         if (f) termScore = Math.max(termScore, w * termIdf * ((f * (K1 + 1)) / (f + norm)));
       }
       if (termScore > 0) matched++;
@@ -621,14 +672,17 @@ export function retrieveForQuestion(
       terms: [...analysis.terms, ...extra.map((e) => e[0])],
       words: [...analysis.words, ...extra.map((e) => e[1])],
       alts: [...analysis.alts, ...extra.map((e) => e[2])],
+      acronyms: [...analysis.acronyms, ...prev.acronyms.filter((t) => !analysis.terms.includes(t))],
       authors: analysis.authors.length ? analysis.authors : prev.authors,
-      since: analysis.since ?? prev.since,
-      until: analysis.until ?? prev.until,
+      // One period or the other: this week's start with last week's end would hold nothing.
+      ...(analysis.since === undefined && { since: prev.since, until: prev.until }),
       recency: analysis.recency || prev.recency,
     };
     boostIds = [...(boostIds ?? []), ...opts.previous.citedIds];
   }
-  const substring = opts.substring ?? (opts.substringSearch && analysis.words.length ? opts.substringSearch(analysis.words.join(' ')) : undefined);
+  // The scanner folds case, so it would find every "it" for IT.
+  const typed = analysis.words.filter((w) => !analysis.acronyms.includes(w)).join(' ');
+  const substring = opts.substring ?? (opts.substringSearch && typed ? opts.substringSearch(typed) : undefined);
   const ranked = rankBookmarks(analysis, bookmarks, { ...opts, substring, boostIds, now });
   const windowed = analysis.since !== undefined || analysis.until !== undefined;
   const windowEmpty = windowed && !bookmarks.some((b) => (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));

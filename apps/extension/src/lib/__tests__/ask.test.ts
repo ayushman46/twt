@@ -18,12 +18,14 @@ import {
   type AskPostInput,
 } from '@twtdash/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LOCALES, setLocale, t } from '@/i18n/core';
 import { AiError } from '../ai-config';
 import {
   analyzeQuestion,
   askAi,
   cleanCitations,
   defaultTranslateTarget,
+  needTopicMessage,
   normalizeText,
   parseCitations,
   parseMarkdownLite,
@@ -117,6 +119,54 @@ describe('question analysis', () => {
     expect(analyzeQuestion('is hafte kya save kiya', NOW).since).toBe(NOW - 7 * DAY);
     expect(analyzeQuestion('पिछले महीने क्या सेव किया?', NOW)).toMatchObject({ since: new Date(2026, 8, 1).getTime(), until: new Date(2026, 9, 1).getTime() });
     expect(analyzeQuestion('posts from the last 3 days', NOW).since).toBe(NOW - 3 * DAY);
+  });
+
+  it('last week is the Monday to Sunday before this one; the past week is the last seven days', () => {
+    // NOW is Saturday 24 Oct 2026.
+    const lastWeek = { since: new Date(2026, 9, 12).getTime(), until: new Date(2026, 9, 19).getTime(), terms: [] };
+    for (const q of ['last week', 'pichhle hafte', 'pichle hafte kya save kiya', 'pichla hafta', 'pichhla hafta', 'पिछले हफ्ते', 'पिछला हफ्ता', 'पिछला हफ़्ता', 'पिछले सप्ताह']) expect(analyzeQuestion(q, NOW), q).toMatchObject(lastWeek);
+    // On a Sunday and a Monday too.
+    expect(analyzeQuestion('last week', new Date(2026, 9, 25, 23).getTime())).toMatchObject(lastWeek);
+    expect(analyzeQuestion('last week', new Date(2026, 9, 26, 0, 1).getTime()).since).toBe(lastWeek.until);
+    expect(analyzeQuestion('past week', NOW)).toMatchObject({ since: NOW - 7 * DAY, until: undefined });
+    expect(analyzeQuestion('past month', NOW)).toMatchObject({ since: NOW - 30 * DAY, until: undefined });
+    expect(analyzeQuestion('past year', NOW)).toMatchObject({ since: NOW - 365 * DAY, until: undefined });
+    expect(analyzeQuestion('पिछला महीना', NOW)).toMatchObject({ since: new Date(2026, 8, 1).getTime(), until: new Date(2026, 9, 1).getTime() });
+    expect(analyzeQuestion('pichla saal', NOW)).toMatchObject({ since: new Date(2025, 0, 1).getTime(), until: new Date(2026, 0, 1).getTime() });
+  });
+
+  it('kal is yesterday, as a word of its own and not in "aaj kal"', () => {
+    const yesterday = { since: new Date(2026, 9, 23).getTime(), until: new Date(2026, 9, 24).getTime() };
+    for (const q of ['कल क्या सेव किया', 'kal kya save kiya', 'yesterday']) expect(analyzeQuestion(q, NOW), q).toMatchObject({ ...yesterday, terms: [] });
+    for (const q of ['निकल', 'कलकत्ता', 'kalam', 'aaj kal AI', 'aajkal AI', 'आज कल AI', 'आजकल AI', 'kal ho naa ho', 'आजादी']) expect(analyzeQuestion(q, NOW).since, q).toBeUndefined();
+    expect(analyzeQuestion('आज कल AI', NOW)).toMatchObject({ terms: ['ai'], recency: true });
+    // Only the word itself is taken out, not the same letters in an earlier one.
+    expect(analyzeQuestion('निकल कल', NOW)).toMatchObject({ ...yesterday, terms: ['निकल'] });
+    expect(analyzeQuestion('aaj', NOW).since).toBe(new Date(2026, 9, 24).getTime());
+    expect(analyzeQuestion('आज', NOW).since).toBe(new Date(2026, 9, 24).getTime());
+  });
+
+  it('understands the time it suggests, in every language', async () => {
+    const said = (['en', 'hinglish', 'devanagari'] as const).map(needTopicMessage);
+    for (const id of LOCALES) {
+      await setLocale(id);
+      said.push(t('ask.needTopic'));
+    }
+    await setLocale('en');
+    expect(new Set(said).size).toBeGreaterThan(9);
+    for (const text of said) {
+      const example = [...text.matchAll(/“([^”]+)”/g)].at(-1)![1]!;
+      expect(analyzeQuestion(example, NOW), text).toMatchObject({ since: new Date(2026, 9, 12).getTime(), until: new Date(2026, 9, 19).getTime(), terms: [] });
+    }
+  });
+
+  it('IT, US and WHO are topics in capitals, unless everything is', () => {
+    expect(analyzeQuestion('US', NOW).terms).toEqual(['us']);
+    expect(analyzeQuestion('How about WHO?', NOW).terms).toEqual(['who']);
+    expect(analyzeQuestion('US वीजा', NOW).acronyms).toEqual(['us']);
+    expect(analyzeQuestion('tell us who it is', NOW).terms).toEqual([]);
+    expect(analyzeQuestion('WHO TOLD US ABOUT CRICKET', NOW).terms).toEqual(['told', 'cricket']);
+    expect(analyzeQuestion('posts by @WHO', NOW)).toMatchObject({ terms: [], authors: ['who'] });
   });
 
   it('folds Hindi spelling variants and picks up @mentions', () => {
@@ -670,6 +720,28 @@ describe('questions without a topic, and follow-ups', () => {
   it('without AI a new one-word search is not mixed with the last one', () => {
     const r = ask('cricket', { question: 'protein', citedIds: ['protein'], vagueOnly: true });
     expect(r.ranked.map((x) => x.b.id)).not.toContain('protein');
+  });
+
+  it('IT, US and WHO find the posts that write them in capitals, never the last topic or every "it"', () => {
+    const more = [...library, bm('visa', 'US visa interview slots open'), bm('sleep', 'WHO guidelines on sleep'), bm('lower', 'who told us about it')];
+    const previous = { question: 'cricket', citedIds: ['cricket'], contextIds: ['cricket'], vagueOnly: true };
+    const searched: string[] = [];
+    const substringSearch = (s: string) => (searched.push(s), new Map(more.map((b) => [b.id, 1])));
+    const find = (q: string, prev?: typeof previous) => retrieveForQuestion(q, more, { categories, now: NOW, previous: prev, substringSearch });
+    for (const prev of [previous, undefined]) {
+      expect(find('US', prev).ranked.map((r) => r.b.id)).toEqual(['visa']);
+      expect(find('How about WHO?', prev).ranked.map((r) => r.b.id)).toEqual(['sleep']);
+      expect(find('IT', prev)).toMatchObject({ ranked: [], needsTopic: false });
+    }
+    expect(searched).toEqual([]);
+    expect(find('US visa').ranked[0]!.b.id).toBe('visa');
+    expect(searched).toEqual(['visa']);
+  });
+
+  it('a follow-up with its own period does not keep the end of the last one', () => {
+    const r = ask('this week', { question: 'AI last month', citedIds: [] });
+    expect(r.analysis).toMatchObject({ terms: ['ai'], since: NOW - 7 * DAY, until: undefined });
+    expect(r.windowEmpty).toBe(false);
   });
 
   it('a question about the answer itself keeps its posts, in the same order', () => {

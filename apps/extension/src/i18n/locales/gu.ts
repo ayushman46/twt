@@ -640,6 +640,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': 'તેની {count} પોસ્ટ “અન્ય” માં જશે. પોસ્ટ પોતે ડિલીટ નહીં થાય.',
   'settings.categoryRenamed': 'નામ બદલ્યું: {from} → {to}',
   'settings.categoryDeleted': '{name} ડિલીટ થઈ',
+  'settings.categoryOn': '{name} ચાલુ કરી',
+  'settings.categoryOff': '{name} બંધ કરી',
   'settings.resorted': '{count} પોસ્ટ ફરી ગોઠવી',
   'settings.alreadySorted': 'બધું પહેલેથી બરાબર જગ્યાએ છે',
   'settings.categoriesDesc': 'twtdash તમારા ડિવાઇસ પર જ પોસ્ટના શબ્દો જોઈને તેને ગોઠવે છે. તમારા કીવર્ડ ઉમેરો કે પોતાની કેટેગરી બનાવો, પછી ફરી ગોઠવો.',

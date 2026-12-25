@@ -866,6 +866,38 @@ async function checkDownloads(browser) {
       await context.close();
     }
   }
+  // A link to the checksum shows the checksum: clicked through from the home page, and opened directly.
+  for (const [home, target] of [["/", "/install#verify"], ["/hi", "/hi/install#verify"]]) {
+    const ctx = { page: home, viewport: "desktop" };
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await newPage(context);
+      const shown = () =>
+        page
+          .waitForFunction(
+            () => {
+              const code = document.querySelector("#verify code")?.getBoundingClientRect();
+              return location.hash === "#verify" && document.querySelector("#verify details")?.open && code.height > 0 && code.top > 56 && code.bottom < innerHeight;
+            },
+            { timeout: 8_000, polling: 200 },
+          )
+          .then(() => true, () => false);
+      await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
+      await page.evaluate(() => (window.__sameDocument = true));
+      await page.click(`main a[href="${target}"]`);
+      const clicked = await shown();
+      check(group, "“Verify your download” shows the checksum", clicked, page.url(), ctx);
+      check(group, "“Verify your download” navigates without a full reload", await page.evaluate(() => window.__sameDocument === true), page.url(), ctx);
+      const direct = await context.newPage();
+      await direct.setViewport(VIEWPORTS.desktop);
+      await direct.goto(`${BASE}${target}`, { waitUntil: "networkidle0" });
+      check(group, "a direct link to the checksum shows it", await direct.$eval("#verify details", (d) => d.open), target, ctx);
+    } catch (err) {
+      check(group, "checksum link run", false, String(err?.stack ?? err), ctx);
+    } finally {
+      await context.close();
+    }
+  }
   for (const file of expected) {
     const res = await fetch(`${BASE}${file}`);
     const type = res.headers.get("content-type") || "";

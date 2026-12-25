@@ -639,6 +639,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {ఇందులోని # పోస్ట్ “ఇతరాలు”లోకి వెళ్తుంది. పోస్ట్ మాత్రం డిలీట్ అవ్వదు.} other {ఇందులోని # పోస్ట్‌లు “ఇతరాలు”లోకి వెళ్తాయి. పోస్ట్‌లు మాత్రం డిలీట్ అవ్వవు.}}',
   'settings.categoryRenamed': 'పేరు మారింది: {from} → {to}',
   'settings.categoryDeleted': '“{name}” డిలీట్ అయింది',
+  'settings.categoryOn': '{name} ఆన్ చేశారు',
+  'settings.categoryOff': '{name} ఆఫ్ చేశారు',
   'settings.resorted': '{count, plural, one {# పోస్ట్ మళ్లీ సర్దాం} other {# పోస్ట్‌లు మళ్లీ సర్దాం}}',
   'settings.alreadySorted': 'అన్నీ ఇప్పటికే సరైన చోట ఉన్నాయి',
   'settings.categoriesDesc': 'పోస్ట్‌లలోని పదాలను బట్టి twtdash వాటిని మీ డివైస్‌లోనే సర్దుతుంది. మీ కీవర్డ్‌లు జోడించండి లేదా సొంత కేటగిరీలు పెట్టుకోండి, తర్వాత మళ్లీ సర్దండి.',

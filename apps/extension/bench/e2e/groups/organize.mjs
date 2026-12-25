@@ -1,6 +1,7 @@
 /** Collections (create / rename / add posts / delete) and categories (create / edit / toggle / delete). */
 import { launch } from '../lib/browser.mjs';
-import { sleep } from '../lib/env.mjs';
+import { join } from 'node:path';
+import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { L, aria, ariaIn, clickText, clickToastAction, dismissToasts, icon, idbAll, readCount, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { demoPage, stableCount } from './shared.mjs';
@@ -10,6 +11,13 @@ export const name = 'organize';
 async function fillDialogName(page, value) {
   await page.waitForSelector('[role="dialog"] form input', { timeout: 3000 });
   await replaceText(page, '[role="dialog"] form input', value);
+}
+
+async function ctrlZ(page) {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.down('Control');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Control');
 }
 
 export async function run({ base, suite }) {
@@ -73,6 +81,40 @@ export async function run({ base, suite }) {
       await page.keyboard.press('Enter');
       await waitIdb(page, 'collections', (r) => r.find((c) => c.id === col.id)?.name === 'QA renamed');
       await page.waitForFunction(() => document.querySelector('main h1')?.textContent.includes('QA renamed'), { timeout: 3000 });
+    });
+
+    await suite.check('Edit dialog: a collection made in another tab does not wipe what is being typed', async () => {
+      await page.$eval('main header:has(h1) button', (b) => b.click());
+      await fillDialogName(page, 'QA half typed');
+      const fields = () => page.$$eval('[role="dialog"] form input, [role="dialog"] form textarea', (l) => l.map((e) => e.value));
+      const count = (await fields()).length;
+      assert(count >= 2, `the dialog has ${count} fields`);
+      await page.keyboard.press('Tab');
+      await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] form input, [role="dialog"] form textarea')].at(-1).focus());
+      await page.keyboard.type('A long description');
+      const typed = JSON.stringify(await fields());
+      assert(typed.includes('QA half typed') && typed.includes('A long description'), `not typed: ${typed}`);
+      const other = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'organize:second-tab' });
+      await other.page.$eval(aria('newCollection', 'button'), (b) => b.click());
+      await fillDialogName(other.page, 'QA other tab');
+      await other.page.keyboard.press('Enter');
+      const made = await waitIdb(other.page, 'collections', (r) => r.find((c) => c.name === 'QA other tab'));
+      await other.page.close();
+      suite.untrack(other);
+      await page.bringToFront();
+      // The first tab has the new list by now.
+      await page.waitForFunction(() => [...document.querySelectorAll('aside nav button')].some((b) => b.textContent.includes('QA other tab')), { timeout: 8000 });
+      await sleep(200);
+      assertEq(JSON.stringify(await fields()), typed, 'fields after the other tab’s change');
+      assert(made, 'no second collection');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      // Opened again: what is stored, not what was abandoned.
+      await page.$eval('main header:has(h1) button', (b) => b.click());
+      await page.waitForSelector('[role="dialog"] form');
+      assertEq((await fields())[0], 'QA renamed', 'name when opened again');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
     });
 
     await suite.check('delete the collection keeps its posts', async () => {
@@ -194,6 +236,61 @@ export async function run({ base, suite }) {
       await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.enabled === false);
       await sw.click();
       await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id)?.enabled === true);
+    });
+
+    await suite.check('rename, Tab, type keywords: every letter is kept, whatever else on the row is saved meanwhile', async () => {
+      await openCat(cat.id);
+      const keywords = `${catRow(cat.id)} [data-cat-keywords]`;
+      await replaceText(page, `${catRow(cat.id)} [data-cat-name]`, 'QA Boulders');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction((s) => document.activeElement === document.querySelector(s), { timeout: 3000 }, keywords);
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      await page.keyboard.type('cricket, ', { delay: 60 });
+      // The row is stored again while the field is half typed.
+      const sw = `${catRow(cat.id)} button[role="switch"]`;
+      for (const on of [false, true]) {
+        await page.$eval(sw, (b) => b.click());
+        await page.waitForFunction((s, v) => document.querySelector(s)?.getAttribute('aria-checked') === v, { timeout: 3000 }, sw, String(on));
+        await sleep(100);
+      }
+      await page.focus(keywords);
+      await page.keyboard.press('End');
+      await page.keyboard.type('ipl', { delay: 60 });
+      await page.keyboard.press('Enter');
+      const saved = await waitIdb(page, 'categories', (r) => r.find((c) => c.id === cat.id && /ipl/.test(c.keywords)));
+      assertEq(saved.keywords, 'cricket, ipl', 'stored keywords');
+      await replaceText(page, `${catRow(cat.id)} [data-cat-name]`, 'QA Bouldering');
+      await page.keyboard.press('Enter');
+      await waitIdb(page, 'categories', (r) => r.some((c) => c.id === cat.id && c.name === 'QA Bouldering'));
+    });
+
+    await suite.check('Ctrl+Z reverses the switch, a move and an added category, not the action before them', async () => {
+      const name = async () => (await idbAll(page, 'categories')).find((c) => c.id === cat.id).name;
+      const order = async () => (await idbAll(page, 'categories')).sort((a, b) => a.order - b.order).map((c) => c.id).join();
+      await dismissToasts(page);
+      await page.click(`${catRow(cat.id)} button[role="switch"]`);
+      await waitIdb(page, 'categories', (r) => r.some((c) => c.id === cat.id && !c.enabled));
+      await ctrlZ(page);
+      await waitIdb(page, 'categories', (r) => r.some((c) => c.id === cat.id && c.enabled));
+      const was = await order();
+      await page.$eval(`${catRow(cat.id)} [role="group"] button`, (b) => b.click());
+      for (let i = 0; i < 40 && (await order()) === was; i++) await sleep(50);
+      assert((await order()) !== was, 'the arrow did not move it');
+      await ctrlZ(page);
+      for (let i = 0; i < 40 && (await order()) !== was; i++) await sleep(50);
+      assertEq(await order(), was, 'order after Ctrl+Z');
+      const inputs = await page.$$('main form input');
+      await inputs[0].type('QA Oops', { delay: 5 });
+      await page.$eval('main form button[type="submit"]', (b) => b.click());
+      await waitIdb(page, 'categories', (r) => r.some((c) => c.name === 'QA Oops'));
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].some((x) => /Added QA Oops/.test(x.textContent) && /Undo/.test(x.textContent)), { timeout: 3000 });
+      await page.screenshot({ path: join(SHOTS_DIR, 'category-added-undo.png') });
+      await ctrlZ(page);
+      await waitIdb(page, 'categories', (r) => !r.some((c) => c.name === 'QA Oops'));
+      assertEq(await name(), 'QA Bouldering', 'the rename before them');
+      await dismissToasts(page);
     });
 
     await suite.check('built-in categories cannot be deleted', async () => {

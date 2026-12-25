@@ -13,7 +13,7 @@ const HISTORY = () => Object.entries(localStorage).filter(([k]) => /ask/i.test(k
 
 /**
  * A page with "my own key" set up and NVIDIA answered locally. window.__ai.mode:
- * ok | hang (streams, never ends) | drop (breaks part-way) | busy (429). Requests are kept in window.__ai.sent.
+ * ok | hang (streams, never ends) | silent (accepted, no text ever) | drop (breaks part-way) | busy (429). Requests are kept in window.__ai.sent.
  */
 export async function aiPage(browser, suite, base, opts = {}) {
   const ctx = suite.track(await newPage(browser, { label: 'ask:ai', ...opts }));
@@ -39,6 +39,7 @@ export async function aiPage(browser, suite, base, opts = {}) {
             over = true;
           });
           const mode = ai.mode;
+          if (mode === 'silent') return;
           for (const part of ['You saved a few posts on this. ', 'The clearest one explains the idea step by step [1]. ', 'Another adds a worked example [2].']) {
             if (over) return;
             say(part);
@@ -125,6 +126,35 @@ export async function run({ base, suite }) {
       assert(/Closest posts/.test((await turn()).text), 'a poor match is called a match');
       await off.page.screenshot({ path: join(SHOTS_DIR, 'ask-nokey-dark.png'), fullPage: true });
     });
+    await suite.check('without AI: "IT" after another topic does not list that topic; yesterday and last week work as typed', async () => {
+      await clickText(off.page, 'main header button', /^New chat$/);
+      await off.page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
+      const saved = new Map((await idbAll(off.page, 'bookmarks')).map((b) => [b.id, b]));
+      const d = new Date();
+      const monday = (weeks) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + 7 * weeks).getTime();
+      let n = 0;
+      const answer = async (q) => {
+        await askFor(off.page, q);
+        await waitTurn(off.page, 'done', ++n);
+        return off.page.$$eval('main [data-turn]', (a) => ({ text: a.at(-1).innerText, ids: [...a.at(-1).querySelectorAll('[data-id]')].map((x) => x.dataset.id) }));
+      };
+      const cricket = await answer('cricket');
+      assert(cricket.ids.length > 0, 'no cricket post');
+      const it = await answer('IT');
+      for (const id of it.ids) assert(/\bIT\b/.test(saved.get(id).text), `"IT" lists: ${saved.get(id).text.slice(0, 80)}`);
+      if (!it.ids.length) assert(/Nothing in your saved posts/.test(it.text), it.text.slice(0, 200));
+      const expected = [...saved.values()].filter((b) => b.savedAt >= monday(-1) && b.savedAt < monday(0)).length;
+      assert(expected > 0, 'the demo has nothing from last week');
+      for (const q of ['last week', 'पिछला हफ्ता', 'pichla hafta']) {
+        const r = await answer(q);
+        assert(r.ids.length > 0, `${q}: ${r.text.slice(0, 200)}`);
+        for (const id of r.ids) assert(saved.get(id).savedAt >= monday(-1) && saved.get(id).savedAt < monday(0), `${q}: a post saved on ${new Date(saved.get(id).savedAt)}`);
+        if (q === 'last week') await off.page.screenshot({ path: join(SHOTS_DIR, 'ask-last-week.png') });
+      }
+      const kal = await answer('कल क्या सेव किया');
+      assert(kal.ids.length > 0 && !/“पिछला हफ्ता”|for example/.test(kal.text), `asks for a time it was given: ${kal.text.slice(0, 200)}`);
+      return { note: `${expected} posts last week, IT: ${it.ids.length}` };
+    });
     await off.page.close();
     suite.untrack(off);
 
@@ -136,6 +166,46 @@ export async function run({ base, suite }) {
     await page.goto('about:blank'); // a real reload, so the page reads what was just written
     await openApp(page, base, { query: 'demo', hash: '#/ask' });
     await page.waitForSelector(FIELD);
+
+    await suite.check('the first question: the cursor moves to the field below, and Esc stops it from there or anywhere on the page', async () => {
+      await mode(page, 'silent');
+      await askFor(page, 'What did I save about AI?');
+      await waitTurn(page, 'thinking', 1);
+      await page.waitForFunction(() => document.activeElement?.id === 'ask-input', { timeout: 2000 }).catch(async () => { throw new Error(`focus is on ${await page.evaluate(() => document.activeElement?.tagName)}`); });
+      await page.keyboard.press('Escape');
+      await waitTurn(page, 'stopped', 1);
+      const sent = () => page.evaluate(() => window.__ai.sent.length);
+      let n = await sent();
+      await askFor(page, 'What did I save about design?');
+      await waitTurn(page, 'thinking', 2);
+      await page.waitForFunction((k) => window.__ai.sent.length > k, { timeout: 5000 }, n);
+      await page.evaluate(() => document.activeElement.blur());
+      await page.keyboard.press('Escape');
+      await waitTurn(page, 'stopped', 2);
+      // With the pointer resting on Stop, its tooltip ("Stop Esc") is open: Esc does what it says.
+      await page.type(FIELD, 'What did I save about startups?');
+      await page.click('main form button[type="submit"]');
+      await waitTurn(page, 'thinking', 3);
+      await page.mouse.move(5, 5);
+      await page.hover('main button[aria-label="Stop generating"]');
+      await page.waitForSelector('[role="tooltip"]', { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await waitTurn(page, 'stopped', 3);
+      // An open palette keeps its own Esc.
+      await askFor(page, 'What did I save about AI?');
+      await waitTurn(page, 'thinking', 4);
+      await page.keyboard.down('Control');
+      await page.keyboard.press('k');
+      await page.keyboard.up('Control');
+      await page.waitForSelector('[cmdk-root]');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[cmdk-root]'), { timeout: 3000 });
+      await waitTurn(page, 'thinking', 4);
+      await mode(page, 'ok');
+      await clickText(page, 'main header button', /^New chat$/);
+      await page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
+      await page.evaluate(() => (window.__ai.sent.length = 0));
+    });
 
     await suite.check('an answer streams in, with citations that open the post; the field moves to the bottom', async () => {
       await askFor(page, 'What did I save about AI?');
@@ -183,6 +253,25 @@ export async function run({ base, suite }) {
       await retry();
       await page.waitForFunction(() => { const e = document.querySelector('main [data-turn]'); return e.dataset.turn === 'done' && !/Couldn’t get/.test(e.innerText); }, { timeout: 15_000 });
       assertEq(await page.$$eval('main [data-turn]', (a) => a.length), 2, 'turns');
+    });
+
+    await suite.check('Stop on a Retry brings the answer back without calling it a failure', async () => {
+      const first = () => page.$eval('main [data-turn]', (e) => ({ text: e.innerText, status: e.dataset.turn }));
+      const before = await first();
+      await mode(page, 'silent');
+      const n = await page.evaluate(() => window.__ai.sent.length);
+      await page.$eval('main [data-turn]', (e) => [...e.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry').click());
+      await page.waitForFunction((k) => window.__ai.sent.length > k, { timeout: 5000 }, n);
+      await page.click('main button[aria-label="Stop generating"]');
+      await waitTurn(page, 'done', 2);
+      await page.waitForFunction(() => document.querySelector('main [data-turn]').dataset.turn === 'done', { timeout: 3000 });
+      await sleep(200);
+      const after = await first();
+      await page.$eval('main [data-turn]', (e) => e.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: join(SHOTS_DIR, 'ask-retry-stopped-dark.png') });
+      assertEq(after.text, before.text, 'the answer after Stop');
+      assertEq(await page.$$eval('main [role="alert"]', (l) => l.length), 0, 'alerts');
+      await mode(page, 'ok');
     });
 
     await suite.check('Esc stops an answer and keeps what arrived', async () => {

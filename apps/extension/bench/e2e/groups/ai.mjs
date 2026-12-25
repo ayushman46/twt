@@ -103,6 +103,29 @@ export async function run({ base, suite }) {
       suite.untrack(ctx);
     });
 
+    for (const [theme, language, name] of [['light', 'en', /Stop AI sorting/], ['dark', 'hi', /AI छंटाई रोकें/]]) {
+      await suite.check(`the icon sidebar (${theme} ${language}): progress and Stop while sorting, gone afterwards`, async () => {
+        const ctx = await sortPage(browser, suite, base, { viewport: { width: 1100, height: 768 }, theme, language });
+        const { page } = ctx;
+        assertEq(await page.$$eval('aside [data-ai-run]', (l) => l.length), 0, 'before a run');
+        await start(page);
+        await setHash(page, '#/library/all');
+        const stop = await page.waitForSelector('aside [data-ai-run]', { timeout: 3000 });
+        assert(name.test(await stop.evaluate((e) => e.getAttribute('aria-label'))), 'its name');
+        await stop.hover();
+        await page.waitForSelector('[role="tooltip"]', { timeout: 3000 });
+        const tip = await page.$eval('[role="tooltip"]', (e) => e.textContent);
+        assert(/\d+/.test(tip) && name.test(tip), `tooltip "${tip}"`);
+        await page.waitForFunction(() => parseFloat(document.querySelector('aside [data-ai-run] circle:last-of-type').getAttribute('stroke-dasharray')) > 0, { timeout: 8000 });
+        await page.screenshot({ path: join(SHOTS_DIR, `ai-rail-${theme}-${language}.png`) });
+        await ended(page, await stop.evaluate((e) => (e.click(), { ...window.__sort })));
+        assertEq(await page.$$eval('aside [data-ai-run]', (l) => l.length), 0, 'after Stop');
+        await page.evaluate(() => localStorage.clear());
+        await page.close();
+        suite.untrack(ctx);
+      });
+    }
+
     for (const [theme, language] of [['light', 'en'], ['dark', 'hi']]) {
       await suite.check(`390 ${theme} ${language}: what AI is sent, and Stop, fit`, async () => {
         const ctx = await sortPage(browser, suite, base, { viewport: { width: 390, height: 844 }, theme, language });

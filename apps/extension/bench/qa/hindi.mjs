@@ -59,7 +59,7 @@ try {
 } finally {
   await close();
   await server.close();
-  writeFileSync(join(RESULTS_DIR, 'hindi.json'), JSON.stringify({ at: new Date().toISOString(), summary: summarize(suite.results), results: suite.results, screenshots: shots }, null, 2));
+  writeFileSync(join(RESULTS_DIR, 'hindi.json'), JSON.stringify({ at: new Date().toISOString(), summary: summarize(suite.results), results: suite.results }, null, 2));
   printTable(suite.results, 'Hindi UI');
   process.exitCode = suite.results.some((r) => r.status === 'fail') ? 1 : 0;
 }

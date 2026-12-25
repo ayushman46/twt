@@ -640,6 +640,8 @@ const messages: Messages = {
   'settings.deleteCategoryBody': '{count, plural, one {ಇದರ # ಪೋಸ್ಟ್ “ಇತರೆ” ಕೆಟಗರಿಗೆ ಹೋಗುತ್ತದೆ. ಪೋಸ್ಟ್ ಡಿಲೀಟ್ ಆಗುವುದಿಲ್ಲ.} other {ಇದರ # ಪೋಸ್ಟ್‌ಗಳು “ಇತರೆ” ಕೆಟಗರಿಗೆ ಹೋಗುತ್ತವೆ. ಪೋಸ್ಟ್‌ಗಳು ಡಿಲೀಟ್ ಆಗುವುದಿಲ್ಲ.}}',
   'settings.categoryRenamed': 'ಹೆಸರು ಬದಲಾಗಿದೆ: {from} → {to}',
   'settings.categoryDeleted': '{name} ಡಿಲೀಟ್ ಆಗಿದೆ',
+  'settings.categoryOn': '{name} ಆನ್ ಆಗಿದೆ',
+  'settings.categoryOff': '{name} ಆಫ್ ಆಗಿದೆ',
   'settings.resorted': '{count, plural, one {# ಪೋಸ್ಟ್ ಮತ್ತೆ ವಿಂಗಡಿಸಿದೆ} other {# ಪೋಸ್ಟ್‌ಗಳನ್ನು ಮತ್ತೆ ವಿಂಗಡಿಸಿದೆ}}',
   'settings.alreadySorted': 'ಎಲ್ಲವೂ ಈಗಾಗಲೇ ಸರಿಯಾದ ಜಾಗದಲ್ಲಿದೆ',
   'settings.categoriesDesc': 'twtdash ನಿಮ್ಮ ಡಿವೈಸ್‌ನಲ್ಲೇ ಪೋಸ್ಟ್‌ಗಳನ್ನು ಅವುಗಳ ಪದಗಳನ್ನು ನೋಡಿ ವಿಂಗಡಿಸುತ್ತದೆ. ನಿಮ್ಮ ಕೀವರ್ಡ್‌ಗಳನ್ನು ಸೇರಿಸಿ ಅಥವಾ ನಿಮ್ಮದೇ ಕೆಟಗರಿ ಮಾಡಿ, ಆಮೇಲೆ ಮತ್ತೆ ವಿಂಗಡಿಸಿ.',

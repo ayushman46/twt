@@ -558,8 +558,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const shown = useMemo(() => (view === 'gallery' ? items.filter((b) => b.media.length) : items), [items, view]);
 
   // Latest values for the stable callbacks and the key handler.
-  const live = useRef({ items: shown, selection, activeId, focusId, query, selectMode });
-  live.current = { items: shown, selection, activeId, focusId, query, selectMode };
+  const live = useRef({ items: shown, selection, activeId, focusId, query, selectMode, docked, lib });
+  live.current = { items: shown, selection, activeId, focusId, query, selectMode, docked, lib };
   /** The selection as it was when the range anchor was set: Shift+click / Shift+J extend from it. */
   const rangeBase = useRef<Set<string>>(new Set());
   const lastIndex = useRef(0);
@@ -571,7 +571,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     setFocus(null);
     const y = takePendingScroll();
     window.scrollTo({ top: 0 });
-    if (y) return restoreScroll(y);
+    if (!y) return;
+    // The position belongs to the list as it was: beside the open post, if there was one. Any earlier, and the list would move again as its columns make room.
+    return restoreScroll(y, () => {
+      const { activeId: open, docked, lib } = live.current;
+      if (lib.loading) return false;
+      const pane = docked && !!open && (lib.byId.has(open) || lib.partial);
+      return pane === !!document.querySelector('[data-reading-pane]') && virtualRegistry.settle?.() !== false;
+    });
   }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // What a search or the gallery hides is no longer selected: a key or the bulk bar only ever acts on posts with a visible tick.

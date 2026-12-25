@@ -1,5 +1,7 @@
 /** Shelf: links grouped by kind, the kind filter, search, sort and layout, posts behind a link, export, large libraries. */
+import { join } from 'node:path';
 import { launch } from '../lib/browser.mjs';
+import { SHOTS_DIR } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { clickText, clippedText, hash, openApp, overflowReport, readCount, setHash, settle, waitCount } from '../lib/ui.mjs';
 import { newPage } from '../lib/browser.mjs';
@@ -63,6 +65,29 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => /^#\/library\/all\?.*zzqqxxnothing/.test(location.hash), { timeout: 5000 });
       await setHash(page, '#/shelf');
       await waitCount(page, (c) => c === total);
+    });
+
+    await suite.check('joining words, OR and minus work as in the library', async () => {
+      const titles = async (q) => {
+        await page.keyboard.press('/');
+        await page.keyboard.type(q);
+        await waitCount(page, (c) => c < total);
+        await settle(page);
+        const found = await page.$$eval('main article h3 a', (a) => a.map((x) => x.textContent));
+        if (q === 'useEffect OR postgres') await page.screenshot({ path: join(SHOTS_DIR, 'shelf-or.png') });
+        await page.keyboard.press('Escape');
+        await waitCount(page, (c) => c === total);
+        await page.keyboard.press('Escape');
+        return found.sort().join(' + ');
+      };
+      const job = await titles('postgres jobs');
+      const guide = await titles('guide useEffect');
+      assert(job && guide, `"${job}", "${guide}"`);
+      assertEq(await titles('jobs for postgres'), job, 'jobs for postgres');
+      assertEq(await titles('useEffect ka guide'), guide, 'useEffect ka guide');
+      assert(!(await titles('useEffect -guide')).includes(guide), '-guide shows the guide');
+      const either = await titles('useEffect OR postgres');
+      assert(either.includes(guide) && either.includes(job), `either: ${either}`);
     });
 
     await suite.check('no link is called "Amazon link"', async () => {

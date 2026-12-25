@@ -294,8 +294,8 @@ export default function PrivacyPage() {
           <strong>Correction and erasure:</strong> ask us to correct, complete or update it, or to delete it.
         </li>
         <li>
-          <strong>Withdraw consent:</strong> stop optional processing at any time — for example, turn AI features off in
-          Settings → AI organization, or remove your license key. This doesn&apos;t undo what was done before you withdrew.
+          <strong>Withdraw consent:</strong> stop optional processing at any time — for example, turn AI off in Settings →
+          AI features, or remove your license key. This doesn&apos;t undo what was done before you withdrew.
         </li>
         <li>
           <strong>Grievance redressal:</strong> complain to us about how we handle your data and get an answer.

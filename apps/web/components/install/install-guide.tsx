@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowRight, ChevronRight, Download, Languages, Laptop, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
+import { ChecksumDetails } from "@/components/install/checksum-details";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
 import {
   AddressBarFigure,
@@ -645,22 +646,24 @@ function DownloadWithChecksum({ browser, t, date }: { browser: Browser; t: Copy;
         </ButtonLink>
         <span className="text-[13.5px] text-muted">{t.release(RELEASE.version, date)}</span>
       </div>
-      {/* Linked from the home page’s trust section (/install#verify). */}
-      <div id={browser === "chrome" ? "verify" : "verify-firefox"}>
-        <details className="group">
-          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md text-[13.5px] text-muted transition-colors duration-150 hover:text-fg sm:min-h-6 [&::-webkit-details-marker]:hidden">
+      {/* Linked from the home page’s trust section (/install#verify), which opens it. */}
+      <ChecksumDetails
+        id={browser === "chrome" ? "verify" : "verify-firefox"}
+        summary={
+          <>
             <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />
             {t.sha.summary}
-          </summary>
-          <div className="mt-2 rounded-lg border border-line bg-inset p-3.5">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-              <span className="text-[12.5px] font-medium text-fg-2">{t.sha.label}</span>
-              <CopyCode value={RELEASE.sha256[browser]} name={`SHA-256 ${name}`} labels={t.copyLabels} className="text-[12px]" />
-            </p>
-            <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.sha.check}</p>
-          </div>
-        </details>
-      </div>
+          </>
+        }
+      >
+        <div className="mt-2 rounded-lg border border-line bg-inset p-3.5">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="text-[12.5px] font-medium text-fg-2">{t.sha.label}</span>
+            <CopyCode value={RELEASE.sha256[browser]} name={`SHA-256 ${name}`} labels={t.copyLabels} className="text-[12px]" />
+          </p>
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.sha.check}</p>
+        </div>
+      </ChecksumDetails>
     </div>
   );
 }

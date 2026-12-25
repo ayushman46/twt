@@ -12,6 +12,7 @@
  */
 import { getLocale, t, type MessageKey } from '@/i18n/core';
 import { fmtDate } from './format';
+import { isFiller } from './query';
 import { foldText, postText } from './search-text';
 import type { Author, Bookmark } from './types';
 
@@ -1572,50 +1573,81 @@ export function sortResources(list: readonly Resource[], sort: ShelfSort): Resou
   return arr;
 }
 
+/** How well a link fits one part of a search: 2 by itself, 1 only through the posts that shared it, 0 not at all. */
+type Fit = 0 | 1 | 2;
+type FitTest = (r: Resource) => Fit;
+
 /**
  * Filter by type and a search query. Words must all match: links whose own
  * title, description, site or sharers do come first, then those found only
  * through the posts that shared them, each in the order given. Supports `from:@handle`,
- * `site:`/`domain:` and `type:` operators and "quoted phrases".
+ * `site:`/`domain:` and `type:` operators and "quoted phrases". As in the library, joining words
+ * ("jobs for postgres") are not looked for, `-word` hides and uppercase OR (or |) means either side.
  */
 export function filterResources(list: readonly Resource[], query: string, type: ResourceType | 'all' = 'all'): Resource[] {
-  const words: string[] = [];
-  const from: string[] = [];
-  const sites: string[] = [];
-  let qType: ResourceType | null = null;
-  const re = /(-?)(\w+):("[^"]*"|\S+)|"([^"]*)"|(\S+)/g;
+  const own = (test: (r: Resource) => boolean): FitTest => (r) => (test(r) ? 2 : 0);
+  const word = (w: string): FitTest => (r) => (haystackOf(r).includes(w) ? 2 : postTextOf(r).includes(w) ? 1 : 0);
+  const tokens: Array<{ fit: FitTest; filler?: boolean; hides?: boolean } | 'or'> = [];
+  let typed: ResourceType | null = null;
+  const re = /(-?)(\w+):("[^"]*"|\S+)|(-?)"([^"]*)"|(\S+)/g;
   let m: RegExpExecArray | null;
-  const q = foldText(query);
+  // Folding lowers the case, so a capital OR outside quotes becomes | first.
+  const q = foldText(query.replace(/["“”][^"“”]*["“”]|(?<!\S)OR(?!\S)/g, (x) => (x === 'OR' ? '|' : x)));
   while ((m = re.exec(q))) {
+    const add = (fit: FitTest, filler = false, hides = (m![1] || m![4]) === '-') => tokens.push({ fit: hides ? (r) => (fit(r) ? 0 : 2) : fit, filler: filler && !hides, hides });
     if (m[2]) {
       const v = m[3]!.replace(/^"|"$/g, '');
-      if (m[2] === 'from' || m[2] === 'by') from.push(v.replace(/^@/, ''));
-      else if (m[2] === 'site' || m[2] === 'domain') sites.push(v.replace(/^https?:\/\//, '').replace(/^www\./, ''));
-      else if (m[2] === 'type' || m[2] === 'is') qType = typeFromSlug(v) ?? qType;
-      else words.push(m[0]);
-    } else if (m[4] !== undefined) {
-      if (m[4].trim()) words.push(m[4].trim());
-    } else if (m[5]) words.push(m[5]);
-  }
-  const t = qType ?? (type === 'all' ? null : type);
-  if (!t && !words.length && !from.length && !sites.length) return list.slice();
-  const byPost: Resource[] = [];
-  const own = list.filter((r) => {
-    if (t && r.type !== t) return false;
-    if (sites.length && !sites.every((s) => r.domain === s || r.domain.endsWith('.' + s) || r.domain.includes(s))) return false;
-    if (from.length && !from.every((f) => r.sharers.some((s) => s.handle.toLowerCase() === f || s.handle.toLowerCase().startsWith(f)))) return false;
-    if (words.length) {
-      const h = haystackOf(r);
-      const rest = words.filter((w) => !h.includes(w));
-      if (rest.length) {
-        const said = postTextOf(r);
-        if (rest.every((w) => said.includes(w))) byPost.push(r);
-        return false;
-      }
+      if (m[2] === 'from' || m[2] === 'by') {
+        const f = v.replace(/^@/, '');
+        add(own((r) => r.sharers.some((s) => s.handle.toLowerCase().startsWith(f))));
+      } else if (m[2] === 'site' || m[2] === 'domain') {
+        const s = v.replace(/^https?:\/\//, '').replace(/^www\./, '');
+        add(own((r) => r.domain.includes(s)));
+      } else if (m[2] === 'type' || m[2] === 'is') {
+        const kind = typeFromSlug(v);
+        if (!kind) continue;
+        if (!m[1]) typed = kind;
+        add(own((r) => r.type === kind));
+      } else add(word(m[0].slice(m[1]!.length)));
+    } else if (m[5] !== undefined) {
+      if (m[5].trim()) add(word(m[5].trim()));
+    } else if (m[6] === '|') tokens.push('or');
+    else {
+      const w = m[6]!.replace(/^-+(?=.)/, '');
+      add(word(w), isFiller(w), w !== m[6]);
     }
-    return true;
+  }
+
+  // One group for each thing that must hold, of the alternatives that OR joins. An OR with nothing on one side joins nothing.
+  const groups: Array<Array<Exclude<(typeof tokens)[number], 'or'>>> = [];
+  tokens.forEach((x, i) => {
+    if (x === 'or') return;
+    if (tokens[i - 1] === 'or' && groups.length) groups[groups.length - 1]!.push(x);
+    else groups.push([x]);
   });
-  return byPost.length ? [...own, ...byPost] : own;
+  const joining = (g: (typeof groups)[number]) => g.length === 1 && !!g[0]!.filler;
+  const wanted = groups.some((g) => !joining(g) && !g.every((x) => x.hides)) ? groups.filter((g) => !joining(g)) : groups;
+  // `type:` in the search wins over the kind chosen in the menu.
+  const kind = typed || type === 'all' ? null : type;
+
+  const byPost: Resource[] = [];
+  const found = list.filter((r) => {
+    if (kind && r.type !== kind) return false;
+    let fit: Fit = 2;
+    for (const g of wanted) {
+      let best: Fit = 0;
+      for (const x of g) {
+        const f = x.fit(r);
+        if (f > best) best = f;
+        if (best === 2) break;
+      }
+      if (!best) return false;
+      if (best < fit) fit = best;
+    }
+    if (fit === 1) byPost.push(r);
+    return fit === 2;
+  });
+  return byPost.length ? [...found, ...byPost] : found;
 }
 
 const haystacks = new WeakMap<Resource, string>();

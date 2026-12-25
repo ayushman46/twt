@@ -1,7 +1,9 @@
 /** Wrapped: the finished year stays reachable around New Year, any year can be picked, the story moves by keyboard, the share image has its real size and no notes. */
+import { join } from 'node:path';
 import { launch, newPage } from '../lib/browser.mjs';
+import { SHOTS_DIR } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { idbAll, idbPut, openApp, overflowReport } from '../lib/ui.mjs';
+import { idbAll, idbClear, idbPut, openApp, overflowReport } from '../lib/ui.mjs';
 
 export const name = 'wrapped';
 const PICKER = 'main [data-page-bar] select';
@@ -133,11 +135,14 @@ export async function run({ base, suite }) {
       await p.waitForSelector('main figure img', { timeout: 15_000 });
       return { words: words.join('\n'), drawn: (await p.evaluate(() => window.__drawn)).join('\n') };
     };
-    const whenOnInsights = async (p) => {
+    const openInsights = async (p, range) => {
       await p.goto('about:blank');
       await openApp(p, base, { hash: '#/insights' });
       await p.waitForSelector('main [role=radio]');
-      await p.evaluate(() => [...document.querySelectorAll('main [role=radio]')].find((b) => b.offsetWidth && /all time/i.test(b.textContent)).click());
+      await p.evaluate((r) => [...document.querySelectorAll('main [role=radio]')].find((b) => b.offsetWidth && b.textContent.trim().toLowerCase() === r).click(), range);
+    };
+    const whenOnInsights = async (p) => {
+      await openInsights(p, 'all time');
       await p.waitForSelector('[data-insight=when] h2');
       return p.$eval('[data-insight=when] h2', (e) => e.textContent);
     };
@@ -170,6 +175,61 @@ export async function run({ base, suite }) {
       assert(!/peak hour|day streak/.test(drawn), 'the image claims a time');
       await c.page.close();
       suite.untrack(c);
+    });
+
+    await suite.check('12 months: Wrapped counts the saves Insights counts; one number of interests, and shares of dated saves only', async () => {
+      const c = suite.track(await newPage(browser, { label: 'wrapped:12m' }));
+      await openApp(c.page, base, { hash: '#/home' });
+      const now = new Date();
+      const month = (back, day, m = 30) => new Date(now.getFullYear(), now.getMonth() - back, day, 23, m).getTime();
+      const cats = [...new Set(demo.map((b) => b.category))].filter((x) => x !== 'other');
+      // All at 11 PM: 40 in the last months, 20 in the month that is only partly within 365 days, 12 a year before the 40; then 40 without a save time.
+      const dated = [...Array.from({ length: 40 }, (_, i) => month(1 + (i % 5), 1 + (i % 27))), ...Array.from({ length: 20 }, (_, i) => month(12, 28, i)), ...Array.from({ length: 12 }, (_, i) => month(13 + (i % 5), 5, i))];
+      const ran = Date.now() - 60_000;
+      /** `move` puts the dated saves at other hours of their day. */
+      const fill = async (move = () => 0) => {
+        await c.page.goto('about:blank');
+        await openApp(c.page, base, { hash: '#/home' });
+        await idbClear(c.page, 'bookmarks');
+        await idbPut(c.page, 'bookmarks', Array.from({ length: dated.length + 40 }, (_, i) => {
+          const { sortIndex: _s, ...b } = demo[i % demo.length];
+          const at = i < dated.length ? dated[i] - move(i) * 3_600_000 : ran - 1 - i;
+          return { ...b, id: String(1000 + i), savedAt: at, capturedAt: i < dated.length ? at : ran, archived: 0, category: i % 11 ? cats[i % cats.length] : 'other' };
+        }));
+      };
+      await fill();
+      await openInsights(c.page, '12 months');
+      const total = async () => (await c.page.$$eval('[data-insight=time] [data-col]', (e) => e.map((x) => Number(x.getAttribute('aria-label').match(/(\d+)\D*$/)[1])))).reduce((a, b) => a + b, 0);
+      assertEq(await total(), 40, 'saves on Insights');
+      await c.page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      const slides = async (period) => {
+        await c.page.goto('about:blank');
+        await openApp(c.page, base, { hash: `#/wrapped/${period}` });
+        await c.page.waitForSelector(PICKER);
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          out.push(await c.page.$eval('main [role="group"]', (e) => e.innerText));
+          if (await c.page.$('main figure img')) break;
+          if (i === 1 || /Night Owl|Polymath/.test(out[i])) await c.page.screenshot({ path: join(SHOTS_DIR, `wrapped-${period}-${i}.png`) });
+          await c.page.keyboard.press('ArrowRight');
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        return out;
+      };
+      const year = await slides('12m');
+      assert(year[0].includes('40 saves'), `Wrapped: ${year[0]}`);
+      assert(/vs this time last year/.test(year[1]), `compared with: ${year[1]}`);
+      const all = (await slides('all')).join('\n');
+      const night = /(\d+)% of your saves happened between/.exec(all);
+      assert(night, 'no night owl');
+      assertEq(night[1], '100', 'share of the dated saves at night');
+      await fill((i) => (i * 5) % 24);
+      const interests = [...(await slides('12m')).join('\n').matchAll(/(\d+) (?:different )?interests/g)].map((m) => m[1]);
+      assertEq(interests.length, 2, 'times the story counts interests');
+      assertEq(interests[0], interests[1], 'interests on the cover and in the persona');
+      await c.page.close();
+      suite.untrack(c);
+      return { note: `night ${night[1]}%, ${interests.join()} interests` };
     });
   } finally {
     await close();

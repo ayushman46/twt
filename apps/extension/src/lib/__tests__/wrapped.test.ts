@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { whenSaved } from '@/components/insights/analyze';
+import { rangeStart, whenSaved } from '@/components/insights/analyze';
 import type { Bookmark, Facet } from '../types';
 import {
   PERSONAS,
@@ -194,8 +194,8 @@ describe('computeWrapped — periods and comparisons', () => {
     const s12 = computeWrapped(list, { period: '12m', now: NOW, timeZone: IST });
     expect(s12.total).toBe(25);
     expect(s12.previous?.total).toBe(1);
-    // 16 Jun 2025 to 15 Jun 2026: thirteen calendar months, the first one partial.
-    expect(s12.timeline.buckets).toHaveLength(13);
+    // July 2025 to June 2026: twelve calendar months.
+    expect(s12.timeline.buckets).toHaveLength(12);
 
     const all = computeWrapped(list, { period: 'all', now: NOW, timeZone: IST });
     expect(all.total).toBe(26);
@@ -275,15 +275,37 @@ describe('rolling windows match their chart', () => {
   const chart = (s: WrappedStats) => s.timeline.buckets.reduce((a, b) => a + b.count, 0);
   const many = (iso: string, n: number) => Array.from({ length: n }, (_, i) => bm(Date.parse(iso) + i));
 
-  it('gives the first, partial month its own column', () => {
-    const list = [...many('2025-12-28T12:00:00+05:30', 40), ...many('2026-06-10T12:00:00+05:30', 10), ...many('2025-12-25T12:00:00+05:30', 3)];
+  it('12 months are whole months, compared with the same stretch a year earlier', () => {
+    const list = [
+      ...many('2026-06-10T12:00:00+05:30', 30),
+      ...many('2026-01-01T00:00:00+05:30', 10),
+      ...many('2025-12-28T12:00:00+05:30', 60), // in neither: after this day last year, before January
+      ...many('2025-12-25T09:59:00+05:30', 3),
+      ...many('2025-01-01T00:00:00+05:30', 17),
+      ...many('2024-12-31T23:59:00+05:30', 5),
+    ];
     const s = computeWrapped(list, { period: '12m', now, timeZone: IST });
-    expect(s.total).toBe(50);
-    expect(chart(s)).toBe(50);
-    expect(s.previous?.total).toBe(3);
-    expect(s.timeline.buckets).toHaveLength(13);
-    expect(s.timeline.buckets[0]).toMatchObject({ key: '2025-12', count: 40 });
-    expect(s.busiestMonth?.label).toBe('December 2025');
+    expect(s.total).toBe(40);
+    expect(chart(s)).toBe(40);
+    expect(s.previous).toEqual({ total: 20, label: 'this time last year', change: 1 });
+    expect(s.timeline.buckets).toHaveLength(12);
+    expect(s.timeline.buckets[0]).toMatchObject({ key: '2026-1', count: 10 });
+    expect(s.busiestMonth?.label).toBe('June 2026');
+    expect(countByPeriod(list, now, IST)['12m']).toBe(40);
+    // On 29 February the year before has no such day; nothing is counted twice.
+    const leap = Date.parse('2028-02-29T10:00:00+05:30');
+    expect(computeWrapped([...many('2027-03-01T05:00:00+05:30', 4), ...many('2027-02-28T22:00:00+05:30', 2)], { period: '12m', now: leap, timeZone: IST })).toMatchObject({ total: 4, previous: { total: 2 } });
+  });
+
+  it('12 months hold the same saves in Wrapped and Insights, on any day of the month', () => {
+    // No timeZone: Insights reads the clock of this machine.
+    for (const day of [new Date(2026, 11, 25, 10), new Date(2026, 11, 1, 0, 5), new Date(2026, 0, 31, 23)]) {
+      const at = day.getTime();
+      const list = Array.from({ length: 420 }, (_, i) => bm(at - i * 86_400_000));
+      const start = rangeStart('12m', at)!;
+      expect(computeWrapped(list, { period: '12m', now: at }).start).toBe(start);
+      expect(countByPeriod(list, at)['12m']).toBe(list.filter((b) => b.savedAt >= start).length);
+    }
   });
 
   it('starts 30 days at a local midnight', () => {
@@ -388,6 +410,16 @@ describe('personas', () => {
     }
   });
 
+  it('counts the same interests on the cover and in the persona, never "Other"', () => {
+    const cats = ['ai', 'dev', 'design', 'finance', 'health', 'news', 'sports', 'learning'];
+    // Eight big ones, two with a single save, and what no topic matched.
+    const list = [...Array.from({ length: 64 }, (_, i) => cats[i % 8]!), 'humor', 'science', ...Array<string>(6).fill('other')].map((category, i) => bm(NOW - (i + 1) * 3_600_000, { category }));
+    const s = computeWrapped(list, { period: 'year', now: NOW, timeZone: UTC });
+    expect(s).toMatchObject({ categoryCount: 11, interestCount: 10, persona: { why: { key: 'polymath', vars: { count: 10 } } } });
+    expect(s.persona.reason).toMatch(/^10 different interests/);
+    expect(computeWrapped(list.filter((b) => b.category === 'other'), { period: 'year', now: NOW, timeZone: UTC }).interestCount).toBe(0);
+  });
+
   it('groups custom categories by name', () => {
     const p = pickPersona({ ...base, categoryShares: { 'c-123': 0.45, other: 0.55 }, categoryNames: { 'c-123': 'Cricket & IPL' } });
     expect(p.id).toBe('sports');
@@ -457,6 +489,19 @@ describe('posts X gave no save time for', () => {
     expect(s.allFacts.map((f) => f.id).filter((id) => ['big-day', 'weekday', 'night', 'first', 'growth'].includes(id))).toEqual([]);
     // Who and what are still known.
     expect(s.authors[0]).toMatchObject({ handle: 'top', count: 42 });
+  });
+
+  it('leaves them out of the shares of nights, mornings and weekends, and of the usual day', () => {
+    const nights = Array.from({ length: 60 }, (_, i) => bm(Date.UTC(2026, 0, 2 + i, 23, 30), { category: 'other' }));
+    const s = computeWrapped([...nights, ...undated(55)], { period: 'all', now, timeZone: UTC });
+    expect(s).toMatchObject({ total: 115, timed: 60, nightShare: 1, morningShare: 0 });
+    expect(s.weekendShare).toBeCloseTo(18 / 60);
+    expect(s.persona).toMatchObject({ id: 'night-owl', why: { vars: { pct: 100 } } });
+    // Mondays only: no quiet day with saves to compare with, so the fact is about the usual day.
+    const mondays = Array.from({ length: 40 }, (_, i) => bm(Date.UTC(2026, 0, 5 + 7 * (i % 20), 12, i)));
+    const fact = (list: Bookmark[]) => computeWrapped(list, { period: 'all', now, timeZone: UTC }).allFacts.find((f) => f.key === 'weekdayPower')?.vars.ratio;
+    expect(fact(mondays)).toBe('7×');
+    expect(fact([...mondays, ...undated(55)])).toBe('7×');
   });
 
   it('counts them under all time only, so the default period is not a year they were not saved in', () => {
