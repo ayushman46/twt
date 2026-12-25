@@ -40,7 +40,7 @@ export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: s
               <CategoryGlyph category={c} />
             </span>
             <span className="truncate">{catName(c)}</span>
-            {current === c.id ? <Check aria-hidden className="ml-auto !text-accent" /> : null}
+            {current === c.id ? <Check aria-hidden className="ml-auto !text-fg" /> : null}
           </MenuItem>
         ))}
     </>
@@ -63,7 +63,7 @@ export function CollectionMenuItems({ ids, current = [] }: { ids: string[]; curr
               <CollectionGlyph collection={c} />
             </span>
             <span className="truncate">{c.name}</span>
-            {inIt ? <Check aria-hidden className="ml-auto !text-accent" /> : null}
+            {inIt ? <Check aria-hidden className="ml-auto !text-fg" /> : null}
             {inIt ? <span className="sr-only">{t('menu.inCollection')}</span> : null}
           </MenuItem>
         );

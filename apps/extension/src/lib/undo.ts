@@ -43,6 +43,22 @@ export function clearUndo() {
   stack = [];
 }
 
+/** Other dashboard tabs hold their own stacks. */
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('twtdash:undo');
+if (channel) {
+  channel.onmessage = (e) => {
+    if (e.data === 'clear') clearUndo();
+  };
+  // Node (tests): don't keep the process alive.
+  (channel as { unref?: () => void }).unref?.();
+}
+
+/** After "Delete everything": no Undo, in any open tab, may write old posts back. */
+export function clearUndoEverywhere() {
+  clearUndo();
+  channel?.postMessage('clear');
+}
+
 /**
  * Groups ids by their previous boolean value so an undo can restore a mixed selection exactly:
  * starring 3 posts where 1 was already starred un-stars only the other 2.

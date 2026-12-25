@@ -37,6 +37,8 @@ export interface EvalPost {
   quoted?: string;
   /** Deliberately tricky (misleading words, cross-topic, sarcasm, very short). */
   hard?: boolean;
+  /** Fixed split: 'dev' for posts seen while tuning, 'test' for posts written after it. Everything else is assigned in dataset.ts. */
+  split?: 'dev' | 'test';
 }
 
 export const EVAL_CATEGORY_IDS = [

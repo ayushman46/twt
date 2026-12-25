@@ -199,7 +199,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
             <div className="inline-flex">{control}</div>
           </PopoverAnchor>
           <PopoverContent className="w-[min(300px,calc(100vw-24px))] p-4">
-            <div className="text-[14px] font-semibold text-fg">{t('translate.ctaTitle')}</div>
+            <div className="text-section text-fg">{t('translate.ctaTitle')}</div>
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{t('translate.ctaBody')}</p>
             <div className="mt-3 flex flex-col gap-1.5">
               <Button
@@ -228,14 +228,14 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
       )}
 
       {done && shown ? (
-        <div className="mt-3 animate-fade-in rounded-xl border border-line bg-panel p-4">
+        <div className="mt-3 animate-fade-in rounded-xl bg-tile p-4">
           <div className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
             <Languages className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="min-w-0">
               {rich(t('translate.by', { language: lang.native }), { l: (x) => <span lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code}>{x}</span> })}
             </span>
           </div>
-          <p lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code} dir={lang.rtl ? 'rtl' : 'auto'} className="text-[14px] leading-[1.7] whitespace-pre-wrap text-fg">
+          <p lang={lang.code === 'hinglish' ? 'hi-Latn' : lang.code} dir={lang.rtl ? 'rtl' : 'auto'} className="text-[15px] leading-[1.7] whitespace-pre-wrap text-fg">
             {done.text}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-1 [&_svg]:stroke-[1.75]">

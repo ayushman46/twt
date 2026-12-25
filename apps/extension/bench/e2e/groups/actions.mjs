@@ -23,10 +23,10 @@ export async function run({ base, suite }) {
     await suite.check('card star button toggles starred (and back)', async () => {
       const id = await firstId();
       const before = (await idbGet(page, 'bookmarks', id)).starred;
-      await page.$eval(`main article[data-id="${id}"] header button:has(${icon('star')})`, (b) => b.click());
+      await page.$eval(`main article[data-id="${id}"] footer button:has(${icon('star')})`, (b) => b.click());
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === (before ? 0 : 1));
       await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-amber-400`) === s, { timeout: 3000 }, id, !before);
-      await page.$eval(`main article[data-id="${id}"] header button:has(${icon('star')})`, (b) => b.click());
+      await page.$eval(`main article[data-id="${id}"] footer button:has(${icon('star')})`, (b) => b.click());
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === before);
     });
 

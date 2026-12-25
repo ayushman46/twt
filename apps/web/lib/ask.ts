@@ -17,7 +17,9 @@ import {
   type TranslateApiResponse,
 } from "@twtdash/shared";
 import { isRecord } from "./cors";
-import { getModel } from "./llm";
+import { RETRY_SOON, busyResponse, getModel, upstreamLimited } from "./llm";
+import { ClientGoneError, openWithAiSlot, outcomeOf, withAiSlot, type AiCallContext } from "./server/ai-call";
+import { AiBusyError } from "./server/ai-gate";
 import type { ValidationResult } from "./validate";
 
 /**
@@ -193,9 +195,11 @@ function apiKey(): string {
 /** Map transport errors onto API error codes. Status and error kind only are logged. */
 export function mapAskError(err: unknown, model: string, what: "answer" | "translate" = "answer"): AskError {
   if (err instanceof AskError) return err;
+  // Not logged: under load this is the normal answer to most requests.
+  if (err instanceof AiBusyError) return new AskError(...busyResponse(err));
   if (!(err instanceof AiCallError)) {
     console.error(`[ask] unexpected error`, { model, what, name: err instanceof Error ? err.name : typeof err });
-    return new AskError(502, "upstream_error", "Something went wrong. Please try again.");
+    return new AskError(502, "upstream_error", "Something went wrong. Please try again.", RETRY_SOON);
   }
   console.error(`[ask] upstream failure`, { model, what, kind: err.kind, status: err.status });
   switch (err.kind) {
@@ -204,35 +208,39 @@ export function mapAskError(err: unknown, model: string, what: "answer" | "trans
     case "truncated":
       return new AskError(502, "upstream_error", "The AI ran out of room before answering. Try a narrower question.");
     case "invalid_output":
-      return new AskError(502, "upstream_error", "The AI returned an empty response. Please try again.");
+      return new AskError(502, "upstream_error", "The AI returned an empty response. Please try again.", RETRY_SOON);
     case "network":
-      return new AskError(502, "upstream_error", /too long/.test(err.message) ? "The AI took too long to respond. Please try again." : "Could not reach the AI service. Please try again.");
+      return new AskError(502, "upstream_error", /too long/.test(err.message) ? "The AI took too long to respond. Please try again." : "Could not reach the AI service. Please try again.", RETRY_SOON);
     case "http":
       if (err.status === 429) {
-        return new AskError(429, "rate_limited", "The AI service is busy right now. Please try again shortly.", err.retryAfter ? { "Retry-After": err.retryAfter } : undefined);
+        return new AskError(...upstreamLimited(err));
       }
       if (err.status === 401 || err.status === 403 || err.status === 404) {
         return new AskError(500, "server_misconfigured", "AI is not configured correctly on this server.");
       }
-      return new AskError(502, "upstream_error", "The AI service returned an error. Please try again.");
+      return new AskError(502, "upstream_error", "The AI service returned an error. Please try again.", RETRY_SOON);
   }
 }
 
-export async function answerQuestion(req: AskApiRequest, signal: AbortSignal): Promise<AskApiResponse> {
+export async function answerQuestion(req: AskApiRequest, ctx: AiCallContext): Promise<AskApiResponse> {
   const model = getAskModel();
   try {
-    const r = await requestAnswer({ ...req, apiKey: apiKey(), model, baseUrl: getBaseUrl(), signal });
+    const key = apiKey();
+    const r = await withAiSlot(ctx, (signal) => requestAnswer({ ...req, apiKey: key, model, baseUrl: getBaseUrl(), signal }));
     return { answer: r.answer, model: r.model, truncated: r.truncated, usage: r.usage };
   } catch (err) {
+    if (err instanceof ClientGoneError) throw err;
     throw mapAskError(err, model);
   }
 }
 
-export async function translatePost(req: TranslateApiRequest, signal: AbortSignal): Promise<TranslateApiResponse> {
+export async function translatePost(req: TranslateApiRequest, ctx: AiCallContext): Promise<TranslateApiResponse> {
   const model = getAskModel();
   try {
-    return await requestTranslation({ ...req, apiKey: apiKey(), model, baseUrl: getBaseUrl(), signal });
+    const key = apiKey();
+    return await withAiSlot(ctx, (signal) => requestTranslation({ ...req, apiKey: key, model, baseUrl: getBaseUrl(), signal }));
   } catch (err) {
+    if (err instanceof ClientGoneError) throw err;
     throw mapAskError(err, model, "translate");
   }
 }
@@ -248,15 +256,23 @@ function sse(data: unknown, event?: string): Uint8Array {
  * Open the upstream stream (errors here become normal JSON error responses),
  * then relay the visible answer as OpenAI-style SSE chunks. Reasoning and
  * `<think>` blocks are filtered out before anything leaves the server.
+ *
+ * The AI slot is held until the last byte, and freed when the user presses
+ * stop. `onNothingSent` runs when the stream fails before any text went out.
  */
-export async function streamQuestion(req: AskApiRequest, signal: AbortSignal, upstreamAbort: AbortController): Promise<ReadableStream<Uint8Array>> {
+export async function streamQuestion(req: AskApiRequest, client: AiCallContext, onNothingSent: () => Promise<void>): Promise<ReadableStream<Uint8Array>> {
   const model = getAskModel();
-  let upstream: Response;
+  const stopped = new AbortController();
+  const ctx: AiCallContext = { user: client.user, client: AbortSignal.any([client.client, stopped.signal]) };
+  let opened: Awaited<ReturnType<typeof openWithAiSlot<Response>>>;
   try {
-    upstream = await openAnswerStream({ ...req, apiKey: apiKey(), model, baseUrl: getBaseUrl(), signal });
+    const key = apiKey();
+    opened = await openWithAiSlot(ctx, (signal) => openAnswerStream({ ...req, apiKey: key, model, baseUrl: getBaseUrl(), signal }));
   } catch (err) {
+    if (err instanceof ClientGoneError) throw err;
     throw mapAskError(err, model);
   }
+  const { result: upstream, signal, slot } = opened;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -288,10 +304,14 @@ export async function streamQuestion(req: AskApiRequest, signal: AbortSignal, up
         const done = finishAnswer(out, model);
         send({ model: done.model, choices: [{ index: 0, delta: {}, finish_reason: done.truncated ? "length" : "stop" }], usage: out.usage ? { prompt_tokens: out.usage.input_tokens, completion_tokens: out.usage.output_tokens } : undefined });
         send("[DONE]");
+        await slot.done({ kind: "ok" });
       } catch (err) {
-        if (!signal.aborted || (signal.reason as Error | undefined)?.name === "TimeoutError") {
+        const gone = ctx.client.aborted;
+        await slot.done(gone ? { kind: "neutral" } : outcomeOf(err));
+        if (!gone) {
           const e = mapAskError(err, model);
           send({ error: { code: e.code, message: e.message } }, "error");
+          if (!sent) await onNothingSent();
         }
       } finally {
         if (open) {
@@ -306,7 +326,7 @@ export async function streamQuestion(req: AskApiRequest, signal: AbortSignal, up
     },
     cancel() {
       // The extension stopped reading (user pressed stop): stop paying for tokens.
-      upstreamAbort.abort();
+      stopped.abort();
     },
   });
 }

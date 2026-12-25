@@ -11,9 +11,12 @@ import {
 } from "@/components/install/illustrations";
 import { GuideSection, Kbd, Note, Step, Steps } from "@/components/install/steps";
 import { PermissionsList } from "@/components/legal/permissions";
+import { SendLink } from "@/components/landing/send-link";
 import { ButtonLink } from "@/components/ui/button-link";
+import { en } from "@/lib/i18n/en";
+import { hi } from "@/lib/i18n/hi";
 import { formatReleaseDate, RELEASE } from "@/lib/release";
-import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
+import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
 
 /*
  * The install guide, in English (/install) and हिन्दी (/hi/install). One
@@ -618,25 +621,29 @@ export function InstallGuide({ locale }: { locale: Locale }) {
     <div className="container-page">
       <div className="mx-auto max-w-3xl pb-20 pt-12 sm:pb-28 sm:pt-20">
         <header>
-          <h1 className="text-balance text-[2.5rem] font-semibold leading-[1.05] tracking-[-0.04em] text-fg sm:text-[3.25rem]">{t.h1}</h1>
+          <h1 className="text-balance text-[2.75rem] font-semibold leading-[0.98] tracking-[-0.05em] text-fg sm:text-[4.5rem]">{t.h1}</h1>
           <p className="mt-4 max-w-xl text-pretty text-[17px] leading-relaxed text-muted">{t.lead}</p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          {/* Installing on a phone is impossible: there, the useful thing is to get this page onto a computer. */}
+          <div className="mt-8" data-primary-cta="">
+            <SendLink t={(locale === "hi" ? hi : en).send} url={`${SITE_URL}${locale === "hi" ? "/hi" : ""}/install`} />
+          </div>
+          <div className="hidden gap-3 md:flex">
             {CHROME_STORE_URL ? (
-              <ButtonLink href={CHROME_STORE_URL} size="lg" className="w-full sm:w-auto">
+              <ButtonLink href={CHROME_STORE_URL} size="lg">
                 {t.store.chrome}
               </ButtonLink>
             ) : (
-              <ButtonLink href={DOWNLOADS.chrome} download size="lg" className="w-full sm:w-auto">
+              <ButtonLink href={DOWNLOADS.chrome} download size="lg">
                 <Download aria-hidden="true" />
                 {t.download.chrome}
               </ButtonLink>
             )}
             {FIREFOX_ADDON_URL ? (
-              <ButtonLink href={FIREFOX_ADDON_URL} size="lg" variant="secondary" className="w-full sm:w-auto">
+              <ButtonLink href={FIREFOX_ADDON_URL} size="lg" variant="secondary">
                 {t.store.firefox}
               </ButtonLink>
             ) : (
-              <ButtonLink href={DOWNLOADS.firefox} download size="lg" variant="secondary" className="w-full sm:w-auto">
+              <ButtonLink href={DOWNLOADS.firefox} download size="lg" variant="secondary">
                 <Download aria-hidden="true" />
                 {t.download.firefox}
               </ButtonLink>
@@ -645,8 +652,8 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           <p className="mt-5 max-w-xl text-[14px] leading-relaxed text-muted">
             {storesLive ? t.store.note : t.manualNote(RELEASE.version, date)}
           </p>
-          <p className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[14px]">
-            <a href="#permissions" className="link-inline inline-flex items-center gap-1.5">
+          <p className="mt-3 flex flex-wrap gap-x-5 text-[14px] sm:gap-y-2">
+            <a href="#permissions" className="link-inline inline-flex min-h-11 items-center gap-1.5 sm:min-h-6">
               <ShieldCheck className="size-4" aria-hidden="true" />
               {t.seeAccess}
             </a>
@@ -654,7 +661,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
               href={t.otherLanguage.href}
               hrefLang={t.otherLanguage.lang}
               lang={t.otherLanguage.lang}
-              className="link-inline inline-flex items-center gap-1.5"
+              className="link-inline inline-flex min-h-11 items-center gap-1.5 sm:min-h-6"
             >
               <Languages className="size-4" aria-hidden="true" />
               {t.otherLanguage.label}
@@ -673,7 +680,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             <a
               key={browser}
               href={`#${browser}`}
-              className="group rounded-lg border border-line bg-panel p-5 transition-colors duration-150 hover:border-line-strong"
+              className="sheet group p-5 transition-colors duration-150 hover:border-line-strong"
             >
               <p className="text-[13px] text-muted">{t.cards[browser].kicker}</p>
               <p className="mt-1 text-[15px] font-medium text-fg">{t.cards[browser].title}</p>
@@ -763,7 +770,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
         </GuideSection>
 
         <section aria-labelledby="help-title" className="mt-14">
-          <div className="flex flex-col items-start gap-5 rounded-lg border border-line bg-panel p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="sheet flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex gap-3">
               <LifeBuoy className="mt-[3px] size-4 shrink-0 text-muted" aria-hidden="true" />
               <div>

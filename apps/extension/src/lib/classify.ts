@@ -14,9 +14,11 @@
  *     zero-width chars, nukta, chandrabindu, Indic digits, dandas, nasal clusters.
  *  2. Brahmic script folding: Bengali, Gurmukhi, Gujarati, Oriya, Tamil,
  *     Telugu, Kannada and Malayalam share Devanagari's (ISCII-derived) code
- *     layout, so each is shifted onto the Devanagari block. One spelling of a
- *     term then matches every script that writes the word the same way
- *     (क्रिकेट = ক্রিকেট = ક્રિકેટ = క్రికెట్ = ಕ್ರಿಕೆಟ್).
+ *     layout, so each word is shifted onto the Devanagari block. A term
+ *     listed in Devanagari then matches every script that writes the word the
+ *     same way (क्रिकेट = ক্রিকেট = ક્રિકેટ = క్రికెట్ = ಕ್ರಿಕೆಟ್). A term listed in
+ *     another script matches only that script: Kannada ತಂಡ "team" and Telugu
+ *     తండ్రి "father" look alike once folded but are different words.
  *
  * Words are runs of a small word-character class (JS `\b` is ASCII-only).
  * Indic-script terms match as prefixes because suffixes attach to the word in
@@ -28,11 +30,21 @@ import { foldText } from './query';
 import type { Bookmark, Category, TweetData } from './types';
 
 const MIN_SCORE = 2;
+/** Two topics level at or below one strong term: a coin toss, so the post stays in "Other". */
+const TIE_SCORE = 3;
 
 // ---------------------------------------------------------------------------
 // Normalization
 
 const INDIC_RE = /[\u0980-\u0d7f]/;
+const ANY_INDIC_RE = /[\u0900-\u0d7f]/;
+const ALL_SCRIPTS = 0x3ff;
+
+/** The script of a word as a bit (0 = no Indic letters): Devanagari is bit 0, Bengali bit 1 … Malayalam bit 8. */
+function scriptOf(word: string): number {
+  const at = word.search(ANY_INDIC_RE);
+  return at < 0 ? 0 : 1 << ((word.charCodeAt(at) - 0x0900) >> 7);
+}
 const NASAL_RE = /[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g;
 /** A virama before an independent vowel is a spelling convention, not a sound (ಸ್ಟಾರ್ಟ್ಅಪ್ = स्टार्टअप). */
 const VIRAMA_VOWEL_RE = /\u094d(?=[\u0904-\u0914])/g;
@@ -74,8 +86,9 @@ export function matchText(s: string): string {
 
 const URL_RE = /https?:\/\/\S+/g;
 
+/** Words are folded one by one in scoreText, so the script each was written in is still known there. */
 function clean(text: string | undefined): string {
-  return text ? matchText(text.replace(URL_RE, ' ')) : '';
+  return text ? foldText(text.replace(URL_RE, ' ')) : '';
 }
 
 const HASHTAG_RE = /#([A-Za-z0-9_]+)/g;
@@ -97,20 +110,21 @@ function hashtagWords(text: string): string {
 
 /**
  * Word characters: ASCII, Latin-1/Extended-A/B, combining accents and
- * Devanagari (every Indic script is folded onto it). Small ranges on purpose:
+ * the Indic scripts. Small ranges on purpose:
  * huge Unicode classes make V8 regex compilation ~100× slower.
  */
-const W = 'a-z0-9_\\u00C0-\\u024F\\u0300-\\u036F\\u0900-\\u097F';
+const W = 'a-z0-9_\\u00C0-\\u024F\\u0300-\\u036F\\u0900-\\u0D7F';
 const TOKEN_RE = new RegExp(`[${W}]+`, 'g');
 const WORD_CHAR = new RegExp(`[${W}]`);
 const NON_WORD = new RegExp(`[^${W}\\s-]`);
 const DEVANAGARI_RE = /[\u0900-\u097f]/;
 const SEP_RE = /^[\s-]+$/;
 
-
 interface Hit {
   cat: number;
   w: number;
+  /** Scripts the term may match (bits from scriptOf). */
+  scripts: number;
   /** Term id, for "a repeated term counts at most twice". */
   id: number;
 }
@@ -134,6 +148,8 @@ export interface CompiledCategories {
   phrases: Map<string, PhraseRule[]>;
   special: RegExp | null;
   specialHits: Map<string, Hit[]>;
+  /** Capitalised abbreviations, matched on the original text ("SIP", not "a sip of tea"). */
+  acronyms: Array<{ re: RegExp; hit: Hit }>;
   termCount: number;
 }
 
@@ -151,15 +167,21 @@ interface TermSpec {
   prefix: boolean;
   special: boolean;
   text: string;
+  scripts: number;
 }
 
 function parseTerm(raw: string): TermSpec | null {
   let prefix = raw.endsWith('*');
-  const text = matchText(prefix ? raw.slice(0, -1) : raw)
+  const source = prefix ? raw.slice(0, -1) : raw;
+  // Devanagari spellings are shared by every script; a term in any other script is that language's own word.
+  const own = scriptOf(source);
+  const scripts = own > 1 ? own : ALL_SCRIPTS;
+  const unfolded = foldText(source)
     .trim()
     .replace(/^[\s-]+|[\s-]+$/g, '');
+  const text = foldScripts(unfolded);
   if (text.length < 2) return null;
-  if (NON_WORD.test(text)) return { words: [], prefix: false, special: true, text };
+  if (NON_WORD.test(text)) return { words: [], prefix: false, special: true, text: unfolded, scripts };
   const words = text.split(/[\s-]+/);
   const last = words.length - 1;
   if (DEVANAGARI_RE.test(words[last]!)) {
@@ -170,7 +192,7 @@ function parseTerm(raw: string): TermSpec | null {
     if (w.length >= 3) prefix = true;
   }
   if (prefix && words[last]!.length < 2) prefix = false;
-  return { words, prefix, special: false, text: words.join(' ') };
+  return { words, prefix, special: false, text: words.join(' '), scripts };
 }
 
 function definitionTerms(def: CategoryDefinition): Array<[string, number]> {
@@ -199,6 +221,7 @@ function compile(cats: Category[]): CompiledCategories {
     phrases: new Map(),
     special: null,
     specialHits: new Map(),
+    acronyms: [],
     termCount: 0,
   };
   const prefixHits = new Map<string, Hit[]>();
@@ -218,15 +241,21 @@ function compile(cats: Category[]): CompiledCategories {
       if (!spec) return;
       const key = (spec.prefix ? '*' : '') + spec.text;
       const prev = terms.get(key);
-      if (!prev || prev.w < w) terms.set(key, { spec, w });
+      // The same word in two scripts is one term that matches both.
+      if (prev) spec.scripts |= prev.spec.scripts;
+      terms.set(key, { spec, w: Math.max(w, prev?.w ?? 0) });
     };
-    if (def) for (const [term, w] of definitionTerms(def)) add(term, w);
+    if (def) {
+      for (const [term, w] of definitionTerms(def)) add(term, w);
+      for (const term of splitTerms(def.ignore)) add(term, 0);
+      for (const a of def.acronyms ?? []) out.acronyms.push({ re: new RegExp(`(?<![A-Za-z0-9])${a}s?(?![A-Za-z0-9])`), hit: { cat: ci, w: 3, scripts: ALL_SCRIPTS, id: out.termCount++ } });
+    }
     if (!cat.builtin && cat.name.trim()) add(cat.name.trim(), 2);
     // User keywords are strong signals.
     for (const term of splitTerms(cat.keywords)) add(term, 3.5);
 
     for (const { spec, w } of terms.values()) {
-      const hit: Hit = { cat: ci, w, id: out.termCount++ };
+      const hit: Hit = { cat: ci, w, scripts: spec.scripts, id: out.termCount++ };
       if (spec.special) {
         push(out.specialHits, spec.text, hit);
         continue;
@@ -277,6 +306,8 @@ const touched: number[] = [];
 const starts: number[] = [];
 const ends: number[] = [];
 const words: string[] = [];
+/** Script bit of each word. */
+const scripts: number[] = [];
 /** [category, start, end] of symbol-term matches; words inside them are not counted again. */
 const covered: number[] = [];
 
@@ -287,7 +318,9 @@ function addHit(hit: Hit, factor: number, scores: Float64Array) {
   if (n <= 2) scores[hit.cat]! += hit.w * (n === 1 ? 1 : 0.5) * factor;
 }
 
-function isFree(cat: number, i: number): boolean {
+function matches(hit: Hit, i: number): boolean {
+  const { cat } = hit;
+  if (scripts[i] && !(scripts[i]! & hit.scripts)) return false;
   if (i < nextFree[cat]!) return false;
   for (let k = 0; k < covered.length; k += 3) {
     if (covered[k] === cat && starts[i]! >= covered[k + 1]! && ends[i]! <= covered[k + 2]!) return false;
@@ -302,6 +335,7 @@ function phraseAt(text: string, rule: PhraseRule, i: number): boolean {
     const j = i + 1 + k;
     if (!SEP_RE.test(text.slice(ends[j - 1]!, starts[j]!))) return false;
     const want = rule.rest[k]!;
+    if (scripts[j] && !(scripts[j]! & rule.hit.scripts)) return false;
     if (rule.prefix && k === n - 1 ? !words[j]!.startsWith(want) : words[j] !== want) return false;
   }
   return true;
@@ -329,13 +363,15 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
     }
   }
 
-  starts.length = ends.length = words.length = 0;
+  starts.length = ends.length = words.length = scripts.length = 0;
   TOKEN_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = TOKEN_RE.exec(text))) {
     starts.push(m.index);
     ends.push(m.index + m[0].length);
-    words.push(m[0]);
+    const script = scriptOf(m[0]);
+    scripts.push(script);
+    words.push(script ? foldScripts(m[0]) : m[0]);
   }
 
   for (let i = 0; i < words.length; i++) {
@@ -343,7 +379,7 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
     const rules = c.phrases.get(word);
     if (rules) {
       for (const rule of rules) {
-        if (isFree(rule.hit.cat, i) && phraseAt(text, rule, i)) {
+        if (matches(rule.hit, i) && phraseAt(text, rule, i)) {
           addHit(rule.hit, factor, scores);
           nextFree[rule.hit.cat] = i + 1 + rule.rest.length;
         }
@@ -352,7 +388,7 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
     const exact = c.exact.get(word);
     if (exact) {
       for (const hit of exact) {
-        if (isFree(hit.cat, i)) {
+        if (matches(hit, i)) {
           addHit(hit, factor, scores);
           nextFree[hit.cat] = i + 1;
         }
@@ -364,7 +400,7 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
     for (const [p, hits] of candidates) {
       if (!word.startsWith(p)) continue;
       for (const hit of hits) {
-        if (isFree(hit.cat, i)) {
+        if (matches(hit, i)) {
           addHit(hit, factor, scores);
           nextFree[hit.cat] = i + 1;
         }
@@ -374,6 +410,12 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
 
   for (const id of touched) counts[id] = 0;
   touched.length = 0;
+}
+
+/** Add capitalised abbreviations. A post written all in capitals says nothing about them. */
+function scoreAcronyms(c: CompiledCategories, text: string, scores: Float64Array) {
+  if (!/[a-z\u0900-\u0d7f]/.test(text)) return;
+  for (const { re, hit } of c.acronyms) if (re.test(text)) scores[hit.cat]! += hit.w;
 }
 
 /** Score linked domains, including parent domains (m.economictimes.com → economictimes.com). */
@@ -398,6 +440,7 @@ export function classifyTweet(t: TweetData, compiled: CompiledCategories): Class
   const raw = new Float64Array(n);
   const tags = hashtagWords(t.text);
   scoreText(compiled, clean(tags ? `${t.text}\n${tags}` : t.text), 1, raw);
+  scoreAcronyms(compiled, t.text.replace(URL_RE, ' '), raw);
   if (t.card || t.article) scoreText(compiled, clean([t.card?.title, t.card?.description, t.article?.title, t.article?.preview].filter(Boolean).join(' \n ')), 0.8, raw);
   if (t.quoted) scoreText(compiled, clean(t.quoted.text), 0.5, raw);
   // Each linked site counts once, however many links and cards point at it.
@@ -409,15 +452,18 @@ export function classifyTweet(t: TweetData, compiled: CompiledCategories): Class
   const scores: Record<string, number> = {};
   let best = FALLBACK_CATEGORY_ID;
   let bestScore = 0;
+  let tied = false;
   for (let ci = 0; ci < n; ci++) {
     const s = raw[ci]!;
     if (s > 0) scores[compiled.ids[ci]!] = Math.round(s * 10) / 10;
     if (s > bestScore) {
       bestScore = s;
       best = compiled.ids[ci]!;
-    }
+      tied = false;
+    } else if (s > 0 && s === bestScore) tied = true;
   }
-  return { category: bestScore >= MIN_SCORE ? best : FALLBACK_CATEGORY_ID, score: bestScore, scores };
+  const unsure = bestScore < MIN_SCORE || (tied && bestScore <= TIE_SCORE);
+  return { category: !unsure ? best : FALLBACK_CATEGORY_ID, score: bestScore, scores };
 }
 
 /**

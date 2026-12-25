@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Clock, KeyRound } from "lucide-react";
+import { Check } from "lucide-react";
 import { PRICING } from "@twtdash/shared";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Reveal } from "@/components/ui/reveal";
@@ -26,7 +26,7 @@ function money(amount: number, c: Currency, locale: string) {
   }).format(amount);
 }
 
-const priceClass = "text-[2.75rem] font-semibold leading-none tracking-[-0.04em] text-fg tabular-nums";
+const priceClass = "text-[3.5rem] font-semibold leading-none tracking-[-0.05em] sm:text-[4.5rem] text-fg tabular-nums";
 
 /** Server-rendered price for one currency, both periods (CSS shows the active ones). */
 function ProPrice({ c, t, locale }: { c: Currency; t: Dictionary["pricing"]; locale: string }) {
@@ -45,7 +45,7 @@ function ProPrice({ c, t, locale }: { c: Currency; t: Dictionary["pricing"]; loc
           <span className="per-yearly">{t.perYear}</span>
         </span>
       </span>
-      <span className="mt-2 block text-[13px] text-muted">
+      <span className="mt-3 block text-[14px] text-muted">
         <span className="per-yearly">{t.yearlyNote(perMonth)}</span>
         <span className="per-monthly">{t.monthlyNote(money(plan.yearly, c, locale), savings(c))}</span>
       </span>
@@ -53,12 +53,12 @@ function ProPrice({ c, t, locale }: { c: Currency; t: Dictionary["pricing"]; loc
   );
 }
 
-function FeatureList({ items, accent = false }: { items: string[]; accent?: boolean }) {
+function FeatureList({ items }: { items: string[] }) {
   return (
-    <ul className="mt-6 flex flex-col gap-2.5 border-t border-line pt-6 text-[14px] text-fg-2">
+    <ul className="mt-8 flex flex-col gap-3 text-[15px] leading-relaxed text-fg-2">
       {items.map((f) => (
         <li key={f} className="flex gap-2.5">
-          <Check className={accent ? "mt-[3px] size-4 shrink-0 text-accent" : "mt-[3px] size-4 shrink-0 text-muted"} aria-hidden="true" />
+          <Check className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" />
           {f}
         </li>
       ))}
@@ -75,8 +75,7 @@ function ProCheckout({ t }: { t: Dictionary["pricing"]["pro"] }) {
   if (!CHECKOUT_LIVE) {
     return (
       <div className="mt-6" data-pro-checkout="soon">
-        <p className="flex h-11 w-full select-none items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-inset px-5 text-[15px] font-medium text-muted">
-          <Clock className="size-4 shrink-0" aria-hidden="true" />
+        <p className="flex h-12 w-full items-center justify-center rounded-lg bg-inset px-5 text-[15.5px] font-medium text-muted">
           {t.soon}
         </p>
         <p className="mt-2.5 text-[13px] leading-relaxed text-muted">{t.soonNote}</p>
@@ -112,11 +111,11 @@ export function Pricing({ dict }: { dict: Dictionary }) {
           savings: { inr: savings("inr"), usd: savings("usd") },
         }}
       >
-        <Reveal className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Reveal className="mt-12 sheet grid grid-cols-1 md:grid-cols-2">
           {/* Free */}
-          <div className="flex flex-col rounded-lg border border-line bg-panel p-6 sm:p-8">
-            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-fg">{t.free.name}</h3>
-            <p className="mt-1 text-[14px] text-muted">{t.free.tagline}</p>
+          <div className="flex flex-col p-6 sm:p-10">
+            <h3 className="text-[1.375rem] font-semibold tracking-[-0.025em] text-fg">{t.free.name}</h3>
+            <p className="mt-1 text-[15px] text-muted">{t.free.tagline}</p>
             <p className="mt-6 flex items-baseline gap-2">
               <span className={priceClass}>
                 <span className="cur-inr">₹0</span>
@@ -124,38 +123,33 @@ export function Pricing({ dict }: { dict: Dictionary }) {
               </span>
               <span className="text-sm text-muted">{t.free.forever}</span>
             </p>
-            <a
-              href={`${dict.locale === "en" ? "" : "/hi"}#nvidia-key`}
-              className="group mt-6 flex gap-3 rounded-lg border border-line bg-inset p-3.5 transition-colors duration-150 hover:border-line-strong"
-            >
-              <KeyRound className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] font-medium text-fg">{t.free.aiBanner}</span>
-                <span className="mt-0.5 block text-[12.5px] text-muted">{t.free.aiBannerNote}</span>
-              </span>
-              <ArrowRight className="mt-0.5 size-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-            </a>
-            <ButtonLink href={installHref("chrome", dict.locale)} variant="secondary" size="lg" className="mt-6 w-full">
+            <ButtonLink href={installHref("chrome", dict.locale)} variant="secondary" size="lg" className="mt-6 w-full max-md:hidden md:mt-[57px]">
               {cta.chrome}
             </ButtonLink>
-            {cta.note ? <p className="mt-2.5 text-center text-[13px] text-muted">{cta.note}</p> : null}
+            {cta.note ? <p className="mt-2.5 text-center text-[13px] text-muted max-md:hidden">{cta.note}</p> : null}
             <FeatureList items={t.free.features} />
+            <p className="mt-auto pt-8 text-[14px] leading-relaxed text-muted">
+              <a href={`${dict.locale === "en" ? "" : "/hi"}#nvidia-key`} className="link-inline">
+                {t.free.aiBanner}
+              </a>
+              <span className="block">{t.free.aiBannerNote}</span>
+            </p>
           </div>
 
           {/* Pro */}
-          <div className="flex flex-col rounded-lg border border-accent/40 bg-panel p-6 sm:p-8">
+          <div className="flex flex-col border-t border-line p-6 sm:p-10 md:border-l md:border-t-0">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-fg">{t.pro.name}</h3>
-              <span className="rounded-md bg-accent-soft px-2 text-xs font-medium leading-6 text-accent">{t.pro.badge}</span>
+              <h3 className="text-[1.375rem] font-semibold tracking-[-0.025em] text-fg">{t.pro.name}</h3>
+              <span className="text-[14px] text-muted">{t.pro.badge}</span>
             </div>
-            <p className="mt-1 text-[14px] text-muted">{t.pro.tagline}</p>
+            <p className="mt-1 text-[15px] text-muted">{t.pro.tagline}</p>
             <p className="mt-6">
               <ProPrice c="inr" t={t} locale={locale} />
               <ProPrice c="usd" t={t} locale={locale} />
             </p>
             <ProCheckout t={t.pro} />
-            <FeatureList items={t.pro.features} accent />
-            <p className="mt-auto pt-6 text-[12.5px] leading-relaxed text-muted">{t.pro.fine}</p>
+            <FeatureList items={t.pro.features} />
+            <p className="mt-auto pt-8 text-[14px] leading-relaxed text-muted">{t.pro.fine}</p>
           </div>
         </Reveal>
       </PricingShell>

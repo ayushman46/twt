@@ -1,14 +1,14 @@
 /**
  * Own-your-data flows: export Markdown / CSV / JSON from Settings → Data and
- * check each file against IndexedDB, then re-import the JSON backup and make
- * sure the merge neither loses nor duplicates posts.
+ * check each file against IndexedDB, re-import the JSON backup over the same
+ * library, then delete everything and restore it from the welcome screen.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, newPage, allowDownloads } from '../lib/browser.mjs';
 import { SCRATCH } from '../lib/env.mjs';
 import { assert, assertEq, parseCsv } from '../lib/oracle.mjs';
-import { idbAll, openApp, setHash } from '../lib/ui.mjs';
+import { clickText, dismissToasts, idbAll, idbPut, openApp, setHash, waitIdb } from '../lib/ui.mjs';
 
 export const name = 'data';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,6 +34,42 @@ async function clickDataButton(page, kind) {
   assert(ok, `no Settings → Data export button for ${kind}`);
 }
 
+/** Wait for a toast matching `re`; an import that fails also ends in a toast, so show what was there instead. */
+async function waitToast(page, re, timeout = 15_000) {
+  const t0 = Date.now();
+  let seen = [];
+  while (Date.now() - t0 < timeout) {
+    seen = await page.$$eval('[data-sonner-toast]', (l) => l.map((e) => e.textContent));
+    const hit = seen.find((x) => re.test(x));
+    if (hit) return hit;
+    await sleep(100);
+  }
+  throw new Error(`no toast matching ${re}; saw: ${seen.join(' | ') || 'none'}`);
+}
+
+/** Rows by id with sorted keys and without `updatedAt` (a restore stamps it). */
+const canon = (rows) =>
+  Object.fromEntries(
+    rows.map((row) => [
+      row.id,
+      JSON.stringify(row, (k, v) => (k === 'updatedAt' ? undefined : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)),
+    ]),
+  );
+
+function assertSameRows(actual, expected, what) {
+  const a = canon(actual);
+  const e = canon(expected);
+  assertEq(Object.keys(a).sort().join(), Object.keys(e).sort().join(), `${what}: ids`);
+  for (const id of Object.keys(e)) assertEq(a[id], e[id], `${what}: ${id}`);
+}
+
+const LIBRARY = ['bookmarks', 'collections', 'categories', 'recall'];
+async function readLibrary(page) {
+  const out = {};
+  for (const s of LIBRARY) out[s] = await idbAll(page, s);
+  return out;
+}
+
 export async function run({ base, suite }) {
   const dir = join(SCRATCH, `downloads-${Date.now()}`);
   mkdirSync(dir, { recursive: true });
@@ -43,6 +79,8 @@ export async function run({ base, suite }) {
     const { page } = ctx;
     await allowDownloads(page, dir);
     let rows = [];
+    let backupFile = '';
+    let saved = null;
 
     await suite.check('demo library loads for export', async () => {
       await openApp(page, base, { query: 'demo', hash: '#/settings/data' });
@@ -51,10 +89,31 @@ export async function run({ base, suite }) {
       return { data: { posts: rows.length } };
     });
 
+    await suite.check('the library holds work of the user before it is backed up', async () => {
+      const [a, b] = rows;
+      const now = Date.now();
+      await idbPut(page, 'collections', [{ id: 'col_e2e', name: 'पढ़ना है, "later"', emoji: '', color: '#3B82F6', createdAt: now, order: 99 }]);
+      const cats = await idbAll(page, 'categories');
+      const other = cats.find((c) => c.id === 'other');
+      await idbPut(page, 'categories', [
+        { ...cats.find((c) => c.id === 'ai'), name: 'LLMs', keywords: 'sarvam' },
+        { id: 'cat_e2e', name: 'கிரிக்கெட்', emoji: '', color: '#10B981', description: '', keywords: 'ipl', builtin: false, enabled: true, order: other.order },
+        { ...other, order: other.order + 1 },
+      ]);
+      await idbPut(page, 'bookmarks', [
+        { ...a, note: '=SUM(A1)\nमेरा नोट 🏏 "quoted"', tags: ['e2e', 'क्रिकेट'], collections: ['col_e2e'], starred: 1, updatedAt: now },
+        { ...b, category: 'cat_e2e', categorySource: 'user', read: 1, updatedAt: now },
+      ]);
+      await idbPut(page, 'recall', [{ id: a.id, due: now, interval: 3, ease: 2.5, reps: 2, lapses: 0, state: 'review', lastReviewedAt: now }]);
+      saved = await readLibrary(page);
+      rows = saved.bookmarks;
+    });
+
     await suite.check('JSON backup contains every post', async () => {
       await setHash(page, '#/settings/data');
       await clickDataButton(page, 'json');
       const file = await waitFile(dir, /\.json$/);
+      backupFile = file;
       const data = JSON.parse(readFileSync(file, 'utf8'));
       const list = Array.isArray(data) ? data : (data.bookmarks ?? data.posts ?? []);
       assertEq(list.length, rows.length, 'posts in the JSON backup');
@@ -108,16 +167,47 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('re-importing the JSON backup merges without duplicates', async () => {
-      const file = readdirSync(dir).find((f) => f.endsWith('.json'));
-      assert(file, 'backup file missing');
+      assert(backupFile, 'backup file missing');
       await setHash(page, '#/settings/data');
       const input = await page.$('main input[type="file"]');
       assert(input, 'no import file input in Settings → Data');
-      await input.uploadFile(join(dir, file));
-      await sleep(1500);
-      const after = await idbAll(page, 'bookmarks');
-      assertEq(after.length, rows.length, 'post count after merge-import');
-      assertEq(new Set(after.map((b) => b.id)).size, after.length, 'unique ids after import');
+      await input.uploadFile(backupFile);
+      const toast = await waitToast(page, /\d+ new · \d+ already here/);
+      assert(new RegExp(`(^|\\D)0 new · ${rows.length} already here`).test(toast), `expected 0 new and ${rows.length} already here: ${toast}`);
+      const after = await readLibrary(page);
+      for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
+    });
+
+    await suite.check('a damaged backup is refused and changes nothing', async () => {
+      const bad = join(dir, 'damaged-backup.json');
+      const data = JSON.parse(readFileSync(backupFile, 'utf8'));
+      data.bookmarks[0].tags = 5;
+      data.bookmarks[1].note = 'must not be written';
+      writeFileSync(bad, JSON.stringify(data));
+      await (await page.$('main input[type="file"]')).uploadFile(bad);
+      await waitToast(page, /not restored.*1 item in this backup could not be read.*Nothing was changed/s);
+      const after = await readLibrary(page);
+      for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
+    });
+
+    await suite.check('delete everything, then restore the backup from the welcome screen', async () => {
+      await dismissToasts(page); // they cover the button
+      await clickText(page, 'main button', /^\s*Delete\s*$/);
+      await page.waitForSelector('[role="dialog"] button[data-confirm]', { timeout: 5000 });
+      await page.click('[role="dialog"] button[data-confirm]');
+      await waitIdb(page, 'bookmarks', (l) => l.length === 0, { timeout: 15_000 });
+      assertEq((await idbAll(page, 'collections')).length, 0, 'collections after deleting everything');
+      assertEq((await idbAll(page, 'categories')).find((c) => c.id === 'ai').name, 'AI & ML', 'category name after deleting everything');
+      await setHash(page, '#/home');
+      const input = await page.waitForSelector('input[type="file"]', { timeout: 10_000 });
+      await input.uploadFile(backupFile);
+      await waitToast(page, new RegExp(`Imported ${rows.length} bookmarks`, 'i'));
+      await waitIdb(page, 'bookmarks', (l) => l.length === rows.length, { timeout: 15_000 });
+      const after = await readLibrary(page);
+      for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
+      // The open screen shows it too, without a reload.
+      await setHash(page, '#/library');
+      await page.waitForFunction(() => document.querySelectorAll('main article, main [role="article"]').length > 0, { timeout: 10_000 });
     });
 
     await page.close();

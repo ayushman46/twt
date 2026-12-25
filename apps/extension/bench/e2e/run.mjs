@@ -5,9 +5,9 @@
  *   node bench/e2e/run.mjs [--only=group1,group2] [--skip=group] [--skip-build]
  *                          [--stress-sizes=10000,50000] [--themes=dark,light]
  *                          [--viewports=desktop,tablet,mobile] [--headful] [--port=5320]
+ *                          [--out=file.json]  (partial runs: keep them out of bench/results)
  *
- * Groups: welcome, routes, library, actions, bulk, detail, palette, shortcuts,
- *         organize, data, theme, popup, mobile, stress
+ * Groups: see GROUPS below
  *
  * Builds the preview into the QA scratch dir, serves it on 127.0.0.1:5320,
  * runs every group in a fresh Chrome profile, prints a pass/fail table and
@@ -20,7 +20,7 @@ import { PORTS, PREVIEW_DIST, RESULTS_DIR, SCRATCH, arg, listArg } from './lib/e
 import { Suite, printTable, summarize } from './lib/harness.mjs';
 import { buildPreview, serveStatic } from './lib/server.mjs';
 
-export const GROUPS = ['welcome', 'routes', 'library', 'actions', 'bulk', 'detail', 'palette', 'shortcuts', 'organize', 'data', 'theme', 'popup', 'mobile', 'stress'];
+export const GROUPS = ['welcome', 'routes', 'home', 'insights', 'library', 'actions', 'bulk', 'detail', 'palette', 'shortcuts', 'organize', 'data', 'theme', 'popup', 'settings', 'wrapped', 'recall', 'shelf', 'ask', 'mobile', 'stress'];
 
 export async function runE2E({ only, skip = [], skipBuild = false, port = PORTS.e2e, out = join(RESULTS_DIR, 'e2e.json'), opts = {} } = {}) {
   const t0 = Date.now();
@@ -72,6 +72,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     skip: listArg('skip', []),
     skipBuild: !!arg('skip-build', false),
     port: Number(arg('port', PORTS.e2e)),
+    ...(arg('out') ? { out: resolve(String(arg('out'))) } : {}),
     opts: {
       stressSizes: listArg('stress-sizes', ['10000', '50000']).map(Number),
       themes: listArg('themes', ['dark', 'light']),

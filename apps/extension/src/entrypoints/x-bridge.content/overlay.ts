@@ -6,7 +6,9 @@
  * Strings: English is built in; the extension pages store the active
  * language's overlay strings (see @/i18n/core), so no dictionaries ship here.
  */
+import { isLocale, type LanguagePref } from '@/i18n/codes';
 import { OVERLAY_EN, overlayStringsItem, type OverlayKey, type OverlayStrings } from '@/i18n/overlay-en';
+import { settingsItem } from '@/lib/storage';
 
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="100%" height="100%" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#3D5BD9"/><path transform="translate(-2 0)" d="M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z" fill="#fff"/><rect x="52" y="49" width="24" height="9" rx="4.5" fill="#3D5BD9"/></svg>`;
 
@@ -14,50 +16,52 @@ const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
 .layer { position: fixed; inset: auto 0 0 auto; z-index: 2147483646; font: 14px/1.4 'Geist Variable', Geist, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Kohinoor Devanagari", "Kohinoor Bangla", "Tamil Sangam MN", "Telugu Sangam MN", "Kannada Sangam MN", "Malayalam Sangam MN", "Gujarati Sangam MN", "Gurmukhi MN", Mangal, sans-serif; color: #F2F2F0; -webkit-font-smoothing: antialiased; }
-.layer:not(:lang(en)) .stat b { font-weight: 600; }
 .layer:not(:lang(en)) { line-height: 1.5; }
-.card { position: fixed; right: 20px; bottom: 20px; width: 336px; padding: 16px; border-radius: 12px; background: #141416; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 24px 64px -16px rgba(0,0,0,.7); transform: translateY(8px); opacity: 0; transition: transform .22s cubic-bezier(.16,1,.3,1), opacity .18s ease-out; }
-.card.show { transform: none; opacity: 1; }
-.row { display: flex; align-items: center; gap: 12px; padding-right: 22px; }
-.logo { width: 32px; height: 32px; flex: none; border-radius: 8px; overflow: hidden; }
-.title { font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
-.sub { color: #A3A39E; font-size: 12px; margin-top: 1px; }
+.card, .toast, .pill { position: fixed; bottom: 20px; background: #1A1A1D; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px -8px rgba(0,0,0,.45); transform: translateY(6px); opacity: 0; transition: transform .18s ease-out, opacity .18s ease-out; }
+.card.show, .toast.show, .pill.show { transform: none; opacity: 1; }
+.card { right: 20px; width: 320px; max-width: calc(100vw - 40px); padding: 16px; border-radius: 12px; }
+.row { display: flex; align-items: flex-start; gap: 10px; padding-right: 24px; }
+.logo { width: 20px; height: 20px; flex: none; border-radius: 5px; overflow: hidden; }
+.logo svg { display: block; }
+.title { font-weight: 600; font-size: 13px; line-height: 20px; }
+.sub { color: #A3A39E; font-size: 12px; line-height: 18px; margin-top: 1px; }
+.layer:not(:lang(en)) .title, .layer:not(:lang(en)) .sub { line-height: 1.6; }
 .count { font-variant-numeric: tabular-nums; }
-.bar { position: relative; height: 3px; margin: 14px 0 12px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
-.bar > i { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: inherit; background: #7F8FFF; animation: slide 1.4s ease-in-out infinite; }
+.stats { display: flex; align-items: baseline; gap: 16px; margin-top: 14px; }
+.stat { display: flex; align-items: baseline; gap: 6px; }
+.stat b { font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
+.stat + .stat b { font-size: 15px; letter-spacing: 0; }
+.stat span { color: #A3A39E; font-size: 12px; }
+.bar { position: relative; height: 2px; margin-top: 14px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.bar > i { position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: inherit; background: #F2F2F0; animation: slide 1.4s ease-in-out infinite; }
 .bar.full > i { width: 100%; animation: none; }
 .bar.error > i { width: 100%; animation: none; background: #FF7A70; }
-.bar.paused > i { animation: none; width: 100%; opacity: .35; }
-@keyframes slide { 0% { left: -38%; } 100% { left: 100%; } }
-.stats { display: flex; gap: 8px; margin-bottom: 12px; }
-.stat { flex: 1; padding: 8px 10px; border-radius: 10px; background: #1A1A1D; border: 1px solid rgba(255,255,255,.06); }
-.stat b { display: block; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.stat span { color: #A3A39E; font-size: 12px; }
-.hint { color: #A3A39E; font-size: 12px; margin: -2px 0 12px; }
-.actions { display: flex; gap: 8px; }
-button { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; font: 500 13px/1.2 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Kohinoor Devanagari", Mangal, sans-serif; white-space: nowrap; transition: background-color .15s ease-out, transform .1s ease-out; }
-button:active { transform: scale(.98); }
-button:focus-visible { outline: 2px solid #7F8FFF; outline-offset: 1px; }
-.primary { flex: 1; background: #5566E8; color: #fff; }
-.primary:hover { background: #4C5CE0; }
-.ghost { background: rgba(255,255,255,.06); color: #E4E4E0; }
-.ghost:hover { background: rgba(255,255,255,.11); }
-.x { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: #A3A39E; font-size: 16px; }
-.x:hover { background: rgba(255,255,255,.08); color: #fff; }
-.toast { position: fixed; left: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; max-width: 380px; padding: 10px 10px 10px 10px; border-radius: 12px; background: #141416; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 18px 44px -14px rgba(0,0,0,.6); transform: translateY(8px); opacity: 0; transition: transform .22s cubic-bezier(.16,1,.3,1), opacity .18s ease-out; }
-.toast.show { transform: none; opacity: 1; }
-.toast .logo { width: 24px; height: 24px; border-radius: 6px; }
-.toast .box { min-width: 0; flex: 1; padding-right: 4px; }
+.bar.paused > i { width: 100%; animation: none; opacity: .3; }
+@keyframes slide { 0% { left: -34%; } 100% { left: 100%; } }
+.hint { color: #A3A39E; font-size: 12px; line-height: 18px; margin-top: 12px; }
+.layer:not(:lang(en)) .hint { line-height: 1.6; }
+.actions { display: flex; gap: 8px; margin-top: 14px; }
+button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-weight: 500; font-size: 13px; line-height: 1.2; white-space: nowrap; transition: background-color .15s ease-out; }
+button:focus-visible { outline: 2px solid #8B99FF; outline-offset: 2px; }
+.primary { background: #F2F2F0; color: #111113; }
+.primary:hover { background: #DCDCD8; }
+.actions .primary { flex: 1; }
+.actions .ghost:only-child { margin-left: -12px; }
+.ghost { color: #CFCFCB; }
+.ghost:hover { background: rgba(255,255,255,.08); color: #F2F2F0; }
+.x { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; color: #A3A39E; font-size: 16px; }
+.x:hover { background: rgba(255,255,255,.08); color: #F2F2F0; }
+.toast { left: 20px; display: flex; align-items: center; gap: 10px; max-width: min(380px, calc(100vw - 40px)); padding: 10px 12px; border-radius: 10px; }
+.toast .box { min-width: 0; flex: 1; }
 .toast .t1 { font-weight: 500; font-size: 13px; }
 .toast .t2 { color: #A3A39E; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toast button { height: 28px; padding: 0 10px; font-size: 12px; }
-.pill { position: fixed; right: 20px; bottom: 20px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: 999px; background: #141416; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 14px 34px -12px rgba(0,0,0,.55); transform: translateY(8px); opacity: 0; transition: transform .22s cubic-bezier(.16,1,.3,1), opacity .18s ease-out; }
-.pill.show { transform: none; opacity: 1; }
-.pill .logo { width: 24px; height: 24px; border-radius: 6px; }
-.pill .label { font-size: 13px; color: #CFCFCB; padding-right: 2px; white-space: nowrap; }
-.pill button { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12px; }
-.pill .close { width: 26px; height: 26px; padding: 0; color: #A3A39E; font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { .card, .toast, .pill { transition: none; } .bar > i { animation: none; width: 100%; opacity: .6; } }
+.toast button { height: 28px; padding: 0 10px; margin-right: -4px; font-size: 12px; color: #F2F2F0; }
+.pill { right: 20px; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px; border-radius: 10px; }
+.pill .label { font-size: 13px; color: #CFCFCB; padding: 0 8px 0 6px; white-space: nowrap; }
+.pill button { height: 28px; padding: 0 10px; font-size: 12px; }
+.pill .close { width: 28px; padding: 0; color: #A3A39E; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .card, .toast, .pill, button { transition: none; } .bar > i { animation: none; width: 100%; opacity: .6; } }
+@media (forced-colors: active) { .card, .toast, .pill, button { outline: 1px solid; outline-offset: -1px; } }
 `;
 
 /** `stopped`: ended without finishing (by the user, or X stopped loading): neither success nor failure. */
@@ -74,7 +78,7 @@ export interface SyncCardView {
   state: SyncCardState;
   title: string;
   subtitle: string;
-  /** Found / new tiles; left out where they'd only show zeros (errors). */
+  /** Found / new counts; left out where they'd only show zeros (errors). */
   stats?: { found: number; added: number };
   hint?: string;
   actions?: OverlayAction[];
@@ -100,12 +104,35 @@ let lang = 'en';
 let locale: string | undefined;
 let loading: Promise<void> | null = null;
 
+/** The UI language, worked out as the extension pages do (@/i18n/core, which is too big to ship here). */
+function uiLanguage(pref: LanguagePref | undefined): string {
+  if (isLocale(pref)) return pref;
+  for (const tag of navigator.languages ?? []) {
+    const base = tag.split('-')[0]!.toLowerCase();
+    if (isLocale(base)) return base;
+  }
+  return 'en';
+}
+
+let stored: OverlayStrings | null = null;
+let language: LanguagePref | undefined;
+
+/**
+ * The stored strings are written a moment after the language changes, by the page where it was changed;
+ * close that page at once and the old language stays behind. Leftovers from another language are not
+ * used: English, built in, is right for English and readable for everyone else.
+ */
+function refreshStrings() {
+  applyStrings(stored && stored.locale.split('-')[0] === uiLanguage(language) ? stored : null);
+}
+
 function applyStrings(v: OverlayStrings | null) {
   strings = v?.strings ?? {};
   locale = v?.locale;
   lang = v?.locale?.split('-')[0] || 'en';
   try {
-    nf = new Intl.NumberFormat(v?.locale);
+    // Indian languages all group as 12,34,567 (Intl's Kannada data says 1,234,567).
+    nf = new Intl.NumberFormat(lang === 'en' ? v?.locale : 'en-IN');
   } catch {
     nf = new Intl.NumberFormat();
   }
@@ -113,11 +140,19 @@ function applyStrings(v: OverlayStrings | null) {
 
 /** Load the active UI language's overlay strings and follow changes. Idempotent. */
 export function loadOverlayStrings(): Promise<void> {
-  loading ??= overlayStringsItem
-    .getValue()
-    .then((v) => {
-      applyStrings(v);
-      overlayStringsItem.watch(applyStrings);
+  loading ??= Promise.all([overlayStringsItem.getValue(), settingsItem.getValue()])
+    .then(([v, settings]) => {
+      stored = v;
+      language = settings?.language;
+      refreshStrings();
+      overlayStringsItem.watch((next) => {
+        stored = next;
+        refreshStrings();
+      });
+      settingsItem.watch((next) => {
+        language = next?.language;
+        refreshStrings();
+      });
     })
     .catch(() => undefined);
   return loading;
@@ -228,17 +263,18 @@ export class Overlay {
 
     const bar = el('div', 'bar' + (view.state === 'done' ? ' full' : view.state === 'error' ? ' error' : view.state === 'paused' || view.state === 'stopped' ? ' paused' : ''));
     bar.append(el('i'));
-    card.append(head, bar);
+    card.append(head);
 
     if (view.stats) {
       const stats = el('div', 'stats');
       const s1 = el('div', 'stat');
-      s1.append(el('b', 'count', nf.format(view.stats.found)), el('span', '', ot('overlay.found')));
+      s1.append(el('b', 'count', nf.format(view.stats.found)), el('span', '', ot('overlay.found', { count: view.stats.found })));
       const s2 = el('div', 'stat');
-      s2.append(el('b', 'count', nf.format(view.stats.added)), el('span', '', ot('overlay.new')));
+      s2.append(el('b', 'count', nf.format(view.stats.added)), el('span', '', ot('overlay.new', { count: view.stats.added })));
       stats.append(s1, s2);
       card.append(stats);
     }
+    card.append(bar);
     if (view.hint) card.append(el('div', 'hint', view.hint));
 
     if (view.actions?.length) {

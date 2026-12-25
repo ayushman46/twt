@@ -1,6 +1,23 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { DEFAULT_CATEGORIES } from '@twtdash/shared';
-import type { Bookmark, Category, Collection, RecallCard, SyncRun } from './types';
+import type { Bookmark, Category, Collection, RecallCard, Source, SyncRun } from './types';
+
+declare module './types' {
+  interface Bookmark {
+    /** Tags the AI added (also in `tags`). Unlike the user's own, they don't keep an un-bookmarked post. */
+    aiTags?: string[];
+  }
+}
+
+/** A post the user removed from twtdash while it stays saved on X: syncing must not bring it back. */
+export interface Dismissed {
+  /** Post id */
+  id: string;
+  sources: Source[];
+  /** Its position in X's bookmarks; a newer one means it was bookmarked again. */
+  sortIndex?: string;
+  at: number;
+}
 
 export class TwtdashDB extends Dexie {
   bookmarks!: EntityTable<Bookmark, 'id'>;
@@ -8,6 +25,7 @@ export class TwtdashDB extends Dexie {
   collections!: EntityTable<Collection, 'id'>;
   syncRuns!: EntityTable<SyncRun, 'id'>;
   recall!: EntityTable<RecallCard, 'id'>;
+  dismissed!: EntityTable<Dismissed, 'id'>;
 
   constructor() {
     super('twtdash');
@@ -24,6 +42,10 @@ export class TwtdashDB extends Dexie {
     // v3: spaced-repetition state for Recall, kept apart from bookmarks so reviews never touch library rows.
     this.version(3).stores({
       recall: 'id, due, state',
+    });
+    // v4: posts removed here but still saved on X. A new, empty table: no existing row is touched.
+    this.version(4).stores({
+      dismissed: 'id',
     });
   }
 }

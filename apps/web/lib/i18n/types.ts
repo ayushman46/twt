@@ -13,14 +13,33 @@ export interface HeaderCopy {
   nav: NavLink[];
   installGuide: NavLink;
   homeAria: string;
-  /** Header CTA, short and long (mobile menu). Chosen from `installCta` by components/site/site-shell.tsx. */
+  /** Header CTA. Chosen from `installCta` by components/site/site-shell.tsx. */
   cta: string;
-  ctaLong: string;
   openMenu: string;
   closeMenu: string;
   mainNav: string;
   mobileNav: string;
   language: string;
+}
+
+/** Copy for the live search on the home page (components/landing/live-search.tsx). Plain strings: it is a client component. */
+export interface DemoCopy {
+  /** What is typed in the box before the visitor touches it. */
+  initial: string;
+  label: string;
+  placeholder: string;
+  clear: string;
+  tryLabel: string;
+  suggestions: string[];
+  categories: string;
+  all: string;
+  /** {n} and {total} are filled in by the component; so is {words}. */
+  count: string;
+  also: string;
+  /** {query} is what was typed. */
+  none: string;
+  noneHint: string;
+  caption: string;
 }
 
 /** One of the real dashboard captures in public/media/product (see scripts/capture-product.mjs). */
@@ -41,7 +60,7 @@ export interface Dictionary {
     install: { title: string; description: string };
   };
   shell: { skipToContent: string };
-  header: Omit<HeaderCopy, "cta" | "ctaLong">;
+  header: Omit<HeaderCopy, "cta">;
   /**
    * Install buttons. Until a store listing is live (lib/site.ts storeLive), every
    * CTA is an honest manual download with a short note, never "Add to Chrome".
@@ -63,34 +82,32 @@ export interface Dictionary {
     titleLine1: string;
     titleLine2: string;
     description: string;
-    /** Text link next to the primary button. */
+    /** Text link under the primary button. */
     firefox: string;
-    badges: string[];
-    mobile: { text: string; whatsapp: string; copy: string; copied: string; shareText: string };
-    /** Alt text and visible caption for the capture of the real dashboard. */
-    shotAlt: string;
-    shotCaption: string;
+    otherBrowsers: string;
   };
+  demo: DemoCopy;
+  /** Phones can't install the extension: their primary action sends the link to a computer. */
+  send: { text: string; cta: string; subject: string; whatsapp: string; copy: string; copied: string; shareText: string; onComputer: string };
   /** Launch video (public/media/twtdash-launch.mp4). The block is left out while the file is missing. */
   video: { title: string; description: string; play: string; label: string };
-  /** The problem, then how twtdash solves it in three steps. */
-  problem: {
+  problem: { title: ReactNode; body: string };
+  /** The three real steps, with how long each one takes. */
+  how: { title: ReactNode; steps: Array<{ title: string; body: string; time: string }>; guide: string };
+  /** What twtdash adds to X's bookmarks page, each shown with a real capture. */
+  features: {
     title: ReactNode;
-    body: string;
-    stepsLabel: string;
-    steps: Array<{ title: string; body: string }>;
-    guide: string;
-  };
-  /** Benefits, each shown with a real capture. */
-  benefits: {
-    title: ReactNode;
-    description: string;
-    items: Array<{ shot: ShotName; title: string; body: (n: number) => string; points: string[]; alt: string }>;
+    library: { title: string; body: (n: number) => string; alt: string };
+    pair: Array<{ shot: ShotName; title: string; body: string; alt: string }>;
     more: { title: string; items: Array<{ title: string; body: string }> };
   };
   india: {
     title: ReactNode;
     description: string;
+    typed: string;
+    found: string;
+    /** Real results from the live search's posts (by id in components/landing/demo/posts.ts). */
+    examples: Array<{ query: string; lang: string; post: string }>;
     shotAlt: string;
     points: Array<{ title: string; body: (price: string) => string }>;
     languagesLabel: string;
@@ -99,7 +116,6 @@ export interface Dictionary {
   /** Privacy and trust: verifiable facts only. */
   trust: {
     title: ReactNode;
-    description: string;
     facts: Array<{ title: string; body: ReactNode }>;
     leaves: {
       title: string;
@@ -147,5 +163,5 @@ export interface Dictionary {
     /** `text` is the same answer as plain text, for FAQPage structured data. */
     items: Array<{ q: string; a: ReactNode; text: string; id?: string }>;
   };
-  cta: { title: ReactNode; body: string; footnote: string };
+  cta: { title: ReactNode; body: string };
 }

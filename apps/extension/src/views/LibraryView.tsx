@@ -1,39 +1,37 @@
 import {
   ArrowUpDown,
   Bookmark,
+  Bot,
   CheckCheck,
   ChevronRight,
   ClipboardCopy,
   Ellipsis,
   ExternalLink,
-  FileText,
   Film,
   Images,
   LayoutGrid,
   Link2,
   List,
   ListChecks,
-  ListTree,
   Pencil,
   Search,
   SearchX,
   SlidersHorizontal,
-  Sparkles,
   StickyNote,
   Table2,
   Trash,
   X,
 } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { catDescription, catName, tMaybe, tOr, useT, type ExtraKey, type MessageKey } from '@/i18n';
+import { useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { catDescription, catName, tMaybe, tOr, useLocale, useT, type ExtraKey, type MessageKey } from '@/i18n';
 import { DEMO_PREFIX } from '@/lib/demo';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
 import { archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, starPosts } from '@/lib/library-ops';
-import { applyOperators, authorMatches, foldText, matchesScope, OPERATOR_HELP, parseQuery, SORT_LABELS, SORT_MENU, sortBookmarks, type AuthorTerm, type ParsedQuery, type SortKey } from '@/lib/query';
+import { applyOperators, authorMatches, foldText, matchesScope, OPERATOR_HELP, operatorCount, parseQuery, queryWarnings, SORT_LABELS, SORT_MENU, sortBookmarks, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
-import { searchIndex } from '@/lib/scan-search';
+import { searchIndex, type SearchHits } from '@/lib/scan-search';
 import { restoreScroll, saveLibraryScroll, takePendingScroll, writeLibraryAddress } from '@/lib/url-state';
 import { updateSettings, type Settings, type ViewMode } from '@/lib/storage';
 import type { Bookmark as Post } from '@/lib/types';
@@ -49,7 +47,8 @@ import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps }
 import { SyncButton } from '@/components/SyncControl';
 import { virtualRegistry } from '@/components/VirtualMasonry';
 import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Input, Kbd, Page, PageHeader, Select, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, Select, cn } from '@/components/ui/primitives';
+import { useReadingPaneDocked } from '@/components/ui/reading-pane';
 import { Segmented } from '@/components/ui/segmented';
 import { VoiceSearchButton } from '@/components/VoiceSearchButton';
 
@@ -60,12 +59,12 @@ const VIEW_OPTIONS: Array<{ id: ViewMode; label: MessageKey; icon: ReactNode }> 
   { id: 'gallery', label: 'view.gallery', icon: <Images /> },
 ];
 
-const QUICK_FILTERS: Array<{ op: string; label: MessageKey; icon: ReactNode }> = [
-  { op: 'has:image', label: 'facet.image', icon: <Images /> },
-  { op: 'has:video', label: 'facet.video', icon: <Film /> },
-  { op: 'has:link', label: 'facet.link', icon: <Link2 /> },
-  { op: 'is:thread', label: 'facet.thread', icon: <ListTree /> },
-  { op: 'is:long', label: 'facet.long', icon: <FileText /> },
+const QUICK_FILTERS: Array<{ op: string; label: MessageKey }> = [
+  { op: 'has:image', label: 'facet.image' },
+  { op: 'has:video', label: 'facet.video' },
+  { op: 'has:link', label: 'facet.link' },
+  { op: 'is:thread', label: 'facet.thread' },
+  { op: 'is:long', label: 'facet.long' },
 ];
 
 /** "Contains" toggles in the Filters popover. */
@@ -86,11 +85,18 @@ const SAVED_OPTIONS: Array<{ value: SavedWithin; label: MessageKey }> = [
   { value: '1y', label: 'library.saved.1y' },
 ];
 
-/** Neutral filter chip. The selected one takes the accent, nothing else is coloured. */
+/** A toggle in the Filters popover: a hairline pill that takes the accent tint while it is on. */
 const chipCls = (on: boolean) =>
   cn(
-    'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors [&_svg]:size-3.5',
-    on ? 'border-transparent bg-accent-soft text-accent forced-colors:border-[Highlight]' : 'border-line bg-panel-2 text-fg-2 hover:bg-panel-3 hover:text-fg',
+    'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 [&_svg]:size-3.5',
+    on ? 'border-transparent bg-accent-soft text-accent forced-colors:border-[Highlight]' : 'border-line-strong text-fg-2 hover:bg-hover hover:text-fg',
+  );
+
+/** A quick filter under the page bar: only a word until it is pointed at or on. */
+const pillCls = (on: boolean) =>
+  cn(
+    'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 pointer-coarse:h-9 [&_svg]:size-3.5',
+    on ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-hover hover:text-fg',
   );
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -114,14 +120,6 @@ export function setOperator(query: string, keys: string[], value: string | null)
 export function savedOperator(query: string): string {
   const m = /(?:^|\s)saved(?:_after)?:(?:"([^"]*)"|(\S+))/i.exec(query);
   return (m?.[1] ?? m?.[2] ?? '').toLowerCase();
-}
-
-/** How many filters the query carries (for the Filters button). */
-function operatorCount(q: ParsedQuery): number {
-  return (
-    q.any.length + q.from.length + q.notFrom.length + q.cats.length + q.notCats.length + q.tags.length + q.notTags.length + q.collections.length + q.has.length + q.notHas.length + q.is.length + q.notIs.length + q.lang.length + q.domains.length +
-    (q.after !== undefined ? 1 : 0) + (q.before !== undefined ? 1 : 0) + (q.saved !== undefined ? 1 : 0) + (q.minLikes !== undefined ? 1 : 0) + (q.minViews !== undefined ? 1 : 0)
-  );
 }
 
 /** The scope's plain name: the page title, the export file name and the browser tab title. */
@@ -155,7 +153,8 @@ export function scopeTitle(route: Route, lib: ReturnType<typeof useLibrary>, t: 
   }
 }
 
-function ScopeHeader({ route, count, of }: { route: Route; count: number; of?: number }) {
+/** What is on screen: the scope's name, how many posts, and the one thing you can do to the scope itself. An explanation is the title's tooltip. */
+function ScopeTitle({ route, count, of }: { route: Route; count: number; of?: number }) {
   const t = useT();
   const lib = useLibrary();
   const openCollectionDialog = useUi((s) => s.openCollectionDialog);
@@ -163,7 +162,7 @@ function ScopeHeader({ route, count, of }: { route: Route; count: number; of?: n
   const { scope } = route;
   let icon: ReactNode = null;
   const title = scopeTitle(route, lib, t);
-  let description: ReactNode = null;
+  let description: string | null = null;
   let actions: ReactNode = null;
 
   switch (scope.kind) {
@@ -181,24 +180,16 @@ function ScopeHeader({ route, count, of }: { route: Route; count: number; of?: n
       break;
     case 'category': {
       const c = lib.categoryMap.get(scope.value ?? '');
-      icon = c ? (
-        <>
-          <CategoryGlyph category={c} />
-        </>
-      ) : null;
+      icon = c ? <CategoryGlyph category={c} /> : null;
       description = c ? catDescription(c) : null;
       break;
     }
     case 'collection': {
       const c = lib.collectionMap.get(scope.value ?? '');
-      icon = c ? (
-        <>
-          <CollectionGlyph collection={c} />
-        </>
-      ) : null;
+      icon = c ? <CollectionGlyph collection={c} /> : null;
       description = c?.description || (c?.xFolderId ? t('library.xFolder') : null);
       actions = c ? (
-        <Button size="sm" variant="ghost" className="-mr-3" onClick={() => openCollectionDialog({ editId: c.id })}>
+        <Button size="xs" variant="ghost" onClick={() => openCollectionDialog({ editId: c.id })}>
           <Pencil /> {t('common.edit')}
         </Button>
       ) : null;
@@ -234,11 +225,11 @@ function ScopeHeader({ route, count, of }: { route: Route; count: number; of?: n
     }
     case 'author': {
       const a = lib.authors.find((x) => x.handle.toLowerCase() === (scope.value ?? '').toLowerCase());
-      icon = <Avatar src={a?.avatar} name={a?.name ?? scope.value ?? ''} handle={scope.value ?? ''} size={40} />;
+      icon = <Avatar src={a?.avatar} name={a?.name ?? scope.value ?? ''} handle={scope.value ?? ''} size={20} />;
       description = `@${scope.value}`;
       const isDemo = lib.bookmarks.some((b) => b.author.handle === scope.value && b.id.startsWith(DEMO_PREFIX));
       actions = isDemo ? null : (
-        <Button size="sm" variant="ghost" className="-mr-3" onClick={() => window.open(`https://x.com/${scope.value}`, '_blank', 'noopener')}>
+        <Button size="xs" variant="ghost" onClick={() => window.open(`https://x.com/${scope.value}`, '_blank', 'noopener')}>
           <ExternalLink /> {t('library.profile')}
         </Button>
       );
@@ -246,18 +237,89 @@ function ScopeHeader({ route, count, of }: { route: Route; count: number; of?: n
     }
   }
 
+  const chrome = useContext(PageChromeContext);
   return (
-    <PageHeader
-      icon={icon}
-      title={title}
-      badge={
-        <span data-count={lib.partial ? undefined : count} className="tabular shrink-0 rounded-full bg-panel-2 px-2 py-0.5 text-[12px] font-medium text-muted">
-          {lib.partial ? '…' : of !== undefined && of !== count ? t('library.countOf', { count: fmtNumber(count), total: fmtNumber(of) }) : fmtNumber(count)}
-        </span>
-      }
-      subtitle={description ? <span className="line-clamp-1">{description}</span> : undefined}
-      actions={actions ?? undefined}
-    />
+    <div className={cn('flex h-page-bar min-w-0 basis-full items-center gap-2 @min-[680px]:min-w-[120px] @min-[680px]:flex-[0.7] @min-[680px]:basis-0 @min-[900px]:flex-1', chrome?.menu && 'max-lg:pl-9')}>
+      {icon ? <span className="grid size-5 shrink-0 place-items-center text-[16px] leading-none text-muted">{icon}</span> : null}
+      <h1 tabIndex={-1} title={description || title} className="text-bar -my-1 min-w-0 truncate py-1 text-fg outline-none">
+        {title}
+      </h1>
+      <span data-count={lib.partial || lib.loading ? undefined : count} className="tabular shrink-0 text-[13px] whitespace-nowrap text-muted">
+        {lib.partial || lib.loading ? '…' : of !== undefined && of !== count ? t('library.countOf', { count: fmtNumber(count), total: fmtNumber(of) }) : fmtNumber(count)}
+      </span>
+      {actions}
+    </div>
+  );
+}
+
+/**
+ * The page bar and the library's toolbar in one: title, search and view controls on a single 52px row
+ * where the sheet allows it, search and controls on a second row where it does not (a phone, or a post
+ * open beside the wall). The room it has decides, not the window: every rule in it is a container query.
+ */
+function LibraryBar({ children }: { children: ReactNode }) {
+  const chrome = useContext(PageChromeContext);
+  const register = chrome?.register;
+  useLayoutEffect(() => register?.(), [register]);
+  return (
+    <>
+      <header data-page-bar data-library-toolbar className="@container sticky top-page z-20 -mx-5 bg-bg px-5 sm:-mx-8 sm:px-8">
+        <div className="flex flex-wrap items-center gap-x-1.5">{children}</div>
+      </header>
+      {chrome?.below}
+    </>
+  );
+}
+
+const WARNING_TEXT: Record<QueryWarning['reason'], MessageKey> = {
+  'unknown-operator': 'library.warn.unknownOperator',
+  'missing-value': 'library.warn.missingValue',
+  'unknown-value': 'library.warn.unknownValue',
+  'bad-date': 'library.warn.badDate',
+  'bad-number': 'library.warn.badNumber',
+  'unknown-name': 'library.warn.unknownName',
+};
+
+/** One quiet line when the search was not taken exactly as typed: a near spelling was used, only some words matched, or a filter was not understood. */
+function SearchNotes({ pq, hits, found, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; found: number; setQuery: (q: string) => void }) {
+  const t = useT();
+  const lib = useLibrary();
+  // The word at the end may still be on its way ("has:vid"): nothing is said about it until typing pauses.
+  const [settled, setSettled] = useState(pq.raw);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(pq.raw), 900);
+    return () => clearTimeout(timer);
+  }, [pq.raw]);
+  const warnings = useMemo(() => queryWarnings(pq, { categories: lib.categories, collections: lib.collections }), [pq, lib.categories, lib.collections]);
+  const shown = warnings.filter((w) => !w.atEnd || settled === pq.raw).slice(0, 2);
+  const corrected = found ? (hits?.corrections ?? []) : [];
+  const partial = !!found && !!hits?.partial;
+  if (!shown.length && !corrected.length && !partial) return null;
+  return (
+    <div role="status" data-search-notes className="mt-2 space-y-1 text-[13px] leading-5 text-muted">
+      {corrected.length ? (
+        <p>{t('library.corrected', { typed: corrected.map((c) => c.typed).join(', '), used: corrected.flatMap((c) => c.used.slice(0, 2)).join(', ') })}</p>
+      ) : partial ? (
+        <p>{t('library.partialMatch')}</p>
+      ) : null}
+      {shown.map((w) => (
+        <p key={w.index}>
+          {t(WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value })}
+          {w.suggestion ? (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-4 hover:text-fg hover:decoration-current"
+                onClick={() => setQuery(`${pq.raw.slice(0, w.index)}${w.suggestion}${pq.raw.slice(w.index + w.token.length)}`)}
+              >
+                {t('library.warn.use', { suggestion: w.suggestion })}
+              </button>
+            </>
+          ) : null}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -407,6 +469,7 @@ function FiltersPopover({ query, pq, setQuery, onPickOperator }: { query: string
 
 export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Route; settings: Settings; aiAvailable: boolean; onAi: (ids?: string[]) => void }) {
   const t = useT();
+  const locale = useLocale();
   const lib = useLibrary();
   const query = useUi((s) => s.query);
   const setQuery = useUi((s) => s.setQuery);
@@ -426,6 +489,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const view = viewState ?? settings.defaultView;
   const density = settings.density;
   const singleKeys = settings.singleKeyShortcuts;
+  const docked = useReadingPaneDocked();
 
   // Typing stays instant on big libraries: results follow the latest query at lower priority.
   const deferredQuery = useDeferredValue(query);
@@ -452,7 +516,11 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [items, route.scope.kind]);
 
-  const highlight = pq.highlight;
+  // Picking one leaves a single category: its pill stays, as the way back.
+  const showCategories = categoryBreakdown.length > 1 || categoryBreakdown.some(([id]) => hasOperator(query, `cat:${id}`));
+
+  // With a corrected spelling, what is marked in the posts is the word they really contain.
+  const highlight = useMemo(() => (scores?.corrections.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used)] : pq.highlight), [pq.highlight, scores]);
   const routeKey = `${route.scope.kind}:${route.scope.value ?? ''}`;
   const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}`;
   const filtering = !!query.trim();
@@ -590,9 +658,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       const { items, selection, activeId, focusId, query, selectMode } = live.current;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const mod = e.metaKey || e.ctrlKey;
+      const onPost = target?.closest?.('main [data-id]')?.getAttribute('data-id') ?? null;
 
       if (mod && !e.altKey && !e.shiftKey && key === 'a') {
-        if (activeId || !items.length) return;
+        if ((activeId && !onPost) || !items.length) return;
         e.preventDefault();
         useUi.getState().setSelection(items.map((b) => b.id));
         rangeBase.current = new Set();
@@ -603,12 +672,12 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       const onControl = isControlTarget(target);
       if (onControl && (key === 'Enter' || key === ' ')) return;
 
-      const onPost = target?.closest?.('[data-id]')?.getAttribute('data-id') ?? null;
       const nothingFocused = !target || target === document.body || target.tagName === 'MAIN' || target.tagName === 'H1';
-      const currentId = activeId ?? onPost ?? (nothingFocused ? focusId : null);
+      // Beside an open post the list stays live: a post that has focus comes before the one being read.
+      const currentId = onPost ?? activeId ?? (nothingFocused ? focusId : null);
       const idx = currentId ? items.findIndex((b) => b.id === currentId) : -1;
       const current = idx >= 0 ? items[idx] : undefined;
-      const selected = !activeId && selection.size ? [...selection].map((id) => lib.byId.get(id)).filter((b): b is Post => !!b) : [];
+      const selected = (!activeId || onPost) && selection.size ? [...selection].map((id) => lib.byId.get(id)).filter((b): b is Post => !!b) : [];
       const acting = selected.length ? selected : current ? [current] : [];
 
       const move = (d: number, extend = false) => {
@@ -619,6 +688,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           openDetail(next.id);
           setFocus(next.id);
           virtualRegistry.scrollToKey?.(next.id);
+          if (onPost) focusPost([next.id], 30);
           return;
         }
         if (extend && current) {
@@ -640,7 +710,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         return;
       }
       if (key === 'Enter') {
-        if (current && !activeId) {
+        if (current && (!activeId || onPost)) {
           e.preventDefault();
           openDetail(current.id);
         }
@@ -693,7 +763,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           }
           break;
         case 'x':
-          if (activeId) break;
+          if (activeId && !onPost) break;
           if (current) onToggleSelect(current.id, e.shiftKey);
           else {
             setSelectMode(!selectMode);
@@ -709,7 +779,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             useUi.getState().requestEditor(intent, 'bulk');
           } else if (current) {
             e.preventDefault();
-            if (!activeId) openDetail(current.id);
+            if (activeId !== current.id) openDetail(current.id);
             useUi.getState().requestEditor(intent, 'detail');
           }
           break;
@@ -800,6 +870,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     highlight,
     selection,
     focusId: focusId ?? activeId,
+    openId: docked ? activeId : null,
     selectMode: selectMode || selection.size > 0,
     showSummary: settings.showSummaries,
     showMetrics: settings.showMetrics,
@@ -832,95 +903,91 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     if (unknown) return t('library.noAuthorMatch', { name: unknown.value });
     if (!activeFilters) return t('library.noMatchFor', { query: words || deferredQuery.trim() });
     return words ? t('library.noMatchWithFilters', { query: words }) : t('library.noFilterMatch');
-  }, [items.length, deferredQuery, pq, lib.bookmarks, activeFilters, t]);
+  }, [items.length, deferredQuery, pq, lib.bookmarks, activeFilters, locale]); // eslint-disable-line react-hooks/exhaustive-deps
   const emptyLibrary = !lib.loading && !lib.partial && !lib.counts.total;
 
   return (
-    <Page className="relative pb-28">
-      <ScopeHeader route={route} count={items.length} of={filtering ? scoped.length : undefined} />
-
-      {/* A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward. */}
-      {emptyLibrary ? null : (
-        <>
-          {/* Sits below the app's own mobile top bar (h-12, hidden from lg up). */}
-          <div data-library-toolbar className="sticky top-12 z-20 -mx-5 mt-3 bg-bg px-5 py-3 sm:-mx-8 sm:px-8 lg:top-0">
-            {/* Wide screens: one row. Phones: search and voice on the first row, sort and view controls beneath. */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Search and voice input: a full row on phones, the leading control on wider screens. */}
-              <div role="search" className="flex min-w-0 grow basis-full items-center gap-2 sm:min-w-[220px] sm:basis-0">
-                <div className="relative min-w-0 grow">
-                  <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-                  <Input
-                    ref={searchRef}
-                    type="search"
-                    value={query}
-                    aria-label={t('library.searchLabel')}
-                    aria-keyshortcuts={singleKeys ? '/' : undefined}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        if (query) setQuery('');
-                        else (e.target as HTMLInputElement).blur();
+    <Page width="full" className="relative pb-28">
+      <LibraryBar>
+        <ScopeTitle route={route} count={items.length} of={filtering ? scoped.length : undefined} />
+        {/* A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward. */}
+        {emptyLibrary ? null : (
+          <>
+            <div role="search" className="mb-2 flex h-9 min-w-0 flex-1 items-center gap-0.5 @min-[680px]:mb-0 @min-[680px]:max-w-[460px] @min-[680px]:flex-[1.6]">
+              <div className="relative min-w-0 grow">
+                <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  aria-label={t('library.searchLabel')}
+                  aria-keyshortcuts={singleKeys ? '/' : undefined}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      if (query) setQuery('');
+                      else (e.target as HTMLInputElement).blur();
+                    }
+                    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                      const first = shown[0];
+                      if (first) {
+                        e.preventDefault();
+                        goTo(first.id);
                       }
-                      if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                        const first = shown[0];
-                        if (first) {
-                          e.preventDefault();
-                          goTo(first.id);
-                        }
-                      }
-                    }}
-                    placeholder={t('library.searchPlaceholder')}
-                    className="h-9 rounded-lg border-line bg-panel pr-28 pl-9 text-[14px] shadow-none [&::-webkit-search-cancel-button]:hidden"
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
-                    {query ? (
-                      <Tip label={t('library.clearSearch')} shortcut="Esc">
-                        <button type="button" onClick={() => (setQuery(''), searchRef.current?.focus())} className="grid size-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
-                          <X className="size-3.5" />
-                        </button>
-                      </Tip>
-                    ) : singleKeys ? (
-                      <span aria-hidden className="flex">
-                        <Kbd>/</Kbd>
-                      </span>
-                    ) : null}
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={activeFilters ? t('library.filtersOn', { count: activeFilters }) : undefined}
-                          className={cn('inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium hover:bg-hover hover:text-fg', activeFilters ? 'text-accent' : 'text-fg-2')}
-                        >
-                          <SlidersHorizontal aria-hidden className="size-3.5" />
-                          {t('library.filters')}
-                          {activeFilters ? <span className="tabular-nums">{activeFilters}</span> : null}
-                        </button>
-                      </PopoverTrigger>
-                      <FiltersPopover
-                        query={query}
-                        pq={parseQuery(query)}
-                        setQuery={setQuery}
-                        onPickOperator={(example) => {
-                          setQuery(`${query.trim()} ${example}`.trim());
-                          searchRef.current?.focus();
-                        }}
-                      />
-                    </Popover>
-                  </div>
+                    }
+                  }}
+                  placeholder={t('library.searchPlaceholder')}
+                  className={cn('h-9 border-transparent bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', query ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
+                  {query ? (
+                    <Tip label={t('library.clearSearch')} shortcut="Esc">
+                      <button type="button" onClick={() => (setQuery(''), searchRef.current?.focus())} className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
+                        <X className="size-3.5" />
+                      </button>
+                    </Tip>
+                  ) : singleKeys ? (
+                    <span aria-hidden className="flex @max-[559px]:hidden @min-[680px]:@max-[859px]:hidden">
+                      <Kbd>/</Kbd>
+                    </span>
+                  ) : null}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={activeFilters ? t('library.filtersOn', { count: activeFilters }) : t('library.filters')}
+                        className={cn('inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] font-medium hover:bg-hover hover:text-fg', activeFilters ? 'text-accent' : 'text-fg-2')}
+                      >
+                        <SlidersHorizontal aria-hidden className="size-4" />
+                        <span className="@max-[559px]:hidden @min-[680px]:@max-[859px]:hidden">{t('library.filters')}</span>
+                        {activeFilters ? <span className="tabular-nums">{activeFilters}</span> : null}
+                      </button>
+                    </PopoverTrigger>
+                    <FiltersPopover
+                      query={query}
+                      pq={parseQuery(query)}
+                      setQuery={setQuery}
+                      onPickOperator={(example) => {
+                        setQuery(`${query.trim()} ${example}`.trim());
+                        searchRef.current?.focus();
+                      }}
+                    />
+                  </Popover>
                 </div>
-                <VoiceSearchButton className="shrink-0" purpose={t('library.voiceSearch')} onResult={(text) => text && setQuery(text)} />
               </div>
+              <VoiceSearchButton className="shrink-0 @max-[419px]:[&>button:last-child]:hidden @min-[680px]:@max-[859px]:[&>button:last-child]:hidden" purpose={t('library.voiceSearch')} onResult={(text) => text && setQuery(text)} />
+            </div>
 
+            <div className="mb-2 flex shrink-0 items-center gap-1 @min-[680px]:mb-0 @min-[680px]:ml-auto">
               <Menu>
                 <MenuTrigger asChild>
-                  <Button size="md" variant="ghost" className="text-fg-2 hover:text-fg" aria-label={`${t('library.sortBy')}: ${sortLabel}`}>
+                  <Button size="sm" variant="ghost" className="px-2 max-sm:size-9" aria-label={`${t('library.sortBy')}: ${sortLabel}`}>
                     <ArrowUpDown />
                     {/* Every label is laid out in the same cell, so the control is as wide as the longest one and
                         the toolbar does not move when "Recently saved" becomes "Best match" mid-typing. */}
-                    <span className="hidden text-left sm:inline-grid">
+                    <span className="hidden text-left @min-[920px]:inline-grid">
                       {SORT_MENU.filter((k) => k !== effectiveSort).map((k) => (
                         <span key={k} aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap">
                           {tOr(`sort.${k}`, SORT_LABELS[k])}
@@ -948,8 +1015,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
               {/* Layouts: the one segmented control (arrow keys move and pick; 1–4 from anywhere). */}
               <Segmented<ViewMode>
                 label={t('library.layout')}
-                className="ml-auto"
-                size="md"
+                className="max-sm:hidden"
                 iconOnly
                 value={view}
                 onChange={setView}
@@ -957,7 +1023,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
               />
 
               {/* Select and more: one group of icon actions. */}
-              <div className="flex h-9 items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5">
+              <div className="flex items-center gap-0.5">
                 <Tip label={selecting ? t('library.doneSelecting') : t('library.selectPosts')} shortcut={singleKeys ? 'X' : undefined}>
                   <Button size="icon-sm" variant={selecting ? 'soft' : 'ghost'} aria-pressed={selecting} aria-keyshortcuts={singleKeys ? 'X' : undefined} onClick={() => setSelectMode(!selecting)} aria-label={t('library.selectMode')}>
                     <ListChecks />
@@ -973,12 +1039,24 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     </MenuTrigger>
                   </Tip>
                   <MenuContent className="w-60">
+                    {/* No room for the layout control in the bar of a phone: it is here instead. */}
+                    <div className="sm:hidden">
+                      <MenuLabel>{t('library.layout')}</MenuLabel>
+                      <MenuRadioGroup value={view} onValueChange={(v) => setView(v as ViewMode)}>
+                        {VIEW_OPTIONS.map((v) => (
+                          <MenuRadioItem key={v.id} value={v.id}>
+                            {v.icon} {t(v.label)}
+                          </MenuRadioItem>
+                        ))}
+                      </MenuRadioGroup>
+                      <MenuSeparator />
+                    </div>
                     <MenuItem disabled={!unread.length} onSelect={() => void readPosts(unread, true)}>
                       <CheckCheck /> {t('library.markAllRead')}
                     </MenuItem>
                     {aiAvailable ? (
                       <MenuItem disabled={!items.length} onSelect={() => onAi(items.map((b) => b.id))}>
-                        <Sparkles /> {t('library.reorganizeAi')}
+                        <Bot /> {t('library.reorganizeAi')}
                       </MenuItem>
                     ) : null}
                     <MenuCheckItem checked={density === 'compact'} onCheckedChange={(on) => void updateSettings({ density: on ? 'compact' : 'comfortable' })}>
@@ -1005,12 +1083,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                 </Menu>
               </div>
             </div>
-          </div>
+          </>
+        )}
+      </LibraryBar>
 
-          {/* One Tab stop; ←/→ move between the chips. */}
-          <Toolbar.Root aria-label={t('library.quickFilters')} className="-mx-1 mt-3 flex items-center gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]">
+      {emptyLibrary ? null : (
+        <>
+          {/* One Tab stop; ←/→ move between the filters. Their words line up with the title. */}
+          <Toolbar.Root aria-label={t('library.quickFilters')} className="-mx-2.5 flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             {savedName ? (
-              <Toolbar.Button data-op="saved" onClick={() => setQuery(setOperator(query, ['saved', 'saved_after'], null))} className={chipCls(true)} aria-label={t('library.removeFilter', { name: savedName })}>
+              <Toolbar.Button data-op="saved" onClick={() => setQuery(setOperator(query, ['saved', 'saved_after'], null))} className={pillCls(true)} aria-label={t('library.removeFilter', { name: savedName })}>
                 {savedName}
                 <X aria-hidden />
               </Toolbar.Button>
@@ -1018,52 +1100,46 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             {QUICK_FILTERS.map((f) => {
               const on = hasOperator(query, f.op);
               return (
-                <Toolbar.Button key={f.op} aria-pressed={on} data-op={f.op} onClick={() => setQuery(toggleOperator(query, f.op))} className={chipCls(on)}>
-                  {f.icon}
+                <Toolbar.Button key={f.op} aria-pressed={on} data-op={f.op} onClick={() => setQuery(toggleOperator(query, f.op))} className={pillCls(on)}>
                   {t(f.label)}
                 </Toolbar.Button>
               );
             })}
-            {categoryBreakdown.length > 1 ? <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line-strong" /> : null}
-            {categoryBreakdown.length > 1
+            {showCategories ? <span aria-hidden className="mx-1.5 h-3.5 w-px shrink-0 bg-line-strong" /> : null}
+            {showCategories
               ? categoryBreakdown.slice(0, 10).map(([id, n]) => {
-                  const c = lib.categoryMap.get(id);
-                  if (!c) return null;
-                  const op = `cat:${id}`;
-                  const on = hasOperator(query, op);
-                  return (
-                    <Toolbar.Button key={id} aria-pressed={on} data-op={op} onClick={() => setQuery(toggleOperator(query, op))} className={chipCls(on)}>
-                      <CategoryGlyph category={c} />
-                      {catName(c)}
-                      <span className={cn('tabular-nums', on ? 'text-accent' : 'text-muted')}>{n}</span>
-                    </Toolbar.Button>
-                  );
-                })
+                const c = lib.categoryMap.get(id);
+                if (!c) return null;
+                const op = `cat:${id}`;
+                const on = hasOperator(query, op);
+                return (
+                  <Toolbar.Button key={id} aria-pressed={on} data-op={op} onClick={() => setQuery(toggleOperator(query, op))} className={pillCls(on)}>
+                    {catName(c)}
+                    <span className="text-[12px] font-normal tabular-nums">{n}</span>
+                  </Toolbar.Button>
+                );
+              })
               : null}
             {aiAvailable && pendingAi > 0 ? (
               <Toolbar.Button
                 onClick={() => onAi()}
-                className="ml-auto inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:bg-accent/20 [&_svg]:size-3.5"
+                className={cn(pillCls(false), 'ml-auto font-medium text-fg-2')}
               >
-                <Sparkles /> {t('library.organizeAi', { count: fmtNumber(pendingAi) })}
+                {t('library.organizeAi', { count: pendingAi })}
               </Toolbar.Button>
             ) : null}
           </Toolbar.Root>
         </>
       )}
 
-      {scores?.partial && items.length ? (
-        <p className="mt-3 text-[13px] text-muted" role="status">
-          {t('library.partialMatch')}
-        </p>
-      ) : null}
+      <SearchNotes pq={pq} hits={scores} found={items.length} setQuery={setQuery} />
 
       {/* Before the results in the DOM, so the actions are one Shift+Tab from a selected post. */}
       <BulkBar items={shown} aiAvailable={aiAvailable} onAi={(ids) => onAi(ids)} exportContext={exportCtx} />
 
       <span ref={beforeList} tabIndex={-1} className="sr-only" />
       <div
-        className="mt-4"
+        className="mt-2"
         onKeyDown={onListKeyDown}
         onFocusCapture={(e) => {
           const target = e.target as HTMLElement;
@@ -1082,7 +1158,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         }}
       >
         {lib.loading ? (
-          <LoadingGrid />
+          <LoadingPosts rows={view === 'list' || view === 'table'} />
         ) : !lib.counts.total ? (
           <EmptyState icon={<Bookmark />} title={t('library.emptyTitle')} action={<SyncButton hasData={false} size="lg" />}>
             {t('library.emptyBody')}
@@ -1129,26 +1205,27 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   );
 }
 
-function LoadingGrid() {
+const LOADING_TILES = [148, 312, 196, 124, 268, 172, 340, 136, 220, 296, 160, 244];
+
+/** The shape of what is coming, in the tile tone: a wall for the grid and gallery, lines for the rest. */
+function LoadingPosts({ rows }: { rows: boolean }) {
+  const t = useT();
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
-      {Array.from({ length: 9 }, (_, i) => (
-        <div key={i} className="rounded-xl border border-line bg-panel p-4">
-          <div className="flex gap-3">
-            <div className="skeleton size-9 rounded-full" />
-            <div className="flex-1 space-y-2 pt-1">
-              <div className="skeleton h-3 w-1/2 rounded" />
-              <div className="skeleton h-3 w-1/3 rounded" />
-            </div>
-          </div>
-          <div className="mt-4 space-y-2">
-            <div className="skeleton h-3 rounded" />
-            <div className="skeleton h-3 w-5/6 rounded" />
-            <div className="skeleton h-3 w-2/3 rounded" />
-          </div>
-          {i % 3 === 0 ? <div className="skeleton mt-4 h-40 rounded-lg" /> : null}
+    <div data-loading aria-busy="true">
+      <span className="sr-only">{t('library.loading')}</span>
+      {rows ? (
+        <div aria-hidden className="space-y-2">
+          {Array.from({ length: 10 }, (_, i) => (
+            <div key={i} className="skeleton h-14 rounded-xl" />
+          ))}
         </div>
-      ))}
+      ) : (
+        <div aria-hidden className="gap-3 [columns:290px_5]">
+          {LOADING_TILES.map((height, i) => (
+            <div key={i} className="skeleton mb-3 break-inside-avoid rounded-xl" style={{ height }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

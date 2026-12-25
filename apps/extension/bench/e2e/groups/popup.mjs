@@ -56,6 +56,20 @@ export async function run({ base, suite, opts = {} }) {
         assert(fit.overflowing === 0, `${fit.overflowing} elements stick out of the popup`);
         return { data: fit };
       });
+      await suite.check(`popup shows the last numbers before it has counted (${theme})`, async () => {
+        // Every IndexedDB count is held back, as it is while a big sync writes: the numbers must still be there.
+        await page.evaluateOnNewDocument(() => {
+          IDBObjectStore.prototype.count = IDBIndex.prototype.count = function () {
+            return { addEventListener() {}, set onsuccess(_) {}, set onerror(_) {} };
+          };
+        });
+        await page.goto(`${base}?popup&sync=syncing`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#root nav');
+        const live = rows.filter((b) => !b.archived).length;
+        const nums = await page.$eval('#root nav', (e) => (e.textContent.match(/\d[\d,.]*/g) ?? []).map((n) => Number(n.replace(/,/g, ''))));
+        assert(nums.includes(live), `library count (${live}) missing while counting; saw ${nums.join()}`);
+        assert(await page.$('[data-sync-status="syncing"]'), 'sync progress missing');
+      });
       await page.close();
       suite.untrack(ctx);
     }

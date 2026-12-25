@@ -316,6 +316,14 @@ export interface TimelineParseResult {
   cursorBottom?: string;
   /** Number of timeline entries (including cursors). */
   entryCount: number;
+  /** Entries that hold a post in a shape we can't read (deleted posts don't count): X changed its format. */
+  unreadable: number;
+}
+
+/** A post that is really there, unlike a tombstone or an entry X left empty. */
+function holdsPost(result: Json): boolean {
+  const r = result?.__typename === 'TweetWithVisibilityResults' || result?.tweet ? result.tweet : result;
+  return !!r && typeof r === 'object' && (r.__typename === 'Tweet' || (!!r.rest_id && !/Tombstone|Unavailable/.test(String(r.__typename ?? ''))));
 }
 
 function findInstructions(json: Json): Json[] {
@@ -341,6 +349,7 @@ export function parseTimeline(json: Json): TimelineParseResult {
   const tweets: TimelineTweet[] = [];
   let cursorBottom: string | undefined;
   let entryCount = 0;
+  let unreadable = 0;
 
   const handleItem = (ic: Json, sortIndex?: string) => {
     if (!ic) return;
@@ -352,6 +361,7 @@ export function parseTimeline(json: Json): TimelineParseResult {
     if (!res || ic.promotedMetadata) return;
     const t = normalizeTweet(res);
     if (t) tweets.push({ tweet: t, sortIndex });
+    else if (holdsPost(res)) unreadable++;
   };
 
   const handleEntry = (entry: Json) => {
@@ -376,7 +386,7 @@ export function parseTimeline(json: Json): TimelineParseResult {
     if (ins.entry) handleEntry(ins.entry);
     if (Array.isArray(ins.moduleItems)) for (const mi of ins.moduleItems) handleItem(mi?.item?.itemContent, undefined);
   }
-  return { tweets, cursorBottom, entryCount };
+  return { tweets, cursorBottom, entryCount, unreadable };
 }
 
 /** Collect every post found anywhere in a response (used to cache posts the user sees). */

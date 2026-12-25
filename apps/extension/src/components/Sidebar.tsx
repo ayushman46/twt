@@ -4,6 +4,7 @@ import {
   Brain,
   ChartColumn,
   ChevronRight,
+  Ellipsis,
   FileText,
   Film,
   Gift,
@@ -36,7 +37,7 @@ import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { fmtCompact } from '@/lib/format';
 import type { Scope } from '@/lib/query';
 import { viewerItem } from '@/lib/storage';
-import { loggedOutOfX, primaryAction } from '@/lib/sync-status';
+import { loggedOutOfX, primaryAction, type SyncView } from '@/lib/sync-status';
 import { syncActionLabel } from '@/lib/sync-text';
 import type { Facet } from '@/lib/types';
 import { useSettings, useStorageItem, useSyncState } from '@/hooks/data';
@@ -48,16 +49,16 @@ import { useUi } from '@/store/ui';
 import { Avatar, Logo, Wordmark } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
-import { LastSynced, SyncButton, focusSyncTab, startSync } from './SyncControl';
+import { LastSynced, SyncButton, SyncStatusMenu, focusSyncTab, startSync } from './SyncControl';
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
-import { Kbd, cn } from './ui/primitives';
+import { cn } from './ui/primitives';
 
 /*
- * Geometry: every leading icon (logo, search, nav, section chevrons) starts at
- * x = 22px — 12px nav gutter + 1px transparent border + 9px item padding.
+ * Geometry: every leading icon (logo, search, nav) and section title starts at
+ * x = 18px: 10px nav gutter + 8px item padding. Rows are 30px, text 13px, icons 16px.
  */
-const ROW = 'flex h-8 w-full items-center gap-2.5 rounded-lg border border-transparent px-[9px] text-[13px] transition-colors duration-150';
-const ICON_BTN = 'grid size-8 shrink-0 place-items-center rounded-lg border border-transparent text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4';
+const ROW = 'flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors duration-150 ease-out';
+const ICON_BTN = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4';
 
 function NavItem({
   icon,
@@ -90,11 +91,11 @@ function NavItem({
       aria-label={rail ? name : undefined}
       className={cn(
         'group',
-        rail ? 'grid size-9 shrink-0 place-items-center rounded-lg border border-transparent transition-colors duration-150' : ROW,
+        rail ? 'grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 ease-out' : ROW,
         active ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
       )}
     >
-      <span className={cn('grid size-4 shrink-0 place-items-center text-[16px] leading-none [&_svg]:size-4', active ? 'text-accent' : 'text-muted group-hover:text-fg-2')}>{icon}</span>
+      <span className={cn('grid size-4 shrink-0 place-items-center text-[16px] leading-none [&_svg]:size-4', active ? 'text-fg' : 'text-muted group-hover:text-fg-2')}>{icon}</span>
       {rail ? null : (
         <>
           <span className="min-w-0 flex-1 truncate text-left">{label}</span>
@@ -181,7 +182,7 @@ function writeJson(key: string, value: unknown) {
 
 /*
  * Icon rail. Until the user chooses, the sidebar is a rail on narrow desktops
- * (below 1280px the 232px sidebar costs the content too much) and full above.
+ * (below 1280px the 240px sidebar costs the content too much) and full above.
  * A choice made with the collapse/expand button (or Settings) is remembered.
  */
 const RAIL_EVENT = 'twtdash:sidebar-rail';
@@ -232,29 +233,32 @@ interface NavEntry {
   intent?: () => Promise<unknown>;
 }
 
-function Section({ id, title, action, wrap, children }: { id: string; title: string; action?: ReactNode; wrap?: boolean; children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(() => !!readJson<Record<string, boolean>>(COLLAPSE_KEY, {})[id]);
+/** A titled, foldable group. The user's choice is remembered; until then `folded` says how it starts. */
+function Section({ id, title, action, wrap, folded = false, children }: { id: string; title: string; action?: ReactNode; wrap?: boolean; folded?: boolean; children: ReactNode }) {
+  const [choice, setChoice] = useState<boolean | undefined>(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {})[id]);
   // Fade the items in only when the user expands the section, not on every page load.
   const [toggled, setToggled] = useState(false);
+  const collapsed = choice ?? folded;
   const toggle = () => {
     setToggled(true);
-    setCollapsed((c) => {
-      const next = !c;
-      writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), [id]: next });
-      return next;
-    });
+    setChoice(!collapsed);
+    writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), [id]: !collapsed });
   };
   return (
-    <div className="pt-5">
-      <div className="flex h-6 items-center justify-between pr-1 pl-2.5">
-        <button type="button" onClick={toggle} className="flex items-center gap-1 rounded text-[12px] font-medium text-muted transition-colors hover:text-fg" aria-expanded={!collapsed}>
-          <ChevronRight className={cn('size-3.5 transition-transform duration-200', !collapsed && 'rotate-90')} />
-          {title}
+    <div className="pt-4">
+      <div className="group/sec flex h-7 items-center justify-between pr-0.5 pl-2">
+        <button type="button" onClick={toggle} className="flex min-w-0 items-center gap-1 rounded text-[12px] font-medium text-muted transition-colors duration-150 hover:text-fg" aria-expanded={!collapsed}>
+          <span className="truncate">{title}</span>
+          {/* Quiet while open; a folded section keeps its chevron so it reads as something to open. */}
+          <ChevronRight
+            aria-hidden
+            className={cn('size-3.5 shrink-0 transition-[transform,opacity] duration-150', collapsed ? '' : 'rotate-90 opacity-0 group-focus-within/sec:opacity-100 group-hover/sec:opacity-100 pointer-coarse:opacity-100')}
+          />
         </button>
         {action}
       </div>
       {!collapsed ? (
-        <RovingGroup label={title} wrap={wrap} className={cn('space-y-0.5 pt-1', toggled && 'animate-fade-in')}>
+        <RovingGroup label={title} wrap={wrap} className={cn('space-y-px', toggled && 'animate-fade-in')}>
           {children}
         </RovingGroup>
       ) : null}
@@ -278,7 +282,7 @@ function SectionAction({ label, onClick, icon }: { label: string; onClick: () =>
       <button
         type="button"
         onClick={onClick}
-        className="grid size-6 place-items-center rounded-md border border-transparent text-muted opacity-70 transition-[opacity,background-color,color] hover:bg-hover hover:text-fg hover:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5"
+        className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg [&_svg]:size-3.5"
         aria-label={label}
       >
         {icon}
@@ -287,7 +291,10 @@ function SectionAction({ label, onClick, icon }: { label: string; onClick: () =>
   );
 }
 
-/** Sync as one icon for the rail: the same action and wording as the full split button in SyncControl ("Resume import", "Try again"…). */
+/** A sync that is running, waiting, stopped or failed says so in full; "synced" and "not synced yet" fit the footer row. */
+const syncNeedsRow = (view: SyncView) => view.kind !== 'synced' && view.kind !== 'never';
+
+/** Sync as one icon for the rail: the same action and wording as the split button in SyncControl ("Resume import", "Try again"…). */
 function RailSync({ hasData }: { hasData: boolean }) {
   const t = useT();
   const view = useSyncView();
@@ -302,9 +309,10 @@ function RailSync({ hasData }: { hasData: boolean }) {
         data-sync={view.kind}
         onClick={() => void (busy ? focusSyncTab() : startSync(source, mode))}
         className={cn(
-          'grid size-9 place-items-center rounded-lg border border-transparent transition-colors duration-150',
-          // A routine sync of an up-to-date library is a bordered button; anything that needs doing is filled (as in SyncButton).
-          busy ? 'bg-accent-soft text-accent hover:bg-accent/15' : view.kind === 'synced' && action === 'sync' ? 'border-line bg-panel text-fg-2 hover:border-line-strong hover:bg-panel-2 hover:text-fg active:bg-panel-3' : 'btn-brand',
+          ICON_BTN,
+          'size-9',
+          // A run that stopped or failed is worth a filled button; a routine sync is one more quiet icon.
+          syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg',
         )}
       >
         {view.kind === 'paused' ? <Pause className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
@@ -361,6 +369,31 @@ function ThemeToggle({ rail }: { rail?: boolean }) {
   );
 }
 
+/** The rail's More group: the same screens as the sidebar's, behind one icon. */
+function RailMore({ items, onGo }: { items: NavEntry[]; onGo: (hash: string) => void }) {
+  const t = useT();
+  const current = items.some((it) => it.active);
+  return (
+    <Menu>
+      <Tip label={t('common.more')} side="right">
+        <MenuTrigger asChild>
+          <button type="button" data-nav-item aria-label={t('common.more')} aria-current={current ? 'page' : undefined} className={cn(ICON_BTN, 'size-9', current && 'bg-active text-fg')}>
+            <Ellipsis />
+          </button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent side="right" align="start" className="w-48">
+        {items.map((it) => (
+          <MenuItem key={it.key} onSelect={() => onGo(it.hash)} onFocus={it.intent ? () => void it.intent!() : undefined}>
+            {it.icon}
+            {it.name}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () => void }) {
   const t = useT();
   const lib = useLibrary();
@@ -402,17 +435,19 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
 
   const primary: NavEntry[] = [
     { key: 'home', icon: <House />, name: t('nav.home'), active: route.page === 'home', hash: '#/home' },
-    { key: 'all', icon: <Layers />, name: t('nav.all'), count: n(lib.counts.all), active: isScope({ kind: 'all' }), hash: '#/library/all' },
+    { key: 'all', icon: <Layers />, name: t('sidebar.library'), count: n(lib.counts.all), active: isScope({ kind: 'all' }), hash: '#/library/all' },
     { key: 'unread', icon: <Inbox />, name: t('nav.unread'), count: n(lib.counts.unread), active: isScope({ kind: 'unread' }), hash: '#/library/unread' },
     { key: 'starred', icon: <Star />, name: t('nav.starred'), count: n(lib.counts.starred), active: isScope({ kind: 'starred' }), hash: '#/library/starred' },
     ...(lib.counts.likes ? [{ key: 'likes', icon: <Heart />, name: t('nav.likes'), count: n(lib.counts.likes), active: isScope({ kind: 'likes' }), hash: '#/library/likes' }] : []),
-    { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' },
-    { key: 'insights', icon: <ChartColumn />, name: t('nav.insights'), active: route.page === 'insights', hash: '#/insights', intent: loadInsights },
   ];
   const discover: NavEntry[] = [
     { key: 'recall', icon: <Brain />, name: t('nav.recall'), active: route.page === 'recall', hash: '#/recall', intent: loadRecall },
     { key: 'shelf', icon: <Library />, name: t('nav.shelf'), active: route.page === 'shelf', hash: '#/shelf', intent: loadShelf },
-    { key: 'ask', icon: <MessagesSquare />, name: t('nav.ask'), active: route.page === 'ask', hash: '#/ask', intent: loadAsk },
+    { key: 'ask', icon: <MessagesSquare />, name: t('sidebar.ask'), active: route.page === 'ask', hash: '#/ask', intent: loadAsk },
+  ];
+  const more: NavEntry[] = [
+    { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' },
+    { key: 'insights', icon: <ChartColumn />, name: t('nav.insights'), active: route.page === 'insights', hash: '#/insights', intent: loadInsights },
     { key: 'wrapped', icon: <Gift />, name: t('nav.wrapped'), active: route.page === 'wrapped', hash: '#/wrapped', intent: loadWrapped },
   ];
   const navItems = (items: NavEntry[]) =>
@@ -431,44 +466,37 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
     ));
 
   const settingsActive = route.page === 'settings';
-  const settingsLabel = viewer ? `@${viewer.handle}` : t('nav.settings');
-  const settingsIcon = viewer ? (
-    <Avatar name={viewer.handle} handle={viewer.handle} size={20} />
-  ) : (
-    <span className="grid size-5 shrink-0 place-items-center text-muted">
-      <Settings className="size-4" />
-    </span>
-  );
+  const settingsTip = [t('nav.settings'), viewer ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
 
   if (rail) {
     return (
-      <aside className="flex h-full w-14 shrink-0 flex-col items-center border-r border-line bg-sidebar">
-        <div className="flex h-14 shrink-0 items-center justify-center">
-          <Logo className="size-7" />
+      <aside className="flex h-full w-14 shrink-0 flex-col items-center bg-sidebar">
+        <div className="flex h-[60px] shrink-0 items-center justify-center pt-2">
+          <Logo className="size-6" />
         </div>
-        <Tip label={t('sidebar.searchOrJump')} side="right" shortcut={`${mod} K`}>
-          <button type="button" onClick={() => setPaletteOpen(true)} className={cn(ICON_BTN, 'size-9 border-line bg-panel hover:border-line-strong')} aria-label={t('sidebar.searchOrJump')}>
-            <Search />
-          </button>
-        </Tip>
-        <nav className="scroll-area flex w-full flex-1 flex-col items-center pt-2 pb-4">
-          <RovingGroup className="flex flex-col items-center gap-0.5">{navItems(primary)}</RovingGroup>
-          <div aria-hidden className="my-3 h-px w-6 bg-line" />
-          <RovingGroup label={t('sidebar.discover')} className="flex flex-col items-center gap-0.5">
+        <nav className="scroll-area flex w-full flex-1 flex-col items-center pb-4">
+          <Tip label={t('sidebar.searchOrJump')} side="right" shortcut={`${mod} K`}>
+            <button type="button" onClick={() => setPaletteOpen(true)} className={cn(ICON_BTN, 'size-9')} aria-label={t('sidebar.searchOrJump')}>
+              <Search />
+            </button>
+          </Tip>
+          <RovingGroup className="mt-0.5 flex flex-col items-center gap-0.5">{navItems(primary)}</RovingGroup>
+          <RovingGroup label={t('sidebar.discover')} className="mt-4 flex flex-col items-center gap-0.5">
             {navItems(discover)}
+            <RailMore items={more} onGo={go} />
           </RovingGroup>
         </nav>
-        <div className="flex w-full flex-col items-center gap-1 border-t border-line py-3">
+        <div className="flex w-full flex-col items-center gap-0.5 pt-2 pb-3">
           {showSync ? <RailSync hasData={hasData} /> : null}
-          <Tip label={loggedOut ? `${settingsLabel} · ${t('sidebar.loggedOut')}` : settingsLabel} side="right">
+          <Tip label={settingsTip} side="right">
             <button
               type="button"
               onClick={() => go('#/settings/general')}
-              aria-label={settingsLabel}
+              aria-label={t('nav.settings')}
               aria-current={settingsActive ? 'page' : undefined}
               className={cn(ICON_BTN, 'size-9', settingsActive && 'bg-active text-fg')}
             >
-              {settingsIcon}
+              <Settings />
             </button>
           </Tip>
           <LanguageMenu rail onMore={() => go('#/settings/general')} />
@@ -484,11 +512,11 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
   }
 
   return (
-    <aside className={cn('flex h-full shrink-0 flex-col border-r border-line bg-sidebar', drawer ? 'w-[272px] max-w-[85vw]' : 'w-[232px] xl:w-[272px]')}>
-      <div className="flex h-14 shrink-0 items-center gap-2.5 pr-3 pl-[22px]">
-        <Logo className="size-7" />
-        <Wordmark className="text-[16px]" />
-        {isPro ? <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent ring-1 ring-line">Pro</span> : null}
+    <aside className={cn('flex h-full shrink-0 flex-col bg-sidebar', drawer ? 'w-[272px] max-w-[85vw]' : 'w-60')}>
+      <div className="flex h-[60px] shrink-0 items-center gap-2 pt-2 pr-2.5 pl-[18px]">
+        <Logo className="size-5" />
+        <Wordmark className="text-[15px]" />
+        {isPro ? <span className="text-[12px] text-muted">Pro</span> : null}
         {!drawer ? (
           <Tip label={t('sidebar.collapse')}>
             <button type="button" onClick={() => setRail(true)} className={cn(ICON_BTN, 'ml-auto')} aria-label={t('sidebar.collapse')}>
@@ -498,30 +526,26 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         ) : null}
       </div>
 
-      <div className="px-3 pb-1">
-        <button
-          type="button"
-          onClick={() => setPaletteOpen(true)}
-          className="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-panel pr-2 pl-[9px] text-[13px] text-muted transition-colors hover:border-line-strong hover:text-fg"
-        >
-          <Search className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.searchOrJump')}</span>
-          <Kbd>{mod}</Kbd>
-          <Kbd>K</Kbd>
+      {/* Outside the scrolling list: always in reach, and focus wrapping round the phone drawer lands on something visible. */}
+      <div className="shrink-0 px-2.5">
+        <button type="button" onClick={() => setPaletteOpen(true)} className={cn(ROW, 'group text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}>
+          <Search aria-hidden className="size-4 shrink-0 text-muted group-hover:text-fg-2" />
+          <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.search')}</span>
+          <span aria-hidden className="kbd-hint text-[11px] text-muted">
+            {mod === '⌘' ? '⌘K' : 'Ctrl K'}
+          </span>
         </button>
       </div>
-
-      <nav className="scroll-area flex-1 px-3 pb-4">
+      <nav className="scroll-area flex-1 px-2.5 pt-px pb-4">
+        <RovingGroup className="space-y-px">{navItems(primary)}</RovingGroup>
         {lib.partial ? (
-          <div className="flex items-center gap-2 px-2.5 pt-2 text-[12px] text-muted">
-            <LoaderCircle className="size-3.5 animate-spin" /> {t('sidebar.loading')}
+          <div className="flex h-7 items-center gap-2.5 px-2 text-[12px] text-muted">
+            <LoaderCircle className="size-4 animate-spin" /> {t('sidebar.loading')}
           </div>
         ) : null}
-        <RovingGroup className="space-y-0.5 pt-2">{navItems(primary)}</RovingGroup>
-
-        <Section id="discover" title={t('sidebar.discover')}>
+        <RovingGroup label={t('sidebar.discover')} className="space-y-px pt-4">
           {navItems(discover)}
-        </Section>
+        </RovingGroup>
 
         <Section id="collections" title={t('common.collections')} action={<SectionAction label={t('sidebar.newCollection')} onClick={() => openCollectionDialog()} icon={<Plus />} />}>
           {lib.collections.map((c) => (
@@ -552,7 +576,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
             />
           ))}
           {empty.length && withCount.length ? (
-            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className="flex h-7 w-full items-center gap-2 rounded-lg border border-transparent px-[9px] text-[12px] text-muted transition-colors hover:bg-hover hover:text-fg">
+            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className="flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
               <ChevronRight className={cn('size-3.5 transition-transform', showEmpty && 'rotate-90')} />
               {showEmpty ? t('sidebar.hideEmpty') : t('sidebar.nEmpty', { count: empty.length })}
             </button>
@@ -560,7 +584,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         </Section>
 
         {(Object.keys(FACET_ICONS) as Facet[]).some((f) => lib.counts.facets.get(f)) ? (
-          <Section id="smart" title={t('sidebar.smartViews')}>
+          <Section id="smart" title={t('sidebar.smartViews')} folded>
             {(Object.keys(FACET_ICONS) as Facet[]).map((f) =>
               lib.counts.facets.get(f) ? (
                 <NavItem
@@ -577,11 +601,11 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         ) : null}
 
         {authors.length ? (
-          <Section id="authors" title={t('sidebar.topAuthors')}>
+          <Section id="authors" title={t('sidebar.topAuthors')} folded>
             {authors.map((a) => (
               <NavItem
                 key={a.handle}
-                icon={<Avatar src={a.avatar} name={a.name} handle={a.handle} size={18} />}
+                icon={<Avatar src={a.avatar} name={a.name} handle={a.handle} size={16} />}
                 label={<span title={`@${a.handle}`}>{a.name || a.handle}</span>}
                 count={n(a.count)}
                 active={isScope({ kind: 'author', value: a.handle })}
@@ -589,7 +613,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
               />
             ))}
             {lib.authors.length > 6 ? (
-              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className="flex h-7 w-full items-center gap-2 rounded-lg border border-transparent px-[9px] text-[12px] text-muted transition-colors hover:bg-hover hover:text-fg">
+              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className="flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
                 <ChevronRight className={cn('size-3.5 transition-transform', showAllAuthors && 'rotate-90')} />
                 {showAllAuthors ? t('sidebar.showFewer') : t('sidebar.showMore')}
               </button>
@@ -598,8 +622,8 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
         ) : null}
 
         {lib.tags.length ? (
-          <Section id="tags" title={t('common.tags')} wrap>
-            <div className="flex flex-wrap gap-1.5 px-1.5 pt-0.5">
+          <Section id="tags" title={t('common.tags')} wrap folded>
+            <div className="flex flex-wrap gap-0.5 px-0.5">
               {lib.tags.slice(0, 16).map(([tag, count]) => {
                 const on = isScope({ kind: 'tag', value: tag });
                 return (
@@ -610,8 +634,8 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
                     aria-current={on ? 'page' : undefined}
                     onClick={() => go(scopeHash({ kind: 'tag', value: tag }))}
                     className={cn(
-                      'h-6 max-w-full truncate rounded-full border px-2 text-[12px] transition-colors',
-                      on ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
+                      'h-6 max-w-full truncate rounded-md px-1.5 text-[12px] transition-colors duration-150',
+                      on ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
                     )}
                     title={t('common.posts', { count })}
                   >
@@ -622,47 +646,52 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate?: () =
             </div>
           </Section>
         ) : null}
+        {/* Opened by default in the phone drawer (there is no rail or Ctrl K there), and while one of its screens is on. */}
+        <Section id="more" key={drawer || more.some((it) => it.active) ? 'open' : 'more'} title={t('common.more')} folded={!drawer && !more.some((it) => it.active)}>
+          {navItems(more)}
+        </Section>
       </nav>
 
-      <div className="space-y-2 border-t border-line p-3">
+      <div className="mx-2.5 shrink-0 space-y-px border-t border-line pt-1.5 pb-2.5">
         {aiState.running ? (
-          <div className="rounded-lg border border-line bg-panel px-[9px] py-2">
-            <div className="flex items-center gap-2 text-[12px] font-medium text-fg">
-              <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" />
+          <div className="px-2 pt-1 pb-2">
+            <div className="flex items-center gap-2 text-[12px] text-fg-2">
               <span className="min-w-0 flex-1 truncate">{t('sidebar.aiOrganizing')}</span>
-              <span className="tabular text-[12px] font-normal text-muted">
+              <span className="tabular text-muted">
                 {aiState.done}/{aiState.total}
               </span>
             </div>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-panel-3">
-              <div className="bg-brand h-full rounded-full transition-[width] duration-500" style={{ width: `${aiState.total ? (aiState.done / aiState.total) * 100 : 0}%` }} />
+            <div className="mt-1.5 h-0.5 overflow-hidden rounded-full bg-active">
+              <div className="h-full rounded-full bg-ink transition-[width] duration-150" style={{ width: `${aiState.total ? (aiState.done / aiState.total) * 100 : 0}%` }} />
             </div>
           </div>
         ) : !isPro && hasData ? (
-          <button type="button" onClick={() => go('#/settings/plan')} className={cn(ROW, 'group border-line bg-panel font-medium text-fg-2 hover:border-line-strong hover:bg-panel-2 hover:text-fg')}>
+          <button type="button" onClick={() => go('#/settings/plan')} className={cn(ROW, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
             <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.upgradePro')}</span>
-            <ChevronRight className="size-4 shrink-0 text-muted transition-colors group-hover:text-fg" />
           </button>
         ) : null}
 
-        {showSync ? (
-          <div className="space-y-1.5">
-            <LastSynced className="block truncate px-0.5" />
-            <SyncButton hasData={hasData} quiet={syncView.kind === 'synced'} className="w-full" />
+        {/* A run that is going on, stopped or failed says so in full, with the one thing to do about it. */}
+        {showSync && syncNeedsRow(syncView) ? (
+          <div className="space-y-2 px-2 pt-1 pb-2">
+            <LastSynced className="block leading-[18px]" />
+            <SyncButton hasData={hasData} className="w-full" />
           </div>
         ) : null}
 
         <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => go('#/settings/general')}
-            aria-current={settingsActive ? 'page' : undefined}
-            title={loggedOut ? t('sidebar.loggedOut') : viewer ? t('sidebar.connected') : undefined}
-            className={cn(ROW, 'min-w-0 flex-1 gap-2 px-[7px]', settingsActive ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}
-          >
-            {settingsIcon}
-            <span className="min-w-0 flex-1 truncate text-left">{settingsLabel}</span>
-          </button>
+          {showSync && !syncNeedsRow(syncView) ? <SyncStatusMenu hasData={hasData} className="min-w-0 flex-1" /> : <span className="flex-1" />}
+          <Tip label={settingsTip}>
+            <button
+              type="button"
+              onClick={() => go('#/settings/general')}
+              aria-label={t('nav.settings')}
+              aria-current={settingsActive ? 'page' : undefined}
+              className={cn(ICON_BTN, settingsActive && 'bg-active text-fg')}
+            >
+              <Settings />
+            </button>
+          </Tip>
           <LanguageMenu onMore={() => go('#/settings/general')} />
           <ThemeToggle />
         </div>

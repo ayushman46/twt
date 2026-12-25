@@ -75,7 +75,9 @@ npm run lint       # eslint
 | `NVIDIA_API_KEY` | server | Free `nvapi-…` key from [build.nvidia.com](https://build.nvidia.com). Enables hosted AI; without it `/api/categorize` returns `500 server_misconfigured`. |
 | `TWTDASH_AI_MODEL` | server | Model id on NVIDIA's catalog. Default `nvidia/nemotron-3.5-lightning-30b-a3b`. |
 | `AI_BASE_URL` | server | Optional OpenAI-compatible base URL. Default `https://integrate.api.nvidia.com/v1`. |
-| `LEMONSQUEEZY_STORE_ID` | server | Reject license keys from other LemonSqueezy stores (recommended). |
+| `AI_MAX_RPM`, `AI_MAX_CONCURRENCY`, `AI_QUEUE_MS` | server | How hard to push the AI provider: calls started per minute (default 40), calls at once (12), longest wait for a turn (10,000 ms). Raise them after moving to a paid provider. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | server | Optional shared store, so limits, the AI budget and the license cache count across all server instances. |
+| `LEMONSQUEEZY_STORE_ID` | server | **Required for Pro** (this or the next one). Only license keys from your store are accepted; while both are empty, every license is refused with `500 server_misconfigured`. |
 | `LEMONSQUEEZY_PRODUCT_IDS` | server | Optional comma list of product IDs that count as Pro. |
 | `TWTDASH_DEV_LICENSE` | server | A key that is always valid (`plan: "Pro (dev)"`) without calling LemonSqueezy. Dev only. |
 | `NEXT_PUBLIC_CHECKOUT_URL` | public | LemonSqueezy checkout link for Pro (falls back to `#pricing`). |
@@ -101,8 +103,9 @@ return errors as `ApiErrorBody`:
 | `unauthorized` | 401 | Missing `Authorization` or `x-twtdash-instance` |
 | `license_invalid` | 401 | License not found, inactive instance, expired, disabled, or wrong store/product |
 | `refusal` | 422 | The model's content filter declined the batch |
-| `rate_limited` | 429 | Per-license limit hit, or NVIDIA is rate limiting (`Retry-After` is set when provided) |
-| `server_misconfigured` | 500 | No / rejected `NVIDIA_API_KEY`, or the configured model isn't available |
+| `rate_limited` | 429 | This license's own limit is used up (`Retry-After` is set) |
+| `server_misconfigured` | 500 | No / rejected `NVIDIA_API_KEY`, the configured model isn't available, or no store or product ID is set |
+| `busy` | 503 | Hosted AI is at capacity or the provider is rate limiting; `Retry-After` and `error.retryAfter` say how long to wait |
 | `upstream_error` | 502 | LemonSqueezy or NVIDIA unreachable/failed, truncated or unparseable output |
 
 ### `GET /api/health`
@@ -139,8 +142,8 @@ Headers: `Authorization: Bearer <licenseKey>` and `x-twtdash-instance: <instance
 (1–50 tweets, ≤ 40 categories, string ids, bounded string lengths). Response: `CategorizeApiResponse` with `results`,
 `model` and token `usage`.
 
-Pipeline: auth headers → license validation (positive results cached in memory for 10 minutes) → body validation →
-server config check → rate limit → NVIDIA chat completion → `parseCategorizeOutput`.
+Pipeline: auth headers → license validation (cached for 10 minutes, and usable for up to 6 hours if LemonSqueezy can't be reached) → body validation →
+server config check → per-license limit → AI queue (`lib/server/ai-gate.ts`) → NVIDIA chat completion → `parseCategorizeOutput`.
 
 The request goes through the same `requestCategorization` the extension uses for bring-your-own-key
 (`packages/shared/src/ai.ts`), so results match either way. Open models occasionally wrap JSON in fences or add
@@ -152,10 +155,28 @@ reasoning text; `extractJson` strips those before validation. `finish_reason` is
 > bring-your-own-key path (each user's own free key) has no such issue. Before charging for hosted AI, move
 > `AI_BASE_URL` / `NVIDIA_API_KEY` to a production-licensed OpenAI-compatible provider.
 
-**Rate limits** (per license): 30 requests per rolling minute and 3,000 posts per rolling 24 hours. They live in
-process memory (`lib/rate-limit.ts`), and so does the license cache. **Serverless instances don't share memory**, so
-on Vercel these limits are best-effort per instance. For production, swap `lib/rate-limit.ts` for a shared store such
-as Upstash Redis (`@upstash/ratelimit`) — the route only depends on `checkRateLimit` / `recordPosts`.
+**Limits.** Each license gets 30 requests per rolling minute and 3,000 posts per rolling 24 hours. All licenses share one
+AI budget (`AI_MAX_RPM`), because they share one provider key: calls wait up to `AI_QUEUE_MS` for a turn, then get
+`503 busy` with a wait time. When the provider keeps failing, calls to it pause for a while instead of piling up.
+Without Redis these limits apply to each server instance; with it, to all of them together. If Redis is down or slow,
+the API falls back to per-instance limits.
+
+A request that carries a `requestId` can be retried safely for ten minutes: it returns the same result without a second
+AI call.
+
+**What 1,000 people at once looks like** (`node tests/load.mjs`, one server, providers simulated with their real
+limits): pages and version checks are all served; hosted AI serves about 40 calls a minute, the limit users report for
+NVIDIA's free tier, and everyone else is told within seconds how long to wait. To serve more, use a paid provider and
+raise `AI_MAX_RPM`.
+
+#### Tests
+
+```bash
+npm run build
+npm run test:api                            # activation, sorting, Ask, limits and failures against local stand-ins
+npx next start -p 3302                      # then, in another terminal:
+node tests/site-check.mjs http://localhost:3302
+```
 
 #### Try it with the dev license
 

@@ -1,815 +1,24 @@
-import { AI_MODELS, ASK_LIMITS, detectQuestionLanguage } from '@twtdash/shared';
-import { HoverCard } from 'radix-ui';
-import { ArrowRight, ArrowUp, Check, ChevronDown, Clock, Copy, Crown, KeyRound, MessagesSquare, RotateCcw, Search, Square, SquarePen, Trash, TriangleAlert } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ASK_LIMITS } from '@twtdash/shared';
+import { MessagesSquare, SquarePen } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { create } from 'zustand';
-import { AiError, aiReady, type AiErrorCode } from '@/lib/ai-config';
-import {
-  AskError,
-  answerToClipboard,
-  askAi,
-  clearAskHistory,
-  ensureNvidiaAccess,
-  loadAskHistory,
-  noMatchMessage,
-  parseMarkdownLite,
-  retrieveForQuestion,
-  safeHref,
-  saveToAskHistory,
-  suggestQuestions,
-  warmAskIndex,
-  type MdBlock,
-  type MdInline,
-  type SavedAnswer,
-  type Suggestion,
-} from '@/lib/ask';
-import { fmtRelative, fmtShortDate } from '@/lib/format';
-import { proPrice } from '@/lib/pricing';
+import { AiError, aiReady } from '@/lib/ai-config';
+import { AskError, askAi, clearAskHistory, ensureNvidiaAccess, loadAskHistory, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
-import { navigate, searchLibrary, type Route } from '@/hooks/route';
-import { useUi } from '@/store/ui';
-import { catName, getLocale, rich, t, useLocale, useT, type MessageKey, type Vars } from '@/i18n';
-import { Avatar } from '@/components/Brand';
-import { CategoryGlyph } from '@/components/CategoryGlyph';
+import { searchLibrary, type Route } from '@/hooks/route';
+import { announce, inOverlay, isTypingTarget, useUi } from '@/store/ui';
+import { useLocale, useT } from '@/i18n';
+import { Composer } from '@/components/ask/Composer';
+import { Start } from '@/components/ask/Start';
+import { TurnView } from '@/components/ask/Turn';
+import { controllers, isComplete, newId, persistSession, useAsk, type Turn } from '@/components/ask/store';
 import { DetailPanel } from '@/components/DetailPanel';
 import { SyncButton } from '@/components/SyncControl';
-import { CategoryChip } from '@/components/TweetCard';
-import { VoiceSearchButton } from '@/components/VoiceSearchButton';
-import { Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
-
-/* ------------------------------------------------------------------ State */
-
-type TurnStatus = 'searching' | 'thinking' | 'streaming' | 'done' | 'stopped' | 'error';
-
-interface Turn {
-  id: string;
-  question: string;
-  at: number;
-  status: TurnStatus;
-  /** ai: an AI answer · matches: AI off, showing matching posts · empty: nothing matched */
-  mode: 'ai' | 'matches' | 'empty';
-  answer: string;
-  /** Posts given to the model, in [n] order. */
-  contextIds: string[];
-  citedIds: string[];
-  /** "matches" mode: best matching posts. */
-  matchIds: string[];
-  matchTotal?: number;
-  matchQuery?: string;
-  error?: string;
-  /** Message id for `error` (shown in the UI language when set). */
-  errorKey?: MessageKey;
-  errorVars?: Vars;
-  errorCode?: AiErrorCode;
-  model?: string;
-  truncated?: boolean;
-  windowEmpty?: boolean;
-  /** Re-opened from saved history (no new request was made). */
-  restoredAt?: number;
-}
-
-interface AskStore {
-  turns: Turn[];
-  add: (t: Turn) => void;
-  patch: (id: string, p: Partial<Turn>) => void;
-  remove: (id: string) => void;
-  reset: () => void;
-}
-
-const SESSION_KEY = 'twtdash:ask:session';
-const settled = (t: Turn) => t.status === 'done' || t.status === 'stopped';
-
-function loadSession(): Turn[] {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    const list = raw ? (JSON.parse(raw) as Turn[]) : [];
-    return Array.isArray(list) ? list.filter((t) => t && typeof t.id === 'string' && typeof t.question === 'string' && settled(t)) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The conversation lives for the browser session (it survives switching screens and reloads). */
-const useAsk = create<AskStore>((set) => ({
-  turns: loadSession(),
-  add: (t) => set((s) => ({ turns: [...s.turns, t] })),
-  patch: (id, p) => set((s) => ({ turns: s.turns.map((t) => (t.id === id ? { ...t, ...p } : t)) })),
-  remove: (id) => set((s) => ({ turns: s.turns.filter((t) => t.id !== id) })),
-  reset: () => set({ turns: [] }),
-}));
-
-function persistSession() {
-  try {
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(useAsk.getState().turns.filter(settled).slice(-30)));
-  } catch {
-    /* storage full or blocked */
-  }
-}
-
-/** In-flight requests by turn id (kept outside React so stop works from anywhere). */
-const controllers = new Map<string, AbortController>();
-
-const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-
-/* ------------------------------------------------------------ Rendering */
-
-function postText(b: Bookmark): string {
-  return b.text || b.article?.title || b.card?.title || t('common.mediaPost');
-}
-
-function PostPreview({ b }: { b: Bookmark }) {
-  const t = useT();
-  const lib = useLibrary();
-  return (
-    <div className="text-left">
-      <div className="flex items-center gap-2.5">
-        <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={30} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold text-fg">{b.author.name}</div>
-          <div className="truncate text-[12px] text-muted">
-            @{b.author.handle} · {t('ask.savedWhen', { when: fmtShortDate(b.savedAt) })}
-          </div>
-        </div>
-      </div>
-      <p dir="auto" className="mt-2.5 line-clamp-6 text-[13px] leading-relaxed whitespace-pre-line text-fg-2">
-        {postText(b)}
-      </p>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <CategoryChip category={lib.categoryMap.get(b.category)} />
-        <span className="text-[12px] text-muted">{t('ask.clickToOpen')}</span>
-      </div>
-    </div>
-  );
-}
-
-function CitationChip({ n, b, onOpen }: { n: number; b?: Bookmark; onOpen: (id: string) => void }) {
-  const chip =
-    'mx-[2px] inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[5px] px-1 align-[1.5px] text-[11px] leading-none font-medium tabular-nums transition-colors duration-150';
-  if (!b) {
-    return (
-      <span className={cn(chip, 'bg-panel-2 text-faint')} title={t('ask.sourceGone')}>
-        {n}
-      </span>
-    );
-  }
-  return (
-    <HoverCard.Root openDelay={150} closeDelay={60}>
-      <HoverCard.Trigger asChild>
-        <button
-          type="button"
-          onClick={() => onOpen(b.id)}
-          aria-label={t('ask.sourceLabel', { n, handle: b.author.handle })}
-          className={cn(chip, 'bg-panel-3 text-fg-2 hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent')}
-        >
-          {n}
-        </button>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content side="top" sideOffset={6} collisionPadding={12} className="z-[80] w-[320px] max-w-[calc(100vw-24px)] animate-fade-in rounded-xl border border-line bg-panel p-3.5 shadow-pop outline-none">
-          <PostPreview b={b} />
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
-  );
-}
-
-interface RenderCtx {
-  cite: (n: number) => ReactNode;
-  allowLink: (href: string) => boolean;
-}
-
-function Inline({ nodes, ctx }: { nodes: MdInline[]; ctx: RenderCtx }) {
-  return (
-    <>
-      {nodes.map((node, i) => {
-        switch (node.t) {
-          case 'text':
-            return <Fragment key={i}>{node.v}</Fragment>;
-          case 'strong':
-            return (
-              <strong key={i} className="font-semibold text-fg">
-                <Inline nodes={node.c} ctx={ctx} />
-              </strong>
-            );
-          case 'em':
-            return (
-              <em key={i}>
-                <Inline nodes={node.c} ctx={ctx} />
-              </em>
-            );
-          case 'code':
-            return (
-              <code key={i} className="rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[0.88em] text-fg">
-                {node.v}
-              </code>
-            );
-          case 'link':
-            return ctx.allowLink(node.href) ? (
-              <a key={i} href={node.href} target="_blank" rel="noopener noreferrer nofollow" className="text-accent underline decoration-accent/30 underline-offset-[3px] hover:decoration-accent">
-                <Inline nodes={node.c} ctx={ctx} />
-              </a>
-            ) : (
-              <span key={i} title={t('ask.linkNotSaved')}>
-                <Inline nodes={node.c} ctx={ctx} />
-              </span>
-            );
-          case 'cite':
-            return <Fragment key={i}>{ctx.cite(node.n)}</Fragment>;
-        }
-      })}
-    </>
-  );
-}
-
-const caret = <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[3px] animate-pulse rounded-full bg-fg-2" />;
-const kbd = (s: string) => <Kbd spoken>{s}</Kbd>;
-
-function Markdown({ blocks, ctx, streaming }: { blocks: MdBlock[]; ctx: RenderCtx; streaming?: boolean }) {
-  if (!blocks.length) return streaming ? <p>{caret}</p> : null;
-  return (
-    <div className="space-y-3">
-      {blocks.map((block, i) => {
-        const tail = streaming && i === blocks.length - 1 ? caret : null;
-        switch (block.t) {
-          case 'p':
-            return (
-              <p key={i} dir="auto" className="whitespace-pre-line">
-                <Inline nodes={block.c} ctx={ctx} />
-                {tail}
-              </p>
-            );
-          case 'h':
-            return (
-              <p key={i} dir="auto" className="pt-1 font-semibold text-fg">
-                <Inline nodes={block.c} ctx={ctx} />
-                {tail}
-              </p>
-            );
-          case 'quote':
-            return (
-              <blockquote key={i} dir="auto" className="border-l-2 border-line-strong pl-3.5 text-muted">
-                <Inline nodes={block.c} ctx={ctx} />
-                {tail}
-              </blockquote>
-            );
-          case 'pre':
-            return (
-              <pre key={i} className="overflow-x-auto rounded-lg border border-line bg-panel-2 p-3 font-mono text-[12px] leading-relaxed text-fg">
-                <code>{block.v}</code>
-                {tail}
-              </pre>
-            );
-          case 'list': {
-            const ListTag = block.ordered ? 'ol' : 'ul';
-            return (
-              <ListTag key={i} start={block.ordered && block.start !== 1 ? block.start : undefined} className={cn('space-y-1.5 pl-5', block.ordered ? 'list-decimal marker:text-muted' : 'list-disc marker:text-faint')}>
-                {block.items.map((item, j) => (
-                  <li key={j} dir="auto" className={cn('pl-1', item.depth > 0 && 'ml-5 list-[circle]')}>
-                    <Inline nodes={item.c} ctx={ctx} />
-                    {tail && j === block.items.length - 1 ? tail : null}
-                  </li>
-                ))}
-              </ListTag>
-            );
-          }
-        }
-      })}
-    </div>
-  );
-}
-
-function linkHosts(posts: Bookmark[]): Set<string> {
-  const hosts = new Set<string>();
-  const add = (url?: string) => {
-    const href = url && safeHref(url);
-    if (href) hosts.add(new URL(href).hostname.replace(/^www\./, ''));
-  };
-  for (const b of posts) {
-    add(b.url);
-    add(b.card?.url);
-    for (const l of b.links) add(l.url);
-    for (const m of b.text.match(/https?:\/\/\S+/g) ?? []) add(m);
-  }
-  return hosts;
-}
-
-/* -------------------------------------------------------------- Pieces */
-
-function ProviderPill({ settings }: { settings: Settings }) {
-  const t = useT();
-  if (!aiReady(settings)) {
-    return (
-      <button
-        type="button"
-        onClick={() => navigate('#/settings/ai')}
-        className="inline-flex min-h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-      >
-        {t('ask.matchingOnly')} · <span className="font-medium text-fg-2 underline decoration-line-strong underline-offset-[3px]">{t('ask.turnOnAi')}</span>
-      </button>
-    );
-  }
-  const label = settings.ai.provider === 'pro' ? 'twtdash Pro' : `NVIDIA · ${AI_MODELS.find((m) => m.id === settings.ai.model)?.label ?? settings.ai.model}`;
-  return (
-    <Tip label={settings.ai.provider === 'pro' ? t('ask.byPro') : t('ask.byNvidia')}>
-      <span tabIndex={0} className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted outline-none">
-        <span className="truncate">{label}</span>
-      </span>
-    </Tip>
-  );
-}
-
-/**
- * Shown under matching posts when AI is off: the easy way first (Pro, with its
- * price in the reader's currency), then the free one (their own NVIDIA key).
- */
-function KeyCta({ settings }: { settings: Settings }) {
-  const t = useT();
-  // Chose Pro but the licence is missing or lapsed: fix the plan, not the price pitch again.
-  const proInactive = settings.ai.provider === 'pro';
-  return (
-    <div className="mt-4 rounded-xl border border-line bg-panel p-4">
-      <div className="text-[14px] font-semibold text-fg">{proInactive ? t('ask.proTitle') : t('ask.aiTitle')}</div>
-      <p className="mt-1 max-w-[560px] text-[13px] leading-relaxed text-muted">{proInactive ? t('ask.proBody') : t('ask.aiBody')}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" onClick={() => navigate('#/settings/plan')}>
-          {proInactive ? t('settings.goToPlan') : t('ask.tryPro', { price: proPrice().monthly })}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => navigate('#/settings/ai?setup=nvidia')}>
-          {t('ask.useFreeKey')}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SourceRow({ n, b, onOpen }: { n: number; b: Bookmark; onOpen: (id: string) => void }) {
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpen(b.id)}
-        className="group flex min-h-11 w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active"
-      >
-        <span className="mt-px grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-[5px] bg-panel-3 px-1 text-[11px] font-medium text-fg-2 tabular-nums group-hover:bg-accent-soft group-hover:text-accent">{n}</span>
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
-            <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={16} />
-            <span className="truncate font-medium text-fg-2">{b.author.name || b.author.handle}</span>
-            <span className="shrink-0 tabular-nums">· {fmtShortDate(b.savedAt)}</span>
-          </span>
-          <span dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2 group-hover:text-fg">
-            {postText(b)}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function MatchRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
-  const lib = useLibrary();
-  const c = lib.categoryMap.get(b.category);
-  return (
-    <button type="button" onClick={() => onOpen(b.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
-      <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={28} />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5 text-[12px]">
-          <span className="truncate font-medium text-fg">{b.author.name || b.author.handle}</span>
-          <span className="shrink-0 text-muted tabular-nums">· {fmtShortDate(b.savedAt)}</span>
-        </div>
-        <p dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-fg-2">
-          {postText(b)}
-        </p>
-      </div>
-      {c ? (
-        <span className="mt-0.5 hidden shrink-0 items-center gap-1.5 text-[12px] text-muted sm:inline-flex" title={catName(c)}>
-          <CategoryGlyph category={c} className="text-[13px]" />
-          <span className="max-w-[120px] truncate">{catName(c)}</span>
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-function Thinking({ turn, byId }: { turn: Turn; byId: Map<string, Bookmark> }) {
-  const lib = useLibrary();
-  const faces = useMemo(() => {
-    const seen = new Set<string>();
-    const out: Bookmark[] = [];
-    for (const id of turn.contextIds) {
-      const b = byId.get(id);
-      if (b && !seen.has(b.author.handle)) {
-        seen.add(b.author.handle);
-        out.push(b);
-      }
-      if (out.length >= 5) break;
-    }
-    return out;
-  }, [turn.contextIds, byId]);
-  return (
-    <div aria-live="polite">
-      <div className="flex min-h-5 items-center gap-2 text-[13px] text-muted">
-        {turn.status === 'searching' ? (
-          <>
-            <Search className="size-3.5 animate-pulse" strokeWidth={1.75} /> {t('ask.searching', { count: lib.counts.total })}
-          </>
-        ) : (
-          <>
-            <span className="flex -space-x-1">
-              {faces.map((b) => (
-                <Avatar key={b.id} src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} className="ring-2 ring-bg" />
-              ))}
-            </span>
-            {t('ask.reading', { count: turn.contextIds.length })}
-          </>
-        )}
-      </div>
-      <div className="mt-4 space-y-2.5">
-        <div className="skeleton h-3 w-[92%] rounded-full" />
-        <div className="skeleton h-3 w-[78%] rounded-full" />
-        <div className="skeleton h-3 w-[56%] rounded-full" />
-      </div>
-    </div>
-  );
-}
-
-function ErrorCard({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
-  const t = useT();
-  const code = turn.errorCode;
-  return (
-    <div role="alert" className="flex gap-3 rounded-xl border border-line bg-panel p-4">
-      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-bad" strokeWidth={1.75} />
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] leading-relaxed text-fg">{turn.errorKey ? t(turn.errorKey, turn.errorVars) : turn.error}</div>
-        <div className="mt-3 flex flex-wrap gap-2 [&_svg]:stroke-[1.75]">
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            <RotateCcw /> {t('ask.tryAgain')}
-          </Button>
-          {code === 'auth' || code === 'config' ? (
-            <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/ai')}>
-              <KeyRound /> {t('ask.openAiSettings')}
-            </Button>
-          ) : code === 'license' ? (
-            <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/plan')}>
-              <Crown /> {t('ask.checkPlan')}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      size="xs"
-      variant="ghost"
-      className="text-muted"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1600);
-        } catch {
-          toast.error(t('ask.copyFailed'));
-        }
-      }}
-    >
-      {copied ? <Check /> : <Copy />} {copied ? t('ask.copied') : t('ask.copy')}
-    </Button>
-  );
-}
-
-function Sources({ turn, byId, onOpen }: { turn: Turn; byId: Map<string, Bookmark>; onOpen: (id: string) => void }) {
-  const t = useT();
-  const [all, setAll] = useState(false);
-  const [others, setOthers] = useState(false);
-  const cited = turn.citedIds.map((id) => ({ n: turn.contextIds.indexOf(id) + 1, b: byId.get(id) })).filter((x): x is { n: number; b: Bookmark } => !!x.b && x.n > 0);
-  const uncited = turn.contextIds.map((id, i) => ({ n: i + 1, b: byId.get(id) })).filter((x): x is { n: number; b: Bookmark } => !!x.b && !turn.citedIds.includes(x.b.id));
-  if (!cited.length && !uncited.length) return null;
-  const shown = all ? cited : cited.slice(0, 4);
-  return (
-    <div className="mt-6">
-      {cited.length ? (
-        <>
-          <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-fg-2">
-            {t('ask.sources')} <span className="text-muted tabular-nums">{cited.length}</span>
-          </h3>
-          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-            {shown.map(({ n, b }) => (
-              <SourceRow key={b.id} n={n} b={b} onOpen={onOpen} />
-            ))}
-          </ul>
-          {cited.length > 4 ? (
-            <Button size="xs" variant="ghost" className="mt-1.5 text-muted" onClick={() => setAll((v) => !v)}>
-              {all ? t('sidebar.showFewer') : t('ask.showAllSources', { count: cited.length })}
-            </Button>
-          ) : null}
-        </>
-      ) : null}
-      {uncited.length ? (
-        <div className="mt-2">
-          <button
-            type="button"
-            onClick={() => setOthers((v) => !v)}
-            className="inline-flex min-h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-            aria-expanded={others}
-          >
-            <ChevronDown className={cn('size-3.5 transition-transform duration-200', others && 'rotate-180')} strokeWidth={1.75} />
-            {cited.length ? t('ask.alsoRead', { count: uncited.length }) : t('ask.read', { count: uncited.length })}
-          </button>
-          {others ? (
-            <ul className="mt-2 animate-fade-in divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-              {uncited.map(({ n, b }) => (
-                <SourceRow key={b.id} n={n} b={b} onOpen={onOpen} />
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
-  const t = useT();
-  const lib = useLibrary();
-  const byId = lib.byId;
-  const streaming = turn.status === 'streaming';
-  const contextPosts = useMemo(() => turn.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b), [turn.contextIds, byId]);
-  const hosts = useMemo(() => linkHosts(contextPosts), [contextPosts]);
-  const blocks = useMemo(() => parseMarkdownLite(turn.answer, { maxCite: turn.contextIds.length, streaming }), [turn.answer, turn.contextIds.length, streaming]);
-  const ctx: RenderCtx = useMemo(
-    () => ({
-      cite: (n) => <CitationChip n={n} b={byId.get(turn.contextIds[n - 1] ?? '')} onOpen={onOpen} />,
-      allowLink: (href) => hosts.has(new URL(href).hostname.replace(/^www\./, '')),
-    }),
-    [byId, turn.contextIds, hosts, onOpen],
-  );
-  const sources = turn.citedIds.map((id) => ({ n: turn.contextIds.indexOf(id) + 1, b: byId.get(id) })).filter((x): x is { n: number; b: Bookmark } => !!x.b && x.n > 0);
-  const matches = turn.matchIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
-
-  return (
-    <article id={`turn-${turn.id}`} className={cn('scroll-mt-16 animate-fade-in lg:scroll-mt-5', last && 'min-h-[calc(100dvh-230px)]')}>
-      <h2 dir="auto" className="text-section whitespace-pre-wrap text-fg">
-        {turn.question}
-      </h2>
-
-      <div className="mt-4">
-        {turn.restoredAt ? (
-          <div className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted">
-            <Clock className="size-3.5" strokeWidth={1.75} /> {t('ask.savedAnswer', { when: fmtRelative(turn.restoredAt) })}
-          </div>
-        ) : null}
-        {turn.windowEmpty && turn.status !== 'searching' ? <div className="mb-3 text-[13px] text-muted">{t('ask.windowEmpty')}</div> : null}
-
-        {turn.status === 'searching' || turn.status === 'thinking' ? (
-          <Thinking turn={turn} byId={byId} />
-        ) : turn.status === 'error' ? (
-          <ErrorCard turn={turn} onRetry={() => onRetry(turn)} />
-        ) : turn.mode === 'matches' ? (
-          <div>
-            {matches.length ? (
-              <>
-                <p className="text-[14px] leading-relaxed text-fg-2">
-                  {t('ask.matchesIntro')}
-                  {turn.matchTotal && turn.matchTotal > matches.length ? <span className="text-muted tabular-nums"> · {t('ask.found', { count: turn.matchTotal })}</span> : null}
-                </p>
-                <div className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-                  {matches.map((b) => (
-                    <MatchRow key={b.id} b={b} onOpen={onOpen} />
-                  ))}
-                </div>
-                {turn.matchTotal && turn.matchTotal > matches.length && turn.matchQuery ? (
-                  <Button size="sm" variant="ghost" className="mt-2 [&_svg]:stroke-[1.75]" onClick={() => searchLibrary(turn.matchQuery!)}>
-                    {t('ask.seeAll', { count: turn.matchTotal })} <ArrowRight />
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <p dir="auto" className="text-[14px] leading-relaxed text-fg-2">
-                {/* No AI is answering here, so this is the app speaking: in the reader's UI language (English UI still mirrors a Hindi or Hinglish question). */}
-                {getLocale() === 'en' ? noMatchMessage(detectQuestionLanguage(turn.question)) : t('ask.noMatch')}
-              </p>
-            )}
-            <KeyCta settings={settings} />
-          </div>
-        ) : (
-          <div className="text-[14px] leading-[1.75] text-fg-2">
-            <Markdown blocks={blocks} ctx={ctx} streaming={streaming} />
-            {turn.status === 'stopped' ? (
-              <div className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-muted">
-                <Square className="size-2.5 fill-current" strokeWidth={1.75} /> {t('ask.stopped')}
-              </div>
-            ) : null}
-            {turn.truncated ? <div className="mt-3 text-[13px] text-muted">{t('ask.truncated')}</div> : null}
-          </div>
-        )}
-
-        {(turn.status === 'done' || turn.status === 'stopped') && turn.mode === 'ai' ? (
-          <>
-            <div className="mt-3 -ml-2.5 flex flex-wrap items-center gap-0.5 [&_svg]:stroke-[1.75]">
-              {turn.answer ? <CopyButton text={answerToClipboard(turn.answer, sources, t('ask.sources'))} /> : null}
-              <Button size="xs" variant="ghost" className="text-muted" onClick={() => onRetry(turn)}>
-                <RotateCcw /> {turn.restoredAt ? t('ask.askAgain') : t('ask.retry')}
-              </Button>
-              {turn.model ? <span className="ml-auto truncate pl-2 text-[12px] text-muted">{AI_MODELS.find((m) => m.id === turn.model)?.label ?? turn.model}</span> : null}
-            </div>
-            <Sources turn={turn} byId={byId} onOpen={onOpen} />
-          </>
-        ) : null}
-      </div>
-    </article>
-  );
-}
-
-function Composer({
-  value,
-  onChange,
-  onSubmit,
-  onStop,
-  busy,
-  hero,
-  inputRef,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  onSubmit: () => void;
-  onStop: () => void;
-  busy: boolean;
-  hero?: boolean;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
-}) {
-  const t = useT();
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  const baseRef = useRef('');
-  const [listening, setListening] = useState(false);
-
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, hero ? 220 : 180)}px`;
-  }, [value, hero, inputRef]);
-
-  const canSend = !!value.trim() && !busy;
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (canSend) onSubmit();
-      }}
-      className={cn(
-        'relative rounded-xl border border-line-strong bg-panel transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-accent focus-within:shadow-[inset_0_0_0_1px_var(--accent)]',
-        listening && 'border-accent',
-      )}
-    >
-      <label htmlFor="ask-input" className="sr-only">
-        {t('ask.inputLabel')}
-      </label>
-      <textarea
-        id="ask-input"
-        ref={inputRef}
-        rows={1}
-        dir="auto"
-        value={value}
-        maxLength={ASK_LIMITS.questionChars}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          // Don't send while an input method (Hindi, Tamil… keyboards) is still composing.
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-            e.preventDefault();
-            if (canSend) onSubmit();
-          }
-        }}
-        placeholder={listening ? t('ask.listening') : t('ask.placeholder')}
-        className={cn(
-          'block w-full resize-none bg-transparent px-3.5 pt-3 text-fg outline-none placeholder:text-faint',
-          hero ? 'min-h-[56px] text-[14px] leading-relaxed' : 'min-h-[44px] text-[14px] leading-relaxed',
-        )}
-      />
-      <div className="flex items-center gap-2 px-2 pb-2">
-        <VoiceSearchButton
-          purpose={t('ask.speak')}
-          disabled={busy}
-          onListeningChange={(on) => {
-            setListening(on);
-            if (on) baseRef.current = valueRef.current.trim() ? `${valueRef.current.trimEnd()} ` : '';
-          }}
-          onResult={(text) => {
-            onChange((baseRef.current + text).slice(0, ASK_LIMITS.questionChars));
-            inputRef.current?.focus();
-          }}
-        />
-        <div className="ml-auto flex items-center gap-2.5">
-          {value.length > ASK_LIMITS.questionChars * 0.8 ? (
-            <span className="text-[12px] text-muted tabular-nums">
-              {value.length}/{ASK_LIMITS.questionChars}
-            </span>
-          ) : (
-            <span className="hidden items-center gap-1 text-[12px] text-muted sm:inline-flex">
-              {rich(t('ask.enterToAsk'), { k: kbd })}
-              <span className="mx-1 text-line-strong">·</span>
-              {rich(t('ask.shiftEnter'), { k: kbd })}
-            </span>
-          )}
-          {busy ? (
-            <Tip label={t('popup.stop')}>
-              <button
-                type="button"
-                onClick={onStop}
-                aria-label={t('ask.stopGenerating')}
-                className="grid size-8 place-items-center rounded-lg bg-fg text-bg transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.96]"
-              >
-                <Square className="size-3 fill-current" strokeWidth={1.75} />
-              </button>
-            </Tip>
-          ) : (
-            <Tip label={t('ask.ask')} shortcut="↵">
-              <button
-                type="submit"
-                disabled={!canSend}
-                aria-label={t('ask.ask')}
-                className={cn(
-                  'grid size-8 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-[0.96] disabled:pointer-events-none',
-                  canSend ? 'btn-brand' : 'bg-panel-2 text-faint',
-                )}
-              >
-                <ArrowUp className="size-4" strokeWidth={2} />
-              </button>
-            </Tip>
-          )}
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function SuggestionGrid({ items, onPick }: { items: Suggestion[]; onPick: (q: string) => void }) {
-  return (
-    <ul className="grid gap-x-6 sm:grid-cols-2">
-      {items.map((s) => (
-        <li key={s.text} className="border-t border-line">
-          <button
-            type="button"
-            onClick={() => onPick(s.text)}
-            className="group -mx-2 flex min-h-11 w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active"
-          >
-            <span dir="auto" lang={s.lang === 'hi' ? 'hi' : s.lang === 'hinglish' ? 'hi-Latn' : 'en'} className="min-w-0 flex-1 text-[14px] leading-snug text-fg-2 group-hover:text-fg">
-              {s.text}
-            </span>
-            <ArrowRight className="size-3.5 shrink-0 text-faint transition-colors group-hover:text-fg" strokeWidth={1.75} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function RecentQuestions({ items, onOpen, onClear }: { items: SavedAnswer[]; onOpen: (s: SavedAnswer) => void; onClear: () => void }) {
-  const t = useT();
-  const [all, setAll] = useState(false);
-  if (!items.length) return null;
-  const shown = all ? items : items.slice(0, 5);
-  return (
-    <section className="mt-10">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[13px] font-medium text-muted">{t('ask.recent')}</h2>
-        <Button size="xs" variant="ghost" className="text-muted [&_svg]:stroke-[1.75]" onClick={onClear}>
-          <Trash /> {t('ask.clear')}
-        </Button>
-      </div>
-      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-        {shown.map((s) => (
-          <button key={s.id} type="button" onClick={() => onOpen(s)} className="group flex min-h-10 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
-            <Clock className="size-3.5 shrink-0 text-muted group-hover:text-fg" strokeWidth={1.75} />
-            <span dir="auto" className="min-w-0 flex-1 truncate text-[14px] text-fg-2 group-hover:text-fg">
-              {s.question}
-            </span>
-            <span className="shrink-0 text-[12px] text-muted tabular-nums">{fmtShortDate(s.at)}</span>
-          </button>
-        ))}
-      </div>
-      {items.length > 5 ? (
-        <Button size="xs" variant="ghost" className="mt-1.5 text-muted" onClick={() => setAll((v) => !v)}>
-          {all ? t('sidebar.showFewer') : t('ask.showAll', { count: items.length })}
-        </Button>
-      ) : null}
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ View */
+import { Button, EmptyState, Page, PageHeader } from '@/components/ui/primitives';
 
 export function AskView({ route, settings }: { route: Route; settings: Settings }) {
   const t = useT();
@@ -875,47 +84,54 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     // Must start inside the click / key press so the browser can show its permission prompt.
     const access = ready ? ensureNvidiaAccess(settings) : Promise.resolve();
     const store = useAsk.getState();
-    const prior = [...store.turns].reverse().find((t) => t.mode === 'ai' && t.answer && t.status === 'done');
-    const history = store.turns.filter((t) => t.mode === 'ai' && t.status === 'done' && t.answer).slice(-3).map((t) => ({ question: t.question, answer: t.answer }));
+    const prior = [...store.turns].reverse().find(isComplete);
+    const history = store.turns.filter(isComplete).slice(-3).map((t) => ({ question: t.question, answer: t.answer }));
     const turn: Turn = { id: newId(), question, at: Date.now(), status: 'searching', mode: ready ? 'ai' : 'matches', answer: '', contextIds: [], citedIds: [], matchIds: [] };
     store.add(turn);
     setValue('');
 
+    // Registered before the search, so Stop works from the first moment.
+    const controller = new AbortController();
+    controllers.set(turn.id, controller);
+    // Awaited further down; a refusal that arrives before then is not an unhandled one.
+    access.catch(() => undefined);
+
     void (async () => {
-      // Let "Searching…" paint before ranking a large library.
-      await new Promise((r) => setTimeout(r, 16));
-      const retrieval = retrieveForQuestion(question, lib.bookmarks, {
-        categories: lib.categoryMap,
-        substringSearch: (s) => searchIndex.search(s),
-        previous: prior ? { question: prior.question, citedIds: prior.citedIds } : undefined,
-      });
       const patch = (p: Partial<Turn>) => useAsk.getState().patch(turn.id, p);
-
-      if (!ready) {
-        patch({
-          status: 'done',
-          mode: 'matches',
-          matchIds: retrieval.ranked.slice(0, 8).map((r) => r.b.id),
-          matchTotal: retrieval.ranked.length,
-          matchQuery: retrieval.analysis.words.join(' '),
-          windowEmpty: retrieval.windowEmpty,
-        });
-        persistSession();
-        return;
-      }
-      if (!retrieval.context.length) {
-        patch({ status: 'done', mode: 'empty', answer: noMatchMessage(retrieval.analysis.language), windowEmpty: retrieval.windowEmpty });
-        persistSession();
-        return;
-      }
-
-      const contextIds = retrieval.context.map((b) => b.id);
-      patch({ status: 'thinking', contextIds, windowEmpty: retrieval.windowEmpty });
-      const controller = new AbortController();
-      controllers.set(turn.id, controller);
       let frame = 0;
       let pending = '';
       try {
+        // Let "Searching…" paint, then finish the index in slices: a 10,000-post library never freezes the page.
+        await new Promise((r) => setTimeout(r, 16));
+        await prepareAskIndex(lib.bookmarks, lib.categoryMap, controller.signal);
+        if (controller.signal.aborted) {
+          patch({ status: 'stopped', mode: 'ai' });
+          return;
+        }
+        const retrieval = retrieveForQuestion(question, lib.bookmarks, {
+          categories: lib.categoryMap,
+          substringSearch: (s) => searchIndex.search(s),
+          previous: prior ? { question: prior.question, citedIds: prior.citedIds } : undefined,
+        });
+
+        if (!ready) {
+          patch({
+            status: 'done',
+            mode: 'matches',
+            matchIds: retrieval.ranked.slice(0, 8).map((r) => r.b.id),
+            matchTotal: retrieval.ranked.length,
+            matchQuery: retrieval.analysis.words.join(' '),
+            windowEmpty: retrieval.windowEmpty,
+          });
+          return;
+        }
+        if (!retrieval.context.length) {
+          patch({ status: 'done', mode: 'empty', answer: noMatchMessage(retrieval.analysis.language), windowEmpty: retrieval.windowEmpty });
+          return;
+        }
+
+        const contextIds = retrieval.context.map((b) => b.id);
+        patch({ status: 'thinking', contextIds, windowEmpty: retrieval.windowEmpty });
         await access;
         const result = await askAi({
           question,
@@ -934,15 +150,23 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
           },
         });
         cancelAnimationFrame(frame);
-        patch({ status: result.stopped ? 'stopped' : 'done', answer: result.answer, contextIds: result.contextIds, citedIds: result.citedIds, model: result.model, truncated: result.truncated });
-        if (!result.stopped && result.answer) {
+        patch({ status: result.stopped ? 'stopped' : 'done', answer: result.answer, contextIds: result.contextIds, citedIds: result.citedIds, model: result.model, truncated: result.truncated, interrupted: result.interrupted });
+        // Only whole answers are worth coming back to: a broken-off one stays on screen with "Try again".
+        if (!result.stopped && !result.interrupted && result.answer) {
+          announce(t('ask.answerReady', { count: result.citedIds.length }));
           setRecent(saveToAskHistory({ id: turn.id, question, answer: result.answer, contextIds: result.contextIds, citedIds: result.citedIds, model: result.model, at: Date.now() }));
         }
       } catch (err) {
         cancelAnimationFrame(frame);
-        // Our own errors carry a message id (shown in the UI language); server text is shown as is.
-        const errorKey: MessageKey | undefined = err instanceof AskError ? err.key : err instanceof Error ? undefined : 'ask.error.generic';
-        patch({ status: 'error', error: err instanceof Error ? err.message : '', errorKey, errorVars: err instanceof AskError ? err.vars : undefined, errorCode: err instanceof AiError ? err.code : undefined });
+        // Our own errors carry a message id (re-rendered when the UI language changes). Anything unexpected gets a plain sentence, never a raw error.
+        const known = err instanceof AiError && !(err instanceof AskError);
+        patch({
+          status: 'error',
+          error: known ? err.message : '',
+          errorKey: err instanceof AskError ? err.key : known ? undefined : 'ask.error.generic',
+          errorVars: err instanceof AskError ? err.vars : undefined,
+          errorCode: err instanceof AiError ? err.code : undefined,
+        });
       } finally {
         controllers.delete(turn.id);
         persistSession();
@@ -980,13 +204,30 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     toast.success(t('ask.cleared'));
   };
 
+  // Esc closes the post, J/K walk the posts behind the answers (as in the library).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ui = useUi.getState();
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !ui.activeId || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
+      if (e.key === 'Escape') ui.openDetail(null);
+      else if (e.key === 'j' || e.key === 'k') {
+        const next = threadPosts[threadPosts.findIndex((b) => b.id === ui.activeId) + (e.key === 'j' ? 1 : -1)];
+        if (!next) return;
+        e.preventDefault();
+        ui.openDetail(next.id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [threadPosts]);
+
   if (lib.loading) {
     return (
-      <Page>
-        <div className="max-w-[720px] pt-8" aria-busy="true">
-          <div className="skeleton h-[30px] w-56 rounded-lg" />
-          <div className="skeleton mt-2 h-4 w-full max-w-[460px] rounded" />
-          <div className="skeleton mt-7 h-[104px] rounded-xl" />
+      <Page width="read" className="flex min-h-page max-w-[744px] flex-col pb-0">
+        <PageHeader title={t('nav.askShort')} />
+        <div className="my-auto w-full pb-[12vh]" aria-busy="true">
+          <div className="skeleton h-7 w-64 rounded" />
+          <div className="skeleton mt-6 h-[112px] rounded-xl" />
         </div>
       </Page>
     );
@@ -995,8 +236,8 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   if (!lib.counts.total) {
     return (
       <Page>
-        <PageHeader title={t('nav.ask')} />
-        <EmptyState icon={<MessagesSquare strokeWidth={1.75} />} title={t('ask.emptyTitle')} action={<SyncButton hasData={false} />}>
+        <PageHeader title={t('nav.askShort')} />
+        <EmptyState icon={<MessagesSquare />} title={t('ask.emptyTitle')} action={<SyncButton hasData={false} />}>
           {t('ask.emptyBody')}
         </EmptyState>
       </Page>
@@ -1006,67 +247,41 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   const composer = (hero: boolean) => <Composer value={value} onChange={setValue} onSubmit={() => ask(value)} onStop={stop} busy={busy} hero={hero} inputRef={hero ? heroRef : dockRef} />;
 
   return (
-    <div className="relative flex min-h-[calc(100vh-48px)] flex-col lg:min-h-screen">
-      <Page className={cn('flex-1', turns.length && 'pb-0')}>
+    <>
+      <Page width="read" className="flex min-h-page max-w-[744px] flex-col pb-0">
         <PageHeader
-          title={t('nav.ask')}
-          subtitle={turns.length ? undefined : t('ask.intro', { count: lib.counts.total })}
+          title={t('nav.askShort')}
           actions={
             turns.length ? (
-              <>
-                <ProviderPill settings={settings} />
-                <Button size="sm" variant="ghost" onClick={newChat} disabled={busy} className="-mr-3 [&_svg]:stroke-[1.75]">
-                  <SquarePen /> {t('ask.newChat')}
-                </Button>
-              </>
+              <Button size="sm" variant="ghost" onClick={newChat} className="-mr-2">
+                <SquarePen /> {t('ask.newChat')}
+              </Button>
             ) : undefined
           }
         />
-        <div className="w-full max-w-[720px]">
+        <div className="flex w-full flex-1 flex-col">
           {turns.length ? (
-            // The bottom padding is the spacer between the last answer and the docked composer.
-            <div className="space-y-10 pt-8 pb-12 [&>article+article]:border-t [&>article+article]:border-line [&>article+article]:pt-10">
-              {turns.map((t, i) => (
-                <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
-              ))}
-            </div>
-          ) : (
             <>
-              <div className="mt-6">{composer(true)}</div>
-
-              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
-                <span className="-ml-2">
-                  <ProviderPill settings={settings} />
-                </span>
-                <span>{ready ? (settings.ai.provider === 'pro' ? t('ask.sentPro') : t('ask.sentNvidia')) : t('ask.noAi')}</span>
+              {/* The bottom padding keeps the end of the last answer clear of the docked composer. */}
+              <div className="flex-1 space-y-12 pt-6 pb-10">
+                {turns.map((t, i) => (
+                  <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
+                ))}
               </div>
-
-              {suggestions.length ? (
-                <section className="mt-10">
-                  <h2 className="mb-1.5 text-[13px] font-medium text-muted">{t('ask.tryAsking')}</h2>
-                  <SuggestionGrid items={suggestions} onPick={ask} />
-                </section>
-              ) : null}
-
-              <RecentQuestions items={recent} onOpen={restore} onClear={clearRecent} />
+              <div className="sticky bottom-page z-10 bg-bg pt-2 pb-[max(12px,env(safe-area-inset-bottom))]">
+                {composer(false)}
+                <p className="mt-2 text-[12px] leading-[18px] text-muted">
+                  {t('ask.disclaimer')} {t('ask.neverSent')}
+                </p>
+              </div>
             </>
+          ) : (
+            <Start composer={composer(true)} settings={settings} suggestions={suggestions} recent={recent} onPick={ask} onRestore={restore} onClear={clearRecent} />
           )}
         </div>
       </Page>
 
-      {turns.length ? (
-        // Docked composer: a hairline on top separates it from the answers scrolling underneath.
-        <div className="sticky bottom-0 z-20 mt-auto border-t border-line bg-bg">
-          <Page className="pt-3 pb-3 sm:pb-4">
-            <div className="w-full max-w-[720px]">
-              {composer(false)}
-              <p className="mt-2 text-[12px] text-muted">{t('ask.disclaimer')}</p>
-            </div>
-          </Page>
-        </div>
-      ) : null}
-
       <DetailPanel items={threadPosts} onSearch={searchLibrary} />
-    </div>
+    </>
   );
 }

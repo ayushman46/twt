@@ -1,13 +1,16 @@
-import { FALLBACK_CATEGORY_ID, isKnownModel } from '@twtdash/shared';
+import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID, isKnownModel } from '@twtdash/shared';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { catName, t } from '@/i18n/core';
 import { isLanguagePref } from '@/i18n/codes';
 import { fmtDate } from './format';
-import { db } from './db';
-import { EMPTY_STATS, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
-import { getSettings, updateSettings, type Settings } from './storage';
-import type { Bookmark, Category, Collection, RecallCard } from './types';
+import { db, defaultCategories } from './db';
+import { computeFacets } from './facets';
+import { invalidateCategories } from './ingest';
+import { domainOf } from './parse';
+import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
+import { DEFAULT_SETTINGS, getSettings, settingsItem, updateSettings, type Settings } from './storage';
+import type { Article, Author, Bookmark, Category, Collection, Facet, LinkCard, LinkRef, Media, Poll, QuotedTweet, RecallCard } from './types';
 
 /* ------------------------------------------------------------------ */
 /* Backup format                                                       */
@@ -105,13 +108,18 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
   const bookmarks = list ?? (await db.bookmarks.toArray());
   const ids = list ? new Set(list.map((b) => b.id)) : null;
   const recall = (await db.recall.toArray()).filter((c) => !ids || ids.has(c.id));
+  const collections = await db.collections.toArray();
+  const categories = await db.categories.toArray();
+  // A selection may be sent to someone else: only the collections and custom categories these posts use.
+  const usedCollections = new Set(bookmarks.flatMap((b) => b.collections));
+  const usedCategories = new Set(bookmarks.map((b) => b.category));
   const backup: twtdashBackup = {
     app: 'twtdash',
     version: 1,
     exportedAt: new Date().toISOString(),
     bookmarks,
-    collections: await db.collections.toArray(),
-    categories: await db.categories.toArray(),
+    collections: list ? collections.filter((c) => usedCollections.has(c.id)) : collections,
+    categories: list ? categories.filter((c) => !c.builtin && usedCategories.has(c.id)) : categories,
     recall,
   };
   if (!list) {
@@ -152,7 +160,8 @@ async function linkCleaner(): Promise<Cleaner> {
   }
 }
 
-export const CSV_COLUMNS = ['post', 'author', 'handle', 'link', 'posted', 'saved', 'category', 'tags', 'collections', 'note', 'summary', 'starred', 'read', 'archived', 'likes', 'reposts', 'replies', 'views', 'links', 'images', 'id'] as const;
+/** No post ID column: spreadsheets round 19-digit numbers, and the link already ends in the exact ID. */
+export const CSV_COLUMNS = ['post', 'author', 'handle', 'link', 'posted', 'saved', 'category', 'tags', 'collections', 'note', 'summary', 'starred', 'read', 'archived', 'likes', 'reposts', 'replies', 'views', 'links', 'images'] as const;
 
 export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> {
   const cats = new Map((await db.categories.toArray()).map((c) => [c.id, catName(c)]));
@@ -185,7 +194,6 @@ export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> 
       b.metrics.views,
       b.links.map((l) => clean(l.url)).join('\n'),
       b.media.map((m) => m.url).join('\n'),
-      b.id,
     ]
       .map(csvCell)
       .join(','),
@@ -259,7 +267,9 @@ export async function buildMarkdown(list: readonly Bookmark[], ctx?: ExportConte
   const groups = new Map<string, Bookmark[]>();
   for (const b of bookmarks) {
     const g = groupOf(b);
-    groups.set(g, [...(groups.get(g) ?? []), b]);
+    const group = groups.get(g);
+    if (group) group.push(b);
+    else groups.set(g, [b]);
   }
   const order = [...categories.map((c) => c.id), ...[...groups.keys()].filter((k) => !known.has(k))];
   for (const id of order) {
@@ -428,59 +438,214 @@ const notABackup = () => new Error(t('settings.importNotBackup'));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
+type Guard = (v: unknown) => boolean;
 const isRow = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isCount = (v: unknown): v is number => isNum(v) && v >= 0 && Number.isInteger(v);
-const isStrs = (v: unknown) => Array.isArray(v) && v.every(isStr);
+const isStrs = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
 /** A time `Date` can represent (every export formats dates). */
 const isTime = (v: unknown): v is number => isNum(v) && Math.abs(v) <= 8.64e15;
-const isFlag = (v: unknown) => v === 0 || v === 1;
+const isFlag = (v: unknown): v is 0 | 1 => v === 0 || v === 1;
 const isDay = (v: unknown): v is string => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => isStr(v) && (list as readonly string[]).includes(v);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const METRICS = ['likes', 'retweets', 'replies', 'quotes', 'views', 'bookmarks'];
+const METRICS = ['likes', 'retweets', 'replies', 'quotes', 'views', 'bookmarks'] as const;
 
-/** Rows the library can show, search and export; anything else in a file is skipped. */
-function isBookmark(b: unknown): b is Bookmark {
-  return (
-    isRow(b) &&
-    isStr(b.id) &&
-    b.id !== '' &&
-    isStr(b.url) &&
-    isStr(b.text) &&
-    isStr(b.note) &&
-    isStr(b.category) &&
-    isRow(b.author) &&
-    isStr(b.author.handle) &&
-    isStr(b.author.name) &&
-    isRow(b.metrics) &&
-    METRICS.every((k) => isNum(b.metrics[k])) &&
-    isTime(b.createdAt) &&
-    isTime(b.savedAt) &&
-    Array.isArray(b.media) &&
-    Array.isArray(b.links) &&
-    isStrs(b.tags) &&
-    isStrs(b.collections) &&
-    isStrs(b.sources) &&
-    isStrs(b.facets) &&
-    isFlag(b.starred) &&
-    isFlag(b.read) &&
-    isFlag(b.archived)
-  );
+const isWebUrl = (v: unknown): v is string => isStr(v) && /^https?:\/\//i.test(v);
+/** Links and pictures end up in `href` and `src`: nothing that runs or renders code (browsers ignore blanks inside a scheme). */
+const isSafeUrl = (v: unknown): v is string => {
+  if (!isStr(v)) return false;
+  // eslint-disable-next-line no-control-regex
+  const s = v.slice(0, 200).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  return !/^(javascript|vbscript|data|blob|file):/.test(s) || /^data:image\//.test(s);
+};
+
+/**
+ * Two kinds of trouble in a file:
+ *  - what a post copied from X can lose without losing anyone's work (a null
+ *    picture, half a poll, a field older versions did not have) is repaired;
+ *  - anything else of the wrong type is damage, and the whole file is refused.
+ */
+class Damaged extends Error {}
+/** One shared instance: a hostile file can hold 50,000 bad rows, and a stack trace for each is slow. */
+const DAMAGED = new Damaged();
+
+/** A field that older versions may not have written: absent gives the default, a wrong type is damage. */
+function field<T>(v: unknown, guard: (v: unknown) => v is T, fallback: T): T {
+  if (v === undefined || v === null) return fallback;
+  if (!guard(v)) throw DAMAGED;
+  return v;
 }
 
-const isCollection = (c: unknown): c is Collection => isRow(c) && isStr(c.id) && c.id !== '' && isStr(c.name) && isNum(c.order);
-const isCategory = (c: unknown): c is Category => isCollection(c) && isStr((c as Row).keywords);
+function need<T>(v: unknown, guard: (v: unknown) => v is T): T {
+  if (!guard(v)) throw DAMAGED;
+  return v;
+}
+
+const isId = (v: unknown): v is string => isStr(v) && v !== '';
+
+/** Copy of a row without the optional fields that have the wrong type (or keys that could pollute a prototype). */
+function tidy(row: Row, optional: Record<string, Guard>): Row {
+  const out: Row = { ...row };
+  for (const k of ['__proto__', 'constructor', 'prototype']) if (Object.hasOwn(out, k)) delete out[k];
+  for (const [k, guard] of Object.entries(optional)) if (Object.hasOwn(out, k) && !guard(out[k])) delete out[k];
+  return out;
+}
+
+const listOf = <T>(v: unknown, read: (x: unknown) => T | null): T[] => (Array.isArray(v) ? v.map(read).filter((x): x is T => x !== null) : []);
+
+/** Read an embedded piece of a post, or give up on that piece alone. */
+function attempt<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof Damaged) return null;
+    throw e;
+  }
+}
+
+function readAuthor(v: unknown): Author {
+  const a = need(v, isRow);
+  const handle = need(a.handle, isStr);
+  return {
+    ...tidy(a, { followers: isNum }),
+    id: field(a.id, isStr, ''),
+    handle,
+    name: field(a.name, isStr, handle),
+    avatar: field(a.avatar, isStr, ''),
+    verified: field(a.verified, isBool, false),
+  };
+}
+
+function readMedia(v: unknown): Media | null {
+  if (!isRow(v) || !oneOf(v.type, ['photo', 'video', 'gif'] as const) || !isSafeUrl(v.url)) return null;
+  return tidy(v, { width: isNum, height: isNum, alt: isStr, videoUrl: isSafeUrl, durationMs: isNum }) as Media;
+}
+
+function readLink(v: unknown): LinkRef | null {
+  if (!isRow(v) || !isSafeUrl(v.url)) return null;
+  return { ...tidy(v, {}), url: v.url, display: isStr(v.display) ? v.display : v.url, domain: isStr(v.domain) ? v.domain : domainOf(v.url) };
+}
+
+function readCard(v: unknown): LinkCard {
+  const c = need(v, isRow);
+  need(c.url, isSafeUrl);
+  return tidy(c, { title: isStr, description: isStr, image: isSafeUrl, domain: isStr }) as LinkCard;
+}
+
+function readPoll(v: unknown): Poll {
+  const p = need(v, isRow);
+  const options = listOf(p.options, (o) => (isRow(o) && isStr(o.label) && isNum(o.votes) ? (tidy(o, {}) as Poll['options'][number]) : null));
+  if (!options.length) throw DAMAGED;
+  return { ...tidy(p, { endsAt: isTime }), options };
+}
+
+function readArticle(v: unknown): Article {
+  const a = need(v, isRow);
+  need(a.title, isStr);
+  return tidy(a, { preview: isStr, cover: isSafeUrl }) as Article;
+}
+
+function readQuoted(v: unknown): QuotedTweet {
+  const q = need(v, isRow);
+  return { ...tidy(q, {}), id: need(q.id, isStr), url: need(q.url, isWebUrl), text: need(q.text, isStr), createdAt: need(q.createdAt, isTime), author: readAuthor(q.author), media: listOf(q.media, readMedia) };
+}
+
+const CATEGORY_SOURCES = ['rule', 'author', 'ai', 'user'] as const;
+
+/** A post the library can show, search and export. */
+function readBookmark(v: unknown): Bookmark {
+  const b = need(v, isRow);
+  const metrics = need(b.metrics, isRow);
+  const savedAt = field(b.savedAt, isTime, field(b.createdAt, isTime, NaN));
+  const strings = (x: unknown) => listOf(x, (s) => (isStr(s) ? s : null));
+  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isStr, summary: isStr, aiAt: isTime, partial: isBool, removedFromX: isTime, aiTags: isStrs });
+  const embeds = { card: readCard, poll: readPoll, article: readArticle, quoted: readQuoted };
+  for (const [k, read] of Object.entries(embeds)) {
+    const piece = b[k] === undefined ? null : attempt<unknown>(() => read(b[k]));
+    if (piece) out[k] = piece;
+    else delete out[k];
+  }
+  const post = {
+    ...out,
+    id: need(b.id, isId),
+    url: need(b.url, isWebUrl),
+    text: need(b.text, isStr),
+    lang: field(b.lang, isStr, 'und'),
+    author: readAuthor(b.author),
+    createdAt: field(b.createdAt, isTime, savedAt),
+    savedAt: need(savedAt, isTime),
+    capturedAt: field(b.capturedAt, isTime, savedAt),
+    updatedAt: field(b.updatedAt, isTime, 0),
+    metrics: { ...tidy(metrics, {}), ...Object.fromEntries(METRICS.map((k) => [k, field(metrics[k], isNum, 0)])) },
+    media: listOf(b.media, readMedia),
+    links: listOf(b.links, readLink),
+    hashtags: strings(b.hashtags),
+    mentions: strings(b.mentions),
+    isReply: field(b.isReply, isBool, false),
+    isNote: field(b.isNote, isBool, false),
+    sources: field(b.sources, isStrs, ['bookmark']),
+    category: field(b.category, isStr, FALLBACK_CATEGORY_ID),
+    categorySource: oneOf(b.categorySource, CATEGORY_SOURCES) ? b.categorySource : 'rule',
+    tags: field(b.tags, isStrs, []),
+    collections: field(b.collections, isStrs, []),
+    note: field(b.note, isStr, ''),
+    starred: field(b.starred, isFlag, 0),
+    read: field(b.read, isFlag, 0),
+    archived: field(b.archived, isFlag, 0),
+  } as Bookmark;
+  post.facets = field(b.facets, isStrs, computeFacets(post)) as Facet[];
+  return post;
+}
+
+function readCollection(v: unknown): Collection {
+  const c = need(v, isRow);
+  return {
+    ...tidy(c, { icon: isStr, description: isStr, xFolderId: isId }),
+    id: need(c.id, isId),
+    name: need(c.name, isStr),
+    emoji: field(c.emoji, isStr, ''),
+    color: field(c.color, isStr, ''),
+    createdAt: field(c.createdAt, isTime, 0),
+    order: field(c.order, isNum, 0),
+  };
+}
+
+function readCategory(v: unknown): Category {
+  const c = need(v, isRow);
+  const id = need(c.id, isId);
+  return {
+    ...tidy(c, {}),
+    id,
+    name: need(c.name, isStr),
+    emoji: field(c.emoji, isStr, ''),
+    color: field(c.color, isStr, ''),
+    description: field(c.description, isStr, ''),
+    keywords: field(c.keywords, isStr, ''),
+    // Decided here, not by the file: a "built-in" category could never be deleted.
+    builtin: DEFAULT_CATEGORIES.some((d) => d.id === id),
+    enabled: field(c.enabled, isBool, true),
+    order: field(c.order, isNum, 0),
+  };
+}
 
 const RECALL_STATES = ['new', 'learning', 'review', 'done'] as const;
 const RATINGS = ['again', 'good', 'mastered', 'notUseful'] as const;
 
-/** A fresh, clean Recall card from a file row (null when it can't be trusted). */
-function readRecallCard(c: unknown): RecallCard | null {
-  if (!isRow(c) || !isStr(c.id) || !c.id || !isTime(c.due) || !isNum(c.interval) || !isNum(c.ease) || !isCount(c.reps) || !isCount(c.lapses) || !oneOf(c.state, RECALL_STATES)) return null;
-  const card: RecallCard = { id: c.id, due: c.due, interval: clamp(c.interval, 0, MAX_INTERVAL), ease: clamp(c.ease, MIN_EASE, MAX_EASE), reps: c.reps, lapses: c.lapses, state: c.state };
+function readRecallCard(v: unknown): RecallCard {
+  const c = need(v, isRow);
+  if (!oneOf(c.state, RECALL_STATES)) throw DAMAGED;
+  const card: RecallCard = {
+    id: need(c.id, isId),
+    due: need(c.due, isTime),
+    interval: clamp(need(c.interval, isNum), 0, MAX_INTERVAL),
+    ease: clamp(need(c.ease, isNum), MIN_EASE, MAX_EASE),
+    reps: need(c.reps, isCount),
+    lapses: need(c.lapses, isCount),
+    state: c.state,
+  };
   if (isTime(c.lastReviewedAt)) card.lastReviewedAt = c.lastReviewedAt;
   if (oneOf(c.lastRating, RATINGS)) card.lastRating = c.lastRating;
   if (isTime(c.firstReviewedAt)) card.firstReviewedAt = c.firstReviewedAt;
@@ -538,6 +703,177 @@ function readSettings(s: unknown): { prefs: Partial<Omit<Settings, 'ai'>>; ai: P
   return { prefs: out, ai };
 }
 
+/** Every row of a list in the file, counting the ones that cannot be read. */
+function readRows<T>(v: unknown, read: (x: unknown) => T): { rows: T[]; damaged: number } {
+  if (v === undefined || v === null) return { rows: [], damaged: 0 };
+  if (!Array.isArray(v)) return { rows: [], damaged: 1 };
+  const rows = listOf(v, (x) => attempt(() => read(x)));
+  return { rows, damaged: v.length - rows.length };
+}
+
+const newerThan = (a: number | undefined, b: number | undefined) => (a ?? -Infinity) > (b ?? -Infinity);
+const uniq = (a: readonly string[], b: readonly string[] = []) => [...new Set([...a, ...b])];
+
+/** Post content that comes from X (the rest of a row is the user's or ours). */
+const X_FIELDS = ['url', 'text', 'lang', 'createdAt', 'author', 'media', 'links', 'hashtags', 'mentions', 'card', 'poll', 'quoted', 'article', 'metrics', 'isReply', 'replyTo', 'conversationId', 'isNote', 'facets', 'sortIndex', 'partial'] as const;
+
+const CATEGORY_RANK: Record<Bookmark['categorySource'], number> = { rule: 0, author: 0, ai: 1, user: 2 };
+
+/**
+ * A post that is in both places. `updatedAt` alone cannot decide: every sync
+ * bumps it, so a library synced just before a restore looks newer than the
+ * backup while holding none of the user's work. `capturedAt` tells the two
+ * apart: it is set once, so equal values mean this row is the backup's own
+ * later self, and what it says (even "not starred") is the user's last word.
+ */
+function mergeBookmark(mine: Bookmark, theirs: Bookmark): Bookmark {
+  const laterSelf = mine.capturedAt === theirs.capturedAt && mine.updatedAt >= theirs.updatedAt;
+  const next: Bookmark = { ...mine };
+  if (mine.partial && !theirs.partial) {
+    const from = theirs as unknown as Row;
+    const to = next as unknown as Row;
+    for (const k of X_FIELDS) {
+      if (from[k] === undefined) delete to[k];
+      else to[k] = from[k];
+    }
+  }
+  next.tags = uniq(mine.tags, theirs.tags);
+  // A tag is the AI's only while neither side holds it as the user's own.
+  const byUser = (b: Bookmark, tag: string) => b.tags.includes(tag) && !b.aiTags?.includes(tag);
+  const aiTags = next.tags.filter((tag) => !byUser(mine, tag) && !byUser(theirs, tag));
+  if (aiTags.length) next.aiTags = aiTags;
+  else delete next.aiTags;
+  next.collections = uniq(mine.collections, theirs.collections);
+  if (!mine.note.trim() && theirs.note) next.note = theirs.note;
+  if (!laterSelf) {
+    for (const k of ['starred', 'read', 'archived'] as const) next[k] = mine[k] || theirs[k];
+    // Un-bookmarked on X since: the backup must not claim it is still there.
+    if (!mine.removedFromX) next.sources = uniq(mine.sources, theirs.sources) as Bookmark['sources'];
+  }
+  // A category picked by hand beats AI, AI beats the rules; a later re-sort of this same row stands.
+  const resorted = laterSelf && theirs.categorySource === 'ai' && mine.category !== FALLBACK_CATEGORY_ID;
+  if (CATEGORY_RANK[theirs.categorySource] > CATEGORY_RANK[mine.categorySource] && !resorted) {
+    next.category = theirs.category;
+    next.categorySource = theirs.categorySource;
+  }
+  if (theirs.summary && (!mine.summary || newerThan(theirs.aiAt, mine.aiAt))) next.summary = theirs.summary;
+  if (newerThan(theirs.aiAt, mine.aiAt)) next.aiAt = theirs.aiAt;
+  return next;
+}
+
+/** Fill empty fields only. */
+function fillCollection(mine: Collection, theirs: Collection): Collection {
+  const next = { ...mine };
+  if (!mine.name.trim()) next.name = theirs.name;
+  if (!mine.color) next.color = theirs.color;
+  if (!mine.description && theirs.description) next.description = theirs.description;
+  if (!mine.icon && !mine.emoji) {
+    next.emoji = theirs.emoji;
+    if (theirs.icon) next.icon = theirs.icon;
+  }
+  return next;
+}
+
+/**
+ * Collections to write, and the ids posts must use instead of the file's. An X
+ * bookmark folder is the same collection whatever its id: each install makes
+ * up its own.
+ */
+function mergeCollections(mine: readonly Collection[], theirs: readonly Collection[]): { put: Collection[]; ids: Map<string, string> } {
+  const all = new Map(mine.map((c) => [c.id, c]));
+  const folders = new Map<string, string>();
+  for (const c of mine) if (c.xFolderId && !folders.has(c.xFolderId)) folders.set(c.xFolderId, c.id);
+  const ids = new Map<string, string>();
+  const put = new Map<string, Collection>();
+  for (const c of theirs) {
+    const id = all.has(c.id) ? c.id : ((c.xFolderId && folders.get(c.xFolderId)) || c.id);
+    if (id !== c.id) ids.set(c.id, id);
+    const here = all.get(id);
+    const next = here ? fillCollection(here, c) : c;
+    if (c.xFolderId && !folders.has(c.xFolderId)) {
+      folders.set(c.xFolderId, id);
+      if (!next.xFolderId) next.xFolderId = c.xFolderId;
+    }
+    all.set(id, next);
+    put.set(id, next);
+  }
+  return { put: [...put.values()], ids };
+}
+
+const byOrder = (a: Category, b: Category) => a.order - b.order;
+
+/** The whole category list after a restore (rows are new objects only where something changed). */
+function mergeCategories(mine: readonly Category[], theirs: readonly Category[]): Category[] {
+  const defaults = new Map(defaultCategories().map((c) => [c.id, c]));
+  const here = new Map(mine.map((c) => [c.id, c]));
+  const file = new Map(theirs.map((c) => [c.id, c]));
+  const merged = new Map(here);
+  for (const c of file.values()) {
+    const own = here.get(c.id);
+    if (!own) {
+      merged.set(c.id, c);
+      continue;
+    }
+    const def = defaults.get(c.id);
+    const next = { ...own };
+    if (def) {
+      // Built-ins are seeded on every install, so "already here" says nothing: only an edited field is the user's.
+      if (own.name === def.name) next.name = c.name;
+      if (!own.keywords) next.keywords = c.keywords;
+      if (own.name === def.name && !own.keywords && own.enabled === def.enabled) next.enabled = c.enabled;
+    } else {
+      if (!own.keywords) next.keywords = c.keywords;
+      if (!own.description) next.description = c.description;
+    }
+    merged.set(c.id, next);
+  }
+
+  // Order. The file's wins while this list is still in its original order; then only what is missing is slotted in.
+  const isOther = (c: Category) => c.id === FALLBACK_CATEGORY_ID;
+  const current = [...mine].sort(byOrder).filter((c) => !isOther(c));
+  const rank = [...defaults.keys()];
+  const seeded = rank.filter((id) => here.has(id) && id !== FALLBACK_CATEGORY_ID);
+  const untouched = seeded.every((id, i) => current[i]?.id === id);
+  const adopt = untouched && theirs.some((c) => c.builtin);
+  const base = adopt ? [...file.values()].sort(byOrder) : [...mine].sort(byOrder);
+  const listed = new Set(base.map((c) => c.id));
+  const missing = [...merged.values()].filter((c) => !listed.has(c.id)).sort(byOrder);
+  const place = (id: string) => merged.get(id)!;
+  if (!missing.length) return base.map((c) => (adopt && place(c.id).order !== c.order ? { ...place(c.id), order: c.order } : place(c.id)));
+
+  const list = base.filter((c) => !isOther(c)).map((c) => c.id);
+  for (const c of missing) {
+    if (isOther(c)) continue;
+    let at = list.length;
+    if (c.builtin) {
+      // A built-in the file predates goes after the one it follows by default.
+      const before = rank.slice(0, rank.indexOf(c.id)).reverse().find((id) => list.includes(id));
+      at = before ? list.indexOf(before) + 1 : 0;
+    }
+    list.splice(at, 0, c.id);
+  }
+  if (merged.has(FALLBACK_CATEGORY_ID)) list.push(FALLBACK_CATEGORY_ID);
+  return list.map((id, order) => (place(id).order === order ? place(id) : { ...place(id), order }));
+}
+
+/** Preferences from the file, only where this device still has the default. */
+function settingsPatch(now: Settings, file: ReturnType<typeof readSettings>): ReturnType<typeof readSettings> {
+  const pick = <T extends object>(from: T, cur: object, def: object): T =>
+    Object.fromEntries(Object.entries(from).filter(([k, v]) => (cur as Row)[k] === (def as Row)[k] && v !== (def as Row)[k])) as T;
+  return { prefs: pick(file.prefs, now, DEFAULT_SETTINGS), ai: pick(file.ai, now.ai, DEFAULT_SETTINGS.ai) };
+}
+
+/** Same data, whatever the key order; `undefined` counts as absent. */
+const same = (a: object, b: object) => {
+  const flat = (o: object) => JSON.stringify(Object.entries(o).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return flat(a) === flat(b);
+};
+
+/**
+ * Restore a backup. Adds what is missing and fills in what is empty; it never
+ * replaces newer work. All or nothing: a file with damaged rows, or a write
+ * that fails, leaves everything as it was.
+ */
 export async function importJson(file: File): Promise<ImportResult> {
   let data: Row;
   try {
@@ -546,54 +882,86 @@ export async function importJson(file: File): Promise<ImportResult> {
     throw notABackup();
   }
   if (!isRow(data) || data.app !== 'twtdash' || !Array.isArray(data.bookmarks)) throw notABackup();
-  const valid = data.bookmarks.filter(isBookmark);
-  if (data.bookmarks.length && !valid.length) throw new Error(t('settings.importUnreadable'));
-  const collections = Array.isArray(data.collections) ? data.collections.filter(isCollection) : [];
-  const categories = Array.isArray(data.categories) ? data.categories.filter(isCategory) : [];
-  const cards = Array.isArray(data.recall) ? data.recall.map(readRecallCard).filter((c): c is RecallCard => !!c) : [];
-  const stats = readRecallStats(data.recallStats);
-  const prefs = isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
-  const prefsPatch = readSettings(data.settings);
-  let added = 0;
-  let recall = 0;
-  await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall], async () => {
-    const existing = new Map((await db.bookmarks.bulkGet(valid.map((b) => b.id))).filter((b): b is Bookmark => !!b).map((b) => [b.id, b]));
-    const now = Date.now();
-    const merged = valid.map((b) => {
-      const prev = existing.get(b.id);
-      if (!prev) {
-        added++;
-        return { ...b, updatedAt: now };
-      }
-      return {
-        ...prev,
-        ...b,
-        tags: [...new Set([...prev.tags, ...b.tags])],
-        collections: [...new Set([...prev.collections, ...b.collections])],
-        note: b.note || prev.note,
-        updatedAt: now,
-      };
-    });
-    await db.bookmarks.bulkPut(merged);
-    await db.collections.bulkPut(collections);
-    if (categories.length) {
-      const have = new Set((await db.categories.toArray()).map((c) => c.id));
-      // Keep local edits to built-ins; add custom categories from the backup.
-      await db.categories.bulkPut(categories.filter((c) => !have.has(c.id) || !c.builtin));
+  const posts = readRows(data.bookmarks, readBookmark);
+  if (data.bookmarks.length && !posts.rows.length) throw new Error(t('settings.importUnreadable'));
+  const cols = readRows(data.collections, readCollection);
+  const cats = readRows(data.categories, readCategory);
+  const recallRows = readRows(data.recall, readRecallCard);
+  const damaged = posts.damaged + cols.damaged + cats.damaged + recallRows.damaged;
+  if (damaged) throw new Error(t('settings.importDamaged', { count: damaged }));
+
+  const theirStats = readRecallStats(data.recallStats);
+  const theirPrefs = isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
+  const theirSettings = readSettings(data.settings);
+
+  // Preferences and streaks live outside IndexedDB: written first, put back if the library can't be.
+  const undo: Array<() => Promise<void>> = [];
+  try {
+    if (theirStats) {
+      const was = await recallStatsItem.getValue();
+      undo.push(() => recallStatsItem.setValue(was));
+      await recallStatsItem.setValue(mergeRecallStats(readRecallStats(was) ?? EMPTY_STATS, theirStats));
     }
+    if (theirPrefs) {
+      const was = await recallPrefsItem.getValue();
+      const mine = normalizePrefs(was);
+      undo.push(() => recallPrefsItem.setValue(was));
+      await recallPrefsItem.setValue({
+        cardsPerDay: mine.cardsPerDay === DEFAULT_RECALL_PREFS.cardsPerDay ? theirPrefs.cardsPerDay : mine.cardsPerDay,
+        categories: mine.categories.length ? mine.categories : theirPrefs.categories,
+      });
+    }
+    const patch = settingsPatch(await getSettings(), theirSettings);
+    const settings = Object.keys(patch.prefs).length + Object.keys(patch.ai).length > 0;
+    if (settings) {
+      const was = await settingsItem.getValue();
+      undo.push(() => settingsItem.setValue(was));
+      await updateSettings((s) => ({ ...patch.prefs, ai: { ...s.ai, ...patch.ai } }));
+    }
+    const library = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows);
+    invalidateCategories();
+    return { ...library, settings };
+  } catch (cause) {
+    for (const back of undo.reverse()) await back().catch(() => undefined);
+    throw new Error(t('common.importFailed'), { cause });
+  }
+}
+
+function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[]): Promise<Omit<ImportResult, 'settings'>> {
+  return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall], async () => {
+    const cols = mergeCollections(await db.collections.toArray(), collections);
+    await db.collections.bulkPut(cols.put);
+
+    // The same post twice in a file is one post.
+    const incoming = new Map<string, Bookmark>();
+    for (const b of posts) {
+      const post = cols.ids.size ? { ...b, collections: uniq(b.collections.map((c) => cols.ids.get(c) ?? c)) } : b;
+      const twin = incoming.get(b.id);
+      incoming.set(b.id, !twin ? post : post.updatedAt > twin.updatedAt ? mergeBookmark(post, twin) : mergeBookmark(twin, post));
+    }
+    const existing = new Map((await db.bookmarks.bulkGet([...incoming.keys()])).filter((b): b is Bookmark => !!b).map((b) => [b.id, b]));
+    // Stamped so open screens pick the rows up; rows the backup doesn't change are not touched.
+    const now = Date.now();
+    const put: Bookmark[] = [];
+    for (const b of incoming.values()) {
+      const mine = existing.get(b.id);
+      const next = mine ? mergeBookmark(mine, b) : b;
+      if (!mine || !same(next, mine)) put.push({ ...next, updatedAt: now });
+    }
+    await db.bookmarks.bulkPut(put);
+
+    if (categories.length) await db.categories.bulkPut(mergeCategories(await db.categories.toArray(), categories));
+
+    let recall = 0;
     if (cards.length) {
       // Only cards for posts that exist; keep whichever side was reviewed more recently.
-      const inLibrary = new Set((await db.bookmarks.bulkGet(cards.map((c) => c.id))).filter((b): b is Bookmark => !!b).map((b) => b.id));
-      const mine = new Map((await db.recall.bulkGet(cards.map((c) => c.id))).filter((c): c is RecallCard => !!c).map((c) => [c.id, c]));
-      const take = cards.filter((c) => inLibrary.has(c.id) && (mine.get(c.id)?.lastReviewedAt ?? -Infinity) < (c.lastReviewedAt ?? 0));
+      const ids = [...new Set(cards.map((c) => c.id))];
+      const inLibrary = new Set((await db.bookmarks.where('id').anyOf(ids).primaryKeys()) as string[]);
+      const mine = new Map((await db.recall.bulkGet(ids)).filter((c): c is RecallCard => !!c).map((c) => [c.id, c]));
+      const take = cards.filter((c) => inLibrary.has(c.id) && (!mine.has(c.id) || newerThan(c.lastReviewedAt, mine.get(c.id)!.lastReviewedAt)));
       await db.recall.bulkPut(take);
       recall = take.length;
     }
+    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall };
   });
-  // Storage-backed state outside IndexedDB: merged after the posts are in.
-  if (stats) await recallStatsItem.setValue(mergeRecallStats(readRecallStats(await recallStatsItem.getValue()) ?? EMPTY_STATS, stats));
-  if (prefs) await recallPrefsItem.setValue(prefs);
-  const restored = Object.keys(prefsPatch.prefs).length + Object.keys(prefsPatch.ai).length > 0;
-  if (restored) await updateSettings((s) => ({ ...prefsPatch.prefs, ai: { ...s.ai, ...prefsPatch.ai } }));
-  return { bookmarks: valid.length, added, updated: valid.length - added, collections: collections.length, recall, settings: restored };
 }

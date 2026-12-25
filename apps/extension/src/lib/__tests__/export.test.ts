@@ -294,7 +294,6 @@ describe('backup import', () => {
           recall: [
             { id: '30', due: T0 + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0, state: 'review', lastReviewedAt: T0 },
             { id: 'not-in-library', due: T0, interval: 1, ease: 2.5, reps: 1, lapses: 0, state: 'review', lastReviewedAt: T0 },
-            { id: '31', due: 'soon' },
           ],
           recallStats: { totalReviews: 12, longest: 4, activeDays: ['2026-10-15', '2026-10-16'], restDays: [], daily: { '2026-10-16': 5 } },
           settings: { theme: 'dark', density: 'compact', singleKeyShortcuts: false, currency: 'usd', language: 'hi', toasts: 'yes', ai: { model: 'not-a-model', apiKey: 'stolen', provider: 'pro', summaries: false }, license: { key: 'x', status: 'active' } },

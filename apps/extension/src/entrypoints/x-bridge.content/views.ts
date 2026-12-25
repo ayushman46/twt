@@ -61,7 +61,10 @@ export function resultCard(
           ? ot('overlay.noProfile')
           : r.reason === 'rateLimited'
             ? ot('overlay.rateLimited')
-            : ot(likes ? 'overlay.loadFailedLikes' : 'overlay.loadFailed');
+            : r.reason || !stats.found
+              ? ot(likes ? 'overlay.loadFailedLikes' : 'overlay.loadFailed')
+              : // Something in between wasn't stored: the posts so far are safe, the rest needs another run.
+                ot('overlay.stoppedSub', { count: stats.found });
     return {
       state: 'error',
       title: r.reason === 'loggedOut' ? ot('overlay.loggedOutTitle') : ot('overlay.needsAttention'),
@@ -73,7 +76,12 @@ export function resultCard(
     };
   }
 
-  if (r.status === 'stopped') {
+  // "Done" is only reported by a run that reached the end, or a quick sync that got down to posts an
+  // earlier complete sync covered. X going quiet before that is "finished early", whatever the mode.
+  const complete = r.status === 'done' && (r.ended || (task.mode === 'quick' && !!task.backfillComplete));
+  const early = !complete && (r.status === 'done' || r.reason === 'loadFailed');
+
+  if (r.status === 'stopped' && !early) {
     return {
       state: 'stopped',
       title: ot('overlay.stopped'),
@@ -84,10 +92,7 @@ export function resultCard(
     };
   }
 
-  // "Up to date" only when the run really reached the end, or a quick sync met
-  // posts it already had after the first import was complete.
-  const complete = r.ended || (task.mode === 'quick' && !!task.backfillComplete);
-  if (!complete) {
+  if (early) {
     return {
       state: 'stopped',
       title: ot('overlay.finishedEarly'),

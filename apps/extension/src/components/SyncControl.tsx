@@ -9,7 +9,8 @@ import { sendErrorText, syncActionLabel, syncNeedsAttention, syncResult, syncSta
 import type { Source } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useSyncView } from '@/hooks/sync';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/overlays';
+import { fmtShortDate } from '@/lib/format';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
 
 /** One toast slot for syncing: "Opening X…" is replaced by the result, never stacked on it. */
@@ -75,6 +76,74 @@ export function watchSyncResults() {
 
 const HEIGHT = { sm: 'h-8', md: 'h-9', lg: 'h-11' } as const;
 
+/** The other kinds of sync: quick, full, and importing likes. */
+function SyncMenuContent({ hasData, align, side }: { hasData: boolean; align?: 'start' | 'end'; side?: 'top' | 'bottom' }) {
+  const { backfill } = useSyncView();
+  const firstImport = importInterrupted(backfill, 'bookmark') || !hasData;
+  return (
+    <MenuContent className="w-72" align={align} side={side}>
+      {/* Until the first import is complete the main button already does the only bookmark sync there is. */}
+      {!firstImport ? (
+        <>
+          <MenuItem onSelect={() => void startSync('bookmark', 'quick')} className="h-auto py-2">
+            <RefreshCw />
+            <div>
+              <div className="font-medium">{t('sync.quick')}</div>
+              <div className="text-[12px] text-muted">{t('sync.quickDesc')}</div>
+            </div>
+          </MenuItem>
+          <MenuItem onSelect={() => void startSync('bookmark', 'full')} className="h-auto py-2">
+            <RotateCw />
+            <div>
+              <div className="font-medium">{t('sync.full')}</div>
+              <div className="text-[12px] text-muted">{t('sync.fullDesc')}</div>
+            </div>
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      ) : null}
+      <MenuItem onSelect={() => void startSync('like', 'full')} className="h-auto py-2">
+        <Heart />
+        <div>
+          <div className="font-medium">{t('sync.importLikes')}</div>
+          <div className="text-[12px] text-muted">{t('sync.importLikesDesc')}</div>
+        </div>
+      </MenuItem>
+    </MenuContent>
+  );
+}
+
+/**
+ * Syncing in one 28px line, for the sidebar's footer: the state in words (press it for the other kinds
+ * of sync) and an icon that syncs now. For "synced" and "not synced yet"; anything else needs SyncButton.
+ */
+export function SyncStatusMenu({ hasData, className }: { hasData: boolean; className?: string }) {
+  useT();
+  useEffect(watchSyncResults, []);
+  const view = useSyncView();
+  const total = useLibrary().counts.total;
+  const { action, source, mode } = primaryAction(view, hasData);
+  const label = syncActionLabel(action, view);
+  const btn = 'h-7 rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active';
+  return (
+    <div data-sync={view.kind} className={cn('flex items-center', className)}>
+      <Tip label={label}>
+        <button type="button" aria-label={label} onClick={() => void startSync(source, mode)} className={cn(btn, 'grid w-8 shrink-0 place-items-center')}>
+          <RefreshCw aria-hidden className="size-4" />
+        </button>
+      </Tip>
+      <Menu>
+        <MenuTrigger asChild>
+          <button type="button" aria-label={`${view.loaded ? syncStatusText(view, total) : ''} ${t('sync.moreOptions')}`.trim()} className={cn(btn, 'min-w-0 px-1.5 data-[state=open]:bg-active')}>
+            <LastSynced short className="block truncate text-inherit" />
+          </button>
+        </MenuTrigger>
+        <SyncMenuContent hasData={hasData} align="start" side="top" />
+      </Menu>
+    </div>
+  );
+}
+
 /**
  * Sync as a split button: the main part does the one thing that makes sense
  * now (sync, resume an interrupted import, try again, go to the X tab) and the
@@ -90,8 +159,8 @@ export function SyncButton({
   size?: 'sm' | 'md' | 'lg';
   hasData: boolean;
   /**
-   * Bordered instead of filled, for a routine sync of a library that is already up to date (the sidebar):
-   * the filled accent button is kept for the one thing a screen most wants done. A sync that failed,
+   * Bordered instead of filled, for a routine sync of a library that is already up to date:
+   * the filled ink button is kept for the one thing a screen most wants done. A sync that failed,
    * stopped or never finished is that thing, so it is always filled.
    */
   quiet?: boolean;
@@ -99,7 +168,6 @@ export function SyncButton({
   useT();
   useEffect(watchSyncResults, []);
   const view = useSyncView();
-  const { backfill } = view;
   const { action, source, mode } = primaryAction(view, hasData);
   const side = cn('w-8 rounded-l-none px-0', HEIGHT[size]);
   const main = 'min-w-0 flex-1 rounded-r-none';
@@ -108,19 +176,17 @@ export function SyncButton({
     const paused = view.kind === 'paused';
     return (
       <div className={cn('flex items-stretch', className)} data-sync={view.kind}>
-        <Button size={size} variant="soft" className={main} title={t('sync.goToXTab')} onClick={() => void focusSyncTab()}>
+        <Button size={size} variant="secondary" className={main} title={t('sync.goToXTab')} onClick={() => void focusSyncTab()}>
           {paused ? <Pause /> : <RefreshCw className="animate-spin" />}
           <span className="truncate">{paused ? t('sync.goToXTab') : view.found ? t('sync.syncingCount', { count: view.found }) : t('sync.syncing')}</span>
         </Button>
-        <span className="w-px bg-accent/25" aria-hidden />
-        <Button size={size} variant="soft" className={side} aria-label={t('sync.stop')} title={t('sync.stop')} onClick={() => void stopSync()}>
+        <Button size={size} variant="secondary" className={cn(side, '-ml-px')} aria-label={t('sync.stop')} title={t('sync.stop')} onClick={() => void stopSync()}>
           <Square className="!size-3 fill-current" />
         </Button>
       </div>
     );
   }
 
-  const firstImport = importInterrupted(backfill, 'bookmark') || !hasData;
   const calm = !!quiet && action === 'sync';
   const variant = calm ? 'secondary' : 'primary';
   return (
@@ -131,7 +197,7 @@ export function SyncButton({
       </Button>
       {calm ? null : (
         <span className="btn-brand w-px" aria-hidden>
-          <span className="block h-full w-px bg-white/30" />
+          <span className="block h-full w-px bg-ink-fg/25" />
         </span>
       )}
       <Menu>
@@ -141,42 +207,15 @@ export function SyncButton({
             <ChevronDown />
           </Button>
         </MenuTrigger>
-        <MenuContent className="w-72">
-          {/* Until the first import is complete the main button already does the only bookmark sync there is. */}
-          {!firstImport ? (
-            <>
-              <MenuItem onSelect={() => void startSync('bookmark', 'quick')} className="h-auto py-2">
-                <RefreshCw />
-                <div>
-                  <div className="font-medium">{t('sync.quick')}</div>
-                  <div className="text-[12px] text-muted">{t('sync.quickDesc')}</div>
-                </div>
-              </MenuItem>
-              <MenuItem onSelect={() => void startSync('bookmark', 'full')} className="h-auto py-2">
-                <RotateCw />
-                <div>
-                  <div className="font-medium">{t('sync.full')}</div>
-                  <div className="text-[12px] text-muted">{t('sync.fullDesc')}</div>
-                </div>
-              </MenuItem>
-              <MenuSeparator />
-            </>
-          ) : null}
-          <MenuItem onSelect={() => void startSync('like', 'full')} className="h-auto py-2">
-            <Heart />
-            <div>
-              <div className="font-medium">{t('sync.importLikes')}</div>
-              <div className="text-[12px] text-muted">{t('sync.importLikesDesc')}</div>
-            </div>
-          </MenuItem>
-        </MenuContent>
+        <SyncMenuContent hasData={hasData} />
       </Menu>
     </div>
   );
 }
 
 /** The true state of syncing in one line: never "Synced" for a run that stopped, failed or didn't finish. */
-export function LastSynced({ className }: { className?: string }) {
+/** `short`: "Synced 2h" for the sidebar's footer; the full wording stays in the tooltip and for screen readers. */
+export function LastSynced({ className, short }: { className?: string; short?: boolean }) {
   useT();
   const view = useSyncView();
   const total = useLibrary().counts.total;
@@ -189,7 +228,7 @@ export function LastSynced({ className }: { className?: string }) {
       title={text}
       className={cn('text-[12px]', view.kind === 'failed' ? 'text-bad' : syncNeedsAttention(view) ? 'text-fg-2' : 'text-muted', className)}
     >
-      {text}
+      {short && view.kind === 'synced' ? t('sync.syncedShort', { when: fmtShortDate(view.at) }) : text}
     </span>
   );
 }

@@ -52,12 +52,26 @@ export function isLoggedOut(): boolean {
   return !!document.querySelector('[data-testid="loginButton"], a[href="/login"][role="link"][data-testid]');
 }
 
-export function findRetryButton(): HTMLElement | null {
+/**
+ * X's button to load a failed page again. Its label is in the user's language, so with `failed` (the
+ * last timeline request did fail) it is found by place: the only plain text button after the last post.
+ * Anything with a menu, a label for screen readers or a test id is one of X's own controls.
+ */
+export function findRetryButton(failed = false): HTMLElement | null {
   const scope = document.querySelector('[data-testid="primaryColumn"]') ?? document;
-  const candidates = scope.querySelectorAll<HTMLElement>('button, [role="button"]');
+  const candidates = [...scope.querySelectorAll<HTMLElement>('button, [role="button"]')];
   for (const b of candidates) {
     const t = (b.textContent ?? '').trim().toLowerCase();
     if (t === 'retry' || t === 'try again') return b;
   }
-  return null;
+  if (!failed) return null;
+  const last = [...scope.querySelectorAll('article')].at(-1);
+  const plain = candidates.filter(
+    (b) =>
+      (b.textContent ?? '').trim() &&
+      !b.closest('article, nav, header, form, [role="tablist"], [role="menu"], [role="dialog"]') &&
+      !['aria-haspopup', 'aria-label', 'data-testid', 'href'].some((a) => b.hasAttribute(a)) &&
+      (!last || !!(last.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)),
+  );
+  return plain.length === 1 ? plain[0]! : null;
 }

@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { Bookmark } from '@/lib/types';
+import { leader, makeup, rangeStart, select, timeFinding, timeline, usualRate, whenSaved } from '../analyze';
+
+const DAY = 86_400_000;
+/** Friday, 25 December 2026, 10:00 local. */
+const NOW = new Date(2026, 11, 25, 10).getTime();
+let seq = 0;
+
+function bm(savedAt: number, patch: Partial<Bookmark> = {}): Bookmark {
+  const id = `p${++seq}`;
+  return {
+    id, url: '', text: 'words', lang: 'en', createdAt: savedAt - DAY,
+    author: { id: 'a', name: 'Asha', handle: 'asha', avatar: '', verified: false },
+    media: [], links: [], hashtags: [], mentions: [],
+    metrics: { likes: 0, retweets: 0, replies: 0, quotes: 0, views: 0, bookmarks: 0 },
+    isReply: false, isNote: false, sources: ['bookmark'], savedAt, capturedAt: savedAt, updatedAt: savedAt,
+    category: 'dev', categorySource: 'rule', tags: [], collections: [], starred: 0, archived: 0, read: 1, note: '', facets: [],
+    ...patch,
+  };
+}
+const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
+const many = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => bm(f(i)));
+
+describe('select', () => {
+  it('starts ranges on whole periods', () => {
+    expect(new Date(rangeStart('30d', NOW))).toEqual(new Date(2026, 10, 26));
+    expect(new Date(rangeStart('90d', NOW)).getDay()).toBe(1);
+    expect(new Date(rangeStart('12m', NOW))).toEqual(new Date(2026, 0, 1));
+  });
+
+  it('keeps posts whose save time X never gave out of dated ranges, and says how many', () => {
+    // An import without bookmark times: counted down a millisecond at a time from when it ran.
+    const guessed = many(4, (i) => NOW - 1 - i).map((b) => ({ ...b, capturedAt: NOW }));
+    const real = many(3, (i) => at(2026, 12, 1 + i));
+    const recent = select([...guessed, ...real], '30d', NOW);
+    expect([recent.posts.length, recent.timed.length, recent.undated]).toEqual([3, 3, 4]);
+    const all = select([...guessed, ...real], 'all', NOW);
+    expect([all.posts.length, all.timed.length, all.undated]).toEqual([7, 3, 4]);
+  });
+});
+
+describe('timeline', () => {
+  it('has a column for every month, empty ones too, and marks the running month', () => {
+    const { unit, buckets } = timeline([bm(at(2026, 8, 20)), bm(at(2026, 10, 1, 0)), bm(at(2026, 12, 24))], '12m', NOW);
+    expect(unit).toBe('month');
+    expect(buckets.map((b) => b.count)).toEqual([1, 0, 1, 0, 1]);
+    expect(buckets.map((b) => b.partial)).toEqual([false, false, false, false, true]);
+  });
+
+  it('chooses the unit by how long the library goes back', () => {
+    const since = (days: number) => timeline([bm(NOW - days * DAY)], 'all', NOW).unit;
+    expect([since(10), since(80), since(500), since(3000)]).toEqual(['day', 'week', 'month', 'year']);
+    expect(timeline([], 'all', NOW).buckets).toEqual([]);
+  });
+});
+
+describe('timeFinding', () => {
+  const months = (...counts: number[]) => ({ unit: 'month' as const, buckets: counts.map((count, i) => ({ start: i, end: i + 1, count, partial: i === counts.length - 1 })) });
+
+  it('names one busiest period, never a tie or a handful of posts', () => {
+    expect(timeFinding(months(2, 9, 4, 1))).toEqual({ kind: 'peak', index: 1, soFar: false });
+    expect(timeFinding(months(2, 9, 9, 1))).toEqual({ kind: 'even' });
+    expect(timeFinding(months(1, 4, 2))).toEqual({ kind: 'thin' });
+    expect(timeFinding(months(20, 5))).toEqual({ kind: 'thin' });
+  });
+
+  it('says so when the leader is still running', () => {
+    expect(timeFinding(months(2, 9, 4, 13))).toEqual({ kind: 'peak', index: 3, soFar: true });
+  });
+
+  it('leaves the running and the first period out of the usual rate', () => {
+    expect(usualRate(months(1, 10, 20, 2))).toBe(15);
+    expect(usualRate(months(1, 10, 2))).toBeUndefined();
+  });
+});
+
+describe('whenSaved', () => {
+  /** One save an hour, round the clock, for `n` hours. */
+  const flat = (n: number) => many(n, (i) => at(2026, 9, 7, 0) + i * 3_600_000);
+
+  it('claims nothing under 30 saves, or when saves are spread evenly', () => {
+    expect(whenSaved(many(29, (i) => at(2026, 9, 6 + 7 * (i % 4), 22))).finding).toEqual({ kind: 'thin' });
+    expect(whenSaved(flat(168 * 4)).finding).toEqual({ kind: 'even' });
+  });
+
+  it('finds Sunday nights, counting the small hours of Monday with them', () => {
+    const sundays = many(20, (i) => at(2026, 9, 6 + 7 * (i % 5), 22));
+    const small = many(10, (i) => at(2026, 9, 7 + 7 * (i % 5), 1));
+    const w = whenSaved([...sundays, ...small, ...flat(24)]);
+    expect(w.finding).toMatchObject({ kind: 'cell', day: 6, part: 'night' });
+    // The grid itself stays on the clock: 1 am is still Monday's.
+    expect(w.hours[0]![1]).toBeGreaterThanOrEqual(10);
+  });
+
+  it('does not call one long evening a habit', () => {
+    const f = whenSaved([...many(40, (i) => at(2026, 9, 6, 21) + i * 60_000), ...flat(24)]).finding;
+    expect(f).toEqual({ kind: 'even' });
+  });
+
+  it('falls back to the day or the time of day', () => {
+    const saturdays = many(48, (i) => at(2026, 9, 5 + 7 * (i % 4), (i * 5) % 24));
+    expect(whenSaved([...saturdays, ...flat(168)]).finding).toMatchObject({ kind: 'day', day: 5 });
+    const mornings = many(70, (i) => at(2026, 9, 1 + i, 5 + (i % 7)));
+    expect(whenSaved([...mornings, ...flat(48)]).finding).toMatchObject({ kind: 'part', part: 'morning' });
+  });
+});
+
+describe('leader and makeup', () => {
+  it('names one, two or nobody', () => {
+    const rows = (...n: number[]) => n.map((count, i) => ({ key: `${i}`, count }));
+    expect(leader(rows(4, 1), 5).kind).toBe('thin');
+    expect(leader(rows(7, 6), 13).kind).toBe('one');
+    expect(leader(rows(7, 7, 3), 17).kind).toBe('two');
+    expect(leader(rows(7, 7, 7), 21).kind).toBe('even');
+    expect(leader(rows(2, 1, 1), 12).kind).toBe('even');
+  });
+
+  it('counts topics, people whatever the case of the handle, kinds, read and likes', () => {
+    const likes = (n: number) => ({ likes: n, retweets: 0, replies: 0, quotes: 0, views: 0, bookmarks: 0 });
+    const m = makeup([
+      bm(1, { metrics: likes(5) }),
+      bm(2, { metrics: likes(9), read: 0, author: { id: 'a', name: 'Asha', handle: 'ASHA', avatar: '', verified: false } }),
+      bm(3, { category: 'ai', facets: ['media', 'image'], media: [{ type: 'photo', url: 'x' }] }),
+      ...[1, 2, 3, 4].map((n) => bm(4, { category: 'ai', metrics: likes(n) })),
+    ]);
+    expect(m.topics).toEqual([{ key: 'ai', count: 5 }, { key: 'dev', count: 2 }]);
+    expect(m.peopleCount).toBe(1);
+    expect(m.kinds).toEqual([{ key: 'text', count: 6 }, { key: 'image', count: 1 }]);
+    expect(m.read).toBe(6);
+    expect(m.popular.map((b) => b.metrics.likes)).toEqual([9, 5, 4, 3, 2]);
+  });
+});

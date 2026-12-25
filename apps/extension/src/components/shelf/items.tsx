@@ -1,0 +1,267 @@
+/*
+ * How each kind of link looks. A video is a picture, a book is a cover, an article is a headline,
+ * a paper is an abstract, a course is a card with its school on top, code is a path in monospace;
+ * the rest are plain lines. Opening the thing itself is always the title's link, which covers the
+ * whole cell; the site and the posts it came from sit above it (z-10).
+ */
+import { Copy, Play } from 'lucide-react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
+import { t, useT } from '@/i18n';
+import { useLibrary } from '@/hooks/library';
+import { fmtLongDate, fmtShortDate } from '@/lib/format';
+import type { Resource, ResourceType } from '@/lib/resources';
+import { copyText } from '../BookmarkMenu';
+import { kindLabel } from '../ShelfWidget';
+import { LazyTip } from '../ui/overlays';
+import { cn } from '../ui/primitives';
+import { PostsButton, type ShelfActions } from './PostsButton';
+
+type ItemProps = { r: Resource; actions: ShelfActions };
+
+export interface KindForm {
+  Item: (p: ItemProps) => ReactNode;
+  /** Narrowest column, and the gaps between cells. */
+  min: number;
+  gapX: number;
+  gapY: number;
+  /** Cell height in a virtualised list. */
+  height: (colWidth: number) => number;
+  /** How many to show before "Show all", when every kind is on the page. */
+  peek: number;
+}
+
+const CELL = 'group relative isolate h-full min-w-0 rounded-lg has-[h3_a:focus-visible]:outline-2 has-[h3_a:focus-visible]:outline-offset-4 has-[h3_a:focus-visible]:outline-ring';
+
+/** The words that make up a cell's title: a real heading holding a link that stretches over the cell. */
+function Title({ r, className, children }: { r: Resource; className?: string; children?: ReactNode }) {
+  return (
+    <h3 dir="auto" className={cn('text-fg', className)}>
+      <a href={r.url} target="_blank" rel="noreferrer noopener" title={r.title} className="underline-offset-[3px] outline-none group-hover:underline group-hover:decoration-line-strong after:absolute after:inset-0 after:content-['']">
+        {children ?? r.title}
+      </a>
+    </h3>
+  );
+}
+
+const Dot = () => (
+  <span aria-hidden className="text-faint">
+    ·
+  </span>
+);
+
+/** Where it lives, how many saved posts link to it, when it was last saved. */
+function Meta({ r, actions, lead, site = true, end, className }: ItemProps & { lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
+  return (
+    <div className={cn('flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', className)}>
+      {lead ? (
+        <>
+          <span className="truncate">{lead}</span>
+          <Dot />
+        </>
+      ) : null}
+      {site ? (
+        <>
+          <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className="relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline">
+            {r.domain}
+          </button>
+          <Dot />
+        </>
+      ) : null}
+      <PostsButton r={r} actions={actions} />
+      <Dot />
+      <time dateTime={new Date(r.lastSavedAt).toISOString()} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
+        {fmtShortDate(r.lastSavedAt)}
+      </time>
+      <LazyTip label={t('common.copyLink')}>
+        <button
+          type="button"
+          onClick={() => void copyText(r.url)}
+          aria-label={t('shelf.copyLinkTo', { title: r.title })}
+          className={cn('relative z-10 -my-1 grid size-6 shrink-0 place-items-center rounded-md text-muted transition-[opacity,color] duration-150 hover:bg-hover hover:text-fg pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', end && 'sm:order-first')}
+        >
+          <Copy className="size-3.5" />
+        </button>
+      </LazyTip>
+    </div>
+  );
+}
+
+function Img({ src, className, fallback = null }: { src: string; className?: string; fallback?: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <>{fallback}</>;
+  return <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={cn('bg-tile object-cover', className)} />;
+}
+
+/** The link's own description, else the words of the post that shared it (its links removed). */
+function useBlurb(r: Resource): string | null {
+  const lib = useLibrary();
+  return useMemo(() => {
+    if (r.description) return r.description;
+    for (const id of r.postIds.slice(0, 3)) {
+      const text = lib.byId.get(id)?.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+      if (text && text.length > 12) return text;
+    }
+    return null;
+  }, [r, lib.byId]);
+}
+
+function Blurb({ r, lines }: { r: Resource; lines: 'line-clamp-1' | 'line-clamp-2' | 'line-clamp-3' }) {
+  const text = useBlurb(r);
+  return text ? (
+    <p dir="auto" className={cn('mt-1 text-[13px] leading-5 text-muted', lines)}>
+      {text}
+    </p>
+  ) : null;
+}
+
+/** "Priya Raman", or "Priya Raman +2": whose posts brought it here. */
+const sharerNames = (r: Resource) => {
+  const first = r.sharers[0];
+  return first ? `${first.name || `@${first.handle}`}${r.sharers.length > 1 ? ` +${r.sharers.length - 1}` : ''}` : null;
+};
+
+function VideoItem({ r, actions }: ItemProps) {
+  // Without a picture the frame carries the site's name, so it still reads as a screen.
+  const blank = <span className="grid size-full place-items-center px-6 text-center text-[13px] text-muted">{kindLabel(r)}</span>;
+  return (
+    <article className={CELL}>
+      <div className="relative aspect-video overflow-hidden rounded-lg bg-tile">
+        {r.image ? <Img src={r.image} className="size-full" fallback={blank} /> : blank}
+        <span aria-hidden className="absolute bottom-2 left-2 grid size-7 place-items-center rounded-full bg-black/70 text-white">
+          <Play className="size-3 translate-x-px fill-current" />
+        </span>
+      </div>
+      <Title r={r} className="mt-2.5 line-clamp-2 text-[15px] leading-[21px] font-medium" />
+      <Meta r={r} actions={actions} className="mt-0.5" />
+    </article>
+  );
+}
+
+/** Three quiet bindings, so a row of books is a row of different books. Fixed per title. */
+const COVERS = ['bg-tile text-fg', 'bg-panel-3 text-fg', 'bg-ink text-ink-fg dark:bg-line-strong dark:text-fg'];
+const coverOf = (key: string) => {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return COVERS[h % COVERS.length]!;
+};
+
+function BookItem({ r, actions }: ItemProps) {
+  const cover = coverOf(r.key);
+  const ink = cover.includes('text-ink-fg');
+  return (
+    <article className={CELL}>
+      <div className={cn('relative flex aspect-[2/3] flex-col overflow-hidden rounded-[3px_8px_8px_3px] py-4 pr-3 pl-5', cover)}>
+        <span aria-hidden className={cn('absolute inset-y-0 left-2 w-px', ink ? 'bg-ink-fg/25 dark:bg-line-strong' : 'bg-line-strong')} />
+        <Title r={r} className={cn('line-clamp-6 text-[15px] leading-5 font-semibold break-words', ink && 'text-ink-fg dark:text-fg')} />
+        <span aria-hidden className={cn('mt-auto truncate text-[11px]', ink ? 'text-ink-fg dark:text-fg' : 'text-muted')}>
+          {r.domain}
+        </span>
+      </div>
+      <Meta r={r} actions={actions} site={false} className="mt-2" />
+    </article>
+  );
+}
+
+function ArticleItem({ r, actions }: ItemProps) {
+  return (
+    <article className={cn(CELL, 'flex gap-4')}>
+      <div className="min-w-0 flex-1">
+        <Title r={r} className="line-clamp-2 text-[19px] leading-[26px] font-semibold tracking-[-0.014em]" />
+        <Blurb r={r} lines="line-clamp-2" />
+        <Meta r={r} actions={actions} lead={sharerNames(r)} className="mt-1.5" />
+      </div>
+      {r.image ? <Img src={r.image} className="mt-1 h-[72px] w-24 shrink-0 rounded-md" /> : null}
+    </article>
+  );
+}
+
+function PaperItem({ r, actions }: ItemProps) {
+  return (
+    <article className={CELL}>
+      <Title r={r} className="line-clamp-2 text-[15px] leading-[22px] font-semibold" />
+      <Blurb r={r} lines="line-clamp-3" />
+      <Meta r={r} actions={actions} className="mt-1.5" />
+    </article>
+  );
+}
+
+function CourseItem({ r, actions }: ItemProps) {
+  return (
+    <article className={cn(CELL, 'flex flex-col rounded-xl bg-tile p-4 transition-colors duration-150 hover:bg-tile-hover has-[h3_a:focus-visible]:outline-offset-1')}>
+      <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className="relative z-10 max-w-full self-start truncate rounded text-[12px] leading-5 text-muted underline-offset-[3px] hover:text-fg hover:underline">
+        {r.domain}
+      </button>
+      <Title r={r} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-semibold" />
+      <Blurb r={r} lines="line-clamp-2" />
+      <Meta r={r} actions={actions} site={false} className="mt-auto pt-3" />
+    </article>
+  );
+}
+
+function CodeItem({ r, actions }: ItemProps) {
+  return (
+    <article className={CELL}>
+      <Title r={r} className="truncate font-mono text-[13px] leading-[22px] font-medium" />
+      <Blurb r={r} lines="line-clamp-1" />
+      <Meta r={r} actions={actions} className="mt-1" />
+    </article>
+  );
+}
+
+function ToolItem({ r, actions }: ItemProps) {
+  return (
+    <article className={CELL}>
+      <Title r={r} className="line-clamp-1 text-[15px] leading-[22px] font-semibold" />
+      <Blurb r={r} lines="line-clamp-2" />
+      <Meta r={r} actions={actions} className="mt-1.5" />
+    </article>
+  );
+}
+
+function PodcastItem({ r, actions }: ItemProps) {
+  return (
+    <article className={cn(CELL, 'flex items-center gap-4')}>
+      {r.image ? <Img src={r.image} className="size-16 shrink-0 rounded-lg" /> : null}
+      <div className="min-w-0 flex-1">
+        <Title r={r} className="line-clamp-2 text-[15px] leading-[21px] font-medium" />
+        <Meta r={r} actions={actions} className="mt-0.5" />
+      </div>
+    </article>
+  );
+}
+
+/** One line: the compact layout for everything, and the only look a job or a stray link needs. */
+function LineItem({ r, actions }: ItemProps) {
+  return (
+    <article className={cn(CELL, '-mx-2 flex min-h-10 items-center gap-4 px-2 transition-colors duration-150 hover:bg-hover max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-0 max-sm:py-1.5 has-[h3_a:focus-visible]:-outline-offset-2')}>
+      <Title r={r} className="min-w-0 flex-1 truncate text-[15px] leading-[22px]" />
+      <Meta r={r} actions={actions} end className="shrink-0 sm:max-w-[60%]" />
+    </article>
+  );
+}
+
+const line = (peek: number): KindForm => ({ Item: memoItem(LineItem), min: 100_000, gapX: 0, gapY: 0, height: () => (window.innerWidth < 640 ? 56 : 40), peek });
+
+function memoItem(Item: (p: ItemProps) => ReactNode) {
+  return memo(function ShelfItem(p: ItemProps) {
+    useT();
+    return Item(p);
+  }) as unknown as (p: ItemProps) => ReactNode;
+}
+
+export const COMPACT: KindForm = line(8);
+
+export const FORMS: Record<ResourceType, KindForm> = {
+  video: { Item: memoItem(VideoItem), min: 220, gapX: 20, gapY: 28, height: (w) => (w * 9) / 16 + 78, peek: 6 },
+  book: { Item: memoItem(BookItem), min: 140, gapX: 20, gapY: 28, height: (w) => w * 1.5 + 32, peek: 10 },
+  article: { Item: memoItem(ArticleItem), min: 340, gapX: 40, gapY: 28, height: () => 126, peek: 6 },
+  paper: { Item: memoItem(PaperItem), min: 340, gapX: 40, gapY: 28, height: () => 138, peek: 4 },
+  course: { Item: memoItem(CourseItem), min: 260, gapX: 12, gapY: 12, height: () => 180, peek: 6 },
+  repo: { Item: memoItem(CodeItem), min: 340, gapX: 40, gapY: 20, height: () => 74, peek: 8 },
+  tool: { Item: memoItem(ToolItem), min: 260, gapX: 40, gapY: 24, height: () => 94, peek: 6 },
+  podcast: { Item: memoItem(PodcastItem), min: 340, gapX: 40, gapY: 20, height: () => 68, peek: 6 },
+  docs: line(6),
+  dataset: { Item: memoItem(CodeItem), min: 340, gapX: 40, gapY: 20, height: () => 74, peek: 6 },
+  job: line(6),
+  other: line(6),
+};

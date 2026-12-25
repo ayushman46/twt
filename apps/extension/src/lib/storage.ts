@@ -1,6 +1,7 @@
 import { storage } from 'wxt/utils/storage';
 import { DEFAULT_AI_MODEL, isKnownModel, type LicenseStatus } from '@twtdash/shared';
 import { isLanguagePref, type LanguagePref } from '@/i18n/codes';
+import type { Frontier } from './sync-frontier';
 import type { Source, SyncReason } from './types';
 
 export type ViewMode = 'grid' | 'list' | 'table' | 'gallery';
@@ -111,6 +112,8 @@ export interface SyncState {
   finishedAt?: number;
   found: number;
   added: number;
+  /** A Full resync the user asked for: posts they removed from twtdash come back. */
+  restoreRemoved?: boolean;
   /** Why a run stopped or failed; the UI turns it into words. */
   reason?: SyncReason;
   /** The run scrolled to the very end of the timeline. */
@@ -140,6 +143,8 @@ export const unseenItem = storage.defineItem<number>('local:unseen', { fallback:
 export interface BackfillInfo {
   startedAt?: number;
   completedAt?: number;
+  /** Everything on X at or below this has been read (see ./sync-frontier). */
+  frontier?: Frontier;
 }
 export type Backfill = Partial<Record<Source, BackfillInfo>>;
 export const backfillItem = storage.defineItem<Backfill>('local:backfill', { fallback: {} });

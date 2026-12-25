@@ -1,13 +1,13 @@
 {
-  "version": "1.0.0",
-  "released": "2026-12-24",
-  "notes": "",
+  "version": "1.1.0",
+  "released": "2026-12-25",
+  "notes": "A redesigned app, better search across Hindi and English, sturdier syncing and backups, and eight more Indian languages in full (beta).",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "7b46dd43fb2cfda149d3055937d34f1b57be7746f4b0628241bbd1d088952694",
-    "firefox": "3bd8f78b607d7fad6c2fa8f04ba9d17b981c3e5dbf58eecf8034d35d48a130ea"
+    "chrome": "0025e8c327086fd2ed43a919776b3356464740f9c5200f6c7a57c81221714ff8",
+    "firefox": "47f91590b9744d9ac6fbe59a1afad8397786b1fe8d4c88649f2455e6695c6c73"
   }
 }

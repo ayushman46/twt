@@ -105,7 +105,7 @@ export function ExtensionsPageFigure({ focus }: { focus: "developer-mode" | "loa
         <span className={clsx("flex items-center gap-2 rounded-md px-1.5 py-1", focus === "developer-mode" && ring)}>
           <span className="text-fg-2">Developer mode</span>
           <span className="flex h-4 w-7 items-center justify-end rounded-full bg-accent p-0.5">
-            <span className="size-3 rounded-full bg-accent-fg" />
+            <span className="size-3 rounded-full bg-panel" />
           </span>
         </span>
       </div>
@@ -165,7 +165,7 @@ export function WelcomeFigure({ tab, title, button }: { tab: string; title: stri
         <div className="text-[14px] font-semibold text-fg">{title}</div>
         <div className="mt-1.5 h-2 w-4/5 rounded-full bg-panel-3" />
         <div className="mt-1.5 h-2 w-3/5 rounded-full bg-panel-3" />
-        <span className={clsx("mt-4 inline-flex h-8 items-center rounded-md bg-accent px-3 text-[12.5px] font-medium text-accent-fg", ring)}>
+        <span className={clsx("mt-4 inline-flex h-8 items-center rounded-md bg-ink px-3 text-[12.5px] font-medium text-ink-fg", ring)}>
           {button}
         </span>
       </div>

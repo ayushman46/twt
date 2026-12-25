@@ -59,7 +59,45 @@ export function dateFormat(options: Intl.DateTimeFormatOptions, loc = getFormatL
 }
 
 export function fmtDate(ms: number | Date, options: Intl.DateTimeFormatOptions): string {
-  return getLocale() === 'hi' ? fmtHindi(ms, options) : dateFormat(options).format(ms);
+  const loc = getLocale();
+  if (loc === 'hi') return fmtHindi(ms, options);
+  return loc in DAY_PERIODS ? fmtIndian(ms, options, loc) : dateFormat(options).format(ms);
+}
+
+/*
+ * Time-of-day words for the other Indian languages: [first hour, word], in order. CLDR puts the word
+ * after the hour in most of them ("10 ఉదయం"), writes "PM" in clock times, and in Telugu and Kannada
+ * calls 5 AM night and 5 PM afternoon. People say "ఉదయం 10", "సాయంత్రం 5:35".
+ */
+const DAY_PERIODS: Record<string, Array<[number, string]>> = {
+  bn: [[0, 'রাত'], [4, 'ভোর'], [6, 'সকাল'], [12, 'দুপুর'], [15, 'বিকেল'], [18, 'সন্ধ্যা'], [20, 'রাত']],
+  mr: [[0, 'रात्री'], [4, 'सकाळी'], [12, 'दुपारी'], [16, 'संध्याकाळी'], [20, 'रात्री']],
+  te: [[0, 'రాత్రి'], [4, 'ఉదయం'], [12, 'మధ్యాహ్నం'], [16, 'సాయంత్రం'], [19, 'రాత్రి']],
+  ta: [[0, 'இரவு'], [4, 'காலை'], [12, 'மதியம்'], [16, 'மாலை'], [19, 'இரவு']],
+  gu: [[0, 'રાત્રે'], [4, 'સવારે'], [12, 'બપોરે'], [16, 'સાંજે'], [20, 'રાત્રે']],
+  kn: [[0, 'ರಾತ್ರಿ'], [4, 'ಬೆಳಗ್ಗೆ'], [12, 'ಮಧ್ಯಾಹ್ನ'], [16, 'ಸಂಜೆ'], [19, 'ರಾತ್ರಿ']],
+  ml: [[0, 'രാത്രി'], [4, 'പുലർച്ചെ'], [6, 'രാവിലെ'], [12, 'ഉച്ചയ്ക്ക്'], [16, 'വൈകുന്നേരം'], [19, 'രാത്രി']],
+  pa: [[0, 'ਰਾਤੀਂ'], [4, 'ਸਵੇਰੇ'], [12, 'ਦੁਪਹਿਰੇ'], [16, 'ਸ਼ਾਮੀਂ'], [20, 'ਰਾਤੀਂ']],
+};
+
+function dayPeriod(hour: number, loc: string): string {
+  let word = '';
+  for (const [from, w] of DAY_PERIODS[loc]!) if (hour >= from) word = w;
+  return word;
+}
+
+function fmtIndian(ms: number | Date, options: Intl.DateTimeFormatOptions, loc: string): string {
+  const { timeStyle, hour, minute, ...date } = options;
+  // Bengali abbreviates months with a visarga ("ডিসেঃ"), which nobody writes: name the month in full.
+  if (loc === 'bn' && date.month === 'short') date.month = 'long';
+  if (loc === 'bn' && date.dateStyle === 'medium') date.dateStyle = 'long';
+  const hasTime = timeStyle !== undefined || hour !== undefined;
+  // 24-hour clocks and seconds have no time-of-day wording.
+  if (!hasTime || date.second !== undefined || date.hour12 === false || date.hourCycle === 'h23' || date.hourCycle === 'h24') return dateFormat({ ...options, ...date }).format(ms);
+  const clock = clockParts(ms, options.timeZone);
+  const time = `${dayPeriod(clock.hour, loc)} ${h12(clock.hour)}${timeStyle !== undefined || minute !== undefined ? `:${pad2(clock.minute)}` : ''}`;
+  const hasDate = date.dateStyle ?? date.weekday ?? date.year ?? date.month ?? date.day;
+  return hasDate === undefined ? time : `${dateFormat(date).format(ms)}, ${time}`;
 }
 
 /*
@@ -125,14 +163,13 @@ function fmtHindi(ms: number | Date, options: Intl.DateTimeFormatOptions): strin
 
 /**
  * An hour of the day: "1 AM" in English, "रात 1" / "शाम 6" in Hindi (callers
- * add "बजे" in sentences), the time-of-day form in other Indian languages.
+ * add "बजे" in sentences), "ఉదయం 10" in other Indian languages.
  */
 export function fmtHour(h: number): string {
-  const at = new Date(2020, 0, 1, h);
   const loc = getLocale();
-  if (loc === 'en') return dateFormat({ hour: 'numeric' }).format(at);
+  if (loc === 'en') return dateFormat({ hour: 'numeric' }).format(new Date(2020, 0, 1, h));
   if (loc === 'hi') return `${hindiDayPeriod(h)} ${h12(h)}`;
-  return dateFormat({ hour: 'numeric', dayPeriod: 'short' }).format(at);
+  return `${dayPeriod(h, loc)} ${h12(h)}`;
 }
 
 function isThisYear(ms: number): boolean {
@@ -171,14 +208,21 @@ const HI_UNIT: Record<'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 
   year: { one: 'साल', many: 'साल', oblique: 'साल' },
 };
 
+/** Kannada units without the case ending Intl adds ("1 ಗಂಟೆಯು"). */
+const KN_UNIT = { minute: 'ನಿಮಿಷ', hour: 'ಗಂಟೆ', day: 'ದಿನ' };
+
+/** Intl spells hour "ঘন্টা" and says "পূর্বে"; the app's Bengali uses the standard "ঘণ্টা" and the spoken "আগে". */
+const bengali = (s: string) => (getLocale() === 'bn' ? s.replace('ঘন্টা', 'ঘণ্টা').replace('পূর্বে', 'আগে') : s);
+
 /** "2h", "3d", "Mar 4", "Mar 4, 2023" — like X's timestamps ("2 घंटे", "4 मार्च"). */
 export function fmtShortDate(ms: number): string {
   const diff = Date.now() - ms;
   if (diff < 0) return fmtMonthDay(ms);
   if (diff < 60_000) return t('time.now');
   const loc = getLocale();
-  const unitDisplay = loc === 'en' ? 'narrow' : 'short';
-  const unit = (u: 'minute' | 'hour' | 'day', n: number) => (loc === 'hi' ? `${fmtNumber(n)} ${n === 1 ? HI_UNIT[u].one : HI_UNIT[u].many}` : numberFormat({ style: 'unit', unit: u, unitDisplay }).format(n));
+  // Short units in Indian languages are clipped words ("2 ता", "3 மாத."): write them out.
+  const unitDisplay = loc === 'en' ? 'narrow' : 'long';
+  const unit = (u: 'minute' | 'hour' | 'day', n: number) => (loc === 'hi' ? `${fmtNumber(n)} ${n === 1 ? HI_UNIT[u].one : HI_UNIT[u].many}` : loc === 'kn' ? `${fmtNumber(n)} ${KN_UNIT[u]}` : bengali(numberFormat({ style: 'unit', unit: u, unitDisplay }).format(n)));
   if (diff < 3_600_000) return unit('minute', Math.floor(diff / 60_000));
   if (diff < DAY) return unit('hour', Math.floor(diff / 3_600_000));
   if (diff < 7 * DAY) return unit('day', Math.floor(diff / DAY));
@@ -208,7 +252,7 @@ function relative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
     }
     relativeFormats.set(loc, f);
   }
-  return f.format(value, unit);
+  return bengali(f.format(value, unit));
 }
 
 /** "today at 3:45 PM", "yesterday at …", "3 days ago" / "आज 3:45 pm पर", "3 दिन पहले". */

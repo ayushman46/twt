@@ -1,6 +1,6 @@
 import { Dialog as D } from 'radix-ui';
 import { Menu as MenuIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { t, useT, type MessageKey } from '@/i18n';
@@ -11,18 +11,21 @@ import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
+import { licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
 import { unseenItem, type ViewMode } from '@/lib/storage';
 import { useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
 import { navigate, useRoute, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
-import { Logo, Wordmark } from '@/components/Brand';
+import { Wordmark } from '@/components/Brand';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
 import { CollectionDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
-import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
+import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
 import { TooltipProvider } from '@/components/ui/overlays';
+import { Page, PageChromeContext, cn } from '@/components/ui/primitives';
+import { ReadingPaneSlot } from '@/components/ui/reading-pane';
 import { HomeView } from '@/views/HomeView';
 import { LibraryView, scopeTitle } from '@/views/LibraryView';
 import { WelcomeView } from '@/views/WelcomeView';
@@ -37,12 +40,17 @@ const ShelfView = lazy(() => loadShelf().then((m) => ({ default: m.ShelfView }))
 const AskView = lazy(() => loadAsk().then((m) => ({ default: m.AskView })));
 const WrappedView = lazy(() => loadWrapped().then((m) => ({ default: m.WrappedView })));
 
+/** A lazy screen on its way: the page bar's height is already taken, so nothing moves when it arrives. */
 function ScreenFallback() {
+  const register = useContext(PageChromeContext)?.register;
+  useLayoutEffect(() => register?.(), [register]);
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-5 pt-8 sm:px-8">
-      <div className="skeleton h-8 w-44 rounded-lg" />
-      <div className="skeleton mt-6 h-[320px] rounded-2xl" />
-    </div>
+    <Page>
+      <div className="flex h-page-bar items-center max-lg:pl-9">
+        <div className="skeleton h-4 w-28 rounded" />
+      </div>
+      <div className="skeleton mt-4 h-[320px] rounded-xl" />
+    </Page>
   );
 }
 
@@ -156,9 +164,10 @@ function Shell() {
 
   // Keep the Pro license fresh.
   useEffect(() => {
-    if (!loaded || !licenseNeedsCheck(settings.license)) return;
-    void validateLicense(settings.license!)
-      .then((license) => update({ license }))
+    const asked = settings.license;
+    if (!loaded || !asked || !licenseNeedsCheck(asked)) return;
+    void validateLicense(asked)
+      .then((answer) => update((s) => licenseAnswer(s.license, asked, answer)))
       .catch(() => undefined);
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -185,11 +194,8 @@ function Shell() {
   // Auto-organize new posts with AI.
   useEffect(() => {
     if (!loaded || !settings.ai.autoRun || !aiReady(settings) || aiRunning || lib.loading) return;
-    const t = setTimeout(async () => {
-      if ((await pendingAiCount()) > 0) void runAi();
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.license?.status, lib.counts.total, aiRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+    return watchAutoAi({ pending: () => pendingAiCount(), run: () => void runAi() });
+  }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.ai.model, settings.license?.key, settings.license?.status, lib.counts.total, aiRunning]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Global shortcuts
   useEffect(() => {
@@ -233,7 +239,8 @@ function Shell() {
         gTimer = window.setTimeout(() => (g = false), 900);
         return;
       }
-      if (key === 'z' && !e.shiftKey) {
+      // On Recall, z takes back the last answer (RecallView): it must not also undo something in the library.
+      if (key === 'z' && !e.shiftKey && route.page !== 'recall') {
         void undoLast();
         return;
       }
@@ -298,6 +305,14 @@ function Shell() {
 
   const fullBleedWelcome = route.page === 'welcome' && !lib.counts.total;
 
+  // Screens with a PageHeader draw the page bar themselves; the shell only fills in for the few without one.
+  const [bars, setBars] = useState(0);
+  const register = useCallback(() => {
+    setBars((n) => n + 1);
+    return () => setBars((n) => n - 1);
+  }, []);
+  const chrome = useMemo(() => ({ register, below: <DemoBanner />, menu: true }), [register]);
+
   const page =
     route.page === 'library' ? (
       <LibraryView route={route} settings={settings} aiAvailable={aiReady(settings)} onAi={(ids) => void runAi(ids, !!ids)} />
@@ -332,9 +347,10 @@ function Shell() {
       >
         {t('app.skipToContent')}
       </a>
-      <div className="flex min-h-screen bg-bg text-fg">
+      <div className={cn('flex min-h-screen text-fg', fullBleedWelcome ? 'bg-bg' : 'on-ground bg-ground')}>
         {!fullBleedWelcome ? (
-          <div className="sticky top-0 hidden h-screen lg:block">
+          // Above the sheet frame, whose ground-coloured mask would otherwise cover its right edge.
+          <div className="sticky top-0 z-[36] hidden h-screen lg:block">
             <Sidebar route={route} />
           </div>
         ) : null}
@@ -370,35 +386,56 @@ function Shell() {
           </D.Portal>
         </D.Root>
 
-        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-          {!fullBleedWelcome ? (
-            <div className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-bg px-4 lg:hidden">
-              <button
-                ref={menuButton}
-                type="button"
-                onClick={() => {
-                  drawerNavigated.current = false;
-                  setDrawer(true);
-                }}
-                className="grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
-                aria-label={t('nav.openMenu')}
-                aria-haspopup="dialog"
-                aria-expanded={drawer}
-                aria-controls={drawer ? 'app-drawer' : undefined}
-              >
-                <MenuIcon className="size-5" />
-              </button>
-              <Logo className="size-6" />
-              <Wordmark className="text-[16px]" />
-            </div>
-          ) : null}
-          <DemoBanner />
-          <div key={route.page} className="flex-1 animate-fade-in">
-            <ScreenErrorBoundary resetKey={route.page + route.scope.kind + (route.scope.value ?? '')}>
-              <Suspense fallback={<ScreenFallback />}>{page}</Suspense>
-            </ScreenErrorBoundary>
+        {/*
+          The sheet: <main> and, when a post is docked, the reading pane beside it. The window does the
+          scrolling (virtual lists, scroll restore and the browser's own keys rely on it); the frame stays
+          put and masks what scrolls past the rounded edge. Full-bleed below 768px (--sheet-gap is 0).
+        */}
+        <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'md:py-2 md:pr-2 max-lg:md:pl-2')}>
+          {!fullBleedWelcome ? <div aria-hidden className="sheet-frame sticky top-page z-[35] mb-[calc(2*var(--sheet-gap)-100dvh)] h-page max-md:hidden" /> : null}
+          <div className={cn('flex bg-bg', fullBleedWelcome ? 'min-h-screen' : 'min-h-page md:rounded-xl')}>
+            <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+              {!fullBleedWelcome ? (
+                // The menu button sits in the page bar's left end (PageHeader leaves room for it below lg); a screen without a page bar gets a plain one.
+                <div className={cn('sticky top-page z-30 lg:hidden', bars ? 'h-0' : 'flex h-page-bar shrink-0 items-center gap-2 bg-bg pl-14')}>
+                  <button
+                    ref={menuButton}
+                    type="button"
+                    onClick={() => {
+                      drawerNavigated.current = false;
+                      setDrawer(true);
+                    }}
+                    className="absolute top-2 left-2 grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active sm:left-4"
+                    aria-label={t('nav.openMenu')}
+                    aria-haspopup="dialog"
+                    aria-expanded={drawer}
+                    aria-controls={drawer ? 'app-drawer' : undefined}
+                  >
+                    <MenuIcon className="size-[18px]" />
+                  </button>
+                  {bars ? null : <Wordmark className="text-[15px]" />}
+                </div>
+              ) : null}
+              {bars ? null : (
+                <Page className="pb-0">
+                  <DemoBanner />
+                </Page>
+              )}
+              <div key={route.page} className="flex-1 animate-fade-in">
+                <ScreenErrorBoundary resetKey={route.page + route.scope.kind + (route.scope.value ?? '')}>
+                  <PageChromeContext value={fullBleedWelcome ? null : chrome}>
+                    <Suspense fallback={<ScreenFallback />}>
+                      {/* Settings still opens: that is where a backup is restored from. */}
+                      {lib.failed && route.page !== 'settings' ? <LibraryFailed /> : page}
+                    </Suspense>
+                  </PageChromeContext>
+                </ScreenErrorBoundary>
+              </div>
+            </main>
+            {/* Where an open post docks from 1280px up: see components/ui/reading-pane.tsx. Beside <main>, because a complementary landmark may not sit inside it. */}
+            <ReadingPaneSlot />
           </div>
-        </main>
+        </div>
       </div>
       {/* The one polite status region: search results, selection counts, "Tag added", "Note saved" … */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -413,7 +450,7 @@ function Shell() {
         theme={settings.theme === 'system' ? 'system' : settings.theme}
         containerAriaLabel={t('app.notifications')}
         // Toasts stay clickable while a modal (the post panel, a dialog) is open.
-        toastOptions={{ className: '!pointer-events-auto !rounded-2xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
+        toastOptions={{ className: '!pointer-events-auto !rounded-xl !border-line !bg-panel !text-fg !shadow-pop !font-sans', descriptionClassName: '!text-muted' }}
       />
     </TooltipProvider>
   );

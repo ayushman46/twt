@@ -1,12 +1,13 @@
-import { INSTANCE_HEADER } from "@twtdash/shared";
 import { ASK_COST, AskError, TRANSLATE_COST, answerQuestion, streamQuestion, translatePost, validateAskRequest } from "@/lib/ask";
 import { CORS_HEADERS, apiError, json, preflight, readJsonBody } from "@/lib/cors";
-import { LicenseServerError, licenseFingerprint, validateLicenseCached } from "@/lib/license";
+import { licenseFingerprint } from "@/lib/license";
 import { isAiConfigured } from "@/lib/llm";
-import { checkRateLimit, recordPosts } from "@/lib/rate-limit";
+import { reserveQuota } from "@/lib/rate-limit";
+import { ClientGoneError } from "@/lib/server/ai-call";
+import { authorizePro } from "@/lib/server/pro-auth";
 
 export const runtime = "nodejs";
-// A streamed answer normally finishes in well under a minute.
+// Up to 10 s in the queue plus 90 s for the answer; normally well under a minute.
 export const maxDuration = 120;
 
 /** Ask bodies are small: 20 posts × 2,500 characters plus a little history. */
@@ -19,31 +20,13 @@ const MAX_ASK_BODY_BYTES = 200_000;
  * Body:    AskApiRequest → AskApiResponse, or SSE when `stream: true`
  *          TranslateApiRequest (`mode: "translate"`) → TranslateApiResponse
  *
- * Order: auth → license → body → server config → rate limit → AI.
+ * Order: auth → license → body → server config → rate limit (reserved, refunded if we fail) → AI slot → AI.
  * Questions, posts, answers and license keys are never logged.
  */
 export async function POST(request: Request) {
-  // 1. Credentials
-  const authorization = request.headers.get("authorization") ?? "";
-  const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-  const licenseKey = match?.[1]?.trim();
-  if (!licenseKey || licenseKey.length > 200) {
-    return apiError(401, "unauthorized", "Missing license key. Send it as `Authorization: Bearer <licenseKey>`.");
-  }
-  const instanceId = request.headers.get(INSTANCE_HEADER)?.trim();
-  if (!instanceId || instanceId.length > 200) {
-    return apiError(401, "unauthorized", `Missing ${INSTANCE_HEADER} header. Activate your license first.`);
-  }
-
-  // 2. License (positive results cached ~10 minutes)
-  try {
-    const license = await validateLicenseCached(licenseKey, instanceId);
-    if (!license.valid) return apiError(401, "license_invalid", license.error || "This license is not active.");
-  } catch (err) {
-    if (err instanceof LicenseServerError) return apiError(502, "upstream_error", err.message);
-    console.error("[ask] license check failed", { name: err instanceof Error ? err.name : typeof err });
-    return apiError(502, "upstream_error", "Could not verify your license. Try again in a moment.");
-  }
+  // 1–2. Credentials and license
+  const auth = await authorizePro(request, "ask");
+  if ("response" in auth) return auth.response;
 
   // 3. Body
   const body = await readJsonBody(request, MAX_ASK_BODY_BYTES);
@@ -56,9 +39,9 @@ export async function POST(request: Request) {
   if (!isAiConfigured()) return apiError(500, "server_misconfigured", "AI is not configured on this server.");
 
   // 5. Rate limits — a separate budget from categorization, same limiter (see lib/rate-limit.ts)
-  const limiterKey = `ask:${licenseFingerprint(licenseKey)}`;
+  const user = licenseFingerprint(auth.licenseKey);
   const cost = payload.mode === "translate" ? TRANSLATE_COST : ASK_COST;
-  const limit = checkRateLimit(limiterKey, cost);
+  const limit = await reserveQuota(`ask:${user}`, cost);
   if (!limit.ok) {
     const minutes = Math.ceil(limit.retryAfterSeconds / 60);
     const message =
@@ -69,30 +52,22 @@ export async function POST(request: Request) {
   }
 
   // 6. AI (NVIDIA API catalog by default)
-  const upstreamAbort = new AbortController();
-  const signal = AbortSignal.any([request.signal, upstreamAbort.signal, AbortSignal.timeout(110_000)]);
+  const ctx = { user, client: request.signal };
   try {
-    if (payload.mode === "translate") {
-      const result = await translatePost(payload, signal);
-      recordPosts(limiterKey, cost);
-      return json(result);
-    }
-    if (payload.stream) {
-      const stream = await streamQuestion(payload, signal, upstreamAbort);
-      recordPosts(limiterKey, cost);
-      return new Response(stream, {
-        headers: {
-          ...CORS_HEADERS,
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-store, no-transform",
-          "X-Accel-Buffering": "no",
-        },
-      });
-    }
-    const result = await answerQuestion(payload, signal);
-    recordPosts(limiterKey, cost);
-    return json(result);
+    if (payload.mode === "translate") return json(await translatePost(payload, ctx));
+    if (!payload.stream) return json(await answerQuestion(payload, ctx));
+    const stream = await streamQuestion(payload, ctx, limit.refund);
+    return new Response(stream, {
+      headers: {
+        ...CORS_HEADERS,
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      },
+    });
   } catch (err) {
+    await limit.refund();
+    if (err instanceof ClientGoneError) return new Response(null, { status: 499 });
     if (err instanceof AskError) return apiError(err.status, err.code, err.message, err.headers);
     console.error("[ask] unexpected error", { name: err instanceof Error ? err.name : typeof err });
     return apiError(502, "upstream_error", "Something went wrong. Please try again.");

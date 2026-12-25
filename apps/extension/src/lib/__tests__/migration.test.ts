@@ -46,6 +46,35 @@ function oldBookmark(i: number) {
   };
 }
 
+describe('database upgrade from version 3 (the last release)', () => {
+  it('keeps every row and adds an empty table for removed posts', async () => {
+    const old = new Dexie('twtdash');
+    old.version(1).stores(V1);
+    old.version(2).stores({ bookmarks: V2_BOOKMARKS });
+    old.version(3).stores({ recall: 'id, due, state' });
+    await old.open();
+    const rows = Array.from({ length: 250 }, (_, i) => oldBookmark(i));
+    await old.table('bookmarks').bulkAdd(rows);
+    await old.table('recall').add({ id: rows[0]!.id, due: 5, state: 'review' });
+    await old.table('syncRuns').add({ id: 'run_1', source: 'bookmark', mode: 'full', startedAt: 1, found: 250, added: 250, status: 'done', ended: true });
+    old.close();
+
+    const { db } = await import('../db');
+    await db.open();
+    expect(db.verno).toBe(4);
+    expect(await db.bookmarks.toArray()).toEqual([...rows].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    expect(await db.recall.count()).toBe(1);
+    expect(await db.syncRuns.count()).toBe(1);
+    expect(await db.dismissed.count()).toBe(0);
+    // And it is in use: a removed post is remembered.
+    const { deleteBookmarks } = await import('../actions');
+    await deleteBookmarks([rows[1]!.id]);
+    expect(await db.dismissed.get(rows[1]!.id)).toMatchObject({ sources: ['bookmark'] });
+    db.close();
+    await Dexie.delete('twtdash');
+  });
+});
+
 describe('database upgrade from version 2', () => {
   it('keeps every bookmark, category, collection and index, and adds the Recall table', async () => {
     const old = new Dexie('twtdash');

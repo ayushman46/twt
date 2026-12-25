@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { TimelineTweet, XFolder } from './parse';
 import type { SyncMode } from './storage';
+import type { Frontier } from './sync-frontier';
 import type { Source, SyncReason, TweetData } from './types';
 
 /** Messages sent to the background service worker, with their response types. */
@@ -20,9 +21,11 @@ export interface MessageMap {
   'capture/viewer': { req: { handle: string }; res: { ok: boolean } };
   'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode } };
   'sync/claim': { req: Record<string, never>; res: { task: SyncTask | null } };
+  /** The sync page is going away: if no page of the tab takes the run over, it has stopped. */
+  'sync/leaving': { req: { runId: string }; res: { ok: boolean } };
   /** The sync tab went to the background (X stops loading there) or came back. */
   'sync/progress': { req: { runId: string; paused: boolean }; res: { ok: boolean } };
-  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean }; res: { ok: boolean } };
+  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; frontier?: Frontier }; res: { ok: boolean } };
   'sync/stop': { req: Record<string, never>; res: { ok: boolean } };
   /** Bring the running sync's X tab to the front. */
   'sync/focus': { req: Record<string, never>; res: { ok: boolean } };
@@ -46,6 +49,8 @@ export interface IngestSummary {
   count: number;
   added: number;
   updated: number;
+  /** Ids the library didn't have. */
+  addedIds?: string[];
 }
 
 export interface SyncTask {
@@ -57,6 +62,18 @@ export interface SyncTask {
   backfillComplete?: boolean;
   /** twtdash opened this tab for the sync. */
   ownTab?: boolean;
+  /** Where a quick sync may stop. Without it, it reads to the end. */
+  frontier?: Frontier;
+}
+
+/** Sent to the sync tab: is a page there (still) running this sync? */
+export interface SyncPing {
+  type: 'sync/ping';
+}
+export interface SyncPong {
+  runId?: string;
+  /** The page has only just opened and hasn't asked for the run yet. */
+  loading?: boolean;
 }
 
 /** Where "See new bookmarks" lands: the whole library, no leftover search, newest saves first. */

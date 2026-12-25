@@ -109,6 +109,11 @@ export function evaluate(items: EvalItem[], predict: (item: EvalItem) => string)
   };
 }
 
+/** Share of posts filed under a topic that is not an accepted answer. Falling back to "other" does not count. */
+export function wrongTopic(r: EvalReport): number {
+  return r.predictions.filter((p) => p.pred !== 'other' && p.pred !== p.gold && !p.also.includes(p.pred)).length / Math.max(1, r.predictions.length);
+}
+
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 export function summaryLine(name: string, r: EvalReport): string {

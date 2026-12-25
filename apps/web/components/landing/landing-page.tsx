@@ -4,11 +4,12 @@ import type { Dictionary } from "@/lib/i18n/types";
 import { launchVideo } from "@/lib/launch-video";
 import { RELEASE } from "@/lib/release";
 import { BROWSERS, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
-import { Benefits } from "./benefits";
-import { BuiltForIndia } from "./built-for-india";
 import { Faq } from "./faq";
+import { Features } from "./features";
 import { FinalCta } from "./final-cta";
 import { Hero } from "./hero";
+import { How } from "./how";
+import { India } from "./india";
 import { LaunchVideo } from "./launch-video";
 import { Pricing } from "./pricing";
 import { PrivacySection } from "./privacy-section";
@@ -56,7 +57,7 @@ function structuredData(dict: Dictionary) {
           url: absolute(`/media/product/${hero}-wide-dark-2x.webp`),
           width: shotSize(hero).wide.width * 2,
           height: shotSize(hero).wide.height * 2,
-          caption: dict.hero.shotAlt,
+          caption: dict.features.library.alt,
         },
         inLanguage: LOCALE_META[dict.locale].hreflang,
         availableLanguage: ["en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "pa"],
@@ -99,8 +100,8 @@ function structuredData(dict: Dictionary) {
 
 /**
  * The whole landing page, in one language. English (/) and हिन्दी (/hi) share
- * every section: promise → (video) → problem and steps → benefits → India →
- * privacy and trust → pricing → FAQ → final call to action.
+ * every section: promise and live search → problem → three steps → (video) →
+ * what X lacks → India → privacy table → pricing → FAQ → install.
  */
 export function LandingPage({ dict }: { dict: Dictionary }) {
   return (
@@ -110,10 +111,11 @@ export function LandingPage({ dict }: { dict: Dictionary }) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData(dict)).replace(/</g, "\\u003c") }}
       />
       <Hero dict={dict} />
+      <Problem t={dict.problem} />
+      <How t={dict.how} locale={dict.locale} />
       <LaunchVideo t={dict.video} locale={dict.locale} />
-      <Problem t={dict.problem} locale={dict.locale} />
-      <Benefits t={dict.benefits} />
-      <BuiltForIndia t={dict.india} numberLocale={dict.numberLocale} />
+      <Features t={dict.features} locale={dict.locale} />
+      <India t={dict.india} numberLocale={dict.numberLocale} />
       <PrivacySection t={dict.trust} locale={dict.locale} />
       <Pricing dict={dict} />
       <Faq t={dict.faq} />

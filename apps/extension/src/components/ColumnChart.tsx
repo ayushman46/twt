@@ -1,17 +1,19 @@
 /**
  * Lightweight single-series column chart (replaces recharts for the one chart
- * we draw). One series, one colour: neutral columns, the hovered/focused column
- * in the accent, and a period still in progress drawn as an accent outline
- * (it will grow, so it must not read as a drop). Recessive hairline grid,
- * compact y ticks in text tokens, sparse x labels, a per-column tooltip, and a
- * band-wide hit target larger than the mark.
+ * we draw). One series, one colour: thin neutral columns, the one the headline
+ * talks about (`peak`) and the hovered/focused one in the accent, and a period
+ * still in progress drawn as a dashed outline (it will grow, so it must not read
+ * as a drop). Recessive hairline grid, compact y ticks in text tokens, sparse x
+ * labels, a per-column tooltip, and a band-wide hit target larger than the mark.
+ * With an axis the chart is one Tab stop: arrow keys, Home and End walk the
+ * columns, Escape hides the tooltip.
  *
  * Reuse it for any per-period count. Wrapped uses the bare form: `axis={false}`
  * (no y scale or grid: the story states the numbers), `peak` for the one column
  * the slide talks about, `height="fill"` to take the height of its container,
  * and `grow` for the entrance.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/i18n';
 import { fmtCompact, fmtNumber } from '@/lib/format';
 
@@ -28,16 +30,17 @@ function niceTicks(max: number, count = 4): number[] {
   if (max <= 0) return [0, 1];
   const raw = max / count;
   const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? pow * 10;
+  const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= Math.max(1, raw)) ?? Math.max(1, pow * 10);
   const top = Math.ceil(max / step) * step;
+  // Counts are whole: no "0.5 posts" line.
   const ticks: number[] = [];
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
   return ticks;
 }
 
-/** Column geometry: width is 62% of the band, capped at 44px; 4px rounded data end on the top. */
+/** Column geometry: width is 56% of the band, capped at 24px; rounded data end on the top. */
 export function columnWidth(band: number): number {
-  return Math.max(2, Math.min(44, band * 0.62));
+  return Math.max(2, Math.min(24, band * 0.56));
 }
 
 /** Entrance for `grow`: columns rise from the baseline (skipped with reduced motion by the global rule). */
@@ -115,11 +118,26 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
 
   const hovered = hover !== null ? data[hover] : undefined;
 
+  // Wrapped's bare charts keep a stop per column: there the arrow keys turn the slides.
+  const [stop, setStop] = useState(data.length - 1);
+  const tabStop = Math.max(0, Math.min(stop, data.length - 1));
+  const onKeyDown = (e: KeyboardEvent<SVGRectElement>, i: number) => {
+    if (e.key === 'Escape' && hover !== null) {
+      setHover(null);
+      return;
+    }
+    if (!axis || e.altKey || e.ctrlKey || e.metaKey) return;
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: data.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.currentTarget.ownerSVGElement?.querySelectorAll<SVGRectElement>('[data-col]')[Math.max(0, Math.min(to, data.length - 1))]?.focus();
+  };
+
   return (
     <div ref={ref} className={fill ? 'relative h-full' : 'relative'} style={fill ? undefined : { height }}>
       {grow ? <style>{GROW}</style> : null}
       {width && height ? (
-        <svg width={width} height={height} role="img" aria-label={label ?? t('chart.aria')} className="block">
+        <svg width={width} height={height} role={axis ? 'group' : 'img'} aria-label={label ?? t('chart.aria')} className="block">
           {(axis ? ticks : []).map((tick) => (
             <g key={tick}>
               {tick > 0 ? <line x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} stroke="var(--line)" strokeWidth={1} shapeRendering="crispEdges" /> : null}
@@ -147,9 +165,10 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
                   d.partial ? (
                     <path
                       d={path}
-                      fill={on ? 'var(--accent)' : 'var(--accent-soft)'}
-                      stroke="var(--accent)"
+                      fill={on ? 'var(--accent)' : isPeak ? 'var(--accent-soft)' : 'var(--hover)'}
+                      stroke={on || isPeak ? 'var(--accent)' : 'var(--muted)'}
                       strokeWidth={1}
+                      strokeDasharray="3 2"
                       className="transition-[fill] duration-150 forced-colors:fill-[Canvas] forced-colors:stroke-[CanvasText]"
                     />
                   ) : (
@@ -176,14 +195,19 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
                   width={band}
                   height={plotH}
                   fill="transparent"
-                  tabIndex={0}
+                  data-col
+                  tabIndex={!axis || i === tabStop ? 0 : -1}
                   role="img"
                   aria-label={`${period(d)}: ${amount(d.value)}`}
                   onPointerEnter={() => setHover(i)}
                   onPointerLeave={() => setHover((h0) => (h0 === i ? null : h0))}
-                  onFocus={() => setHover(i)}
+                  onFocus={() => {
+                    setHover(i);
+                    setStop(i);
+                  }}
+                  onKeyDown={(e) => onKeyDown(e, i)}
                   onBlur={() => setHover(null)}
-                  style={{ outline: 'none' }}
+                  className="outline-none focus-visible:stroke-accent focus-visible:[stroke-width:2]"
                 />
               </g>
             );

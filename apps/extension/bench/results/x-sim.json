@@ -1,9 +1,9 @@
 {
   "suite": "x-sim",
-  "at": "2026-12-23T21:37:39.476Z",
+  "at": "2026-12-25T01:00:06.268Z",
   "summary": {
-    "total": 19,
-    "pass": 19,
+    "total": 25,
+    "pass": 25,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -13,7 +13,7 @@
       "group": "x-sim",
       "name": "the built extension installs and its service worker starts",
       "status": "pass",
-      "ms": 499,
+      "ms": 549,
       "data": {
         "extId": "ghiabbkkjfajihhcnfchhiboenhkaako"
       }
@@ -22,13 +22,13 @@
       "group": "x-sim",
       "name": "a new install lands on the Welcome screen with an empty library",
       "status": "pass",
-      "ms": 1315
+      "ms": 1065
     },
     {
       "group": "x-sim",
       "name": "first import interrupted (X tab closed): shown as interrupted with \"Resume import\", never as synced",
       "status": "pass",
-      "ms": 4115,
+      "ms": 3313,
       "data": {
         "imported": 20,
         "of": 87,
@@ -39,7 +39,7 @@
       "group": "x-sim",
       "name": "Sync during an unfinished import is forced to a full import",
       "status": "pass",
-      "ms": 644,
+      "ms": 532,
       "data": {
         "xTabs": 1
       }
@@ -48,39 +48,39 @@
       "group": "x-sim",
       "name": "Resume import: paused while the X tab is hidden, then finishes with every bookmark and leaves Welcome",
       "status": "pass",
-      "ms": 12415,
+      "ms": 11213,
       "data": {
         "stored": 87,
         "pages": 6,
         "found": 87,
         "added": 67,
         "resumedFrom": 20,
-        "seconds": 12
+        "seconds": 11
       }
     },
     {
       "group": "x-sim",
       "name": "\"See N new bookmarks\" opens the whole library with the search cleared",
       "status": "pass",
-      "ms": 1062
+      "ms": 469
     },
     {
       "group": "x-sim",
       "name": "opening the same \"new bookmarks\" link again clears what was typed and sorted since",
       "status": "pass",
-      "ms": 2762
+      "ms": 1294
     },
     {
       "group": "x-sim",
       "name": "synced posts keep their content, media, quotes, cards and bookmark order",
       "status": "pass",
-      "ms": 158
+      "ms": 133
     },
     {
       "group": "x-sim",
       "name": "posts are auto-sorted into the right categories (incl. Hindi and Hinglish)",
       "status": "pass",
-      "ms": 149,
+      "ms": 143,
       "data": {
         "accuracy": "100.0%",
         "misses": []
@@ -90,32 +90,75 @@
       "group": "x-sim",
       "name": "the dashboard library shows the synced posts",
       "status": "pass",
-      "ms": 146
+      "ms": 128
     },
     {
       "group": "x-sim",
       "name": "quick sync adds only the new posts and stops early",
       "status": "pass",
-      "ms": 3225,
+      "ms": 1047,
       "data": {
         "added": 5,
-        "pages": 3,
+        "pages": 2,
         "fullSyncPages": 6,
         "xTabs": 1,
-        "status": "synced: Synced just now"
+        "status": "synced: Synced now"
       }
     },
     {
       "group": "x-sim",
       "name": "a rate-limited page is retried and the sync still completes",
       "status": "pass",
-      "ms": 13038
+      "ms": 11758
+    },
+    {
+      "group": "x-sim",
+      "name": "a quick sync cut short leaves no gap: the next one gets the rest before it says \"synced\"",
+      "status": "pass",
+      "ms": 7548,
+      "data": {
+        "left": 60,
+        "stored": 192,
+        "pages": 6
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "scrolling the bookmarks page by hand first leaves no gap either",
+      "status": "pass",
+      "ms": 4206,
+      "data": {
+        "byHand": 40,
+        "stored": 272,
+        "pages": 5
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "X in Hindi limits requests: the sync waits as long as X asks, then finishes",
+      "status": "pass",
+      "ms": 15509,
+      "data": {
+        "stored": 352,
+        "seconds": 15,
+        "pages": 6
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "a post removed from twtdash stays removed on sync, and comes back with Full resync",
+      "status": "pass",
+      "ms": 19815,
+      "data": {
+        "stored": 352,
+        "quickPages": 2
+      }
     },
     {
       "group": "x-sim",
       "name": "bookmarking a post on X saves it to twtdash instantly",
       "status": "pass",
-      "ms": 1449,
+      "ms": 1257,
       "data": {
         "category": "design"
       }
@@ -124,13 +167,13 @@
       "group": "x-sim",
       "name": "removing the bookmark on X removes it from twtdash",
       "status": "pass",
-      "ms": 599
+      "ms": 617
     },
     {
       "group": "x-sim",
       "name": "un-bookmarking on X keeps posts the user tagged, noted, starred or put in a collection",
       "status": "pass",
-      "ms": 2620,
+      "ms": 1901,
       "data": {
         "kept": [
           "a tag",
@@ -143,7 +186,7 @@
       "group": "x-sim",
       "name": "logged out of X: the run is shown as failed with the reason and a fix, never as synced",
       "status": "pass",
-      "ms": 1462,
+      "ms": 1248,
       "data": {
         "reason": "loggedOut",
         "dashboard": "failed: Last sync failed — you’re logged out of X",
@@ -154,19 +197,34 @@
       "group": "x-sim",
       "name": "after logging back in, the retry syncs and the failure is gone",
       "status": "pass",
-      "ms": 1866
+      "ms": 1414
     },
     {
       "group": "x-sim",
       "name": "the toolbar popup shows the synced library",
       "status": "pass",
-      "ms": 704
+      "ms": 286
+    },
+    {
+      "group": "x-sim",
+      "name": "looking at one’s likes on X saves nothing; \"Import likes\" does, and keeps bookmark dates",
+      "status": "pass",
+      "ms": 4022,
+      "data": {
+        "likes": 30
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "an X bookmark folder becomes one collection with its posts",
+      "status": "pass",
+      "ms": 729
     },
     {
       "group": "x-sim",
       "name": "no errors in the service worker, dashboard, popup or on x.com",
       "status": "pass",
-      "ms": 133
+      "ms": 130
     }
   ],
   "errors": []

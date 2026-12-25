@@ -26,8 +26,9 @@ import { startSim } from './server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const EXT_ROOT = resolve(here, '../..');
-const EXT_DIR = join(EXT_ROOT, '.output', 'chrome-mv3');
-const PORT = 8443;
+// XSIM_EXT_DIR: test a copy of the build, so that another build can't replace it halfway (with --skip-build).
+const EXT_DIR = process.env.XSIM_EXT_DIR || join(EXT_ROOT, '.output', 'chrome-mv3');
+const PORT = Number(process.env.XSIM_PORT) || 8443;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const args = process.argv.slice(2);
 
@@ -477,6 +478,95 @@ try {
     if (xTabs().length !== 1) throw new Error(`expected one X tab after three more syncs, found ${xTabs().length}`);
   }, { timeout: 260_000 });
 
+  /** Every bookmark on X is in the library. Returns how many. */
+  const allStored = async () => {
+    const ids = new Set((await idb(dash, 'bookmarks')).map((b) => b.id));
+    const gone = expected.filter((p) => !ids.has(p.id));
+    if (gone.length) throw new Error(`${gone.length} of ${expected.length} bookmarks missing`);
+    if (ids.size !== expected.length) throw new Error(`stored ${ids.size}, expected ${expected.length}`);
+    return ids.size;
+  };
+  const quickSync = async () => {
+    const since = Date.now();
+    const before = sim.state.requests.length;
+    const res = await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
+    if (res?.mode !== 'quick') throw new Error(`expected a quick sync: ${JSON.stringify(res)}`);
+    const s = await syncDone(dash, since);
+    return { ...s, pages: sim.state.requests.slice(before).filter((r) => r.includes('/Bookmarks')).length, seconds: Math.round((Date.now() - since) / 1000) };
+  };
+
+  await suite.check('a quick sync cut short leaves no gap: the next one gets the rest before it says "synced"', async () => {
+    sim.state.extra = 105;
+    sim.state.delay = 1200;
+    expected = sim.expected();
+    const lastBefore = await storageGet(dash, 'lastSync');
+    const since = Date.now();
+    await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
+    const running = await until(
+      async () => {
+        const st = await storageGet(dash, 'syncState');
+        return (st.startedAt ?? 0) >= since && st.added >= 40 ? st : null;
+      },
+      { what: '40 new posts', every: 100 },
+    );
+    await dash.evaluate((id) => chrome.tabs.remove(id), running.tabId);
+    const cut = await syncDone(dash, since, 30_000);
+    sim.state.delay = 0;
+    if (cut.status !== 'stopped') throw new Error(`expected stopped, got ${cut.status}`);
+    const left = expected.length - (await idb(dash, 'bookmarks')).length;
+    if (left < 20) throw new Error(`only ${left} posts left: nothing to prove`);
+    if (claimsSuccess((await syncUi(dash)).claims)) throw new Error('claims success after an interrupted sync');
+    if ((await storageGet(dash, 'lastSync')).bookmark !== lastBefore.bookmark) throw new Error('an interrupted sync moved the "last synced" time');
+    const s = await quickSync();
+    if (s.status !== 'done') throw new Error(`ended ${s.status} (${s.reason})`);
+    return { data: { left, stored: await allStored(), pages: s.pages } };
+  }, { timeout: 200_000 });
+
+  await suite.check('scrolling the bookmarks page by hand first leaves no gap either', async () => {
+    sim.state.extra = 185;
+    expected = sim.expected();
+    const had = (await idb(dash, 'bookmarks')).length;
+    const page = await browser.newPage();
+    await page.goto('https://x.com/i/bookmarks', { waitUntil: 'domcontentloaded' });
+    await until(async () => {
+      if ((await idb(dash, 'bookmarks')).length >= had + 40) return true;
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      return false;
+    }, { what: 'two pages by hand', timeout: 30_000 });
+    await page.close();
+    const byHand = (await idb(dash, 'bookmarks')).length - had;
+    if (byHand >= 80) throw new Error('scrolled past everything new: nothing to prove');
+    const s = await quickSync();
+    if (s.status !== 'done') throw new Error(`ended ${s.status} (${s.reason})`);
+    return { data: { byHand, stored: await allStored(), pages: s.pages } };
+  }, { timeout: 200_000 });
+
+  await suite.check('X in Hindi limits requests: the sync waits as long as X asks, then finishes', async () => {
+    Object.assign(sim.state, { extra: 265, ratelimit: 2, rateLimited: false, retryLabel: 'फिर से कोशिश करें', retryAfter: 8 });
+    expected = sim.expected();
+    const s = await quickSync();
+    Object.assign(sim.state, { ratelimit: -1, retryLabel: 'Retry', retryAfter: 0 });
+    if (!sim.state.rateLimited) throw new Error('the simulator never served the 429');
+    if (s.status !== 'done') throw new Error(`ended ${s.status} (${s.reason})`);
+    if (s.seconds < 8) throw new Error(`did not wait for X's limit (${s.seconds}s)`);
+    return { data: { stored: await allStored(), seconds: s.seconds, pages: s.pages } };
+  }, { timeout: 200_000 });
+
+  await suite.check('a post removed from twtdash stays removed on sync, and comes back with Full resync', async () => {
+    const id = expected[1].id;
+    await sendMsg(dash, { type: 'capture/undo', source: 'bookmark', tweetId: id });
+    const has = async () => (await idb(dash, 'bookmarks')).some((b) => b.id === id);
+    if (await has()) throw new Error('the post was not removed');
+    const s = await quickSync();
+    if (s.status !== 'done' || s.added) throw new Error(`ended ${s.status}, added ${s.added}`);
+    if (await has()) throw new Error('the removed post came back');
+    const since = Date.now();
+    await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'full' });
+    const full = await syncDone(dash, since);
+    if (full.status !== 'done' || !full.ended) throw new Error(`Full resync ended ${full.status} (${full.reason})`);
+    return { data: { stored: await allStored(), quickPages: s.pages } };
+  }, { timeout: 260_000 });
+
   const live = sim.homePosts()[0];
   let home;
   await suite.check('bookmarking a post on X saves it to twtdash instantly', async () => {
@@ -633,6 +723,41 @@ try {
     }, { what: `popup to show ${expected.length}`, every: 300, timeout: 15_000 }).catch(async () => read());
     if (!nums.includes(expected.length)) throw new Error(`popup does not show ${expected.length}; saw ${nums.slice(0, 8).join(', ')}`);
     await popup.close();
+  });
+
+  await suite.check('looking at one’s likes on X saves nothing; "Import likes" does, and keeps bookmark dates', async () => {
+    const rows = async () => (await idb(dash, 'bookmarks')).filter((b) => b.sources.includes('like'));
+    const both = sim.likes().slice(0, 3).map((p) => p.id);
+    const dates = async () => (await idb(dash, 'bookmarks')).filter((b) => both.includes(b.id)).map((b) => `${b.id}:${b.savedAt}`).sort().join();
+    const before = await dates();
+    const page = await browser.newPage();
+    const asked = sim.state.requests.length;
+    await page.goto('https://x.com/simuser/likes', { waitUntil: 'domcontentloaded' });
+    await until(() => sim.state.requests.slice(asked).some((r) => r.includes('/Likes')), { what: 'X to load the likes' });
+    await sleep(1500);
+    await page.close();
+    if ((await rows()).length) throw new Error('likes were saved without being asked for');
+    const since = Date.now();
+    await sendMsg(dash, { type: 'sync/start', source: 'like', mode: 'full' });
+    const s = await syncDone(dash, since);
+    if (s.status !== 'done' || !s.ended) throw new Error(`ended ${s.status} (${s.reason})`);
+    const n = (await rows()).length;
+    if (n !== sim.likes().length) throw new Error(`stored ${n} likes, expected ${sim.likes().length}`);
+    if ((await dates()) !== before) throw new Error('bookmarked posts moved to the date they were liked');
+    return { data: { likes: n } };
+  }, { timeout: 200_000 });
+
+  await suite.check('an X bookmark folder becomes one collection with its posts', async () => {
+    const page = await browser.newPage();
+    await page.goto('https://x.com/i/bookmarks/77', { waitUntil: 'domcontentloaded' });
+    const ids = sim.folder().map((p) => p.id);
+    const cols = await until(async () => {
+      const list = (await idb(dash, 'collections')).filter((c) => c.xFolderId === '77');
+      const inIt = (await idb(dash, 'bookmarks')).filter((b) => ids.includes(b.id) && b.collections.includes(list[0]?.id));
+      return inIt.length === ids.length && list[0].name === 'Recipes' ? list : null;
+    }, { what: 'the folder', timeout: 20_000 });
+    await page.close();
+    if (cols.length !== 1) throw new Error(`${cols.length} collections for one folder`);
   });
 
   await suite.check('no errors in the service worker, dashboard, popup or on x.com', async () => {

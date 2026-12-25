@@ -47,7 +47,7 @@ X bookmarks turn into a pile you never open again: no real search, no folders un
 - **One click syncs everything.** No X API key, no paid developer plan, no account.
 - **Every post is sorted on your device** into one of 18 categories the moment it arrives, including posts written in Hindi, Hinglish and other Indian languages.
 - **Search as you type** across text, authors, notes, tags and link titles, with operators such as `from:`, `cat:`, `has:video` and `after:30d`.
-- **Private by default.** The library lives in your browser. Nothing leaves it unless you turn on an AI feature.
+- **Private by default.** The library lives in your browser. Images and videos load from X, and the extension checks once a day for a new version. Posts go to an AI service only if you turn AI on.
 - **Fast at 10,000+ posts.** Virtualized lists, streamed loading and a first screen in about a second. The numbers are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Features
@@ -76,8 +76,8 @@ Recall, Shelf, Wrapped, search and categories run entirely on your device. Ask, 
 
 ## Made for India
 
-- **Hindi** across the core app (library, search, settings, insights, popup), in the everyday style of Indian consumer apps. Words people actually say, such as बुकमार्क and टैग, stay as they are. The newest screens (Recall, Shelf, Ask and Wrapped) are in English for now.
-- **Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi** in beta, covering the core interface with English for the rest. These still need review by native speakers.
+- **Hindi** across the whole app, in the everyday style of Indian consumer apps. Words people actually say, such as बुकमार्क and टैग, stay as they are.
+- **Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi** in beta, fully translated by AI. They still need review by native speakers.
 - **Indian-language aware sorting.** Categories understand romanized Hindi (*naukri*, *nivesh*, *sarkari*) and keywords in Devanagari and other Indian scripts. A Sports category covers cricket, IPL and kabaddi.
 - **Indian number formatting**: 1,23,456, with lakh and crore for large counts.
 - **Rupee pricing** for Pro, detected from your region, with a ₹/$ switch.
@@ -85,14 +85,14 @@ Recall, Shelf, Wrapped, search and categories run entirely on your device. Ask, 
 
 ## Status
 
-As of October 28, 2026. Every row says how it was checked.
+As of December 25, 2026. Every row says how it was checked.
 
 | Area | State | How it's checked |
 |---|---|---|
-| Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (13 checks, also passing on a deliberately loaded CPU) |
+| Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (25 checks) |
 | Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 551 unit tests, 353 end-to-end browser checks (desktop, tablet and phone; dark and light), 20 keyboard-only checks and 19 checks of the real extension against a simulated x.com |
-| Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries; equivalent Unicode spellings match |
+| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 947 unit tests, 436 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
+| Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries, plus 90 same-word pairs across Hindi and English (monsoon and मानसून) and 60 look-alike pairs that must not match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
 | Export (Markdown, CSV, JSON) and re-import | Working | Exact JSON round trip; 13 malformed or hostile backup files are rejected without touching the library; CSV cells can't run as spreadsheet formulas |
@@ -100,8 +100,9 @@ As of October 28, 2026. Every row says how it was checked.
 | Large libraries | Working | 10,000 and 50,000-post stress tests: first screen in about 1 s and 2 s |
 | Memory | No leaks found | 400 screen visits on a 10,000-post library: DOM nodes and listeners stay flat, heap +3 % |
 | Accessibility | Working | axe-core: 0 violations on 10 screens × 2 themes × desktop and phone |
-| Hindi UI and eight beta Indian languages | Working for the core app | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text); Recall, Shelf, Ask and Wrapped are English for now |
-| Website (English and Hindi) | Working | 930 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), pricing toggles, language switch, mobile menu, downloads, and 181 API checks with malformed and oversized requests. Lighthouse: accessibility, best practices and SEO 100 on every page; performance 72–79 under default mobile throttling, measured on a busy test PC |
+| Hindi UI and eight beta Indian languages | Working | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text). The eight beta languages are fully translated by AI and not yet read by native speakers |
+| Website (English and Hindi) | Working | 972 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
+| API under load | Working within free-tier limits | 1,000 simulated users against local stand-ins: pages and version checks all served; hosted AI serves about 40 calls a minute and tells everyone else how long to wait. Not load-tested on Vercel |
 | Ask, translation and AI sorting | Built; request handling tested with mocks | Needs a real NVIDIA key to verify answers |
 | twtdash Pro (licensing and hosted AI) | Built, not configured | Needs Lemon Squeezy and an NVIDIA key on the server |
 
@@ -111,8 +112,12 @@ Test results are in [`apps/extension/bench/results`](apps/extension/bench/result
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/home-dark.webp" alt="Home: stats, today's review, new resources and recent saves" /><p align="center"><sub><b>Home</b></sub></p></td>
-    <td width="50%"><img src="docs/screenshots/detail-dark.webp" alt="Detail panel with category, collections, tags and a private note" /><p align="center"><sub><b>Detail panel</b></sub></p></td>
+    <td width="50%"><img src="docs/screenshots/home-dark.webp" alt="Home: one older save worth another look, today's Recall, newest saves and new links" /><p align="center"><sub><b>Home</b></sub></p></td>
+    <td width="50%"><img src="docs/screenshots/detail-dark.webp" alt="A post open beside the library, with category, collections, tags and a private note" /><p align="center"><sub><b>Reading a post</b></sub></p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/recall-light.webp" alt="Recall: one saved post at a time with four answers" /><p align="center"><sub><b>Recall</b></sub></p></td>
+    <td><img src="docs/screenshots/shelf-light.webp" alt="Shelf: articles, books, videos and courses from saved links, grouped by kind" /><p align="center"><sub><b>Shelf</b></sub></p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/insights-dark.webp" alt="Insights: saves over time, category mix and top authors" /><p align="center"><sub><b>Insights</b></sub></p></td>
@@ -216,7 +221,7 @@ The [parser](apps/extension/src/lib/parse.ts) handles current and older X data s
 | `integrate.api.nvidia.com` (optional) | Requested only when you add your own NVIDIA key |
 | Microphone (browser prompt) | Asked only when you press the voice button; twtdash receives only the recognized text |
 
-There are no analytics, trackers or remote code. With AI turned on, only what a feature needs is sent: post text, author and link titles to sort posts; your question and up to 20 matching posts for Ask; the text of a post you translate.
+There are no analytics, trackers or remote code. With AI turned on, only what a feature needs is sent: post text, author and link titles to sort posts; your question and up to 20 matching posts for Ask; the text of a post you translate. Notes, tags and collection names are never sent.
 
 ## Performance
 
@@ -242,9 +247,11 @@ Deploy `apps/web` to Vercel with the root directory set to `apps/web`, then set:
 | Variable | Purpose |
 |---|---|
 | `NVIDIA_API_KEY` | Free key from [build.nvidia.com](https://build.nvidia.com); powers `/api/categorize` and `/api/ask` |
-| `LEMONSQUEEZY_STORE_ID` | Accepts license keys from your store only |
+| `LEMONSQUEEZY_STORE_ID` | Required for Pro: accepts license keys from your store only. Without it every license is refused |
 | `NEXT_PUBLIC_CHECKOUT_URL` | Your Lemon Squeezy checkout link |
 | `TWTDASH_AI_MODEL`, `AI_BASE_URL` | Optional: a different model or OpenAI-compatible provider |
+| `AI_MAX_RPM`, `AI_MAX_CONCURRENCY` | Optional: raise these after moving to a paid AI provider (the default is 40 calls a minute) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional: shared limits when Vercel runs several server instances |
 | `LEMONSQUEEZY_PRODUCT_IDS`, `NEXT_PUBLIC_CHECKOUT_URL_INR` | Optional: product allow-list, rupee checkout |
 
 `GET /api/health` reports whether AI and licensing are configured. Free tiers have terms: NVIDIA's free API is meant for development and evaluation, so move hosted Pro AI to a production-licensed provider before charging for it, and Vercel's free plan is for non-commercial use. More detail is in [`apps/web/README.md`](apps/web/README.md).

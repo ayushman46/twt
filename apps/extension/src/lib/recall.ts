@@ -667,8 +667,8 @@ export interface ReviewResult {
   completed: boolean;
   /** "Again soon" sent the card to the back of today's session (it is still pending). */
   requeued: boolean;
-  /** State needed to roll this review back. */
-  undo: { prevCard?: RecallCard; prevSession: RecallSession | null; prevStats: RecallStats; prevRead?: 0 | 1; prevArchived?: 0 | 1 };
+  /** State needed to take this review back, and the local day it was counted on (see undoReview). */
+  undo: { prevCard?: RecallCard; prevSession: RecallSession | null; prevStats: RecallStats; prevRead?: 0 | 1; prevArchived?: 0 | 1; day: string };
 }
 
 /**
@@ -710,22 +710,64 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
       completed = true;
     }
     await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(stats)]);
-    return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevArchived: bookmark?.archived } };
+    return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevArchived: bookmark?.archived, day: today } };
   });
 }
 
-/** Roll back the most recent review. */
+/** Remove one review given on `day` from the stats; `prev` is how they stood just before it. */
+function withoutReview(stats: RecallStats, prev: RecallStats, day: string, dayComplete: boolean): RecallStats {
+  const daily = { ...stats.daily };
+  const left = Math.max(0, (daily[day] ?? 0) - 1);
+  if (left) daily[day] = left;
+  else delete daily[day];
+  const next = { ...stats, totalReviews: Math.max(0, stats.totalReviews - 1), daily };
+  // The day stays in the streak while it is still earned: enough reviews, a finished session, or one finished earlier that day.
+  const earnedEarlier = prev.activeDays.includes(day) && (prev.daily[day] ?? 0) < STREAK_MIN_REVIEWS;
+  if (earnedEarlier || !stats.activeDays.includes(day) || left >= STREAK_MIN_REVIEWS || dayComplete) return next;
+  const dropped: RecallStats = { ...next, activeDays: stats.activeDays.filter((d) => d !== day), restDays: prev.restDays.includes(day) ? [...stats.restDays, day].sort() : stats.restDays, longest: 0 };
+  const latest = dropped.activeDays.at(-1);
+  // The record goes back a day if the run up to this day was the record.
+  const before = prev.activeDays.includes(day) && computeStreak(prev, day).current >= prev.longest ? prev.longest - 1 : prev.longest;
+  return { ...dropped, longest: Math.max(before, latest ? computeStreak(dropped, latest).current : 0) };
+}
+
+/**
+ * Take one review back: the card's schedule, the post's read/archived state
+ * and this review's share of today's session and stats. Reviews given after it
+ * stay. Undoing the same review twice (or one that a newer rating of the same
+ * card replaced) changes nothing.
+ */
 export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | null; stats: RecallStats }> {
   return serial(async () => {
-    const { prevCard, prevSession, prevStats, prevRead, prevArchived } = r.undo;
+    const { prevCard, prevSession, prevStats, prevRead, prevArchived, day } = r.undo;
+    const [card, session, rawStats] = await Promise.all([db.recall.get(r.id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
+    const stats = normalizeStats(rawStats);
+    if (!card || card.lastReviewedAt !== r.card.lastReviewedAt || card.reviews !== r.card.reviews) return { session, stats };
     if (prevCard) await db.recall.put(prevCard);
     else await db.recall.delete(r.id);
     if (r.rating === 'notUseful' && prevArchived === 0) await setArchived([r.id], false);
     if (r.rating !== 'notUseful' && prevRead === 0) await setRead([r.id], false);
-    const current = await recallSessionItem.getValue();
-    const session = prevSession && { ...prevSession, rev: nextRev(current) };
-    await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(prevStats)]);
-    return { session, stats: prevStats };
+
+    let next = session;
+    if (session && session.day === day) {
+      const before = prevSession?.day === day ? prevSession : null;
+      // Rated outside a plan (see `review`): there is no queue to put the card back into.
+      const unplanned = !before && session.limit === -1;
+      const reviewed = before?.reviewed.includes(r.id) ? session.reviewed : session.reviewed.filter((x) => x !== r.id);
+      const ids = session.ids.filter((x) => x !== r.id);
+      if (unplanned) next = ids.length ? { ...session, ids, reviewed } : prevSession;
+      else {
+        // Back to the front of what is left today.
+        const done = new Set(reviewed);
+        const at = ids.findIndex((x) => !done.has(x));
+        ids.splice(at < 0 ? ids.length : at, 0, r.id);
+        next = { ...session, ids, reviewed, completedAt: before?.completedAt };
+      }
+      next = next && { ...next, rev: nextRev(session) };
+    }
+    const nextStats = withoutReview(stats, prevStats, day, next?.day === day && !!next.completedAt);
+    await Promise.all([recallSessionItem.setValue(next), recallStatsItem.setValue(nextStats)]);
+    return { session: next, stats: nextStats };
   });
 }
 
@@ -781,6 +823,37 @@ export interface RecallSummary {
   streakAtRisk: boolean;
 }
 
+/**
+ * How many cards buildQueue would plan right now, up to `slots`, without
+ * reading the whole library: due cards whose post is still playable, then
+ * posts that never entered Recall.
+ */
+async function countPlannable(categories: readonly string[], reviewed: ReadonlySet<string>, slots: number, now: number): Promise<number> {
+  const cats = categories.length ? new Set(categories) : null;
+  const [dueCards, knownKeys] = await Promise.all([db.recall.where('due').belowOrEqual(now).toArray(), db.recall.toCollection().primaryKeys()]);
+  const dueIds = dueCards.filter((c) => c.state !== 'done' && !reviewed.has(c.id)).map((c) => c.id);
+  let n = 0;
+  for (const b of await db.bookmarks.bulkGet(dueIds)) if (b && !b.archived && !b.partial && (!cats || cats.has(b.category))) n++;
+  if (n >= slots) return slots;
+
+  const pool = () => (cats ? db.bookmarks.where('[archived+category]').anyOf([...cats].map((c) => [0, c])) : db.bookmarks.where('archived').equals(0));
+  const known = new Set<string>(knownKeys);
+  for (const id of reviewed) known.add(id);
+  // Among this many posts enough are new to Recall, if the pool has them. The full list is the fallback (partial rows).
+  const enough = known.size + slots;
+  for (const limit of [enough, 0]) {
+    const keys = await (limit ? pool().limit(limit) : pool()).primaryKeys();
+    const fresh = keys.filter((id) => !known.has(id));
+    for (let i = 0; i < fresh.length; i += 200) {
+      const ids = fresh.slice(i, i + 200);
+      for (const b of await db.bookmarks.bulkGet(ids)) if (b && !b.partial && ++n >= slots) return slots;
+      for (const id of ids) known.add(id);
+    }
+    if (keys.length < enough) break;
+  }
+  return n;
+}
+
 /** Dexie-only part of the summary (safe inside liveQuery). */
 export async function summarize(prefsIn: RecallPrefs, session: RecallSession | null, statsIn: RecallStats, now: number, tz?: string): Promise<RecallSummary> {
   const prefs = normalizePrefs(prefsIn);
@@ -799,21 +872,7 @@ export async function summarize(prefsIn: RecallPrefs, session: RecallSession | n
     const slots = Math.max(0, prefs.cardsPerDay + (session?.day === today ? session.bonus : 0) - reviewedToday);
     if (!slots) dueToday = 0;
     else {
-      const [due, pool, known] = await Promise.all([
-        db.recall
-          .where('due')
-          .belowOrEqual(now)
-          .filter((c) => c.state !== 'done')
-          .count(),
-        prefs.categories.length
-          ? db.bookmarks
-              .where('[archived+category]')
-              .anyOf(prefs.categories.map((c) => [0, c]))
-              .count()
-          : db.bookmarks.where('archived').equals(0).count(),
-        db.recall.count(),
-      ]);
-      dueToday = Math.min(slots, due + Math.max(0, pool - known));
+      dueToday = await countPlannable(prefs.categories, new Set(session?.day === today ? session.reviewed : []), slots, now);
     }
   }
   return {

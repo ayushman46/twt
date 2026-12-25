@@ -1,0 +1,195 @@
+/** Ask: matches without AI, and (with a stand-in for NVIDIA) streaming, citations, stop, a dropped connection, errors and retry. */
+import { launch, newPage } from '../lib/browser.mjs';
+import { sleep } from '../lib/env.mjs';
+import { assert, assertEq } from '../lib/oracle.mjs';
+import { clickText, idbAll, idbPut, openApp, overflowReport, settle } from '../lib/ui.mjs';
+import { demoPage } from './shared.mjs';
+
+export const name = 'ask';
+
+const FIELD = 'main textarea';
+const HISTORY = () => Object.entries(localStorage).filter(([k]) => /ask/i.test(k)).map(([, v]) => v).join('');
+
+/**
+ * A page with "my own key" set up and NVIDIA answered locally. window.__ai.mode:
+ * ok | hang (streams, never ends) | drop (breaks part-way) | busy (429). Requests are kept in window.__ai.sent.
+ */
+export async function aiPage(browser, suite, base, opts = {}) {
+  const ctx = suite.track(await newPage(browser, { label: 'ask:ai', ...opts }));
+  await ctx.page.evaluateOnNewDocument((language) => {
+    const KEY = '__twtdash_preview_storage';
+    const cur = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    localStorage.setItem(KEY, JSON.stringify({ ...cur, settings: { ...(cur.settings ?? {}), ...(language ? { language } : {}), ai: { ...(cur.settings?.ai ?? {}), provider: 'byok', apiKey: 'test-key-for-the-stand-in', autoRun: false } } }));
+    const ai = (window.__ai = { mode: 'ok', sent: [] });
+    const real = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = String(input?.url ?? input);
+      if (!url.includes('integrate.api.nvidia.com')) return real(input, init);
+      ai.sent.push(String(init?.body ?? ''));
+      if (ai.mode === 'busy') return new Response('{"error":"secret server words"}', { status: 429, headers: { 'content-type': 'application/json' } });
+      const enc = new TextEncoder();
+      const signal = init?.signal;
+      const body = new ReadableStream({
+        async start(c) {
+          const say = (content, finish_reason = null) => c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason }] })}\n\n`));
+          let over = false;
+          signal?.addEventListener('abort', () => {
+            if (!over) c.error(new DOMException('Aborted', 'AbortError'));
+            over = true;
+          });
+          const mode = ai.mode;
+          for (const part of ['You saved a few posts on this. ', 'The clearest one explains the idea step by step [1]. ', 'Another adds a worked example [2].']) {
+            if (over) return;
+            say(part);
+            await new Promise((r) => setTimeout(r, 60));
+          }
+          if (over || mode === 'hang') return;
+          over = true;
+          if (mode === 'drop') return c.error(new TypeError('network error'));
+          say('\n\n- Start with the first [1]\n- Then try the second [2]', 'stop');
+          c.enqueue(enc.encode('data: [DONE]\n\n'));
+          c.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+  }, opts.language ?? null);
+  await openApp(ctx.page, base, { query: 'demo', hash: '#/ask' });
+  await ctx.page.waitForSelector(FIELD);
+  return ctx;
+}
+
+export const mode = (page, m) => page.evaluate((x) => void (window.__ai.mode = x), m);
+export async function askFor(page, q) {
+  await page.click(FIELD);
+  await page.keyboard.type(q);
+  await page.keyboard.press('Enter');
+}
+export const waitTurn = (page, status, n) => page.waitForFunction((s, k) => { const a = [...document.querySelectorAll('main [data-turn]')]; return a.length === k && a[a.length - 1].dataset.turn === s; }, { timeout: 15_000 }, status, n);
+
+export async function run({ base, suite }) {
+  const { browser, close } = await launch('ask');
+  try {
+    const off = await demoPage(browser, suite, base, { hash: '#/ask' });
+    await suite.check('before a question: the field, and what is never sent', async () => {
+      await off.page.waitForSelector(FIELD);
+      const text = await off.page.$eval('main', (m) => m.innerText);
+      assert(/private notes, tags and collection names are never sent/i.test(text), 'privacy line missing');
+    });
+    await suite.check('without AI: matching posts, one opens in the reading pane, New chat starts over', async () => {
+      await askFor(off.page, 'postgres index');
+      await waitTurn(off.page, 'done', 1);
+      const ids = await off.page.$$eval('main [data-turn] [data-id]', (e) => e.map((x) => x.dataset.id));
+      assert(ids.length > 0, 'no matches');
+      await off.page.click(`main [data-id="${ids[0]}"]`);
+      await off.page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
+      await off.page.keyboard.press('Escape');
+      await off.page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+      await clickText(off.page, 'main header button', /^New chat$/);
+      await off.page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
+    });
+    await off.page.close();
+    suite.untrack(off);
+
+    const ctx = await aiPage(browser, suite, base);
+    const { page } = ctx;
+    const rows = await idbAll(page, 'bookmarks');
+    await idbPut(page, 'bookmarks', rows.map((b) => ({ ...b, note: 'PRIVATENOTE', tags: ['privatetag'], collections: ['col_private'] })));
+    await idbPut(page, 'collections', [{ id: 'col_private', name: 'PRIVATECOLLECTION', emoji: '', color: '#3B82F6', createdAt: 1, order: 0 }]);
+    await page.goto('about:blank'); // a real reload, so the page reads what was just written
+    await openApp(page, base, { query: 'demo', hash: '#/ask' });
+    await page.waitForSelector(FIELD);
+
+    await suite.check('an answer streams in, with citations that open the post; the field moves to the bottom', async () => {
+      await askFor(page, 'What did I save about AI?');
+      await waitTurn(page, 'done', 1);
+      const cites = await page.$$('main [data-turn] button[aria-label^="Source 1"]');
+      assert(cites.length > 0, 'no citation');
+      await cites[0].click();
+      await page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
+      await page.keyboard.press('Escape');
+      const gap = await page.$eval(FIELD, (f) => innerHeight - f.getBoundingClientRect().bottom);
+      assert(gap < 160, `field ends ${gap}px above the bottom`);
+      assert((await page.evaluate(HISTORY)).includes('clearest one'), 'finished answer not kept');
+    });
+
+    await suite.check('notes, tags and collection names are not in the request', async () => {
+      const sent = await page.evaluate(() => window.__ai.sent.join('\n'));
+      assert(sent.length > 200, 'nothing was sent');
+      assert((await idbAll(page, 'bookmarks')).every((b) => b.note === 'PRIVATENOTE'), 'the library has no private notes: this check proves nothing');
+      assert(!/PRIVATENOTE|privatetag|PRIVATECOLLECTION/.test(sent), 'private words were sent');
+    });
+
+    await suite.check('Esc stops an answer and keeps what arrived', async () => {
+      await mode(page, 'hang');
+      await askFor(page, 'What about design?');
+      await waitTurn(page, 'streaming', 2);
+      await page.focus('main textarea');
+      await page.keyboard.press('Escape');
+      await waitTurn(page, 'stopped', 2);
+      const text = await page.$$eval('main [data-turn]', (a) => a[a.length - 1].innerText);
+      assert(/You saved a few posts/.test(text) && /Stopped/.test(text), text.slice(0, 200));
+    });
+
+    await suite.check('a dropped connection keeps the text, is not saved, and Try again finishes it', async () => {
+      await mode(page, 'drop');
+      await askFor(page, 'Dropped question about startups');
+      await page.waitForFunction(() => /connection dropped/i.test(document.querySelector('main').innerText), { timeout: 15_000 });
+      const text = await page.$$eval('main [data-turn]', (a) => a[a.length - 1].innerText);
+      assert(/You saved a few posts/.test(text), 'partial text lost');
+      const kept = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => /ask/i.test(k)).map(([, v]) => v).join(''));
+      assert(!kept.includes('Dropped question'), 'partial answer went into history');
+      await mode(page, 'ok');
+      await clickText(page, 'main [data-turn] button', /^Try again$/);
+      await page.waitForFunction(() => !/connection dropped/i.test(document.querySelector('main').innerText) && [...document.querySelectorAll('main [data-turn]')].at(-1)?.dataset.turn === 'done', { timeout: 15_000 });
+    });
+
+    await suite.check('a busy service gives a plain sentence and Try again, never server text', async () => {
+      await mode(page, 'busy');
+      await askFor(page, 'What about productivity?');
+      await page.waitForFunction(() => [...document.querySelectorAll('main [data-turn]')].at(-1)?.dataset.turn === 'error', { timeout: 40_000 });
+      const text = await page.$$eval('main [data-turn]', (a) => a[a.length - 1].innerText);
+      assert(/rate limit/i.test(text) && /Try again/.test(text), text.slice(0, 200));
+      assert(!/secret server words/.test(text), 'raw server text shown');
+    });
+
+    await suite.check('the conversation is still there after visiting another page', async () => {
+      const n = await page.$$eval('main [data-turn]', (a) => a.length);
+      await page.evaluate(() => (location.hash = '#/shelf'));
+      await sleep(400);
+      await page.evaluate(() => (location.hash = '#/ask'));
+      await page.waitForFunction((k) => document.querySelectorAll('main [data-turn]').length === k, { timeout: 8000 }, n);
+    });
+    await page.evaluate(() => localStorage.clear()); // back to no AI for the next page
+    await page.close();
+    suite.untrack(ctx);
+
+    await suite.check(
+      '10,000 posts: a question asked before warm-up is answered',
+      async () => {
+        const c = suite.track(await newPage(browser, { label: 'ask:10k' }));
+        await openApp(c.page, base, { query: 'bench=10000', hash: '#/ask' });
+        await c.page.waitForSelector(FIELD, { timeout: 60_000 });
+        await askFor(c.page, 'What did I save about design?');
+        await waitTurn(c.page, 'done', 1);
+        await c.page.close();
+        suite.untrack(c);
+      },
+      { timeout: 180_000 },
+    );
+
+    await suite.check('390: conversation and field fit', async () => {
+      const c = await aiPage(browser, suite, base, { viewport: { width: 390, height: 844 } });
+      await askFor(c.page, 'What did I save about AI?');
+      await waitTurn(c.page, 'done', 1);
+      await settle(c.page);
+      const o = await overflowReport(c.page);
+      assertEq(o.overflow, false, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+      await c.page.close();
+      suite.untrack(c);
+    });
+    await suite.finalStrayErrors();
+  } finally {
+    await close();
+  }
+}

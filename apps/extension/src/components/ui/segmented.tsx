@@ -16,8 +16,8 @@ export interface SegmentedOption<T extends string> {
  * The one segmented control: pick one of a few options (time range, layout, type filter).
  *
  * A radiogroup with a roving tabindex: Tab enters on the selected option, arrow
- * keys (and Home/End) move and select. Neutral selection (panel-3 with a hairline
- * inset); the accent is reserved for primary actions, focus and data.
+ * keys (and Home/End) move and select. Neutral selection (a raised key on a tile
+ * track); the accent is reserved for focus and data.
  *
  *   <Segmented label="Time range" value={range} onChange={setRange} options={[{ value: '30d', label: 'Last 30 days' }, …]} />
  */
@@ -83,7 +83,7 @@ export function Segmented<T extends string>({
       aria-labelledby={labelledBy}
       aria-disabled={disabled || undefined}
       className={cn(
-        'inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-panel p-0.5 shadow-[inset_0_0_0_1px_var(--line)] [scrollbar-width:none] forced-colors:outline forced-colors:-outline-offset-1',
+        'inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-tile p-0.5 [scrollbar-width:none] forced-colors:outline forced-colors:-outline-offset-1',
         size === 'sm' ? 'h-8' : 'h-9',
         className,
       )}
@@ -107,7 +107,7 @@ export function Segmented<T extends string>({
             className={cn(
               'inline-flex h-full shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
               iconOnly ? 'aspect-square px-0' : 'px-2.5',
-              on ? 'bg-panel-3 text-fg shadow-[inset_0_0_0_1px_var(--line)]' : 'text-muted hover:bg-hover hover:text-fg',
+              on ? 'bg-panel text-fg shadow-[0_0_0_1px_var(--line-strong)] dark:bg-panel-3' : 'text-muted hover:bg-hover hover:text-fg',
             )}
           >
             {o.icon}

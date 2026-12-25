@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { BRAND } from "@twtdash/shared";
-import { BROWSERS, CONTACT, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
+import { CONTACT, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
 import type { Dictionary } from "./types";
 
 const link = "link-inline";
-const browsersList = `${BROWSERS.slice(0, -1).join(", ")} or ${BROWSERS.at(-1)}`;
 
 /** Support line: GitHub Issues, plus the private email once lib/site.ts has one. */
 const askUs = SUPPORT_EMAIL ? (
@@ -46,7 +45,7 @@ export const en: Dictionary = {
       "browser extension",
       "local-first",
     ],
-    ogAlt: "twtdash: find anything you saved on X. A screenshot of the twtdash library, with saved posts sorted into categories.",
+    ogAlt: "twtdash: find anything you saved on X. A search for “learn” over saved posts, with the matching words highlighted.",
     install: {
       title: "Install",
       description:
@@ -56,6 +55,7 @@ export const en: Dictionary = {
   shell: { skipToContent: "Skip to content" },
   header: {
     nav: [
+      { href: "/#how", label: "How it works" },
       { href: "/#features", label: "Features" },
       { href: "/#privacy", label: "Privacy" },
       { href: "/#pricing", label: "Pricing" },
@@ -114,20 +114,34 @@ export const en: Dictionary = {
   hero: {
     titleLine1: "Find anything",
     titleLine2: "you saved on X.",
-    description:
-      "twtdash turns your X bookmarks into a library that is sorted for you and searchable in seconds. It lives in your browser, and it’s free.",
-    firefox: "Get it for Firefox (temporary add-on: reload it after each restart)",
-    badges: ["Free forever", "No account", "Stays in your browser", "English and हिन्दी"],
-    mobile: {
-      text: "On your phone? twtdash runs in desktop browsers. Send yourself the link.",
-      whatsapp: "WhatsApp",
-      copy: "Copy link",
-      copied: "Link copied",
-      shareText: "twtdash: sort and search all your X bookmarks. Install it on your laptop:",
-    },
-    shotAlt:
-      "The twtdash library: a sidebar with All bookmarks, Unread, Starred, Recall, Shelf and a list of categories, a search bar, and a grid of saved posts, each labelled with its category.",
-    shotCaption: "The real twtdash dashboard, shown with sample posts.",
+    description: "twtdash turns your X bookmarks into a library that sorts itself, searches instantly and stays in your browser. It’s free, with no account.",
+    firefox: "Firefox build (temporary add-on: reload it after each restart)",
+    otherBrowsers: "The same download works in Edge, Brave, Arc and Opera.",
+  },
+  demo: {
+    initial: "padhai",
+    label: "Search the sample posts",
+    placeholder: "Search 24 sample posts",
+    clear: "Clear search",
+    tryLabel: "Try",
+    suggestions: ["naukri", "cricket", "sleep", "free course", "upsc"],
+    categories: "Categories",
+    all: "All posts",
+    count: "{n} of {total} posts",
+    also: "also matching {words}",
+    none: "No sample post mentions “{query}”.",
+    noneHint: "These are only 24 made-up posts. In twtdash you search your own.",
+    caption: "Try it: this is twtdash’s own search and sorting, running here on 24 sample posts by made-up people.",
+  },
+  send: {
+    text: "twtdash installs in a desktop browser, so open it on your laptop or PC.",
+    cta: "Send the link to my computer",
+    subject: "Install twtdash on this computer",
+    whatsapp: "WhatsApp",
+    copy: "Copy link",
+    copied: "Link copied",
+    shareText: "twtdash: search and sort everything I saved on X. Install it on the laptop:",
+    onComputer: "See the install guide",
   },
   video: {
     title: "See it in action",
@@ -137,91 +151,87 @@ export const en: Dictionary = {
   },
   problem: {
     title: "You saved it for later. Later never came.",
-    body: "A thread for the weekend, a tool to try, a job to apply for. On X they all land in one long list, and the one you need is always a few hundred posts down. twtdash turns that list into a library.",
-    stepsLabel: "How it works",
+    body: "A thread for the weekend, a tool to try, a job to apply for. On X they all land in one long list, and the one you need is always a few hundred posts down.",
+  },
+  how: {
+    title: "Set up once, in three steps",
     steps: [
       {
-        title: "Install it",
-        body: `Add twtdash to ${browsersList}. There’s no account to create.`,
+        title: "Download it and load it yourself",
+        body: "twtdash isn’t in the Chrome Web Store yet, so you unzip a folder and point your browser at it. The guide shows every click. There’s no account to create.",
+        time: "About 2 minutes",
       },
       {
-        title: "Sync once",
-        body: "Click Sync bookmarks. twtdash opens your X bookmarks and scrolls through them for you. It never asks for your X password.",
+        title: "Sync your bookmarks",
+        body: "Click Sync bookmarks. twtdash opens your X bookmarks and scrolls through them for you; keep that tab in front until it’s done. It never asks for your X password.",
+        time: "About a minute per 1,000 bookmarks",
       },
       {
-        title: "Find anything",
-        body: "Every post is sorted and searchable, and new bookmarks show up as you save them.",
+        title: "Search, or just browse",
+        body: "Your posts are already sorted into categories, and easy to move if one is off. From then on, a post you bookmark on X in this browser shows up in twtdash as you save it.",
+        time: "From then on",
       },
     ],
-    guide: "See the install guide",
+    guide: "Read the install guide",
   },
-  benefits: {
-    title: "A library, not a list",
-    description: "Four things you can do an hour from now that you can’t do on X today.",
-    items: [
-      {
-        shot: "search",
-        title: "Find it in seconds",
-        body: () =>
-          "Type a few words and twtdash searches the full text of everything you’ve saved, as you type. Remember only who posted it, or that it had a video? That works too.",
-        points: ["Filter by author, date, likes or language", "Only posts with links, images, video or threads", "Ctrl/⌘ K jumps to anything"],
-        alt: "twtdash search: a query typed into the search bar, filter chips for Images, Videos, Links, Threads and Long reads, and the matching posts with the search words highlighted.",
-      },
-      {
-        shot: "category",
-        title: "Sorted before you ask",
-        body: (n) =>
-          `Every post is filed into one of ${n} categories on your device, from AI and Programming to Finance and Sports. There’s nothing to set up.`,
-        points: ["Add your own categories with your own keywords", "X Premium folders come in as collections", "Tags, stars, notes and archive"],
-        alt: "The AI & ML category in twtdash: saved posts about AI in a two-column grid, each with its tags and like counts.",
-      },
+  features: {
+    title: "What X’s bookmarks page doesn’t do",
+    library: {
+      title: "It sorts itself",
+      body: (n) =>
+        `Posts are sorted automatically into ${n} categories, on your device, whether they’re written in English, Hindi or Hinglish. When one lands in the wrong place, it’s easy to move. Add categories of your own, or bring in your X Premium folders as collections.`,
+      alt: "The twtdash library: a sidebar with Home, Unread, Starred, Recall, Shelf and a list of categories, a search bar, and a wall of saved posts, each labelled with its category.",
+    },
+    pair: [
       {
         shot: "recall",
-        title: "Actually read what you saved",
-        body: () =>
-          "Recall brings a few saved posts back each day and spaces them out, so the good ones stick. It takes about five minutes.",
-        points: ["Rate each post: again, good or mastered", "See what’s coming up this week", "A key for every action"],
+        title: "It brings the good ones back",
+        body: "Recall shows you a few saved posts a day and spaces them out, so you read what you saved and remember it. It takes about five minutes.",
         alt: "twtdash Recall: today’s first saved post shown large, with its author, date and picture, and a progress bar that reads 1 of 10.",
       },
       {
         shot: "shelf",
-        title: "Every link, already pulled out",
-        body: () =>
-          "The repos, papers, videos, courses, books and tools inside your bookmarks, found on your device and collected in one place.",
-        points: ["Grouped by type, with counts", "See which posts shared each link", "Export the whole list"],
+        title: "It pulls out every link",
+        body: "The repos, papers, videos, courses, books and tools inside your bookmarks, collected on one shelf and grouped by type.",
         alt: "twtdash Shelf: the links found inside saved posts, with a count of links and posts, tabs for articles, books, apps and tools, code, research, courses and videos, a search box and an Export button.",
       },
     ],
     more: {
-      title: "Also included, also free",
+      title: "Also included, and free",
       items: [
-        { title: "Real-time capture", body: "Bookmark a post on X and it’s in twtdash right away." },
+        { title: "Export", body: "Your whole library as Markdown, CSV or JSON, for Obsidian, Notion or a spreadsheet." },
+        { title: "Filters", body: "By person, date, likes or language, or only posts with links, images, video or threads." },
+        { title: "Notes, tags and stars", body: "Keep the reason you saved a post next to the post." },
         { title: "Four ways to browse", body: "Cards, list, table or a media gallery. Quick even with 10,000+ posts." },
-        { title: "Insights", body: "What you save, when you save it, and who you save most." },
-        { title: "Export", body: "Markdown, CSV or JSON, for Obsidian, Notion or a spreadsheet." },
         { title: "Ask your bookmarks", body: "Optional AI: ask a question, get an answer from your own saved posts, with sources." },
-        { title: "Wrapped", body: "Your year in bookmarks, as a story you can share." },
+        { title: "Insights and Wrapped", body: "What you save, when you save it, and your year in bookmarks." },
       ],
     },
   },
   india: {
-    title: "Made for how India uses X",
-    description: "Your language, your numbers and your budget.",
+    title: "Type naukri. Find “hiring”.",
+    description:
+      "You save posts in English, Hindi and Hinglish, and rarely remember which. twtdash matches everyday words across all three. These are real results from the sample posts above.",
+    typed: "You type",
+    found: "twtdash finds",
+    examples: [
+      { query: "naukri", lang: "hi-Latn", post: "051" },
+      { query: "नींद", lang: "hi", post: "028" },
+      { query: "upsc", lang: "en", post: "in-03" },
+    ],
     shotAlt:
       "twtdash with the interface in Hindi, showing saved posts written in Hindi: an IPL post filed under Sports and a UPSC post under Learning, with counts such as 8.6 हज़ार and 4.6 लाख.",
     points: [
-      { title: "The whole app in हिन्दी", body: () => "Every screen, menu and message. Eight more Indian languages are in beta." },
-      { title: "Understands Hinglish", body: () => "Sorting reads Hindi, Hinglish and English, so a cricket post lands in Sports, not Other." },
-      { title: "Lakh and crore", body: () => "Counts read the way you say them, in thousands, lakh and crore." },
+      { title: "The whole app in हिन्दी", body: () => "Every screen, menu and message, not just the front page." },
+      { title: "Lakh and crore", body: () => "Counts read the way you say them." },
       { title: "Search by voice", body: () => "Tap the mic and say what you’re looking for, in Hindi or English." },
-      { title: "Priced in rupees", body: (price) => `Free forever. Pro, if you ever want it, is ${price} a month.` },
+      { title: "Priced in rupees", body: (price) => `Free forever. Pro, when it opens, is ${price} a month.` },
     ],
     languagesLabel: "Languages",
     beta: "beta",
   },
   trust: {
-    title: "Private by default: your library stays in your browser",
-    description: "No account, no cloud copy, nothing to sell. Posts leave your browser only if you turn on AI or voice search, and the table below lists exactly what goes where.",
+    title: "Your library stays in your browser. Here is everything that doesn’t.",
     facts: [
       {
         title: "Stored on your device",
@@ -260,20 +270,35 @@ export const en: Dictionary = {
     ],
     leaves: {
       title: "What leaves your device",
-      caption: "Everything twtdash ever sends over the internet, and when.",
+      caption: "Everything twtdash sends over the internet, and when. Your private notes, tags and collection names are never sent.",
       columns: ["When", "What is sent", "Where it goes"],
       rows: [
-        { when: "By default", what: "Nothing from your library", where: "Nowhere" },
-        { when: "Once a day", what: "A request for the latest version number. It carries nothing about you.", where: "This website" },
+        { when: "When you sync", what: "Nothing new: twtdash opens your own X bookmarks page and scrolls it for you", where: "X" },
         {
-          when: "If you turn on AI with your own free NVIDIA key",
-          what: "For the posts being sorted or asked about: their text, author, links and link titles, any quoted post, media descriptions, and your category names",
-          where: "NVIDIA, straight from your browser",
+          when: "When you look at saved posts",
+          what: "Requests for their pictures, profile photos and videos. Like any web page, they show your IP address and which image is being loaded.",
+          where: "X’s media servers (pbs.twimg.com, video.twimg.com)",
         },
         {
+          when: "Once a day, while twtdash is open",
+          what: "A request for the latest version number. It carries your IP address, like any request, and nothing from your library.",
+          where: "This website (twtdash.vercel.app)",
+        },
+        {
+          when: "If you turn on AI sorting",
+          what: "The posts being sorted: text, author, links and link titles, any quoted post and media descriptions. Also the names and descriptions of your categories.",
+          where: "NVIDIA: straight from your browser with your own free key, or through the twtdash API with Pro",
+        },
+        {
+          when: "If you use Ask",
+          what: "Your question, earlier turns of that conversation and the matching posts: the same details, plus their category and the date you saved them.",
+          where: "NVIDIA, the same way",
+        },
+        { when: "If you translate a post", what: "The text of that post", where: "NVIDIA, the same way" },
+        {
           when: "If you use Pro",
-          what: "The same post details, with your license key",
-          where: "NVIDIA, through the twtdash API, which doesn’t store them",
+          what: "Your license key. Our API doesn’t store your posts or questions; it keeps sorting results for up to ten minutes, so a retry works.",
+          where: "The twtdash API, which checks the key with LemonSqueezy, our payment provider",
         },
         { when: "If you use voice search", what: "Your voice, while you speak", where: "Your browser’s own speech service" },
       ],
@@ -346,6 +371,23 @@ export const en: Dictionary = {
         ),
       },
       {
+        id: "manual-install",
+        q: "Why do I have to install it by hand?",
+        text: "Because twtdash isn’t in the Chrome Web Store yet. Until it is, you download a zip, unzip it and load the folder with Chrome’s Developer mode, which takes about 2 minutes. Two honest downsides: it doesn’t update by itself (twtdash tells you when a new version is out), and in Firefox it is a temporary add-on that you load again after each restart. Every download has a SHA-256 checksum on the install page, so you can check the file.",
+        a: (
+          <>
+            Because twtdash isn’t in the Chrome Web Store yet. Until it is, you download a zip, unzip it and load the folder
+            with Chrome’s Developer mode, which takes about 2 minutes. Two honest downsides: it doesn’t update by itself
+            (twtdash tells you when a new version is out), and in Firefox it is a temporary add-on that you load again after
+            each restart. Every download has a{" "}
+            <Link href="/install#verify" className={link}>
+              SHA-256 checksum
+            </Link>{" "}
+            on the install page, so you can check the file.
+          </>
+        ),
+      },
+      {
         q: "Does it need my X password?",
         text: "No. twtdash never asks for your X password, an X API key or any other login. It works with the X session you already have in your browser: if you can see your bookmarks on x.com, twtdash can sync them.",
         a: (
@@ -357,10 +399,10 @@ export const en: Dictionary = {
       },
       {
         q: "Where is my data stored?",
-        text: "In your browser’s own storage (IndexedDB), on your device. Nothing is uploaded to twtdash. Because your library is local, removing the extension deletes it, so export a backup first if you want to keep it.",
+        text: "In your browser’s own storage (IndexedDB), on your device. Your library is never uploaded to twtdash. Because your library is local, removing the extension deletes it, so export a backup first if you want to keep it.",
         a: (
           <>
-            In your browser’s own storage (IndexedDB), on your device. Nothing is uploaded to twtdash. Because your library is
+            In your browser’s own storage (IndexedDB), on your device. Your library is never uploaded to twtdash. Because your library is
             local, removing the extension deletes it, so export a backup first if you want to keep it. Details are in the{" "}
             <Link href="/privacy" className={link}>
               privacy policy
@@ -459,8 +501,7 @@ export const en: Dictionary = {
     ],
   },
   cta: {
-    title: "Stop losing good posts in a long list",
-    body: "Install twtdash, sync once, and everything you’ve ever bookmarked is sorted, searchable and yours.",
-    footnote: "Free forever · No account · Stays in your browser",
+    title: "The post you’re thinking of is still in there.",
+    body: "Install twtdash, sync once, and search for it.",
   },
 };

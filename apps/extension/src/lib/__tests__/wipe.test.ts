@@ -54,6 +54,9 @@ async function fill() {
   await overlayStringsItem.setValue({ locale: 'hi-IN', strings: {} });
   localStorage.setItem('twtdash:ask:history', '[1]');
   localStorage.setItem('twtdash:tr:123', 'x');
+  localStorage.setItem('twtdash:ai-run', '{}');
+  localStorage.setItem('twtdash:home', '{}');
+  localStorage.setItem('twtdash:popup-stats', '{}');
   localStorage.setItem('twtdash:sidebar-collapsed', '{}');
   localStorage.setItem('other-app', 'stay');
   sessionStorage.setItem('twtdash:ask:session', '[1]');
@@ -90,6 +93,9 @@ describe('Delete everything', () => {
     // Answers and translations derived from the posts go; preferences stay.
     expect(localStorage.getItem('twtdash:ask:history')).toBeNull();
     expect(localStorage.getItem('twtdash:tr:123')).toBeNull();
+    expect(localStorage.getItem('twtdash:ai-run')).toBeNull();
+    expect(localStorage.getItem('twtdash:home')).toBeNull();
+    expect(localStorage.getItem('twtdash:popup-stats')).toBeNull();
     expect(sessionStorage.getItem('twtdash:ask:session')).toBeNull();
     expect(localStorage.getItem('twtdash:sidebar-collapsed')).toBe('{}');
     expect(localStorage.getItem('other-app')).toBe('stay');

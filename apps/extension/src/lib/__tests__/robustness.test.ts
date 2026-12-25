@@ -405,8 +405,8 @@ function querySmall(): Bookmark[] {
   return out;
 }
 
-/** Independent re-statement of what the searchable text is (text, quote, card, article, note, summary, author, links). */
-const searchable = (b: Bookmark) => foldText([b.text, b.quoted?.text, b.card?.title, b.card?.description, b.article?.title, b.note, b.summary, b.author.name, b.author.handle, ...b.links.map((l) => l.url)].filter(Boolean).join('\n'));
+/** Independent re-statement of what the searchable text is (text, quote, card, article, note, summary, author, tags, links). */
+const searchable = (b: Bookmark) => foldText([b.text, b.quoted?.text, b.card?.title, b.card?.description, b.article?.title, b.note, b.summary, b.author.name, b.author.handle, ...b.tags, ...b.links.map((l) => l.url)].filter(Boolean).join('\n'));
 
 interface Atom {
   key: string;
@@ -437,8 +437,8 @@ const ATOMS: Atom[] = [
   { key: 'views', q: 'min_views:10k', test: (b) => b.metrics.views >= 10_000 },
   { key: 'lang', q: 'lang:HI', test: (b) => b.lang === 'hi' },
   { key: 'domain', q: 'domain:github.com', test: (b) => b.links.some((l) => l.domain === 'github.com' || l.domain.endsWith('.github.com')) },
-  { key: 'after', q: 'after:2025-06-01', test: (b) => b.createdAt >= Date.parse('2025-06-01') },
-  { key: 'before', q: 'before:2026-01-01', test: (b) => b.createdAt <= Date.parse('2026-01-01') },
+  { key: 'after', q: 'after:2025-06-01', test: (b) => b.createdAt >= new Date(2025, 5, 1).getTime() },
+  { key: 'before', q: 'before:2026-01-01', test: (b) => b.createdAt <= new Date(2026, 0, 1).getTime() },
   { key: 'phrase', q: '"open source"', test: (b) => searchable(b).includes('open source') },
   { key: 'phrase2', q: '"क्रिकेट मैच"', test: (b) => searchable(b).includes('क्रिकेट मैच') },
   { key: 'exclude', q: '-crypto', test: (b) => !searchable(b).includes('crypto') },
@@ -719,6 +719,9 @@ function richLibrary(): { bookmarks: Bookmark[]; collections: Collection[]; cate
     collections: i % 3 ? ['c1'] : ['c1', 'c2'],
     category: i % 7 ? 'ai' : 'custom-1',
     partial: i % 11 ? undefined : true,
+    // A restore drops script links on purpose (see backup.test.ts); everything else must survive.
+    links: b.links.filter((l) => l.url !== 'javascript:alert(1)'),
+    card: b.card?.url === 'javascript:alert(1)' ? undefined : b.card,
   }));
   const collections: Collection[] = [
     { id: 'c1', name: 'Read later', emoji: '📌', color: '#fff', createdAt: NOW, order: 0 },
@@ -798,7 +801,7 @@ describe('export / import', () => {
     expect(await db.categories.get('custom-1')).toBeDefined();
     const merged = (await db.bookmarks.get(data.bookmarks[0]!.id))!;
     expect(merged.tags).toEqual(['local-tag', ...data.bookmarks[0]!.tags]);
-    expect(merged.note).toBe(data.bookmarks[0]!.note || 'local note');
+    expect(merged.note).toBe('local note');
   });
 
   it('importing the same file twice does not duplicate anything', async () => {
@@ -853,16 +856,20 @@ describe('export / import', () => {
       });
     }
 
-    it('skips invalid rows but imports the valid ones in the same file', async () => {
+    it('refuses a file with invalid rows as a whole, and imports it once they are gone', async () => {
       const file = valid();
       const good = file.bookmarks[0]!;
+      const before = await snapshotDb();
       const content = JSON.stringify({
         ...file,
         bookmarks: [good, { ...good, id: '9100', tags: 'not-an-array' }, { ...good, id: '9101', author: null }, null],
         collections: [{ id: 'c9', name: 'Fine', emoji: '', color: '', createdAt: 0, order: 3 }, null, { id: 5 }, { name: 'no id', order: 1 }],
         categories: [null, { id: 'x-cat', name: 'Custom', emoji: '', color: '', description: '', keywords: '', builtin: false, enabled: true, order: 50 }, { id: 'bad', name: 3 }],
       });
-      const res = await importJson(fileOf(content));
+      await expect(importJson(fileOf(content))).rejects.toThrow(/8 items in this backup could not be read/);
+      expect(await snapshotDb()).toEqual(before);
+      const parsed = JSON.parse(content);
+      const res = await importJson(fileOf(JSON.stringify({ ...file, collections: [parsed.collections[0]], categories: [parsed.categories[1]] })));
       expect(res).toMatchObject({ bookmarks: 1, added: 1, updated: 0, collections: 1 });
       expect((await db.bookmarks.toArray()).map((b) => b.id)).toEqual(['9001']);
       expect((await db.collections.toArray()).map((c) => c.id)).toEqual(['c9']);
@@ -935,7 +942,7 @@ describe('export / import', () => {
     expect(rows).toHaveLength(list.length + 1);
     for (const row of rows) expect(row).toHaveLength(header.length);
     const col = (name: string) => header.indexOf(name);
-    const byId = new Map(rows.slice(1).map((r) => [r[col('Post ID')]!, r]));
+    const byId = new Map(rows.slice(1).map((r) => [r[col('Link')]!.split('/').at(-1)!, r]));
     const risky = /^[=+\-@\t\r]/;
     for (const b of list) {
       const row = byId.get(b.id)!;

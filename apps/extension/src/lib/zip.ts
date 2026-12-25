@@ -86,11 +86,31 @@ export function zipStore(entries: readonly ZipEntry[]): Uint8Array {
     offset += local.length + data.length;
   }
   const cdSize = centrals.reduce((n, c) => n + c.length, 0);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
+  // Sizes and offsets are 32-bit here: better no file than one that looks fine and isn't.
+  if (offset + cdSize >= 0xffffffff) throw new RangeError('zip archive over 4 GiB');
+
+  // The plain end record counts files in 16 bits, and 0xffff in it means "see the ZIP64 record".
+  const zip64 = entries.length >= 0xffff;
+  const end = new Uint8Array(zip64 ? 56 + 20 + 22 : 22);
+  if (zip64) {
+    const z = new DataView(end.buffer, 0, 76);
+    z.setUint32(0, 0x06064b50, true); // ZIP64 end of central directory
+    z.setBigUint64(4, 44n, true); // size of the rest of this record
+    z.setUint16(12, 45, true); // made by
+    z.setUint16(14, 45, true); // version needed
+    z.setBigUint64(24, BigInt(entries.length), true);
+    z.setBigUint64(32, BigInt(entries.length), true);
+    z.setBigUint64(40, BigInt(cdSize), true);
+    z.setBigUint64(48, BigInt(offset), true);
+    z.setUint32(56, 0x07064b50, true); // ZIP64 locator
+    z.setBigUint64(64, BigInt(offset + cdSize), true);
+    z.setUint32(72, 1, true); // number of disks
+  }
+  const count = Math.min(entries.length, 0xffff);
+  const ev = new DataView(end.buffer, end.length - 22);
   ev.setUint32(0, 0x06054b50, true); // end of central directory
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
+  ev.setUint16(8, count, true);
+  ev.setUint16(10, count, true);
   ev.setUint32(12, cdSize, true);
   ev.setUint32(16, offset, true);
 

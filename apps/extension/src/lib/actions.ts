@@ -1,18 +1,19 @@
 /** Library mutations used by the dashboard. Every change bumps `updatedAt`. */
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { db, uid } from './db';
+import { dismiss, undismiss } from './dismissed';
 import { invalidateCategories } from './ingest';
 import type { Bookmark, Category, Collection } from './types';
 
 async function modify(ids: string[], fn: (b: Bookmark) => void) {
   if (!ids.length) return;
-  const now = Date.now();
   await db.bookmarks
     .where('id')
     .anyOf(ids)
     .modify((b) => {
       fn(b);
-      b.updatedAt = now;
+      // Taken while the row is locked, so times never run behind an earlier write (see library-store).
+      b.updatedAt = Date.now();
     });
 }
 
@@ -34,10 +35,28 @@ export const addTags = (ids: string[], tags: string[]) => {
   const clean = tags.map(normalizeTag).filter(Boolean);
   return modify(ids, (b) => {
     b.tags = [...new Set([...b.tags, ...clean])];
+    // Added by hand: the user's own now, even if the AI had suggested it.
+    setAiTags(b, (b.aiTags ?? []).filter((t) => !clean.includes(t)));
   });
 };
 
-export const removeTag = (ids: string[], tag: string) => modify(ids, (b) => void (b.tags = b.tags.filter((t) => t !== tag)));
+function setAiTags(b: Bookmark, aiTags: string[]) {
+  if (aiTags.length) b.aiTags = aiTags;
+  else delete b.aiTags;
+}
+
+/** Add tags the AI suggested, remembering which ones the user didn't choose. For use inside `modify()`. */
+export function mergeAiTags(b: Bookmark, tags: string[]) {
+  const fresh = [...new Set(tags)].filter((t) => !b.tags.includes(t));
+  b.tags = [...b.tags, ...fresh];
+  setAiTags(b, [...(b.aiTags ?? []), ...fresh]);
+}
+
+export const removeTag = (ids: string[], tag: string) =>
+  modify(ids, (b) => {
+    b.tags = b.tags.filter((t) => t !== tag);
+    setAiTags(b, (b.aiTags ?? []).filter((t) => t !== tag));
+  });
 
 export const addToCollection = (ids: string[], collectionId: string) =>
   modify(ids, (b) => {
@@ -47,18 +66,27 @@ export const addToCollection = (ids: string[], collectionId: string) =>
 export const removeFromCollection = (ids: string[], collectionId: string) =>
   modify(ids, (b) => void (b.collections = b.collections.filter((c) => c !== collectionId)));
 
-export async function setNote(id: string, note: string) {
-  await db.bookmarks.update(id, { note, updatedAt: Date.now() });
+export const setNote = (id: string, note: string) => modify([id], (b) => void (b.note = note));
+
+/** Remove posts from twtdash. They stay saved on X, so it is remembered: syncing doesn't add them again. */
+export function deleteBookmarks(ids: string[]): Promise<Bookmark[]> {
+  return db.transaction('rw', db.bookmarks, db.dismissed, async () => {
+    const removed = (await db.bookmarks.bulkGet(ids)).filter((b): b is Bookmark => !!b);
+    await db.bookmarks.bulkDelete(ids);
+    await dismiss(removed);
+    return removed;
+  });
 }
 
-export async function deleteBookmarks(ids: string[]): Promise<Bookmark[]> {
-  const removed = (await db.bookmarks.bulkGet(ids)).filter((b): b is Bookmark => !!b);
-  await db.bookmarks.bulkDelete(ids);
-  return removed;
-}
-
-export async function restoreBookmarks(list: Bookmark[]) {
-  await db.bookmarks.bulkPut(list);
+/** Undo of `deleteBookmarks`. */
+export function restoreBookmarks(list: Bookmark[]): Promise<void> {
+  return db.transaction('rw', db.bookmarks, db.dismissed, async () => {
+    const ids = list.map((b) => b.id);
+    const current = await db.bookmarks.bulkGet(ids);
+    // One that came back meanwhile (a Full resync) gets its notes and tags back; the new time makes open pages notice.
+    await db.bookmarks.bulkPut(list.map((b, i) => (current[i] ? { ...b, updatedAt: Date.now() } : b)));
+    await undismiss(ids);
+  });
 }
 
 export async function renameTag(from: string, to: string) {
@@ -66,7 +94,11 @@ export async function renameTag(from: string, to: string) {
   const list = await db.bookmarks.where('tags').equals(from).toArray();
   await modify(
     list.map((b) => b.id),
-    (b) => void (b.tags = [...new Set(b.tags.map((t) => (t === from ? target : t)).filter(Boolean))]),
+    (b) => {
+      b.tags = [...new Set(b.tags.map((t) => (t === from ? target : t)).filter(Boolean))];
+      // Naming a tag is the user's choice: from now on it is theirs.
+      setAiTags(b, (b.aiTags ?? []).filter((t) => t !== from && t !== target));
+    },
   );
 }
 

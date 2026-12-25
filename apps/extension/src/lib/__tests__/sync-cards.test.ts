@@ -47,6 +47,15 @@ describe('sync card on x.com', () => {
     expect(labels(v)).toEqual(['Resume', 'Open dashboard']);
   });
 
+  it('X going quiet halfway, or a page that was not saved, is never "up to date", also in a quick sync', () => {
+    const quiet = resultCard(LATER, { status: 'stopped', reason: 'loadFailed', ended: false, stats: { found: 40, added: 40 } }, H);
+    expect(quiet).toMatchObject({ state: 'stopped', title: OVERLAY_EN['overlay.finishedEarly'], subtitle: OVERLAY_EN['overlay.finishedEarlySub'] });
+    expect(labels(quiet)[0]).toBe('Resume');
+    const lost = resultCard(LATER, { status: 'error', ended: false, stats: { found: 80, added: 80 } }, H);
+    expect(lost).toMatchObject({ state: 'error', title: 'Sync needs attention', subtitle: 'Saved 80 so far. Resume any time — nothing is lost.' });
+    expect(labels(lost)).toEqual(['Try again']);
+  });
+
   it('logged out: "Log in to X" first, then "Try again"; no row of zeros', () => {
     const v = resultCard(FIRST, { status: 'error', reason: 'loggedOut', ended: false, stats: { found: 0, added: 0 } }, H);
     expect(v).toMatchObject({ state: 'error', title: 'You’re logged out of X' });

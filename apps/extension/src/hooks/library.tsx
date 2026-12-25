@@ -20,6 +20,8 @@ export interface LibraryData {
   loading: boolean;
   /** Still streaming the rest of the library in (counts are incomplete). */
   partial: boolean;
+  /** The database could not be read: say so instead of showing a loading screen for ever. */
+  failed: boolean;
   bookmarks: Bookmark[];
   byId: Map<string, Bookmark>;
   categories: Category[];
@@ -45,7 +47,7 @@ const Ctx = createContext<LibraryData | null>(null);
 
 function useStoreBookmarks() {
   const snap = useSyncExternalStore(bookmarkStore.subscribe, bookmarkStore.get);
-  return { raw: snap.version === 0 ? undefined : snap.list, partial: snap.partial };
+  return { raw: snap.version === 0 ? undefined : snap.list, partial: snap.partial, failed: snap.failed };
 }
 
 /** Pre-optimization loader (full-table live query), kept only for A/B benchmarks. */
@@ -56,13 +58,13 @@ function useLegacyBookmarks() {
     perfStat('loadAll', performance.now() - t0);
     return list;
   }, []);
-  return { raw, partial: false };
+  return { raw, partial: false, failed: false };
 }
 
 const useRawBookmarks = (globalThis as { __twtdashLegacyLoad?: boolean }).__twtdashLegacyLoad ? useLegacyBookmarks : useStoreBookmarks;
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const { raw, partial } = useRawBookmarks();
+  const { raw, partial, failed } = useRawBookmarks();
   const categories = useCategories();
   const collections = useCollections();
   const locale = useLocale();
@@ -111,6 +113,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const result: LibraryData = {
       loading: raw === undefined,
       partial,
+      failed,
       bookmarks,
       byId,
       categories,
@@ -133,7 +136,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     };
     if (raw !== undefined) perfStat('derive', performance.now() - t0);
     return result;
-  }, [raw, partial, categories, collections, labels]);
+  }, [raw, partial, failed, categories, collections, labels]);
 
   // Build search haystacks in idle time once the library is on screen.
   useEffect(() => {

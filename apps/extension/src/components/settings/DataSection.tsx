@@ -1,0 +1,208 @@
+import { Download, FileUp, Trash } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { useT } from '@/i18n';
+import { numberFormat } from '@/i18n/core';
+import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, importJson } from '@/lib/export';
+import { fmtNumber } from '@/lib/format';
+import { FLASH_KEY, wipeEverything, wipeSummary } from '@/lib/wipe';
+import { useLibrary } from '@/hooks/library';
+import { navigate } from '@/hooks/route';
+import { Dialog, Switch } from '@/components/ui/overlays';
+import { Button } from '@/components/ui/primitives';
+import { DESTRUCTIVE, Group, Row, Section } from './parts';
+import { toastRestoreError } from './restore-error';
+
+/**
+ * "Delete everything": says exactly what goes, offers a backup first, and can also clear
+ * settings, the NVIDIA key and the license.
+ */
+function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useT();
+  const [summary, setSummary] = useState<Awaited<ReturnType<typeof wipeSummary>> | null>(null);
+  const [includeSettings, setIncludeSettings] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const includeId = useId();
+  useEffect(() => {
+    if (!open) return;
+    setIncludeSettings(false);
+    void wipeSummary()
+      .then(setSummary)
+      .catch(() => setSummary(null));
+  }, [open]);
+  const lines = summary
+    ? [
+        t('deleteAll.posts', { count: summary.posts }),
+        summary.collections ? t('deleteAll.collections', { count: summary.collections }) : null,
+        summary.customCategories ? t('deleteAll.categories', { count: summary.customCategories }) : null,
+        t('deleteAll.recall'),
+        t('deleteAll.history'),
+      ].filter((l): l is string => !!l)
+    : [];
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('deleteAll.title')}
+      description={t('deleteAll.desc')}
+      className="max-w-md"
+      footer={
+        <>
+          <Button variant="ghost" className="ml-auto" onClick={() => onOpenChange(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            data-confirm
+            variant="outline"
+            className={DESTRUCTIVE}
+            loading={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await wipeEverything({ includeSettings });
+                onOpenChange(false);
+                if (includeSettings) {
+                  // Language, theme and every other preference are back to their defaults: start the app again so the
+                  // whole UI shows that (the page would otherwise stay in the old language until the next visit).
+                  try {
+                    sessionStorage.setItem(FLASH_KEY, 'settings.libraryDeleted');
+                  } catch {
+                    /* storage blocked: the empty library says it too */
+                  }
+                  location.hash = '#/home';
+                  location.reload();
+                  return;
+                }
+                toast(t('settings.libraryDeleted'));
+                navigate('#/home');
+              } catch {
+                toast.error(t('deleteAll.failed'));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Trash /> {t('settings.deleteEverything')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-[13px] leading-5">
+        <div>
+          <div className="font-medium text-fg">{t('deleteAll.willDelete')}</div>
+          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-fg-2">
+            {lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tile px-3 py-2.5">
+          <span className="text-fg-2">{t('deleteAll.backupTip')}</span>
+          <Button size="sm" variant="outline" onClick={() => void exportJson()}>
+            <Download /> {t('deleteAll.backup')}
+          </Button>
+        </div>
+        <label htmlFor={includeId} className="grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4">
+          <span>
+            <span className="block font-medium text-fg">{t('deleteAll.includeSettings')}</span>
+            <span className="mt-0.5 block text-[13px] text-muted">{t('deleteAll.includeSettingsHint')}</span>
+          </span>
+          <Switch id={includeId} label={t('deleteAll.includeSettings')} checked={includeSettings} onCheckedChange={setIncludeSettings} />
+        </label>
+      </div>
+    </Dialog>
+  );
+}
+
+export function DataSection() {
+  const t = useT();
+  const lib = useLibrary();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [usage, setUsage] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    void navigator.storage?.estimate?.().then((e) => e.usage && setUsage(numberFormat({ style: 'unit', unit: 'megabyte', maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(e.usage / 1024 / 1024)));
+  }, [lib.counts.total]);
+
+  /** Run one export; a failure is a plain sentence, never a stack trace. */
+  const run = async (kind: string, fn: () => Promise<unknown>) => {
+    setBusy(kind);
+    try {
+      await fn();
+    } catch {
+      toast.error(t('export.failed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadRow = (kind: 'csv' | 'md' | 'zip' | 'json', label: string, description: string, fn: () => Promise<unknown>) => (
+    <Row id={`export-${kind}`} label={label} description={description}>
+      <Button variant="outline" size="sm" data-export={kind} loading={busy === kind} aria-label={t('settings.downloadWhat', { what: label })} onClick={() => void run(kind, fn)}>
+        {busy === kind ? null : <Download />} {t('settings.download')}
+      </Button>
+    </Row>
+  );
+
+  const importFile = async (file: File) => {
+    try {
+      const r = await importJson(file);
+      const also = [r.collections ? t('settings.importedCollections', { count: r.collections }) : null, r.recall ? t('settings.importedRecall') : null, r.settings ? t('settings.importedPrefs') : null].filter(Boolean);
+      toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), also.length ? { description: t('settings.importedAlso', { what: also.join(', ') }) } : undefined);
+    } catch (err) {
+      toastRestoreError(err);
+    }
+  };
+
+  return (
+    <Section title={t('settings.data')}>
+      <Group title={t('settings.export')}>
+        {downloadRow('csv', t('settings.spreadsheet'), t('settings.spreadsheetDesc'), () => exportCsv())}
+        <Row id="export-copy" label={t('settings.copyNotion')} description={t('settings.copyNotionDesc')}>
+          <Button variant="outline" size="sm" data-export="copy" loading={busy === 'copy'} aria-label={t('settings.copyNotion')} onClick={() => void run('copy', () => copyMarkdown())}>
+            {t('settings.copy')}
+          </Button>
+        </Row>
+        {downloadRow('md', t('settings.markdown'), t('settings.markdownDesc'), () => exportMarkdown())}
+        {downloadRow('zip', t('settings.obsidian'), t('settings.obsidianDesc'), () => exportObsidian())}
+        {downloadRow('json', t('settings.backup'), t('settings.backupDesc'), () => exportJson())}
+      </Group>
+
+      <Group title={t('settings.import')}>
+        <Row id="restore" label={t('settings.restore')} description={t('settings.restoreDesc')}>
+          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+            <FileUp /> {t('settings.chooseFile')}
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void importFile(f);
+            }}
+          />
+        </Row>
+      </Group>
+
+      <Group title={t('settings.storage')}>
+        <Row id="storage" label={t('settings.storageSummary', { posts: lib.counts.total, collections: lib.collections.length })} description={usage ? t('settings.usage', { size: usage }) : t('settings.storedHere')} />
+      </Group>
+
+      <Group apart>
+        <Row id="delete-all" label={t('settings.deleteEverything')} description={t('settings.deleteEverythingDesc')}>
+          <Button variant="outline" size="sm" className={DESTRUCTIVE} onClick={() => setDeleting(true)}>
+            <Trash /> {t('common.delete')}
+          </Button>
+        </Row>
+      </Group>
+
+      <DeleteEverythingDialog open={deleting} onOpenChange={setDeleting} />
+    </Section>
+  );
+}

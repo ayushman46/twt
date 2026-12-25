@@ -19,24 +19,26 @@ import {
   ASK_LIMITS,
   INSTANCE_HEADER,
   TRANSLATE_LANGUAGES,
+  aiRetryHint,
+  apiCallError,
   detectQuestionLanguage,
   finishAnswer,
   openAnswerStream,
   readChatStream,
   requestTranslation,
-  type ApiErrorBody,
+  sliceText,
+  withRetry,
   type AskApiRequest,
   type AskHistoryTurn,
   type AskPostInput,
   type QuestionLanguage,
   type TranslateApiRequest,
-  type TranslateApiResponse,
   type TranslateLanguageCode,
 } from '@twtdash/shared';
 import { browser } from 'wxt/browser';
-import { interpolate, type MessageKey, type Vars } from '@/i18n/core';
-import { en } from '@/i18n/en';
-import { AiError, API_BASE, aiReady, type AiErrorCode } from './ai-config';
+import { API_BASE, aiReady } from './ai-config';
+import { AskError, toAskError } from './ai-errors';
+export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
 export { normalizeText, skeleton, stem } from './crossscript';
 import type { Settings } from './storage';
@@ -89,7 +91,19 @@ function isStopword(token: string): boolean {
 
 /** Tokens → stems for indexing (stopwords are cheap to keep and are never queried). */
 function indexTokens(text: string): string[] {
-  return rawTokens(normalizeText(text)).map(stem);
+  return rawTokens(normalizeText(text)).map(stemOnce);
+}
+
+/** Words repeat across posts: stem each once, and let all posts share the one string. */
+const stems = new Map<string, string>();
+
+function stemOnce(token: string): string {
+  let s = stems.get(token);
+  if (s === undefined) {
+    if (stems.size >= 100_000) stems.clear();
+    stems.set(token, (s = stem(token)));
+  }
+  return s;
 }
 
 /* ------------------------------------------------- Cross-language matching */
@@ -186,25 +200,11 @@ interface DocStats {
   len: number;
 }
 
-interface Corpus {
-  df: Map<string, number>;
-  n: number;
-  avgLen: number;
-  vocab: string[];
-  /** "l:krkt" → Latin words with that skeleton, "d:krkt" → Devanagari ones. Built on first use. */
-  skeletons?: Map<string, string[]>;
-}
-
-const docCache = new WeakMap<Bookmark, DocStats>();
-const corpusCache = new WeakMap<Bookmark[], Corpus>();
-
 function postBody(b: Bookmark): string {
   return [b.article?.title, b.text, b.article?.preview].filter(Boolean).join('\n');
 }
 
 function docStats(b: Bookmark, catName: string): DocStats {
-  const hit = docCache.get(b);
-  if (hit && hit.catName === catName) return hit;
   const tf = new Map<string, number>();
   let len = 0;
   const add = (text: string | undefined, weight: number) => {
@@ -221,55 +221,164 @@ function docStats(b: Bookmark, catName: string): DocStats {
   add([b.card?.title, b.card?.description, ...b.links.map((l) => l.display)].filter(Boolean).join(' '), FIELDS.card);
   add(b.summary, FIELDS.summary);
   add(b.quoted ? `${b.quoted.author.name} ${b.quoted.text}` : undefined, FIELDS.quoted);
-  const stats: DocStats = { catName, tf, len: Math.max(len, 1) };
-  docCache.set(b, stats);
-  return stats;
-}
-
-function skeletonIndex(corpus: Corpus): Map<string, string[]> {
-  if (corpus.skeletons) return corpus.skeletons;
-  const map = new Map<string, string[]>();
-  for (const v of corpus.vocab) {
-    const script = scriptOf(v);
-    const key = script && skeleton(v);
-    if (!key) continue;
-    const k = `${script}:${key}`;
-    const list = map.get(k);
-    if (list) list.push(v);
-    else map.set(k, [v]);
-  }
-  corpus.skeletons = map;
-  return map;
+  return { catName, tf, len: Math.max(len, 1) };
 }
 
 function catNameOf(b: Bookmark, categories?: Map<string, Category>): string {
   return categories?.get(b.category)?.name ?? '';
 }
 
-function corpusFor(bookmarks: Bookmark[], categories?: Map<string, Category>): Corpus {
-  const hit = corpusCache.get(bookmarks);
-  if (hit) return hit;
-  const df = new Map<string, number>();
-  let total = 0;
-  for (const b of bookmarks) {
-    const s = docStats(b, catNameOf(b, categories));
-    total += s.len;
-    for (const t of s.tf.keys()) df.set(t, (df.get(t) ?? 0) + 1);
+type Categories = Map<string, Category> | undefined;
+
+/**
+ * Ranking statistics for the whole library. One index lives as long as the
+ * page and is brought up to date rather than rebuilt: only posts that are new
+ * or changed are read again, so coming back to Ask or starring a post costs
+ * next to nothing. The work comes as a generator, so it can run in short
+ * slices between frames or, if need be, in one go.
+ */
+class AskIndex {
+  private docs = new Map<string, { b: Bookmark; stats: DocStats; run: number }>();
+  /** Stem → number of posts containing it. */
+  readonly df = new Map<string, number>();
+  /** "l:krkt" → Latin words with that skeleton, "d:krkt" → Devanagari ones. May keep words no post uses any more. */
+  readonly skeletons = new Map<string, Set<string>>();
+  private totalLen = 0;
+  private run = 0;
+  private doneFor: { bookmarks: Bookmark[]; categories: Categories } | null = null;
+
+  get size(): number {
+    return this.docs.size;
   }
-  const corpus: Corpus = { df, n: bookmarks.length, avgLen: bookmarks.length ? total / bookmarks.length : 1, vocab: [...df.keys()] };
-  corpusCache.set(bookmarks, corpus);
-  return corpus;
+  get avgLen(): number {
+    return this.docs.size ? this.totalLen / this.docs.size : 1;
+  }
+  stats(id: string): DocStats | undefined {
+    return this.docs.get(id)?.stats;
+  }
+  isCurrent(bookmarks: Bookmark[], categories: Categories): boolean {
+    return this.doneFor?.bookmarks === bookmarks && this.doneFor.categories === categories;
+  }
+
+  private add(b: Bookmark, catName: string, run: number): void {
+    const stats = docStats(b, catName);
+    this.docs.set(b.id, { b, stats, run });
+    this.totalLen += stats.len;
+    for (const term of stats.tf.keys()) {
+      const n = this.df.get(term) ?? 0;
+      this.df.set(term, n + 1);
+      if (n) continue;
+      const script = scriptOf(term);
+      const key = script && skeleton(term);
+      if (!key) continue;
+      const k = `${script}:${key}`;
+      const words = this.skeletons.get(k);
+      if (words) words.add(term);
+      else this.skeletons.set(k, new Set([term]));
+    }
+  }
+
+  private remove(id: string, stats: DocStats): void {
+    this.docs.delete(id);
+    this.totalLen -= stats.len;
+    for (const term of stats.tf.keys()) {
+      const n = this.df.get(term)! - 1;
+      if (n) this.df.set(term, n);
+      else this.df.delete(term);
+    }
+  }
+
+  /**
+   * Bring the index in line with `bookmarks`, pausing at every `yield`.
+   * Stopping half-way is safe: what was read stays, and the next update
+   * carries on. A newer update ends an older one that is still paused;
+   * returns whether this one got to the end.
+   */
+  *update(bookmarks: Bookmark[], categories: Categories): Generator<void, boolean> {
+    if (this.isCurrent(bookmarks, categories)) return true;
+    const run = ++this.run;
+    this.doneFor = null;
+    for (const b of bookmarks) {
+      const have = this.docs.get(b.id);
+      const catName = catNameOf(b, categories);
+      if (have && have.b === b && have.stats.catName === catName) have.run = run;
+      else {
+        if (have) this.remove(b.id, have.stats);
+        this.add(b, catName, run);
+      }
+      yield;
+      if (run !== this.run) return false;
+    }
+    if (this.docs.size > bookmarks.length) {
+      for (const [id, doc] of this.docs) {
+        if (doc.run !== run) this.remove(id, doc.stats);
+        yield;
+        if (run !== this.run) return false;
+      }
+    }
+    this.doneFor = { bookmarks, categories };
+    return true;
+  }
 }
 
-/** Build the ranking statistics in idle time so the first question is instant. */
-export function warmAskIndex(bookmarks: Bookmark[], categories?: Map<string, Category>): () => void {
+const askIndex = new AskIndex();
+
+/** The up-to-date index, finishing any work that is left right now. */
+function indexFor(bookmarks: Bookmark[], categories: Categories): AskIndex {
+  const work = askIndex.update(bookmarks, categories);
+  while (!work.next().done);
+  return askIndex;
+}
+
+/** Longest stretch of index work before the page gets a turn. */
+const SLICE_MS = 8;
+
+/** Let input and painting through. Unlike a timer this is not slowed down in a background tab. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+/** One idle moment, or half a second at most. */
+function idleMoment(): Promise<void> {
   const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  const handle = idle ? idle(() => corpusFor(bookmarks, categories), { timeout: 3000 }) : setTimeout(() => corpusFor(bookmarks, categories), 300);
-  return () => {
-    const cancel = (globalThis as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
-    if (idle && cancel) cancel(handle as number);
-    else clearTimeout(handle as ReturnType<typeof setTimeout>);
-  };
+  return idle ? new Promise((resolve) => idle(() => resolve(), { timeout: 500 })) : nextTask();
+}
+
+async function updateInSlices(bookmarks: Bookmark[], categories: Categories, pause: () => Promise<void>, signal?: AbortSignal): Promise<boolean> {
+  const work = askIndex.update(bookmarks, categories);
+  while (!signal?.aborted) {
+    const until = performance.now() + SLICE_MS;
+    do {
+      const step = work.next();
+      if (step.done) return step.value;
+    } while (performance.now() < until);
+    await pause();
+  }
+  return false;
+}
+
+/**
+ * Get the ranking statistics ready without blocking the page. Await it before
+ * `retrieveForQuestion`, which otherwise does whatever is left in one go.
+ * Carries on from what `warmAskIndex` already did.
+ */
+export async function prepareAskIndex(bookmarks: Bookmark[], categories?: Map<string, Category>, signal?: AbortSignal): Promise<void> {
+  // Another update (the library changed meanwhile) may take over; then pick up from there.
+  while (!signal?.aborted && !(await updateInSlices(bookmarks, categories, nextTask, signal)));
+}
+
+/** Prepare the ranking statistics in idle time so the first question is instant. Returns a function that stops the work. */
+export function warmAskIndex(bookmarks: Bookmark[], categories?: Map<string, Category>): () => void {
+  const stop = new AbortController();
+  void idleMoment().then(() => updateInSlices(bookmarks, categories, idleMoment, stop.signal));
+  return () => stop.abort();
 }
 
 export interface RankedPost {
@@ -307,10 +416,10 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
       .sort((x, y) => y.score - x.score);
   }
 
-  const corpus = corpusFor(bookmarks, opts.categories);
+  const corpus = indexFor(bookmarks, opts.categories);
   const idf = (t: string) => {
     const df = corpus.df.get(t) ?? 0;
-    return Math.log(1 + (corpus.n - df + 0.5) / (df + 0.5));
+    return Math.log(1 + (corpus.size - df + 0.5) / (df + 0.5));
   };
   // Each query term, plus: prefix expansions ("crypto" → "cryptocurrency"), dictionary
   // translations ("निवेश" → "invest") and same-sounding words in the other script
@@ -326,18 +435,17 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
     for (const alt of q.alts?.[i] ?? []) push(alt, 0.8);
     const script = scriptOf(t);
     const key = script && skeleton(t);
-    if (key) for (const v of skeletonIndex(corpus).get(`${script === 'l' ? 'd' : 'l'}:${key}`) ?? []) push(v, 0.6);
+    if (key) for (const v of corpus.skeletons.get(`${script === 'l' ? 'd' : 'l'}:${key}`) ?? []) push(v, 0.6);
     if (t.length >= 4) {
-      let added = 0;
-      for (const v of corpus.vocab) {
-        if (v.length > t.length && v.startsWith(t)) {
-          push(v, 0.5);
-          if (++added >= 12) break;
-        }
-      }
+      // The twelve most common ones (ties alphabetical), so the answer doesn't depend on the order posts were read in.
+      const longer: Array<[string, number]> = [];
+      for (const e of corpus.df) if (e[0].length > t.length && e[0].startsWith(t)) longer.push(e);
+      longer.sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
+      for (const [v] of longer.slice(0, 12)) push(v, 0.5);
     }
     return list;
   });
+  const avgLen = corpus.avgLen;
   const maxIdf = Math.max(1, ...expansions.flat().map((e) => e[2]));
 
   let maxSub = 0;
@@ -346,8 +454,8 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   const scored: RankedPost[] = [];
   let top = 0;
   for (const b of pool) {
-    const s = docStats(b, catNameOf(b, opts.categories));
-    const norm = K1 * (1 - B + (B * s.len) / corpus.avgLen);
+    const s = corpus.stats(b.id)!;
+    const norm = K1 * (1 - B + (B * s.len) / avgLen);
     let score = 0;
     let matched = 0;
     for (const list of expansions) {
@@ -469,23 +577,26 @@ export function isoDate(ms: number): string {
 }
 
 function clipText(s: string, max: number): string {
-  return s.length <= max ? s : s.slice(0, max).trimEnd() + ' […]';
+  return s.length <= max ? s : sliceText(s, max).trimEnd() + ' […]';
 }
 
-/** One post as model context (kept compact: ~12 of these go in each request). */
+/**
+ * One post as model context (kept compact: ~12 of these go in each request).
+ * The user's own notes, tags and collections never leave the device; they only
+ * help choose which posts to send.
+ */
 export function toAskPost(b: Bookmark, categoryName?: string): AskPostInput {
   const text = [b.article?.title, b.text || b.article?.preview].filter(Boolean).join('\n');
   const post: AskPostInput = {
     id: b.id,
-    author: `@${b.author.handle} (${b.author.name})`,
+    author: sliceText(`@${b.author.handle} (${b.author.name})`, 200),
     text: clipText(text || b.card?.title || '', 1400),
     saved: isoDate(b.savedAt),
   };
-  if (categoryName) post.category = categoryName;
+  // The hosted API rejects a whole question over one oversized field.
+  if (categoryName) post.category = sliceText(categoryName, 80);
   if (b.quoted) post.quoted = clipText(`@${b.quoted.author.handle}: ${b.quoted.text}`, 500);
-  if (b.card?.title) post.cardTitle = b.card.domain ? `${b.card.title} (${b.card.domain})` : b.card.title;
-  if (b.note.trim()) post.note = clipText(b.note.trim(), 500);
-  if (b.tags.length) post.tags = b.tags.slice(0, 8);
+  if (b.card?.title) post.cardTitle = sliceText(b.card.domain ? `${b.card.title} (${b.card.domain})` : b.card.title, 400);
   return post;
 }
 
@@ -783,21 +894,6 @@ export function answerToClipboard(answer: string, sources: Array<{ n: number; b:
 
 /* ------------------------------------------------------------ AI calls */
 
-/**
- * An AI error with a message id, so the dashboard can show it in its own
- * language; `message` is the English text (logs, tests, other callers).
- */
-export class AskError extends AiError {
-  constructor(
-    public key: MessageKey,
-    public vars: Vars | undefined,
-    code: AiErrorCode,
-    retryable = false,
-  ) {
-    super(interpolate(en[key], vars ?? {}), code, retryable);
-  }
-}
-
 export const NVIDIA_ORIGIN = 'https://integrate.api.nvidia.com/*';
 
 /**
@@ -823,57 +919,6 @@ export async function ensureNvidiaAccess(settings: Settings): Promise<void> {
   if (has === false) throw new AskError('ask.error.permission', undefined, 'config');
 }
 
-/** Map a transport failure onto an actionable message (mirrors the categorizer's mapping). */
-export function toAskError(err: unknown, model: string, provider: 'byok' | 'pro' = 'byok'): AiError | null {
-  if (err instanceof AiError) return err;
-  if (!(err instanceof AiCallError)) return null;
-  const service = provider === 'pro' ? 'twtdash' : 'NVIDIA';
-  switch (err.kind) {
-    case 'network':
-      return /too long/.test(err.message)
-        ? new AskError(provider === 'byok' ? 'ask.error.slowNvidia' : 'ask.error.slowPro', undefined, 'network', true)
-        : new AskError('ask.error.unreachable', { service }, 'network', true);
-    case 'refusal':
-      return new AskError('ask.error.refusal', undefined, 'refusal');
-    case 'truncated':
-      return new AskError('ask.error.truncated', undefined, 'other', true);
-    case 'invalid_output':
-      return new AskError(provider === 'byok' ? 'ask.error.emptyNvidia' : 'ask.error.emptyPro', undefined, 'other', true);
-    case 'http':
-      break;
-  }
-  // Server-written text (Pro API, NVIDIA's own message) is passed through as is.
-  if (provider === 'pro') return new AiError(err.message, 'other', err.status >= 500);
-  switch (err.status) {
-    // NVIDIA answers a bad or revoked key with 403 "Authorization failed".
-    case 401:
-    case 403:
-      return new AskError('ask.error.badKey', undefined, 'auth');
-    case 404:
-      return new AskError('ask.error.model', { model }, 'config');
-    case 429:
-      return new AskError('ask.error.rate', undefined, 'rate', true);
-    default:
-      return err.status >= 500 ? new AskError('ask.error.nvidiaDown', { status: String(err.status) }, 'other', true) : new AiError(err.message, 'other');
-  }
-}
-
-async function proError(res: Response, what: 'answer' | 'translate'): Promise<AiError> {
-  const err = (await res.json().catch(() => null)) as ApiErrorBody | null;
-  const message = err?.error?.message;
-  switch (err?.error?.code) {
-    case 'unauthorized':
-    case 'license_invalid':
-      return new AskError('ask.error.license', undefined, 'license');
-    case 'rate_limited':
-      return new AskError('ask.error.proLimit', { detail: message ?? '' }, 'rate', true);
-    case 'refusal':
-      return new AskError(what === 'answer' ? 'ask.error.refusal' : 'ask.error.refusalTranslate', undefined, 'refusal');
-    default:
-      return message ? new AiError(message, 'other', res.status >= 500) : new AskError('ask.error.api', { status: String(res.status) }, 'other', res.status >= 500);
-  }
-}
-
 function proHeaders(settings: Settings, accept: string): Record<string, string> {
   return {
     'content-type': 'application/json',
@@ -881,6 +926,31 @@ function proHeaders(settings: Settings, accept: string): Record<string, string> 
     authorization: `Bearer ${settings.license?.key ?? ''}`,
     [INSTANCE_HEADER]: settings.license?.instanceId ?? '',
   };
+}
+
+/** Someone is waiting: a couple of quick tries for a busy server, never a long silent wait. Offline is reported at once. */
+function quickRetry<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  return withRetry(fn, {
+    attempts: 3,
+    baseMs: 400,
+    capMs: 2_000,
+    maxWaitMs: 8_000,
+    signal,
+    hint: (err) => (err instanceof AiCallError && err.kind === 'network' ? { retry: false } : aiRetryHint(err)),
+  });
+}
+
+/** POST /api/ask; anything but a 2xx reply becomes an `AiCallError`. */
+async function postPro(body: AskApiRequest | TranslateApiRequest, settings: Settings, accept: string, signal: AbortSignal, doFetch: typeof fetch): Promise<Response> {
+  let res: Response;
+  try {
+    res = await doFetch(API_BASE + API_PATHS.ask, { method: 'POST', headers: proHeaders(settings, accept), body: JSON.stringify(body), signal });
+  } catch (err) {
+    if (signal.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw err;
+    throw new AiCallError(signal.aborted ? 'The AI service took too long to respond.' : 'Could not reach the AI service.', 'network');
+  }
+  if (!res.ok) throw await apiCallError(res);
+  return res;
 }
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -910,12 +980,15 @@ export interface AskAiResult {
   /** Citations that pointed outside the context and were dropped. */
   droppedCitations: number[];
   model?: string;
+  /** The answer is incomplete: length limit, or the connection failed part-way (`interrupted`). */
   truncated: boolean;
+  /** The stream broke off; asking again may give the full answer. */
+  interrupted?: boolean;
   /** The user pressed stop; `answer` holds what arrived. */
   stopped: boolean;
 }
 
-function finalize(raw: string, contextIds: string[], extra: Pick<AskAiResult, 'model' | 'truncated' | 'stopped'>): AskAiResult {
+function finalize(raw: string, contextIds: string[], extra: Pick<AskAiResult, 'model' | 'truncated' | 'interrupted' | 'stopped'>): AskAiResult {
   const parsed = parseCitations(raw, contextIds);
   return { answer: cleanCitations(raw, contextIds.length).trim(), contextIds, citedIds: parsed.ids, droppedCitations: parsed.invalid, ...extra };
 }
@@ -928,8 +1001,8 @@ export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
   const model = settings.ai.model;
   const posts = context.slice(0, ASK_LIMITS.posts).map((b) => toAskPost(b, opts.categories?.get(b.category)?.name));
   const contextIds = context.slice(0, ASK_LIMITS.posts).map((b) => b.id);
-  const question = opts.question.trim().slice(0, ASK_LIMITS.questionChars);
-  const history = (opts.history ?? []).slice(-3).map((h) => ({ question: h.question.slice(0, ASK_LIMITS.questionChars), answer: h.answer.slice(0, ASK_LIMITS.historyChars) }));
+  const question = sliceText(opts.question.trim(), ASK_LIMITS.questionChars);
+  const history = (opts.history ?? []).slice(-3).map((h) => ({ question: sliceText(h.question, ASK_LIMITS.questionChars), answer: sliceText(h.answer, ASK_LIMITS.historyChars) }));
   const today = isoDate(opts.now ?? Date.now());
   const doFetch = opts.fetch ?? fetch;
   const combined = withTimeout(signal, 150_000);
@@ -940,24 +1013,21 @@ export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
   };
 
   try {
-    let res: Response;
-    if (provider === 'byok') {
-      res = await openAnswerStream({ apiKey: settings.ai.apiKey.trim(), model, question, posts, history, today, signal: combined, fetch: doFetch });
-    } else {
-      const body: AskApiRequest = { question, posts, history, today, stream: true };
-      try {
-        res = await doFetch(API_BASE + API_PATHS.ask, { method: 'POST', headers: proHeaders(settings, 'text/event-stream'), body: JSON.stringify(body), signal: combined });
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        throw new AiCallError(combined.aborted ? 'The AI service took too long to respond.' : 'Could not reach the AI service.', 'network');
-      }
-      if (!res.ok) throw await proError(res, 'answer');
-    }
+    // Only opening the stream is retried: once text arrives the question has been counted.
+    const res = await quickRetry(
+      () =>
+        provider === 'byok'
+          ? openAnswerStream({ apiKey: settings.ai.apiKey.trim(), model, question, posts, history, today, signal: combined, fetch: doFetch })
+          : postPro({ question, posts, history, today, stream: true }, settings, 'text/event-stream', combined, doFetch),
+      combined,
+    );
     const out = await readChatStream(res, { onText, signal: combined });
     const done = finishAnswer(out, provider === 'pro' ? out.model || 'twtdash Pro' : model);
-    return finalize(done.answer, contextIds, { model: done.model, truncated: done.truncated, stopped: false });
+    return finalize(done.answer, contextIds, { model: done.model, truncated: done.truncated, interrupted: out.interrupted, stopped: false });
   } catch (err) {
     if (signal?.aborted) return finalize(latest, contextIds, { truncated: false, stopped: true });
+    // The stream broke part-way: keep what the reader already has, marked as incomplete.
+    if (latest.trim() && aiRetryHint(err).retry) return finalize(latest, contextIds, { model: provider === 'pro' ? undefined : model, truncated: true, interrupted: true, stopped: false });
     throw toAskError(err, model, provider) ?? err;
   }
 }
@@ -1205,26 +1275,18 @@ export async function translateText(text: string, target: TranslateLanguageCode,
   if (!aiReady(settings)) throw new AskError('ask.error.setupTranslate', undefined, 'config');
   const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
   const signal = withTimeout(opts.signal, 60_000);
-  const clipped = text.slice(0, ASK_LIMITS.translateChars);
+  const clipped = sliceText(text, ASK_LIMITS.translateChars);
   try {
     if (provider === 'byok') {
-      const r = await requestTranslation({ apiKey: settings.ai.apiKey.trim(), model: settings.ai.model, text: clipped, target, signal, fetch: opts.fetch });
+      const r = await quickRetry(() => requestTranslation({ apiKey: settings.ai.apiKey.trim(), model: settings.ai.model, text: clipped, target, signal, fetch: opts.fetch }), signal);
       return r.text;
     }
-    const body: TranslateApiRequest = { mode: 'translate', text: clipped, target };
-    let res: Response;
-    try {
-      res = await (opts.fetch ?? fetch)(API_BASE + API_PATHS.ask, { method: 'POST', headers: proHeaders(settings, 'application/json'), body: JSON.stringify(body), signal });
-    } catch (err) {
-      if (opts.signal?.aborted) throw err;
-      throw new AiCallError('Could not reach the AI service.', 'network');
-    }
-    if (!res.ok) throw await proError(res, 'translate');
-    const data = (await res.json()) as TranslateApiResponse;
-    if (!data.text?.trim()) throw new AiCallError('The AI returned an empty translation.', 'invalid_output');
+    const res = await quickRetry(() => postPro({ mode: 'translate', text: clipped, target }, settings, 'application/json', signal, opts.fetch ?? fetch), signal);
+    const data = (await res.json().catch(() => null)) as { text?: unknown } | null;
+    if (typeof data?.text !== 'string' || !data.text.trim()) throw new AiCallError('The AI returned an empty translation.', 'invalid_output');
     return data.text;
   } catch (err) {
     if (opts.signal?.aborted) throw err;
-    throw toAskError(err, settings.ai.model, provider) ?? err;
+    throw toAskError(err, settings.ai.model, provider, 'translate') ?? err;
   }
 }

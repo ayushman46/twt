@@ -30,6 +30,12 @@ export const INSTANCE_HEADER = 'x-twtdash-instance';
  * Headers: `Authorization: Bearer <licenseKey>`, `x-twtdash-instance: <instanceId>`
  */
 export interface CategorizeApiRequest {
+  /**
+   * Same value every time the same batch is sent again (a retry, or after the
+   * browser was closed mid-request), so the server may replay its answer
+   * instead of running and counting the batch twice. Optional on both sides.
+   */
+  requestId?: string;
   categories: AiCategoryInput[];
   tweets: AiTweetInput[];
   summaries: boolean;
@@ -122,8 +128,32 @@ export type ApiErrorCode =
   | 'not_found'
   | 'refusal'
   | 'upstream_error'
-  | 'server_misconfigured';
+  | 'server_misconfigured'
+  /** 503: too much traffic right now; nothing was counted against the quota. */
+  | 'busy';
 
+/**
+ * Only ever extend this (new codes, new optional fields): older extension
+ * versions stay installed and fall back to the HTTP status.
+ */
 export interface ApiErrorBody {
-  error: { code: ApiErrorCode; message: string };
+  error: {
+    code: ApiErrorCode;
+    message: string;
+    /** Seconds; same as the `Retry-After` header, which cross-origin callers can read only when CORS exposes it. */
+    retryAfter?: number;
+  };
 }
+
+/** What POST /api/categorize accepts; the extension trims to these before sending. */
+export const CATEGORIZE_LIMITS = {
+  categories: 40,
+  categoryName: 80,
+  categoryDescription: 500,
+  author: 200,
+  text: 30_000,
+  links: 20,
+  link: 2_048,
+  quoted: 10_000,
+  cardTitle: 500,
+} as const;

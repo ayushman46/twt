@@ -9,6 +9,7 @@ import { invalidateCategories } from './ingest';
 import { recallPrefsItem, recallSessionItem, recallStatsItem } from './recall';
 import { overlayStringsItem } from '@/i18n/overlay-en';
 import { backfillItem, isSyncActive, lastSyncItem, settingsItem, syncStateItem, unseenItem, viewerItem } from './storage';
+import { clearUndoEverywhere } from './undo';
 import { updateStateItem } from './update-check';
 
 /** sessionStorage key for a one-off message the dashboard shows after it reloads (set once the wipe is done). */
@@ -19,8 +20,8 @@ export interface WipeOptions {
   includeSettings?: boolean;
 }
 
-/** localStorage/sessionStorage keys that hold library-derived data (Ask answers, translations). */
-const DATA_KEY = /^twtdash:(ask:|tr:)/;
+/** localStorage/sessionStorage keys that hold library-derived data (Ask answers, translations, AI sorting progress). */
+const DATA_KEY = /^twtdash:(ask:|tr:|ai-run$|home$|popup-stats$)/;
 /** Every twtdash key (preferences like the sidebar layout or voice language). */
 const ANY_KEY = /^twtdash:/;
 
@@ -47,12 +48,13 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
       /* no background to tell: the state is cleared below either way */
     }
   }
-  await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories], async () => {
-    await Promise.all([db.bookmarks.clear(), db.collections.clear(), db.syncRuns.clear(), db.recall.clear(), db.categories.clear()]);
+  await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories, db.dismissed], async () => {
+    await Promise.all([db.bookmarks.clear(), db.collections.clear(), db.syncRuns.clear(), db.recall.clear(), db.categories.clear(), db.dismissed.clear()]);
     // Built-in categories come back with their default names and order.
     await db.categories.bulkAdd(defaultCategories());
   });
   invalidateCategories();
+  clearUndoEverywhere();
 
   await Promise.all([
     recallSessionItem.removeValue(),

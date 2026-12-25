@@ -1,21 +1,23 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { BRAND } from "@twtdash/shared";
-import { OG_IMAGE_ALT, SITE_URL } from "./site";
+import { DEMO_POSTS } from "@/components/landing/demo/posts";
+import { markWords, toTerms } from "@/components/landing/demo/search";
+import { categoryNames } from "./i18n/categories";
+import { OG_IMAGE_ALT } from "./site";
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 export const OG_ALT = OG_IMAGE_ALT;
 
-/* Same neutral system as the site (dark theme tokens in app/globals.css). */
+/* The site's light theme (app/globals.css), as solid colours. */
 const C = {
-  bg: "#0C0C0D",
-  panel: "#141416",
-  line: "rgba(255,255,255,0.13)",
-  fg: "#F2F2F0",
-  fg2: "#CFCFCB",
-  muted: "#8F8F8A",
-  blue: "#3D5BD9",
+  ground: "#EEEEEB",
+  sheet: "#FFFFFF",
+  tile: "#F6F6F4",
+  line: "#DADAD6",
+  fg: "#141414",
+  fg2: "#3B3B39",
+  muted: "#5F5F5B",
+  mark: "#FCE88A",
 } as const;
 
 /** packages/shared/assets/logo.svg: flat blue squircle, white bookmark with a dash cut out. */
@@ -50,28 +52,34 @@ async function loadGoogleFont(family: string, text: string, axis = ""): Promise<
 }
 
 const HEADLINE = ["Find anything", "you saved on X."];
-const SUBTITLE = "Your X bookmarks as a sorted, searchable library. Free, and it stays in your browser.";
-const FOOTER = "Free forever · No account · English and Hindi";
-
-/**
- * The capture of the real dashboard written by scripts/capture-product.mjs.
- * Read at build time; the card still renders (text only) if it is missing.
- */
-function productShot(): string | null {
-  try {
-    return `data:image/png;base64,${readFileSync(join(process.cwd(), "assets", "og-product.png")).toString("base64")}`;
-  } catch {
-    return null;
-  }
-}
+const SUBTITLE = "Your X bookmarks, sorted and searchable. Free, and it stays in your browser.";
+const QUERY = "learn";
+/** Real results for QUERY from the home page's live search (Latin script only: Satori can't shape Devanagari). */
+const RESULTS = ["048", "034", "033"].map((id) => DEMO_POSTS.find((p) => p.id === id)!);
+const CATEGORIES = categoryNames("en");
 
 type FontOptions = NonNullable<NonNullable<ConstructorParameters<typeof ImageResponse>[1]>["fonts"]>;
 
-/** 1200×630 share card: the promise on the left, the real product running off the right edge. */
+/** Satori has no inline highlighting: lay the words out one by one, and colour the ones that match. */
+function Words({ text, size, color, oneLine = false }: { text: string; size: number; color: string; oneLine?: boolean }) {
+  const terms = toTerms(QUERY);
+  return (
+    <div style={{ display: "flex", flexWrap: oneLine ? "nowrap" : "wrap", flexShrink: 0, maxWidth: "100%", fontSize: size, lineHeight: 1.45, color }}>
+      {text.split(/\s+/).map((word, i) => {
+        const hit = markWords(word, terms).some((run) => run.hit);
+        return (
+          <span key={i} style={{ marginRight: size * 0.27, borderRadius: 4, backgroundColor: hit ? C.mark : "transparent" }}>
+            {word}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 1200×630 share card: the promise, and a search that has just found something. */
 export async function renderOgImage(): Promise<ImageResponse> {
-  const host = SITE_URL.replace(/^https?:\/\//, "");
-  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${FOOTER}${host}`;
-  const shot = productShot();
+  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${QUERY}${RESULTS.map((p) => p.text + p.name + CATEGORIES[p.category]).join("")}`;
 
   const [geistRegular, geistSemibold] = await Promise.all([
     loadGoogleFont("Geist", text, ":wght@400"),
@@ -86,63 +94,63 @@ export async function renderOgImage(): Promise<ImageResponse> {
     (
       <div
         style={{
-          position: "relative",
           width: "100%",
           height: "100%",
           display: "flex",
-          backgroundColor: C.bg,
+          flexDirection: "column",
+          padding: "48px 56px 0",
+          backgroundColor: C.ground,
           color: C.fg,
           fontFamily: geistRegular ? "Geist" : undefined,
         }}
       >
-        {shot ? (
-          // 1280×800 capture, shown at 880px wide and cropped by the card's right and bottom edges.
-          <div
-            style={{
-              position: "absolute",
-              left: 604,
-              top: 118,
-              width: 880,
-              height: 550,
-              display: "flex",
-              borderRadius: 12,
-              border: `1px solid ${C.line}`,
-              overflow: "hidden",
-              backgroundColor: C.panel,
-            }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
-            <img src={shot} width={880} height={550} alt="" />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+          <div style={{ display: "flex", flexDirection: "column", fontSize: 98, fontWeight: 600, letterSpacing: -5, lineHeight: 0.98 }}>
+            <span>{HEADLINE[0]}</span>
+            <span>{HEADLINE[1]}</span>
           </div>
-        ) : null}
+          <div style={{ display: "flex", flexDirection: "column", width: 330, paddingBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
+              <img src={LOGO_DATA_URI} width={38} height={38} alt="" />
+              <span style={{ fontSize: 30, fontWeight: 600, letterSpacing: -1 }}>{BRAND.name}</span>
+            </div>
+            <div style={{ display: "flex", marginTop: 14, fontSize: 22, lineHeight: 1.4, color: C.fg2 }}>{SUBTITLE}</div>
+          </div>
+        </div>
 
+        {/* The live search, running off the bottom edge. */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
-            justifyContent: "space-between",
-            width: shot ? 604 : "100%",
-            height: "100%",
-            padding: shot ? "60px 40px 56px 64px" : "64px 72px",
+            flexGrow: 1,
+            marginTop: 40,
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
+            border: `1px solid ${C.line}`,
+            borderBottomWidth: 0,
+            backgroundColor: C.sheet,
+            overflow: "hidden",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders plain <img> */}
-            <img src={LOGO_DATA_URI} width={48} height={48} alt="" />
-            <span style={{ fontSize: 34, fontWeight: 600, letterSpacing: -1.1, color: C.fg }}>{BRAND.name}</span>
+          <div style={{ display: "flex", alignItems: "center", height: 78, padding: "0 26px", borderBottom: `1px solid ${C.line}` }}>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={C.muted} strokeWidth="2" strokeLinecap="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <span style={{ marginLeft: 16, fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{QUERY}</span>
           </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", flexDirection: "column", fontSize: shot ? 66 : 92, fontWeight: 600, letterSpacing: shot ? -2.6 : -3.6, lineHeight: 1.04 }}>
-              <span>{HEADLINE[0]}</span>
-              <span>{HEADLINE[1]}</span>
-            </div>
-            <div style={{ display: "flex", marginTop: 24, fontSize: 25, lineHeight: 1.4, color: C.muted }}>{SUBTITLE}</div>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 20, color: C.muted }}>
-            <span style={{ color: C.fg2 }}>{FOOTER}</span>
-            <span>{host}</span>
+          <div style={{ display: "flex", gap: 14, padding: 16 }}>
+            {RESULTS.map((p) => (
+              <div key={p.id} style={{ display: "flex", flexDirection: "column", width: 342, padding: 20, borderRadius: 14, backgroundColor: C.tile }}>
+                <Words text={p.text} size={20} color={C.fg} />
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 16, color: C.muted }}>
+                  <span style={{ color: C.fg2 }}>{p.name}</span>
+                  <Words text={CATEGORIES[p.category] ?? ""} size={16} color={C.muted} oneLine />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>

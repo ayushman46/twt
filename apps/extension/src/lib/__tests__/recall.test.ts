@@ -417,6 +417,101 @@ describe('sessions (IndexedDB + storage)', () => {
     expect((await db.bookmarks.get(id))!.read).toBe(0);
   });
 
+  it('undoing an older review keeps the ones given after it', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const [a, b, c] = s.ids as [string, string, string];
+    const first = await review(a, 'notUseful', { now: NOW, tz: IST });
+    await review(b, 'good', { now: NOW + 1000, tz: IST });
+    await review(c, 'good', { now: NOW + 2000, tz: IST });
+
+    const res = await undoReview(first);
+    expect(res.session!.reviewed).toEqual([b, c]);
+    expect(pendingIds(res.session)[0]).toBe(a);
+    expect(new Set(res.session!.ids)).toEqual(new Set(s.ids));
+    expect(res.stats).toMatchObject({ totalReviews: 2, daily: { '2026-10-24': 2 } });
+    expect(await db.recall.get(a)).toBeUndefined();
+    expect((await db.recall.get(b))!.reps).toBe(1);
+    expect((await db.bookmarks.get(a))!.archived).toBe(0);
+    expect(await recallSessionItem.getValue()).toEqual(res.session);
+
+    // A second tap on the same Undo does nothing.
+    const twice = await undoReview(first);
+    expect(twice.stats.totalReviews).toBe(2);
+    expect(twice.session!.reviewed).toEqual([b, c]);
+  });
+
+  it('undo gives back a streak day only when it is no longer earned', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const first = await review(s.ids[0]!, 'notUseful', { now: NOW, tz: IST });
+    let last = first;
+    for (let i = 1; i <= STREAK_MIN_REVIEWS; i++) last = await review(s.ids[i]!, 'good', { now: NOW + i * 1000, tz: IST });
+    expect(last.stats).toMatchObject({ activeDays: ['2026-10-24'], longest: 1 });
+    // Five are left: the day still counts.
+    expect((await undoReview(first)).stats).toMatchObject({ activeDays: ['2026-10-24'], longest: 1 });
+    // Four are left: it does not.
+    expect((await undoReview(last)).stats).toMatchObject({ activeDays: [], longest: 0, totalReviews: STREAK_MIN_REVIEWS - 1 });
+
+    // An older, longer record is not touched.
+    await recallStatsItem.setValue({ ...EMPTY_STATS, longest: 30 });
+    const again = await review(s.ids[7]!, 'good', { now: NOW + 60_000, tz: IST });
+    expect((await undoReview(again)).stats.longest).toBe(30);
+    await recallStatsItem.setValue({ ...EMPTY_STATS, longest: 30, activeDays: ['2026-10-24'], daily: { '2026-10-24': 5 } });
+    const sixth = await review(s.ids[7]!, 'good', { now: NOW + 61_000, tz: IST });
+    await recallStatsItem.setValue({ ...sixth.stats, daily: { '2026-10-24': 5 } });
+    expect((await undoReview(sixth)).stats).toMatchObject({ longest: 30, activeDays: [] });
+  });
+
+  it('undo reopens a session that a later review had finished', async () => {
+    await updateRecallPrefs({ cardsPerDay: 5 });
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const first = await review(s.ids[0]!, 'notUseful', { now: NOW, tz: IST });
+    let last = first;
+    for (let i = 1; i < 5; i++) last = await review(s.ids[i]!, 'good', { now: NOW + i * 1000, tz: IST });
+    expect(last.completed).toBe(true);
+    const res = await undoReview(first);
+    expect(res.session!.completedAt).toBeUndefined();
+    expect(pendingIds(res.session)).toEqual([s.ids[0]]);
+    expect(res.stats.activeDays).toEqual([]);
+  });
+
+  it('undo after midnight leaves the new day’s session alone', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const r = await review(s.ids[0]!, 'notUseful', { now: NOW, tz: IST });
+    const t = await ensureTodaySession(source, { now: NOW + DAY_MS, tz: IST });
+    const res = await undoReview(r);
+    expect(res.session).toEqual(t);
+    expect(res.stats).toMatchObject({ totalReviews: 0, daily: {} });
+  });
+
+  it('estimates the session from the filtered posts, before it is planned', async () => {
+    const at = Date.now();
+    const card = (id: string, due: number): RecallCard => ({ id, due, interval: 3, ease: 2.2, reps: 1, lapses: 0, state: 'learning', reviews: 1, lastReviewedAt: at - 3 * DAY_MS, lastRating: 'good' });
+    const agree = async (expected: number) => {
+      expect((await getRecallSummary(at)).dueToday).toBe(expected);
+      const all = await db.bookmarks.toArray();
+      expect(pendingIds(await ensureTodaySession({ bookmarks: all }, { now: at }))).toHaveLength(expected);
+      await recallSessionItem.removeValue();
+    };
+    const dev = lib.filter((b) => b.category === 'dev').map((b) => b.id);
+    expect(dev.length).toBeGreaterThanOrEqual(20);
+
+    // Many reviewed posts in another category must not hide the waiting ones.
+    await db.recall.bulkPut(dev.map((id) => card(id, at + 5 * DAY_MS)));
+    await updateRecallPrefs({ categories: ['ai'] });
+    await agree(10);
+
+    // Due cards outside the filter are not promised.
+    await db.recall.bulkPut(dev.map((id) => card(id, at - DAY_MS)));
+    await updateRecallPrefs({ categories: ['nothing-here'] });
+    await agree(0);
+
+    // Archived and partial posts do not count either.
+    await updateRecallPrefs({ categories: ['dev'] });
+    await db.bookmarks.where('id').anyOf(dev.slice(4)).modify({ archived: 1 });
+    await db.bookmarks.where('id').anyOf(dev.slice(3, 4)).modify({ partial: true } as Partial<Bookmark>);
+    await agree(3);
+  });
+
   it('skip moves a card to the end without scheduling it', async () => {
     const s = await ensureTodaySession(source, { now: NOW, tz: IST });
     const next = await skipCard(s.ids[0]!);

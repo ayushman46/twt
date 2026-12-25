@@ -33,22 +33,22 @@ export function scopeFilter(scope, value) {
 
 export const countScope = (rows, scope, value) => rows.filter(scopeFilter(scope, value)).length;
 
-/** Text the full-text search scans (scan-search haystack: who, body, extras, note, tags). */
+/** Text that words, "phrases" and -exclusions are looked for in: author, body, quote, card, article, links, alt text, note, tags. */
 export function haystack(b) {
-  const extra = [b.card?.title, b.card?.description, b.article?.title, b.article?.preview, b.summary, ...(b.links ?? []).map((l) => l.display), ...(b.media ?? []).map((m) => m.alt)].filter(Boolean).join(' ');
-  return [`${b.author.name} @${b.author.handle}`, b.text, b.quoted?.text ?? '', extra, b.note ?? '', (b.tags ?? []).join(' ')].join('\u0001').toLowerCase();
+  const parts = [b.author.name, `@${b.author.handle}`, b.text, b.quoted?.text, b.card?.title, b.card?.description, b.article?.title, b.article?.preview, b.summary, ...(b.links ?? []).map((l) => l.display), ...(b.media ?? []).map((m) => m.alt), b.note, ...(b.tags ?? []).map((t) => `#${t}`)];
+  return parts.filter(Boolean).join('\u0001').toLowerCase().replace(/\s+/g, ' ');
 }
 
-/** Text that "phrases" and -exclusions are checked against (query.ts searchableText). */
-export function phraseText(b) {
-  return [b.text, b.quoted?.text, b.card?.title, b.card?.description, b.article?.title, b.note, b.summary, b.author.name, b.author.handle, (b.links ?? []).map((l) => l.url).join(' ')]
-    .filter(Boolean)
-    .join('\n')
-    .toLowerCase();
-}
+export const phraseText = haystack;
 
-/** Single-word free-text match. */
-export const textHas = (b, term) => haystack(b).includes(term.toLowerCase());
+const esc = (s) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const LETTER = '[\\p{L}\\p{M}\\p{N}]';
+
+/** Single-word match: anywhere in a word, but words of up to three letters only at the start of one ("ai" is not in "chai"). */
+export const textHas = (b, term) => new RegExp(term.length <= 3 ? `(?<!${LETTER})${esc(term)}` : esc(term), 'u').test(haystack(b));
+
+/** The phrase as whole words. */
+export const phraseHas = (b, phrase) => new RegExp(`(?<!${LETTER})${esc(phrase)}(?!${LETTER})`, 'u').test(haystack(b));
 
 export const facet = (b, f) => (b.facets ?? []).includes(f);
 
@@ -81,10 +81,10 @@ export function expectCount(rows, parts) {
     if (parts.lang && b.lang !== parts.lang) return false;
     if (parts.domain) {
       const ds = [...(b.links ?? []).map((l) => l.domain), b.card?.domain ?? ''];
-      if (!ds.some((d) => d === parts.domain || d.endsWith('.' + parts.domain) || d.includes(parts.domain))) return false;
+      if (!ds.some((d) => d.startsWith(parts.domain) || d.includes('.' + parts.domain))) return false;
     }
-    if (parts.phrase && !phraseText(b).includes(parts.phrase.toLowerCase())) return false;
-    if (parts.exclude && phraseText(b).includes(parts.exclude.toLowerCase())) return false;
+    if (parts.phrase && !phraseHas(b, parts.phrase)) return false;
+    if (parts.exclude && textHas(b, parts.exclude)) return false;
     return true;
   }).length;
 }

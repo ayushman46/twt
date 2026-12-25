@@ -10,6 +10,8 @@
  * Results are cached per URL string and per bookmark object, so rebuilding
  * the shelf after a library change only re-reads the posts that changed.
  */
+import { getLocale, t, type MessageKey } from '@/i18n/core';
+import { fmtDate } from './format';
 import type { Author, Bookmark } from './types';
 
 export type ResourceType = 'repo' | 'paper' | 'video' | 'article' | 'tool' | 'book' | 'course' | 'podcast' | 'docs' | 'dataset' | 'job' | 'other';
@@ -1106,13 +1108,15 @@ function generic(n: Norm): Classified {
 
   const first3 = l.slice(0, 3);
   if (/^(?:careers?|jobs|hiring|work|apply)\./.test(host) && host.split('.').length > 2) return mk(n, 'job', 'careers', key, { title: title() ?? `Careers at ${brandOf(host)}` });
-  if (first3.some((s) => JOB_SEGS.has(s))) return mk(n, 'job', 'careers', key, { title: title() ?? `Careers at ${brandOf(host)}` });
+  // "/jobs/some-story" on a news site is a story about jobs, and "/courses/some-story" one about courses.
+  const isNews = NEWS.has(reg) || NEWS.has(host);
+  const story = isNews && segs.length > 1;
+  if (!story && first3.some((s) => JOB_SEGS.has(s))) return mk(n, 'job', 'careers', key, { title: title() ?? `Careers at ${brandOf(host)}` });
   if (/^podcasts?\./.test(host) || l.slice(0, 2).some((s) => PODCAST_SEGS.has(s))) return mk(n, 'podcast', 'podcast', key, { title: title() ?? `${brandOf(host)} podcast` });
-  if (/^(?:academy|courses?|learning|training|school|university|bootcamp)\./.test(host) || first3.some((s) => COURSE_SEGS.has(s))) return mk(n, 'course', 'course', key, { title: title() ?? `${brandOf(host)} course` });
-  if (/^(?:docs?|documentation|developers?|devdocs|wiki|help|support|kb|reference|api-docs|apidocs|learn)\./.test(host) || DOC_SEGS.has(l[0] ?? '') || ['docs', 'documentation', 'reference'].includes(l[1] ?? '')) {
+  if (/^(?:academy|courses?|learning|training|school|university|bootcamp)\./.test(host) || (!story && first3.some((s) => COURSE_SEGS.has(s)))) return mk(n, 'course', 'course', key, { title: title() ?? `${brandOf(host)} course` });
+  if (/^(?:docs?|documentation|developers?|devdocs|wiki|help|support|kb|reference|api-docs|apidocs|learn)\./.test(host) || (!story && (DOC_SEGS.has(l[0] ?? '') || ['docs', 'documentation', 'reference'].includes(l[1] ?? '')))) {
     return mk(n, 'docs', 'docs', key, { title: title() ?? `${brandOf(host)} docs` });
   }
-  const isNews = NEWS.has(reg) || NEWS.has(host);
   const isBlog = BLOG_REGS.has(reg);
   if (/^(?:blogs?|news|engineering|eng|newsletter|stories|writing|journal|magazine|research|insights|tech|techblog|substack)\./.test(host) || isBlog) {
     return segs.length ? mk(n, 'article', 'blog', key, { title: title() }) : mk(n, 'article', 'newsletter', key, { title: brandOf(host.replace(/^(?:blogs?|news|engineering|newsletter)\./, '')) + (isBlog ? '' : ' blog') });
@@ -1211,7 +1215,8 @@ function refine(h: Hit, text: string): Classified {
     let book: boolean;
     if (c.id && /^\d{9}[\dX]$/.test(c.id) && isbn10Valid(c.id)) book = true;
     else if (card) book = BOOK_HINT.test(card) || (!PRODUCT_HINT.test(card) && BOOK_HINT.test(text));
-    else book = BOOK_HINT.test(text) || !PRODUCT_HINT.test(text);
+    // No ISBN and no card: only the post's own words can say it is a book (Kindle editions have "B0…" ids too).
+    else book = BOOK_HINT.test(text);
     return book ? c : { ...c, type: 'tool', subtype: 'product' };
   }
   if (c.subtype === 'short' && h.cardDomain) {
@@ -1592,21 +1597,26 @@ export function libraryQuery(r: Pick<Resource, 'subtype' | 'id' | 'url' | 'domai
 const mdText = (s: string) => s.replace(/([\\[\]*_`<>])/g, '\\$1').replace(/\s+/g, ' ').trim();
 const mdUrl = (s: string) => s.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
 /** The reader's own calendar day, written out ("4 Mar 2026"): never a UTC date that can be a day off. */
-const localDay = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const localDay = (ms: number) => {
+  const o = { day: 'numeric', month: 'short', year: 'numeric' } as const;
+  return getLocale() === 'en' ? new Date(ms).toLocaleDateString('en-GB', o) : fmtDate(ms, o);
+};
 
-/** Markdown export grouped by type: title, URL, who shared it and how often it was saved. */
+/** Markdown export grouped by type, in the UI language: title, URL, who shared it and how often it was saved. */
 export function shelfToMarkdown(list: readonly Resource[], o: { heading?: string; scope?: string; now?: number } = {}): string {
-  const now = o.now ?? Date.now();
-  const lines: string[] = [`# ${o.heading ?? 'Shelf'}`, '', `Links from my saved X posts — exported from twtdash on ${localDay(now)}${o.scope ? ` · ${o.scope}` : ''} · ${list.length} ${list.length === 1 ? 'link' : 'links'}`, ''];
-  for (const t of RESOURCE_TYPES) {
-    const items = list.filter((r) => r.type === t);
+  const date = localDay(o.now ?? Date.now());
+  const intro = [t('shelf.mdIntro', { date }), o.scope, t('shelf.mdLinks', { count: list.length })].filter(Boolean).join(' · ');
+  const lines: string[] = [`# ${o.heading ?? t('shelf.mdTitle')}`, '', intro, ''];
+  for (const type of RESOURCE_TYPES) {
+    const items = list.filter((r) => r.type === type);
     if (!items.length) continue;
-    lines.push(`## ${RESOURCE_META[t].label} (${items.length})`, '');
+    lines.push(`## ${t(`shelf.type.${type}` as MessageKey)} (${items.length})`, '');
     for (const r of items) {
       const desc = r.description ? ` — ${mdText(r.description.length > 160 ? r.description.slice(0, 157) + '…' : r.description)}` : '';
       lines.push(`- [${mdText(r.title)}](${mdUrl(r.url)})${desc}`);
-      const who = r.sharers.slice(0, 5).map((s) => `@${s.handle}`).join(', ') + (r.sharers.length > 5 ? ` +${r.sharers.length - 5} more` : '');
-      lines.push(`  - Shared by ${who || 'unknown'} · saved in ${r.count} ${r.count === 1 ? 'post' : 'posts'} · last saved ${localDay(r.lastSavedAt)}`);
+      const names = r.sharers.slice(0, 5).map((s) => `@${s.handle}`).join(', ');
+      const who = r.sharers.length > 5 ? t('shelf.mdMore', { names, count: r.sharers.length - 5 }) : names || t('shelf.mdUnknown');
+      lines.push(`  - ${t('shelf.mdShared', { who, count: r.count, date: localDay(r.lastSavedAt) })}`);
     }
     lines.push('');
   }

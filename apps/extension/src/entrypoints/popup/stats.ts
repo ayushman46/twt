@@ -1,0 +1,99 @@
+/**
+ * The popup's numbers. They are shown at once from what the last popup counted (localStorage: read
+ * before the first paint), then counted again: totals first, categories after.
+ *
+ * Deliberately not a live query: one of those is thrown away and started over by every write that lands
+ * while it runs, so during a sync of a big library it never finished and the numbers stayed blank.
+ * Here one count runs at a time, always to the end, and the next starts a few seconds later.
+ */
+import Dexie from 'dexie';
+import { useEffect, useState } from 'react';
+import { readLocal, writeLocal } from '@/lib/ai-config';
+import { db } from '@/lib/db';
+
+export interface PopupStats {
+  /** Every post, archived ones included. */
+  total: number;
+  /** What Library shows: everything not archived. */
+  library: number;
+  unread: number;
+  starred: number;
+  /** Biggest categories, with what it takes to draw them before the database has answered. */
+  top: TopCategory[];
+}
+
+export interface TopCategory {
+  id: string;
+  name: string;
+  emoji: string;
+  builtin: boolean;
+  count: number;
+}
+
+export const POPUP_STATS_KEY = 'twtdash:popup-stats';
+/** Rest between two counts while a sync is adding posts. */
+const REST_MS = 3_000;
+const TOP = 5;
+
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
+/** What the last popup counted, or null when there is nothing usable. */
+export function cachedStats(): PopupStats | null {
+  const v = readLocal<PopupStats>(POPUP_STATS_KEY);
+  if (!isCount(v.total) || !isCount(v.library) || !isCount(v.unread) || !isCount(v.starred) || !Array.isArray(v.top)) return null;
+  const top = v.top.filter((x): x is TopCategory => !!x && typeof x.id === 'string' && typeof x.name === 'string' && isCount(x.count)).slice(0, TOP);
+  return { total: v.total, library: v.library, unread: v.unread, starred: v.starred, top };
+}
+
+/**
+ * Index-only counts: no post is read. `publish` gets the totals as soon as they are known, then the categories.
+ * One read transaction for all of it: during a sync every separate read would wait its turn behind another write.
+ */
+export async function countStats(previous: PopupStats | null, publish: (s: PopupStats) => void): Promise<PopupStats> {
+  const stats = await db.transaction('r', [db.bookmarks, db.categories], async () => {
+    const [total, library, unread, starred] = await Promise.all([
+      db.bookmarks.count(),
+      db.bookmarks.where('[archived+category]').between([0, Dexie.minKey], [0, Dexie.maxKey]).count(),
+      db.bookmarks.where('read').equals(0).count(),
+      db.bookmarks.where('starred').equals(1).count(),
+    ]);
+    const totals: PopupStats = { total, library, unread, starred, top: total ? (previous?.top ?? []) : [] };
+    publish(totals);
+    if (!total) return totals;
+    const enabled = (await db.categories.toArray()).filter((c) => c.enabled);
+    const counts = await Promise.all(enabled.map((c) => db.bookmarks.where('[archived+category]').equals([0, c.id]).count()));
+    const top = enabled
+      .map((c, i): TopCategory => ({ id: c.id, name: c.name, emoji: c.emoji, builtin: c.builtin, count: counts[i]! }))
+      .filter((c) => c.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, TOP);
+    return { ...totals, top };
+  });
+  publish(stats);
+  writeLocal(POPUP_STATS_KEY, stats);
+  return stats;
+}
+
+/** Null only until the very first count of this browser is in. `syncing`: keep counting while posts arrive. */
+export function usePopupStats(syncing: boolean): PopupStats | null {
+  const [stats, setStats] = useState(cachedStats);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last = cachedStats();
+    const count = async () => {
+      try {
+        last = await countStats(last, (s) => live && setStats(s));
+      } catch {
+        /* the database is busy or gone: what is on screen stays */
+      }
+      if (live && syncing) timer = setTimeout(() => void count(), REST_MS);
+    };
+    void count();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [syncing]);
+  return stats;
+}

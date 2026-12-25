@@ -10,6 +10,7 @@ export const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": `content-type, authorization, ${INSTANCE_HEADER}`,
+  "Access-Control-Expose-Headers": "Retry-After",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -31,7 +32,7 @@ export function json<T>(body: T, init: { status?: number; headers?: Record<strin
   });
 }
 
-/** Error response in the shared `ApiErrorBody` shape. */
+/** Error response in the shared `ApiErrorBody` shape. A `Retry-After` header is repeated in the body. */
 export function apiError(
   status: number,
   code: ApiErrorCode,
@@ -39,11 +40,17 @@ export function apiError(
   headers?: Record<string, string>,
 ): Response {
   const body: ApiErrorBody = { error: { code, message } };
+  const retryAfter = Number(headers?.["Retry-After"]);
+  if (retryAfter > 0) body.error.retryAfter = retryAfter;
   return json(body, { status, headers });
 }
 
 /** Maximum accepted request body, in bytes. */
 export const MAX_BODY_BYTES = 1_000_000;
+
+/** A body that stalls this long, or takes this long in total, is given up: a trickled upload must not hold a function open. */
+const BODY_IDLE_MS = 10_000;
+const BODY_TOTAL_MS = 30_000;
 
 export type JsonBodyResult = { ok: true; data: unknown } | { ok: false; response: Response };
 
@@ -57,8 +64,22 @@ async function readTextCapped(request: Request, maxBytes: number): Promise<strin
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  const giveUpAt = Date.now() + BODY_TOTAL_MS;
   for (;;) {
-    const { done, value } = await reader.read();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("body timeout")), Math.max(0, Math.min(BODY_IDLE_MS, giveUpAt - Date.now())));
+    });
+    let result: ReadableStreamReadResult<Uint8Array>;
+    try {
+      result = await Promise.race([reader.read(), stalled]);
+    } catch (err) {
+      void reader.cancel().catch(() => {});
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    const { done, value } = result;
     if (done) break;
     size += value.byteLength;
     if (size > maxBytes) {

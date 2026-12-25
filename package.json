@@ -16,6 +16,6 @@
     "web:dev": "npm --prefix apps/web run dev",
     "web:build": "npm --prefix apps/web run build",
     "web:start": "npm --prefix apps/web run start",
-    "release": "npm run ext:test && npm run ext:zip && node apps/web/scripts/publish-downloads.mjs && npm run web:build"
+    "release": "npm run ext:test && npm run ext:zip && node apps/web/scripts/publish-downloads.mjs && npm run web:build && npm --prefix apps/web run test:api"
   }
 }

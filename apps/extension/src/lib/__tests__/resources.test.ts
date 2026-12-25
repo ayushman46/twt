@@ -1,3 +1,4 @@
+import { setLocale } from '@/i18n/core';
 import { describe, expect, it } from 'vitest';
 import {
   buildShelf,
@@ -349,6 +350,28 @@ describe('buildShelf', () => {
     expect(r.postIds).toEqual([p.id]);
   });
 
+  it('does not call an Amazon product a book without a reason', () => {
+    const typeOf = (text: string, url: string) => buildShelf([bm({ text, urls: [url] })]).resources[0]!.type;
+    for (const url of ['https://www.amazon.in/dp/B07XYZ1234', 'https://amzn.to/3mixer']) {
+      expect(typeOf('This mixer grinder changed my mornings', url)).toBe('tool');
+      expect(typeOf('Best kurta I bought this year', url)).toBe('tool');
+      expect(typeOf('Finished this novel in one sitting', url)).toBe('book');
+    }
+    expect(typeOf('This changed my mornings', 'https://www.amazon.in/dp/0735211299')).toBe('book');
+  });
+
+  it('files news stories about jobs and courses as articles', () => {
+    for (const url of [
+      'https://economictimes.indiatimes.com/jobs/hr-policies-trends/tcs-layoffs-explained/articleshow/123456789.cms',
+      'https://indianexpress.com/article/jobs/ssc-cgl-2026-result-out-9876543/',
+      'https://www.ndtv.com/jobs/railway-recruitment-2026-12345',
+      'https://timesofindia.indiatimes.com/education/courses/top-design-schools/articleshow/1234.cms',
+    ])
+      expect(classifyUrl(url), url).toMatchObject({ type: 'article', subtype: 'news' });
+    expect(classifyUrl('https://careers.ndtv.com/opening/42')?.type).toBe('job');
+    expect(classifyUrl('https://every.to/careers')?.type).toBe('job');
+  });
+
   it('tells Amazon books from products using context', () => {
     const deal = bm({ text: 'Crazy deal: these earbuds for ₹999 today', urls: ['https://amzn.to/3dealX'] });
     const book = bm({ text: 'The best book I read this year', urls: ['https://amzn.to/3bookY'] });
@@ -420,12 +443,26 @@ describe('sort, filter, export, library query', () => {
     expect(md).toContain('# Shelf');
     expect(md).toContain('exported from twtdash on 24 Oct 2026');
     expect(md).not.toMatch(/\d{4}-\d{2}-\d{2}/);
-    expect(md).toContain('## Repos (1)');
+    expect(md).toContain('## Code (1)');
     expect(md).toContain('- [rust-lang/rust](https://github.com/rust-lang/rust)');
     expect(md).toContain('Shared by @ben, @ana · saved in 2 posts');
     expect(md).toContain('## Courses (1)');
     expect(md).toContain('[\\[Zig\\] is fun](https://example.com/zig-is-fun)');
-    expect(md.indexOf('## Repos')).toBeLessThan(md.indexOf('## Articles'));
+    expect(md.indexOf('## Code')).toBeLessThan(md.indexOf('## Articles'));
+  });
+
+  it('exports Markdown in the UI language', async () => {
+    await setLocale('hi');
+    try {
+      const md = shelfToMarkdown(sortResources(shelf.resources, 'shared'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
+      expect(md).toContain('# शेल्फ़');
+      expect(md).toContain('24 अक्टूबर 2026');
+      expect(md).toContain('## कोर्स (1)');
+      expect(md).toContain('@ben, @ana');
+      expect(md).not.toMatch(/Shared by|saved in|exported from|Articles|Courses/);
+    } finally {
+      await setLocale('en');
+    }
   });
 });
 

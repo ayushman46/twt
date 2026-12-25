@@ -6,7 +6,7 @@
  * (days, hours, weekdays, months, streaks) uses the user's local time zone —
  * or an explicit IANA zone, which the tests use to check IST vs UTC edges.
  */
-import { DEFAULT_CATEGORIES } from '@twtdash/shared';
+import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import type { Bookmark } from './types';
 
 export type WrappedPeriod = 'year' | '12m' | '30d' | 'all';
@@ -161,42 +161,92 @@ export interface PeriodRange {
   prevEnd: number;
   /** "2026", "Last 12 months"… */
   label: string;
-  /** Comparison phrase: "this time last year", "the 30 days before". */
+  /** Comparison phrase: "this time last year", "2025" (for a finished year), "the 30 days before". */
   prevLabel: string | null;
-  /** Calendar year of `now` in the zone. */
+  /** The calendar year the 'year' period stands for (also set for the other periods, for its tab). */
   year: number;
+  /** That year is over: it is compared with the whole year before. */
+  yearFinished: boolean;
 }
 
-export function periodRange(period: WrappedPeriod, now: number, offset: OffsetFn): PeriodRange {
+/** `year` picks the calendar year of the 'year' period; without it, the current one. */
+export function periodRange(period: WrappedPeriod, now: number, offset: OffsetFn, pickedYear?: number): PeriodRange {
   const today = localDay(now, offset);
-  const year = civilFromDays(today).y;
+  const thisYear = civilFromDays(today).y;
+  const year = pickedYear ?? thisYear;
+  const yearFinished = year < thisYear;
+  const base = { year, yearFinished };
   if (period === 'year') {
     const start = localMidnight(daysFromCivil(year, 1, 1), offset);
     const end = localMidnight(daysFromCivil(year + 1, 1, 1), offset);
     const prevStart = localMidnight(daysFromCivil(year - 1, 1, 1), offset);
-    return { start, end, prevStart, prevEnd: prevStart + Math.max(0, now - start), label: String(year), prevLabel: 'this time last year', year };
-  }
-  if (period === '12m' || period === '30d') {
-    const len = (period === '12m' ? 365 : 30) * DAY;
-    const end = now + 1;
-    const start = end - len;
     return {
+      ...base,
       start,
       end,
-      prevStart: start - len,
+      prevStart,
+      prevEnd: yearFinished ? start : prevStart + Math.max(0, now - start),
+      label: String(year),
+      prevLabel: yearFinished ? String(year - 1) : 'this time last year',
+    };
+  }
+  if (period === '12m' || period === '30d') {
+    // Whole local days, today included, so the totals and the chart cover the same saves.
+    const days = period === '12m' ? 365 : 30;
+    const start = localMidnight(today - days + 1, offset);
+    return {
+      ...base,
+      start,
+      end: now + 1,
+      prevStart: localMidnight(today - 2 * days + 1, offset),
       prevEnd: start,
       label: period === '12m' ? 'Last 12 months' : 'Last 30 days',
       prevLabel: period === '12m' ? 'the 12 months before' : 'the 30 days before',
-      year,
     };
   }
-  return { start: -Infinity, end: Infinity, prevStart: 0, prevEnd: 0, label: 'All time', prevLabel: null, year };
+  return { ...base, start: -Infinity, end: Infinity, prevStart: 0, prevEnd: 0, label: 'All time', prevLabel: null };
 }
 
-/** Saves per period — cheap enough to pick a sensible default period. */
-export function countByPeriod(bookmarks: readonly Bookmark[], now = Date.now(), timeZone?: string): Record<WrappedPeriod, number> {
+/** X launched in 2006: an older date is corrupt. */
+const FIRST_YEAR = 2006;
+
+export interface WrappedYear {
+  year: number;
+  count: number;
+}
+
+/** Calendar years to offer in a year picker, newest first: every year with saves, and always the current one. */
+export function wrappedYears(bookmarks: readonly Bookmark[], now = Date.now(), timeZone?: string): WrappedYear[] {
   const offset = makeOffsetFn(timeZone);
-  const ranges = WRAPPED_PERIODS.map((p) => periodRange(p, now, offset));
+  const thisYear = civilFromDays(localDay(now, offset)).y;
+  const counts = new Map<number, number>([[thisYear, 0]]);
+  for (const b of bookmarks) {
+    if (!Number.isFinite(b.savedAt)) continue;
+    const { y } = civilFromDays(localDay(b.savedAt, offset));
+    if (y >= FIRST_YEAR && y <= thisYear) counts.set(y, (counts.get(y) ?? 0) + 1);
+  }
+  return [...counts].map(([year, count]) => ({ year, count })).sort((a, b) => b.year - a.year);
+}
+
+/**
+ * The year the 'year' period opens on. All through January that is the year
+ * that just ended (when it has enough saves for a story): this is when people
+ * look back at it and share it.
+ */
+function defaultYear(bookmarks: readonly Bookmark[], now: number, offset: OffsetFn): number {
+  const { y, m } = civilFromDays(localDay(now, offset));
+  if (m !== 1) return y;
+  const { start, end } = periodRange('year', now, offset, y - 1);
+  let n = 0;
+  for (const b of bookmarks) if (b.savedAt >= start && b.savedAt < end && ++n >= WRAPPED_MIN_POSTS) return y - 1;
+  return y;
+}
+
+/** Saves per period — cheap enough to pick a sensible default period. `year` as in WrappedOptions. */
+export function countByPeriod(bookmarks: readonly Bookmark[], now = Date.now(), timeZone?: string, year?: number): Record<WrappedPeriod, number> {
+  const offset = makeOffsetFn(timeZone);
+  const picked = year ?? defaultYear(bookmarks, now, offset);
+  const ranges = WRAPPED_PERIODS.map((p) => periodRange(p, now, offset, picked));
   const out: Record<WrappedPeriod, number> = { year: 0, '12m': 0, '30d': 0, all: 0 };
   for (const b of bookmarks) {
     const t = b.savedAt;
@@ -246,7 +296,7 @@ export interface Persona extends PersonaDef {
   why: PersonaWhy;
 }
 
-export type PersonaWhyKey = 'fewSaves' | 'firstSave' | `group.${Group}` | 'hoarder' | 'nightOwl' | 'earlyBird' | 'completionist' | 'weekend' | 'polymath' | 'polymathAll';
+export type PersonaWhyKey = 'fewSaves' | 'firstSave' | `group.${Group}` | 'hoarder' | 'nightOwl' | 'earlyBird' | 'completionist' | 'weekend' | 'polymath' | 'polymathAll' | 'mixed';
 
 export interface PersonaWhy {
   key: PersonaWhyKey;
@@ -366,7 +416,8 @@ export function pickPersona(f: PersonaFeatures): Persona {
   }
 
   const groupShare: Record<Group, number> = { builder: 0, prompt: 0, aesthete: 0, market: 0, learner: 0, optimizer: 0, sports: 0, culture: 0, news: 0 };
-  const shares = Object.entries(f.categoryShares).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  // "Other" is what no topic matched, not an interest.
+  const shares = Object.entries(f.categoryShares).filter(([id]) => id !== FALLBACK_CATEGORY_ID).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   for (const [id, s] of shares) for (const g of groupsFor(id, f.categoryNames?.[id] ?? id)) groupShare[g] += s;
   const maxShare = shares[0]?.[1] ?? 0;
   const diverse = shares.filter(([, s]) => s >= 0.06).length;
@@ -402,7 +453,8 @@ export function pickPersona(f: PersonaFeatures): Persona {
   if (best && best.strength >= 1) return make(best.id, best.reason, best.why);
   const lean = candidates.find((c) => c.category && c.strength >= 0.75);
   if (lean) return make(lean.id, lean.reason, lean.why);
-  const interests = Math.max(diverse, shares.length);
+  const interests = shares.length;
+  if (interests < 2) return make('polymath', 'No single topic stands out in your saves yet', { key: 'mixed', vars: {} });
   return make('polymath', `${interests} different interests and no single obsession`, { key: 'polymathAll', vars: { count: interests } });
 }
 
@@ -419,6 +471,8 @@ export interface CategoryLike {
 
 export interface WrappedOptions {
   period: WrappedPeriod;
+  /** Calendar year for the 'year' period (see wrappedYears). Default: this year, or in January the one that just ended. */
+  year?: number;
   now?: number;
   /** IANA zone; defaults to the runtime's local zone. */
   timeZone?: string;
@@ -472,14 +526,19 @@ export type FunFactKey =
   | 'weekdayRatio'
   | 'weekdayPower'
   | 'author'
+  | 'authorMost'
   | 'growthTimes'
   | 'growthMore'
   | 'growthLess'
+  | 'growthTimesYear'
+  | 'growthMoreYear'
+  | 'growthLessYear'
   | 'bigDay'
   | 'mostLiked'
   | 'reading'
   | 'readingMovies'
   | 'threads'
+  | 'threadsMost'
   | 'readRespect'
   | 'readLater'
   | 'night'
@@ -502,7 +561,10 @@ export interface WrappedStats {
   period: WrappedPeriod;
   /** "2026", "Last 12 months", "Last 30 days", "All time". */
   label: string;
+  /** The calendar year of the 'year' period, whatever the period shown. */
   year: number;
+  /** That year is over; `previous.label` is then the year before ("2025"). */
+  yearFinished: boolean;
   start: number;
   end: number;
   now: number;
@@ -570,7 +632,7 @@ function beats(metric: number, b: Bookmark, bestMetric: number, best: Bookmark |
 export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOptions): WrappedStats {
   const now = opts.now ?? Date.now();
   const offset = makeOffsetFn(opts.timeZone);
-  const range = periodRange(opts.period, now, offset);
+  const range = periodRange(opts.period, now, offset, opts.year ?? defaultYear(bookmarks, now, offset));
   const { start, end, prevStart, prevEnd } = range;
 
   const catInfo = new Map<string, CategoryLike>();
@@ -749,6 +811,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
     period: opts.period,
     label: range.label,
     year: range.year,
+    yearFinished: range.yearFinished,
     start: effStart,
     end: Number.isFinite(end) ? end : now,
     now,
@@ -811,12 +874,16 @@ function buildTimeline(
   const nowKey = ny * 12 + (nm - 1);
   let fromKey: number;
   if (period === 'year') fromKey = range.year * 12;
-  else if (period === '12m') fromKey = nowKey - 11;
+  else if (period === '12m') {
+    // From the month the window starts in: usually 13 columns, the first one partial.
+    const { y, m } = civilFromDays(localDay(range.start, offset));
+    fromKey = y * 12 + (m - 1);
+  }
   else {
     if (!days.length) return { unit: 'month', buckets: [] };
     const { y, m } = civilFromDays(days[0]!);
-    // X launched in 2006: an older date is corrupt and would stretch the chart over millennia.
-    fromKey = Math.max(y * 12 + (m - 1), 2006 * 12);
+    // An older date would stretch the chart over millennia.
+    fromKey = Math.max(y * 12 + (m - 1), FIRST_YEAR * 12);
   }
   const toKey = Math.max(fromKey, period === 'year' ? Math.min(nowKey, range.year * 12 + 11) : nowKey);
   if (period === 'all' && toKey - fromKey >= 36) {
@@ -838,6 +905,9 @@ function buildTimeline(
 function ratioText(r: number): string {
   return r >= 3 ? `${Math.round(r)}×` : `${(Math.round(r * 10) / 10).toFixed(1).replace(/\.0$/, '')}×`;
 }
+
+/** Above this share "1 in every N" would have to say 1 in every 2 or 1: give the percentage instead. */
+const MOST = 0.6;
 
 function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: number): FunFact[] {
   const facts: FunFact[] = [];
@@ -862,15 +932,28 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
 
   const top = s.authors[0];
   if (top && top.count >= 3) {
-    const every = Math.max(2, Math.round(n / top.count));
-    facts.push({ id: 'author', emoji: '⭐', text: `@${top.handle} got ${fmtNumber(top.count)} of your saves — 1 in every ${every}.`, key: 'author', vars: { handle: top.handle, count: top.count, every }, score: 0.62 + Math.min(top.share, 0.3), mentionsAuthor: true });
+    const every = Math.round(n / top.count);
+    facts.push({
+      id: 'author',
+      emoji: '⭐',
+      ...(top.share > MOST
+        ? { text: `${pct(top.share)}% of your saves were from @${top.handle}.`, key: 'authorMost' as const, vars: { handle: top.handle, count: top.count, pct: pct(top.share) } }
+        : { text: `@${top.handle} got ${fmtNumber(top.count)} of your saves — 1 in every ${every}.`, key: 'author' as const, vars: { handle: top.handle, count: top.count, every } }),
+      score: 0.62 + Math.min(top.share, 0.3),
+      mentionsAuthor: true,
+    });
   }
 
   if (s.previous && s.previous.change !== null && s.previous.total >= WRAPPED_MIN_POSTS) {
     const c = s.previous.change;
-    if (c >= 2) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${ratioText(c + 1)} as much as ${s.previous.label}.`, key: 'growthTimes', vars: { ratio: ratioText(c + 1) }, score: 0.66 });
-    else if (c >= 0.25) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${pct(c)}% more than ${s.previous.label}.`, key: 'growthMore', vars: { pct: pct(c) }, score: 0.66 });
-    else if (c <= -0.25) facts.push({ id: 'growth', emoji: '🧘', text: `You saved ${pct(-c)}% less than ${s.previous.label}. Quality over quantity.`, key: 'growthLess', vars: { pct: pct(-c) }, score: 0.45 });
+    // A finished year is compared with the whole year before, by its number.
+    const whole = s.period === 'year' && s.yearFinished;
+    const key = (k: 'growthTimes' | 'growthMore' | 'growthLess'): FunFactKey => (whole ? `${k}Year` : k);
+    const vars: Record<string, string> = whole ? { year: s.previous.label } : {};
+    const before = whole ? `in ${s.previous.label}` : s.previous.label;
+    if (c >= 2) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${ratioText(c + 1)} as much as ${before}.`, key: key('growthTimes'), vars: { ...vars, ratio: ratioText(c + 1) }, score: 0.66 });
+    else if (c >= 0.25) facts.push({ id: 'growth', emoji: '🚀', text: `You saved ${pct(c)}% more than ${before}.`, key: key('growthMore'), vars: { ...vars, pct: pct(c) }, score: 0.66 });
+    else if (c <= -0.25) facts.push({ id: 'growth', emoji: '🧘', text: `You saved ${pct(-c)}% less than ${before}. Quality over quantity.`, key: key('growthLess'), vars: { ...vars, pct: pct(-c) }, score: 0.45 });
   }
 
   if (s.busiestDay && s.busiestDay.count >= 5) {
@@ -895,8 +978,15 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
 
   const threadShare = s.mix.thread / n;
   if (threadShare >= 0.15) {
-    const every = Math.max(2, Math.round(1 / threadShare));
-    facts.push({ id: 'threads', emoji: '🧵', text: `1 in ${every} of your saves was a thread.`, key: 'threads', vars: { every }, score: 0.5 });
+    const every = Math.round(1 / threadShare);
+    facts.push({
+      id: 'threads',
+      emoji: '🧵',
+      ...(threadShare > MOST
+        ? { text: `${pct(threadShare)}% of your saves were threads.`, key: 'threadsMost' as const, vars: { pct: pct(threadShare) } }
+        : { text: `1 in ${every} of your saves was a thread.`, key: 'threads' as const, vars: { every } }),
+      score: 0.5,
+    });
   }
 
   const read = pct(s.readShare);
@@ -941,9 +1031,20 @@ export function periodHeadline(s: Pick<WrappedStats, 'period' | 'label'>, who: '
   return `${who} X bookmarks, all time`;
 }
 
+/** The biggest category that is a real topic, or null when everything is in "Other". */
+export function topInterest(s: Pick<WrappedStats, 'categories'>): WrappedCategory | null {
+  return s.categories.find((c) => c.id !== FALLBACK_CATEGORY_ID) ?? null;
+}
+
+/** The topic a "mostly …" sentence may name: the top interest, if it is at least 30% of the saves. */
+export function mostlyCategory(s: Pick<WrappedStats, 'categories'>): WrappedCategory | null {
+  const top = topInterest(s);
+  return top && top.share >= 0.3 ? top : null;
+}
+
 /** The share post at three lengths, longest first. English; the dashboard passes drafts in its own language. */
 export function shareDrafts(s: WrappedStats): string[] {
-  const cat = s.categories[0];
+  const cat = mostlyCategory(s);
   const head = `${periodHeadline(s, 'My')}, wrapped`;
   const who = `I’m ${s.persona.name}`;
   const saves = `${fmtNumber(s.total)} ${s.total === 1 ? 'save' : 'saves'}`;

@@ -57,9 +57,14 @@ export default function PrivacyPage() {
           <strong>No analytics, no ads, no tracking, no selling or sharing of your data.</strong>
         </li>
         <li>
-          <strong>AI features are off by default.</strong> If you turn them on, the posts being categorized are sent to
+          <strong>Pictures and videos load from X.</strong> When you look at saved posts, your browser fetches their media
+          from X&apos;s servers, which shows X your IP address. <a href="#media-from-x">How that works</a>.
+        </li>
+        <li>
+          <strong>AI features are off by default.</strong> If you turn them on, the posts being worked on are sent to
           NVIDIA&apos;s API — directly from your browser with your own API key, or through the twtdash API if you use
-          twtdash Pro. We do not store them.
+          twtdash Pro. We don&apos;t store your posts or questions; sorting results are kept for up to ten minutes so a retry works.
+          Your private notes, tags and collection names are never sent.
         </li>
         <li>
           <strong>Pro licenses are checked with LemonSqueezy</strong>, our payment provider.
@@ -126,17 +131,41 @@ export default function PrivacyPage() {
         saved or sent anywhere. twtdash does not use the X API, and it does not need an X API key or a paid X plan.
       </p>
 
+      <h2 id="media-from-x">Pictures and videos from X</h2>
+      <p>
+        twtdash saves the text of your posts, and only the links to their pictures, profile photos and videos. When you look
+        at saved posts, your browser loads that media from X&apos;s own servers (<code>pbs.twimg.com</code> and{" "}
+        <code>video.twimg.com</code>), much as it does when you open x.com. X can therefore see your IP address, the time and
+        which image or video was requested. This happens with AI turned off too. The requests don&apos;t include your notes,
+        tags, collections or searches.
+      </p>
+
       <h2 id="ai-features">Optional AI features</h2>
       <p>
-        AI categorization, auto-tags and one-line gists are <strong>opt-in</strong> and off by default. When you turn them
-        on, twtdash sends the posts being categorized — post ID, post text, author handle and display name, links, quoted
-        post text, link-preview titles and a short description of attached media (for example &ldquo;2 images&rdquo;) —
-        together with your category names and descriptions. Nothing else from your library is sent. There are two ways to
-        use AI:
+        AI features are <strong>opt-in</strong> and off by default. Each one sends only what it needs:
+      </p>
+      <ul>
+        <li>
+          <strong>Sorting</strong> (categories, auto-tags and one-line gists) sends the posts being sorted: post ID, text,
+          author handle and display name, links and link titles, any quoted post, and a short description of attached media (for
+          example &ldquo;2 images&rdquo;). It also sends the names, descriptions and keywords of your categories.
+        </li>
+        <li>
+          <strong>Ask</strong> sends your question, up to three earlier questions and answers from that conversation, and the
+          posts that match it: post ID, text, author, links and link titles, any quoted post, media descriptions, the name of
+          the category each is in, and the date you saved it.
+        </li>
+        <li>
+          <strong>Translation</strong> sends the text of the post you translate.
+        </li>
+      </ul>
+      <p>
+        <strong>Your private notes, your tags and the names of your collections are never sent.</strong> Who receives the rest
+        depends on how you use AI:
       </p>
       <h3>Bring your own NVIDIA API key (free)</h3>
       <p>
-        The extension sends the fields above <strong>directly from your browser to NVIDIA&apos;s API</strong>{" "}
+        The extension sends what is listed above <strong>directly from your browser to NVIDIA&apos;s API</strong>{" "}
         (<code>integrate.api.nvidia.com</code>), authenticated with your own API key. These requests do not pass through
         twtdash servers, and we never see your key or the content. Your key is stored only in the extension&apos;s local
         storage and is sent only to NVIDIA. NVIDIA processes these requests under the NVIDIA API Trial Terms of Service you
@@ -145,12 +174,13 @@ export default function PrivacyPage() {
       </p>
       <h3>twtdash Pro (no API key needed)</h3>
       <p>
-        The extension sends the same fields over HTTPS to the twtdash API (<code>/api/categorize</code>), together with
-        your license key and device instance ID so we can confirm your subscription. The twtdash API forwards the content
-        to NVIDIA&apos;s API to generate categories, tags and gists, returns the results to your browser, and{" "}
-        <strong>does not store the content</strong>. It is processed in memory only for the duration of the request, and we
-        do not log post contents or license keys. To enforce fair-use limits we keep short-lived, in-memory request counts
-        keyed to a one-way hash of your license key. NVIDIA processes the content as our service provider under the
+        The extension sends the same things over HTTPS to the twtdash API, together with your license key and device instance
+        ID so we can confirm your subscription. The twtdash API forwards the content to NVIDIA&apos;s API to generate the
+        result and returns it to your browser. <strong>We don&apos;t store your posts, questions or translations</strong>, and
+        we do not log them or your license key. The only content we keep is the result of a sorting request (the categories, tags
+        and gists it produced), for up to <strong>ten minutes</strong>, so that a retry after a dropped connection gets the same
+        answer instead of running twice. To enforce fair-use limits we also keep request and post counts for about a day,
+        under a one-way hash of your license key. NVIDIA processes the content as our service provider under the
         terms of our NVIDIA API account.
       </p>
       <p>
@@ -185,8 +215,10 @@ export default function PrivacyPage() {
         When you activate or check a license, the extension (via the twtdash API) sends your license key, a device label
         (for example &ldquo;Chrome on macOS&rdquo;) and, after activation, the device instance ID to LemonSqueezy&apos;s
         License API. LemonSqueezy returns the license status, plan, expiry date and the customer name and email address on
-        the purchase, which the extension stores locally to show your plan. Positive license checks are cached in server
-        memory for about ten minutes to keep the service fast; nothing is written to a database.
+        the purchase, which the extension stores locally to show your plan. To keep
+        the service fast, our API remembers the status, plan and expiry date of a valid license for up to six hours, under a
+        one-way hash of the key. It never keeps the key itself, your name or your email address. To stop people guessing keys,
+        it also counts license checks for a few minutes under a hash of the network address they come from.
       </p>
 
       <h2 id="what-we-dont-do">What we don&apos;t do</h2>
@@ -231,7 +263,8 @@ export default function PrivacyPage() {
       <h2 id="retention">Retention and deletion</h2>
       <p>
         Your library stays on your device until you delete it in twtdash or remove the extension. We don&apos;t hold a copy
-        to delete. AI request content handled by the twtdash API is discarded as soon as the response is returned. Billing
+        to delete. Posts and questions handled by the twtdash API are discarded as soon as the response is returned;
+        sorting results are deleted within ten minutes. Billing
         records are kept by LemonSqueezy as required for tax and accounting. Support messages are kept for as long as needed
         to help you, then deleted.
       </p>
@@ -295,7 +328,8 @@ export default function PrivacyPage() {
 
       <h2 id="security">Security</h2>
       <p>
-        All network requests twtdash makes — to x.com, to NVIDIA, to the twtdash API and to LemonSqueezy — use HTTPS.
+        All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers, to this website for the daily update check
+        and the twtdash API, to NVIDIA if you turn AI on, and from our API to LemonSqueezy for Pro licenses.
         Your API key and license key stay in your browser&apos;s extension storage. Keep your device and browser profile
         secure, as anyone with access to them can access your local library.
       </p>

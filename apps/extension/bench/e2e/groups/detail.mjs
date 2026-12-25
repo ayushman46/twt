@@ -110,11 +110,48 @@ export async function run({ base, suite }) {
       await page.keyboard.press('Escape');
     });
 
-    await suite.check('clicking the backdrop closes the panel', async () => {
+    await suite.check('wide window: the pane is docked, the page beside it stays live, focus returns on Escape', async () => {
       await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
-      await page.waitForSelector('[data-detail]');
-      await page.mouse.click(30, 450);
+      await page.waitForSelector('aside[data-reading-pane][data-detail]', { timeout: 3000 });
+      const state = await page.evaluate(() => {
+        const pane = document.querySelector('[data-detail]');
+        const main = document.querySelector('main').getBoundingClientRect();
+        return { modal: pane.getAttribute('aria-modal'), named: !!document.getElementById(pane.getAttribute('aria-labelledby') ?? '')?.textContent, overlap: main.right > pane.getBoundingClientRect().left + 1, inside: pane.contains(document.activeElement), sw: document.documentElement.scrollWidth, vw: innerWidth };
+      });
+      assert(!state.modal && state.named && !state.overlap && state.inside && state.sw <= state.vw, JSON.stringify(state));
+      // Another post opens in the same pane with one click on it.
+      const other = await page.$$eval('main article[data-id]', (l, first) => l.map((e) => e.getAttribute('data-id')).find((id) => id !== first), firstId);
+      await page.$eval(`main article[data-id="${other}"]`, (e) => e.click());
+      await page.waitForFunction((id) => document.querySelector(`main article[data-id="${id}"]`)?.getAttribute('aria-current') === 'true', { timeout: 3000 }, other);
+      assert(await detailOpen(page), 'the pane closed when another post was clicked');
+      // Search is usable while a post is open.
+      await page.click('main input[type="search"]');
+      await page.keyboard.type('a');
+      assert(await detailOpen(page), 'typing in the search box closed the pane');
+      await page.keyboard.press('Escape');
+      assert(await detailOpen(page), 'Escape in the search box closed the pane instead of clearing the search');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+      await page.waitForFunction((id) => document.activeElement?.getAttribute('data-id') === id, { timeout: 3000 }, other);
+    });
+
+    await suite.check('below 1280px the panel is modal: it traps focus and its backdrop closes it', async () => {
+      const before = page.viewport();
+      await page.setViewport({ ...before, width: 1100 });
+      try {
+        await page.waitForSelector(`main article[data-id="${firstId}"]`);
+        await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
+        await page.waitForSelector('[data-detail][aria-modal="true"]', { timeout: 3000 });
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press('Tab');
+          assert(await page.evaluate(() => !!document.activeElement?.closest('[data-detail]')), `Tab ${i + 1} left the modal panel`);
+        }
+        await page.mouse.click(30, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+      } finally {
+        await page.setViewport(before);
+      }
     });
 
     await suite.check('panel navigation follows the filtered list (search)', async () => {

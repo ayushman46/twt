@@ -131,11 +131,11 @@ export async function run({ base, suite }) {
       assert(marks > 0, 'search term is not highlighted');
     });
 
-    await suite.check('exclusion "-word" hides every post containing it', async () => {
+    await suite.check('exclusion "-word" hides every post containing that word (not words it is part of)', async () => {
       await search(page, '-ai');
       const ids = await renderedIds(page);
       const byId = new Map(rows.map((b) => [b.id, b]));
-      const bad = ids.filter((id) => phraseText(byId.get(id)).includes('ai'));
+      const bad = ids.filter((id) => /(^|[^\p{L}\p{N}])ai([^\p{L}\p{N}]|$)/u.test(phraseText(byId.get(id))));
       assert(!bad.length, `excluded word present in ${bad.join(', ')}`);
     });
 
@@ -154,6 +154,27 @@ export async function run({ base, suite }) {
       assert(hasClear, 'no clear-search button in the empty state');
     });
 
+    await suite.check('a mistyped filter says so quietly, and its suggestion fixes the search with one click', async () => {
+      await search(page, 'has:vidoe rust');
+      await page.waitForSelector('[data-search-notes] button', { timeout: 3000 });
+      const note = await page.$eval('[data-search-notes]', (e) => e.textContent);
+      assert(/has:vidoe/.test(note) && /has:video/.test(note), `note: "${note}"`);
+      await page.click('[data-search-notes] button');
+      await page.waitForFunction(() => document.querySelector('main input[type=search]')?.value === 'has:video rust', { timeout: 3000 });
+      await page.waitForFunction(() => !document.querySelector('[data-search-notes]')?.textContent.includes('vidoe'), { timeout: 3000 });
+      await search(page, '');
+      assert(!(await page.$('[data-search-notes]')), 'a note is shown without a search');
+    });
+
+    await suite.check('the first post starts near the top: title, search, filters and layouts share one row at 1440', async () => {
+      const g = await page.evaluate(() => {
+        const y = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+        return { first: Math.round(document.querySelector('main [data-id]').getBoundingClientRect().top), h1: y('main h1'), search: y('main input[type=search]'), layouts: y('main [role="radiogroup"]') };
+      });
+      assert(g.first <= 145, `first post at y=${g.first}`);
+      assert(Math.abs(g.h1 - g.search) <= 2 && Math.abs(g.h1 - g.layouts) <= 2, `not one row: ${JSON.stringify(g)}`);
+    });
+
     await suite.check('saved: filters by the date a post was saved (7d, 30d, 1y, a date), not the date it was posted', async () => {
       const now = Date.now();
       for (const [value, days] of [['7d', 7], ['30d', 30], ['3m', 90], ['1y', 365]]) {
@@ -164,7 +185,7 @@ export async function run({ base, suite }) {
       }
       const since = new Date(now - 45 * DAY).toISOString().slice(0, 10);
       const byDate = await search(page, `saved:${since}`);
-      assertEq(byDate, live.filter((b) => b.savedAt >= Date.parse(since)).length, `saved:${since}`);
+      assertEq(byDate, live.filter((b) => b.savedAt >= new Date(`${since}T00:00`).getTime()).length, `saved:${since}`);
       const all = await search(page, '');
       assert((await search(page, 'saved:7d')) < all, 'saved:7d did not narrow the library');
       await search(page, '');

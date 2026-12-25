@@ -1,6 +1,6 @@
 import { Toolbar } from 'radix-ui';
-import { Archive, CircleCheck, CircleDot, Download, FolderPlus, Layers, Sparkles, Star, Tag, Trash, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type ComponentPropsWithRef } from 'react';
+import { Archive, Bot, CircleCheck, CircleDot, Download, FolderPlus, Layers, Star, Tag, Trash, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ComponentPropsWithRef } from 'react';
 import { useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
 import { archivePosts, readPosts, removePosts, starPosts, tagPosts } from '@/lib/library-ops';
@@ -47,15 +47,35 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
     clearEditor();
   }, [editor, n, clearEditor]);
 
+  // Centred on the page, not the window: clear of the sidebar and of a post open beside the list.
+  const open = n > 0;
+  const [page, setPage] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const main = document.getElementById('main');
+    if (!open || !main) return;
+    const measure = () => {
+      const { left, width } = main.getBoundingClientRect();
+      setPage((p) => (p?.left === left && p.width === width ? p : { left, width }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(main);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [open]);
+
   if (!n) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-3 bottom-5 z-30 flex justify-center">
+    <div className="pointer-events-none @container fixed inset-x-3 bottom-5 z-30 flex justify-center" style={page ? { left: page.left + 12, width: page.width - 24 } : undefined}>
       <Toolbar.Root
         data-bulk
         aria-label={t('bulk.toolbar')}
         loop
-        className="pointer-events-auto flex max-w-full animate-rise flex-wrap items-center justify-center gap-0.5 rounded-2xl border border-line bg-panel p-1.5 shadow-pop"
+        className="pointer-events-auto flex max-w-full animate-rise flex-wrap items-center justify-center gap-0.5 rounded-xl border border-line bg-panel p-1.5 shadow-pop"
       >
         <span role="status" className="px-2 text-[13px] font-medium whitespace-nowrap text-fg tabular-nums">
           {t('bulk.selected', { count: n })}
@@ -102,9 +122,9 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <Tip label={t('bulk.changeCategory')}>
             <MenuTrigger asChild>
               <Item>
-                <Button size="sm" variant="ghost" className="max-sm:w-9 max-sm:px-0" aria-label={t('bulk.changeCategory')}>
+                <Button size="sm" variant="ghost" className="@max-[739px]:w-9 @max-[739px]:px-0" aria-label={t('bulk.changeCategory')}>
                   <Layers />
-                  <span className="hidden sm:inline">{t('common.category')}</span>
+                  <span className="@max-[739px]:hidden">{t('common.category')}</span>
                 </Button>
               </Item>
             </MenuTrigger>
@@ -117,9 +137,9 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <Tip label={t('menu.addToCollection')} shortcut="M">
             <MenuTrigger asChild>
               <Item>
-                <Button size="sm" variant="ghost" className="max-sm:w-9 max-sm:px-0" aria-label={t('menu.addToCollection')} aria-keyshortcuts="M">
+                <Button size="sm" variant="ghost" className="@max-[739px]:w-9 @max-[739px]:px-0" aria-label={t('menu.addToCollection')} aria-keyshortcuts="M">
                   <FolderPlus />
-                  <span className="hidden sm:inline">{t('common.collection')}</span>
+                  <span className="@max-[739px]:hidden">{t('common.collection')}</span>
                 </Button>
               </Item>
             </MenuTrigger>
@@ -132,9 +152,9 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <Tip label={t('bulk.addTag')} shortcut="T">
             <PopoverTrigger asChild>
               <Item>
-                <Button size="sm" variant="ghost" className="max-sm:w-9 max-sm:px-0" aria-label={t('bulk.addTag')} aria-keyshortcuts="T">
+                <Button size="sm" variant="ghost" className="@max-[739px]:w-9 @max-[739px]:px-0" aria-label={t('bulk.addTag')} aria-keyshortcuts="T">
                   <Tag />
-                  <span className="hidden sm:inline">{t('common.tag')}</span>
+                  <span className="@max-[739px]:hidden">{t('common.tag')}</span>
                 </Button>
               </Item>
             </PopoverTrigger>
@@ -156,7 +176,7 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <Tip label={t('bulk.rerunAi')}>
             <Item>
               <Button size="icon-sm" variant="ghost" onClick={() => onAi(ids)} aria-label={t('bulk.rerunAi')}>
-                <Sparkles />
+                <Bot />
               </Button>
             </Item>
           </Tip>

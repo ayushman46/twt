@@ -24,7 +24,7 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
         href={switchLocaleHref(pathname, other)}
         hrefLang={meta.htmlLang}
         lang={meta.htmlLang}
-        className="inline-flex h-8 items-center rounded-lg border border-line px-2.5 text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg"
+        className="inline-flex h-11 items-center rounded-lg px-3 text-[15px] font-medium text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg"
       >
         <span className="sr-only">{label}: </span>
         {meta.native}
@@ -32,7 +32,7 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
     );
   }
   return (
-    <div role="group" aria-label={label} className="flex h-8 items-center rounded-lg border border-line p-0.5 text-[13px]">
+    <div role="group" aria-label={label} className="flex h-8 items-center text-[13px]">
       {LOCALES.map((l) => {
         const meta = LOCALE_META[l];
         const active = l === locale;
@@ -44,8 +44,8 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
             lang={meta.htmlLang}
             aria-current={active ? "true" : undefined}
             className={clsx(
-              "flex h-full items-center rounded-md px-2 font-medium transition-colors duration-150",
-              active ? "bg-panel-3 text-fg" : "text-muted hover:text-fg",
+              "flex h-full items-center rounded-md px-2 transition-colors duration-150",
+              active ? "font-medium text-fg" : "text-muted hover:text-fg",
             )}
           >
             {meta.native}
@@ -59,8 +59,8 @@ function LanguageSwitch({ locale, label, compact = false }: { locale: Locale; la
 export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: HeaderCopy; chromeHref: string }) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
-  // One filled button per screen: the page's own install button is in view at the top, so the header's stays quiet until it scrolls away.
-  const [pastFold, setPastFold] = useState(false);
+  // One ink button per screen: the header's stays quiet while the page's own install button is in view.
+  const [quiet, setQuiet] = useState(true);
   const [open, setOpen] = useState(false);
   const [lastPathname, setLastPathname] = useState(pathname);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -73,14 +73,24 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
   }
 
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 4);
-      setPastFold(window.scrollY > 560);
-    };
+    const onScroll = () => setScrolled(window.scrollY > 4);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  useEffect(() => {
+    const visible = new Set<Element>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) visible.add(e.target);
+        else visible.delete(e.target);
+      }
+      setQuiet(visible.size > 0);
+    });
+    document.querySelectorAll("[data-primary-cta]").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,16 +132,16 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
     >
       <div className="container-page flex h-14 items-center justify-between gap-3">
         <div className="flex items-center gap-8">
-          <Link href={home} aria-label={t.homeAria} className="-m-1 rounded-md p-1">
+          <Link href={home} aria-label={t.homeAria} className="-m-1 flex min-h-11 items-center rounded-md p-1">
             <Wordmark />
           </Link>
           <nav aria-label={t.mainNav} className="hidden md:block">
             <ul className="flex items-center gap-1">
-              {t.nav.map((link) => (
-                <li key={link.href}>
+              {t.nav.map((link, i) => (
+                <li key={link.href} className={i === 0 ? "hidden lg:block" : undefined}>
                   <Link
                     href={link.href}
-                    className="inline-flex h-8 items-center rounded-md px-2.5 text-[13.5px] text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg"
+                    className="inline-flex h-8 items-center whitespace-nowrap rounded-md px-2.5 text-[13.5px] text-muted transition-colors duration-150 hover:text-fg"
                   >
                     {link.label}
                   </Link>
@@ -141,7 +151,7 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
                 <Link
                   href={t.installGuide.href}
                   aria-current={pathname === t.installGuide.href ? "page" : undefined}
-                  className="inline-flex h-8 items-center rounded-md px-2.5 text-[13.5px] text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg aria-[current=page]:text-fg"
+                  className="inline-flex h-8 items-center whitespace-nowrap rounded-md px-2.5 text-[13.5px] text-muted transition-colors duration-150 hover:text-fg aria-[current=page]:text-fg"
                 >
                   {t.installGuide.label}
                 </Link>
@@ -150,23 +160,23 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
           </nav>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 md:gap-3">
           <div className="hidden md:block">
             <LanguageSwitch locale={locale} label={t.language} />
           </div>
           <div className="md:hidden">
             <LanguageSwitch locale={locale} label={t.language} compact />
           </div>
-          {/* Phones can't install extensions: the header CTA starts at sm. */}
-          <div className="hidden sm:block">
-            <ButtonLink href={chromeHref} size="sm" variant={pastFold ? "primary" : "secondary"}>
+          {/* Phones can't install extensions: the header CTA starts at md, and the menu links to the guide instead. */}
+          <div className="hidden md:block">
+            <ButtonLink href={chromeHref} size="sm" variant={quiet ? "secondary" : "primary"}>
               {t.cta}
             </ButtonLink>
           </div>
           <button
             ref={toggleRef}
             type="button"
-            className="inline-flex size-10 -mr-1.5 items-center justify-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg md:hidden"
+            className="inline-flex size-11 -mr-2.5 items-center justify-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg md:hidden"
             aria-expanded={open}
             aria-controls="mobile-nav"
             aria-label={open ? t.closeMenu : t.openMenu}
@@ -186,16 +196,13 @@ export function SiteHeader({ locale, t, chromeHref }: { locale: Locale; t: Heade
                   href={link.href}
                   onClick={() => setOpen(false)}
                   aria-current={pathname === link.href ? "page" : undefined}
-                  className="flex min-h-11 items-center rounded-lg px-2 text-[15px] text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg aria-[current=page]:bg-panel-2 aria-[current=page]:text-fg"
+                  className="flex min-h-12 items-center rounded-lg px-2 text-[17px] text-fg-2 transition-colors duration-150 hover:bg-panel-2 hover:text-fg aria-[current=page]:bg-panel-2 aria-[current=page]:text-fg"
                 >
                   {link.label}
                 </Link>
               </li>
             ))}
           </ul>
-          <ButtonLink href={chromeHref} size="lg" className="mt-3 w-full" onClick={() => setOpen(false)}>
-            {t.ctaLong}
-          </ButtonLink>
         </nav>
       </div>
     </header>

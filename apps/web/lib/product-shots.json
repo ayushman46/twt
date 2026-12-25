@@ -12,7 +12,7 @@
   "search": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -22,7 +22,7 @@
   "category": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -32,7 +32,7 @@
   "recall": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -42,7 +42,7 @@
   "shelf": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -62,7 +62,7 @@
   "search-hi": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -72,7 +72,7 @@
   "category-hi": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -82,7 +82,7 @@
   "recall-hi": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -92,7 +92,7 @@
   "shelf-hi": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,
@@ -102,7 +102,7 @@
   "india-hi": {
     "wide": {
       "width": 788,
-      "height": 760
+      "height": 752
     },
     "narrow": {
       "width": 430,

@@ -16,7 +16,7 @@ import { catName, t as tr, useLocale, useT, type MessageKey } from '@/i18n';
 import { fmtCompact, fmtNumber } from '@/lib/format';
 import { buildShareText, shareIntentUrl, whatsappShareUrl, WRAPPED_SITE, type WrappedStats } from '@/lib/wrapped';
 import { factText, fmtHour, personaLine, personaName, shareDraftsText } from '@/lib/wrapped-text';
-import { Menu, MenuContent, MenuItem, MenuTrigger } from './ui/overlays';
+import { Menu, MenuContent, MenuItem, MenuTrigger, Switch } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
 import { Segmented } from './ui/segmented';
 
@@ -56,6 +56,8 @@ interface Theme {
   /** Secondary bar fill (the top row uses the accent). */
   bar: string;
   accent: string;
+  /** The logo's tile. */
+  logo: string;
   /** Text on the accent (the logo's bookmark). */
   onAccent: string;
   avatarBg: string;
@@ -64,28 +66,30 @@ interface Theme {
 /** Same values as the app's tokens (styles/globals.css). */
 const THEMES: Record<ShareTheme, Theme> = {
   dark: {
-    bg: '#0C0C0D',
+    bg: '#111113',
     fg: '#F2F2F0',
     fg2: '#CFCFCB',
-    muted: '#8F8F8A',
+    muted: '#A3A39E',
     line: 'rgba(255,255,255,0.12)',
     track: 'rgba(255,255,255,0.08)',
     bar: 'rgba(242,242,240,0.3)',
-    accent: '#7F8FFF',
+    accent: '#8B99FF',
+    logo: '#5566E8',
     onAccent: '#FFFFFF',
-    avatarBg: '#1A1A1D',
+    avatarBg: '#1F1F23',
   },
   light: {
-    bg: '#F7F7F5',
+    bg: '#FFFFFF',
     fg: '#141414',
     fg2: '#3B3B39',
-    muted: '#6B6B67',
+    muted: '#5F5F5B',
     line: 'rgba(17,17,17,0.12)',
     track: 'rgba(17,17,17,0.07)',
     bar: 'rgba(20,20,20,0.24)',
     accent: '#3D5BD9',
+    logo: '#3D5BD9',
     onAccent: '#FFFFFF',
-    avatarBg: '#EBEBE7',
+    avatarBg: '#F0F0ED',
   },
 };
 
@@ -185,7 +189,7 @@ function drawLogo(ctx: Ctx, t: Theme, x: number, y: number, size: number) {
   ctx.translate(x, y);
   ctx.scale(size / 128, size / 128);
   roundRect(ctx, 0, 0, 128, 128, 28);
-  ctx.fillStyle = t.accent;
+  ctx.fillStyle = t.logo;
   ctx.fill();
   ctx.save();
   ctx.translate(-2, 0);
@@ -193,7 +197,7 @@ function drawLogo(ctx: Ctx, t: Theme, x: number, y: number, size: number) {
   ctx.fill(new Path2D(LOGO_BOOKMARK));
   ctx.restore();
   roundRect(ctx, 52, 49, 24, 9, 4.5);
-  ctx.fillStyle = t.accent;
+  ctx.fillStyle = t.logo;
   ctx.fill();
   ctx.restore();
 }
@@ -314,8 +318,6 @@ function compactNumber(n: number): string {
   return n < 100_000 ? fmtNumber(n) : fmtCompact(n);
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-
 /** Draw the share card. Exported for tests and custom exports. */
 export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: ShareOptions, avatars: Map<string, ImageBitmap | null> = new Map()) {
   const { w: W, h: H } = SHARE_SIZES[opts.format];
@@ -395,7 +397,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     tracking(ctx, 0);
   };
 
-  // Key numbers: three columns between hairlines -------------------------
+  // Key numbers: three columns between two hairlines -------------------------
   const tiles: Array<{ value: string; label: string }> = [
     { value: compactNumber(s.total), label: tr('wrapped.cardPostsSaved', { count: s.total }) },
     { value: s.streak ? String(s.streak.days) : '—', label: tr('wrapped.cardDayStreak') },
@@ -407,11 +409,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     rule(ctx, t, P, y + tileH - 2, CW);
     const colW = CW / 3;
     tiles.forEach((tile, i) => {
-      const x = P + i * colW + (i ? 36 : 0);
-      if (i) {
-        ctx.fillStyle = t.line;
-        ctx.fillRect(P + i * colW, y + 32, 2, tileH - 64);
-      }
+      const x = P + i * colW;
       const size = fitSize(ctx, tile.value, colW - 56, story ? 100 : 92, 48, (sz) => {
         font(ctx, 600, sz);
         tracking(ctx, -sz * 0.045);
@@ -442,7 +440,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     s.categories.slice(0, rows).forEach((c, i) => {
       font(ctx, 500, 24);
       ctx.fillStyle = t.muted;
-      ctx.fillText(pad2(i + 1), x, ry + 30);
+      ctx.fillText(String(i + 1), x, ry + 30);
       const pctText = `${Math.max(1, Math.round(c.share * 100))}%`;
       font(ctx, 500, 27);
       const pw = ctx.measureText(pctText).width;
@@ -508,7 +506,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
           rule(ctx, t, P, fy, CW);
           font(ctx, 500, 24);
           ctx.fillStyle = t.muted;
-          ctx.fillText(pad2(i + 1), P, fy + 28 + 28);
+          ctx.fillText(String(i + 1), P, fy + 28 + 28);
           font(ctx, 400, 29);
           tracking(ctx, -0.2);
           ctx.fillStyle = t.fg2;
@@ -700,7 +698,7 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
 
   const opts: ShareOptions = useMemo(() => ({ ...prefs, handle }), [prefs, handle]);
   // The image is drawn in the UI language, so a language change redraws it.
-  const key = `${stats.period}|${stats.total}|${stats.now}|${opts.format}|${opts.theme}|${opts.hideAuthors}|${handle ?? ''}|${locale}`;
+  const key = `${stats.period}|${stats.label}|${stats.total}|${stats.now}|${opts.format}|${opts.theme}|${opts.hideAuthors}|${handle ?? ''}|${locale}`;
   const latest = useRef(key);
   latest.current = key;
 
@@ -823,14 +821,14 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
   const spin = <LoaderCircle className="animate-spin" />;
 
   return (
-    <div className={cn('grid items-center gap-4 sm:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(280px,320px)] md:gap-12 [&_svg.lucide]:stroke-[1.75]', className)}>
+    <div className={cn('grid items-center gap-4 sm:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(280px,320px)] md:gap-12 ', className)}>
       <figure className="flex min-w-0 justify-center">
         {/*
           Sized from the story stage (cqh) so the preview and the controls fit one screen. In one column the
           preview takes what the fixed parts leave (bars, title, three option rows, the buttons: about 510px).
         */}
         <div
-          className="relative h-[clamp(150px,calc(100cqh-510px),480px)] overflow-hidden rounded-xl border border-line bg-panel transition-[aspect-ratio,height] duration-200 ease-out md:h-[clamp(200px,50cqh,480px)]"
+          className="relative h-[clamp(150px,calc(100cqh-510px),480px)] overflow-hidden rounded-lg bg-tile shadow-[0_0_0_1px_var(--line)] transition-[aspect-ratio,height] duration-200 ease-out md:h-[clamp(200px,50cqh,480px)]"
           style={{ aspectRatio: `${size.w} / ${size.h}`, maxWidth: '100%' }}
         >
           {preview ? <img src={preview.url} alt={t('wrapped.previewAlt', { persona: personaName(stats), count: stats.total })} className={cn('size-full object-contain transition-opacity duration-200', !ready && 'opacity-60')} /> : null}
@@ -845,7 +843,7 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
       </figure>
 
       <div className="flex min-w-0 flex-col gap-4" data-no-tap>
-        <div className="divide-y divide-line border-y border-line">
+        <div className="flex flex-col">
           <div className="flex min-h-12 items-center justify-between gap-3 py-2">
             <span id="wr-size" className="text-[13px] font-medium text-fg-2">
               {t('wrapped.size')}
@@ -875,21 +873,12 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
               }))}
             />
           </div>
-          <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2">
+          <label htmlFor="wr-hide" className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2">
             <span className="min-w-0">
               <span className="block text-[13px] font-medium text-fg-2">{t('wrapped.hideAuthors')}</span>
               <span className="block text-[12px] text-muted">{t('wrapped.hideAuthorsDesc')}</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.hideAuthors}
-              onClick={() => setPrefs((p) => ({ ...p, hideAuthors: !p.hideAuthors }))}
-              className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150', prefs.hideAuthors ? 'bg-accent-fill' : 'bg-panel-3 ring-1 ring-line-strong ring-inset')}
-            >
-              <span className="sr-only">{t('wrapped.hideAuthors')}</span>
-              <span className={cn('block size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform duration-150 ease-out', prefs.hideAuthors ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
-            </button>
+            <Switch id="wr-hide" checked={prefs.hideAuthors} onCheckedChange={(hideAuthors) => setPrefs((p) => ({ ...p, hideAuthors }))} />
           </label>
         </div>
 
@@ -906,23 +895,23 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
           )}
           <div className="flex gap-2">
             {nativePrimary ? (
-              <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void shareTo('x')} disabled={!!busy} aria-label={t('wrapped.shareOnX')}>
+              <Button variant="outline" className="h-9 min-w-0 flex-1" onClick={() => void shareTo('x')} disabled={!!busy} aria-label={t('wrapped.shareOnX')}>
                 {busy === 'x' ? spin : <XLogo className="size-4" />} X
               </Button>
             ) : null}
-            <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void shareTo('whatsapp')} disabled={!!busy} aria-label={t('wrapped.shareOnWhatsApp')}>
+            <Button variant="outline" className="h-9 min-w-0 flex-1" onClick={() => void shareTo('whatsapp')} disabled={!!busy} aria-label={t('wrapped.shareOnWhatsApp')}>
               {busy === 'whatsapp' ? spin : <WhatsAppLogo className="size-4" />} <span className="truncate">{nativePrimary ? 'WhatsApp' : t('wrapped.shareOnWhatsApp')}</span>
             </Button>
           </div>
           <div className="flex gap-2">
             {copyable ? (
-              <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" onClick={() => void onCopy()} disabled={!!busy}>
+              <Button variant="outline" className="h-9 min-w-0 flex-1" onClick={() => void onCopy()} disabled={!!busy}>
                 {busy === 'copy' ? spin : copied ? <Check /> : <Copy />} {copied ? t('wrapped.copied') : t('wrapped.copyImage')}
               </Button>
             ) : null}
             <Menu>
               <MenuTrigger asChild>
-                <Button variant="outline" className="h-9 min-w-0 flex-1 shadow-none" disabled={!!busy}>
+                <Button variant="outline" className="h-9 min-w-0 flex-1" disabled={!!busy}>
                   {busy === 'download' ? spin : <Download />} {t('wrapped.download')} <ChevronDown className="!size-3.5 text-muted" />
                 </Button>
               </MenuTrigger>
@@ -936,7 +925,7 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
               </MenuContent>
             </Menu>
             {native && !nativePrimary ? (
-              <Button variant="outline" size="icon" className="size-9 shadow-none" onClick={() => void onNativeShare()} disabled={!!busy} aria-label={t('wrapped.moreSharing')}>
+              <Button variant="outline" size="icon" className="size-9" onClick={() => void onNativeShare()} disabled={!!busy} aria-label={t('wrapped.moreSharing')}>
                 {busy === 'share' ? spin : <Share2 />}
               </Button>
             ) : null}

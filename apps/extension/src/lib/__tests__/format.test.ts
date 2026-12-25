@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { getFormatLocale, setLocale } from '@/i18n/core';
+import { getFormatLocale, setLocale, t } from '@/i18n/core';
 import { fmtDate, fmtHour, fmtLongDate, fmtMonthDay, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
 
 const DAY = 86_400_000;
@@ -63,5 +63,36 @@ describe('Hindi dates and times', () => {
     expect(fmtShortDate(Date.now() - 1 * 3_600_000 - 60_000)).toBe('1 घंटा');
     expect(fmtShortDate(Date.now() - 5 * 60_000)).toBe('5 मिनट');
     expect(fmtShortDate(Date.now() - 3 * DAY)).toBe('3 दिन');
+  });
+});
+
+describe('the other Indian languages', () => {
+  afterAll(() => setLocale('en'));
+
+  it('puts the time-of-day word before the hour and never says AM or PM', async () => {
+    const want: Record<string, [string, string]> = {
+      bn: ['সকাল 9', 'বিকেল 5:35'],
+      mr: ['सकाळी 9', 'संध्याकाळी 5:35'],
+      te: ['ఉదయం 9', 'సాయంత్రం 5:35'],
+      ta: ['காலை 9', 'மாலை 5:35'],
+      gu: ['સવારે 9', 'સાંજે 5:35'],
+      kn: ['ಬೆಳಗ್ಗೆ 9', 'ಸಂಜೆ 5:35'],
+      ml: ['രാവിലെ 9', 'വൈകുന്നേരം 5:35'],
+      pa: ['ਸਵੇਰੇ 9', 'ਸ਼ਾਮੀਂ 5:35'],
+    };
+    for (const [loc, [hour, time]] of Object.entries(want)) {
+      await setLocale(loc as 'bn');
+      expect(fmtHour(9)).toBe(hour);
+      expect(fmtTime(EVENING)).toBe(time);
+      expect(fmtLongDate(EVENING)).toContain(`, ${time}`);
+      expect(fmtLongDate(EVENING)).toMatch(/(?=.*29)(?=.*2026)/);
+      expect(t('library.organizeAi', { count: 1_234_567 })).toContain('12,34,567');
+    }
+  });
+
+  it('writes Bengali months and hours the usual way', async () => {
+    await setLocale('bn');
+    expect(fmtMonthDay(new Date(2026, 11, 9))).toBe('9 ডিসেম্বর');
+    expect(fmtShortDate(Date.now() - 2 * 3_600_000)).toBe('2 ঘণ্টা');
   });
 });

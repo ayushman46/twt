@@ -6,8 +6,9 @@ import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { isMainEnvelope, type MainMessage } from '@/lib/bridge-protocol';
-import { LIBRARY_NEW_HASH, send, type IngestSummary, type SyncTask } from '@/lib/messages';
+import { LIBRARY_NEW_HASH, send, type SyncPong, type SyncTask } from '@/lib/messages';
 import { getSettings } from '@/lib/storage';
+import { belongsToRun, frontierOf, mostlyUnreadable, reachedEnd, reachedFrontier, type SyncPage } from '@/lib/sync-frontier';
 import type { Source, SyncReason, TweetData } from '@/lib/types';
 import { findRetryButton, findViewerHandle, isLoggedOut, scrapeTweet } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
@@ -24,15 +25,21 @@ export default defineContentScript({
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Page-level timeline stats, counted from page load so early batches aren't missed. */
-const pageStats = {
-  found: 0,
-  added: 0,
-  batches: 0,
-  lastBatchAt: 0,
-  ended: false,
-  zeroNewStreak: 0,
-};
+/** A timeline page X loaded in this tab. */
+interface LoadedPage extends SyncPage {
+  source: Source;
+  op: string;
+  folderId?: string;
+}
+type Failure = Extract<MainMessage, { kind: 'failed' }>;
+
+/** Everything X loaded, from page load on, so pages that arrive before the run is claimed aren't missed. */
+const pages: LoadedPage[] = [];
+/** Timeline requests that failed and haven't been followed by a page of the same timeline. */
+let failures: Failure[] = [];
+let lastPageAt = 0;
+/** The background has said whether this page is to run a sync. */
+let claimed = false;
 
 /** Timeline batches sent to the background and not answered yet. */
 const pending = new Set<Promise<unknown>>();
@@ -54,26 +61,60 @@ function contextAlive(): boolean {
   return Boolean(browser.runtime?.id);
 }
 
+/** Waits between attempts to hand something to the background (it may be restarting, or storage busy). */
+const RETRY_MS = [500, 1500, 4000];
+
+/** X won't load a page again just because storing it failed, so the data here is worth a few attempts. */
+async function insist<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= RETRY_MS.length || !contextAlive()) throw err;
+      await sleep(RETRY_MS[i]!);
+    }
+  }
+}
+
+const sameTimeline = (a: { source: Source; op: string; folderId?: string }, b: typeof a) => a.source === b.source && a.op === b.op && a.folderId === b.folderId;
+
+/** Store a timeline page, and keep count of what it brought (or that it couldn't be stored). */
+async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>) {
+  const { source, op, folderId, tweets, entryCount, cursor, bottom, unreadable = 0 } = msg;
+  const page: LoadedPage = { source, op, folderId, cursor, bottom, entryCount, unreadable, posts: tweets.map((t) => ({ id: t.tweet.id, sortIndex: t.sortIndex })) };
+  pages.push(page);
+  lastPageAt = Date.now();
+  failures = failures.filter((f) => !sameTimeline(f, msg));
+  try {
+    const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId }));
+    page.added = res.addedIds ?? [];
+  } catch (err) {
+    page.failed = true;
+    throw err;
+  }
+  runner?.render();
+  if (overlay?.pillVisible) void refreshPill();
+}
+
 async function forward(msg: MainMessage) {
   if (!contextAlive()) return;
   try {
     switch (msg.kind) {
       case 'timeline': {
-        const req = send('capture/timeline', {
-          source: msg.source,
-          op: msg.op,
-          tweets: msg.tweets,
-          entryCount: msg.entryCount,
-          folderId: msg.folderId,
-        });
-        pending.add(req);
+        const stored = storePage(msg);
+        pending.add(stored);
         try {
-          onBatch(await req, msg.tweets.length, msg.entryCount);
+          await stored;
         } finally {
-          pending.delete(req);
+          pending.delete(stored);
         }
         return;
       }
+      case 'failed':
+        // Shown to the user but not to us, and not asked for again: a hole, not something to retry.
+        if (msg.lost) pages.push({ source: msg.source, op: msg.op, folderId: msg.folderId, entryCount: 0, unreadable: 0, cursor: '', posts: [], failed: true });
+        else failures = [...failures.filter((f) => !sameTimeline(f, msg)), msg];
+        return;
       case 'saved':
         return await onSaved(msg.source, msg.tweetId, msg.tweet, msg.folderId);
       case 'removed':
@@ -119,19 +160,6 @@ async function onRemoved(source: Source, tweetId: string) {
   else if (res.result === 'kept') getOverlay().toast({ title: ot('overlay.kept'), subtitle: ot('overlay.keptSub') });
 }
 
-function onBatch(res: IngestSummary, tweetCount: number, entryCount: number) {
-  pageStats.batches++;
-  pageStats.found += res.count;
-  pageStats.added += res.added;
-  pageStats.lastBatchAt = Date.now();
-  // The last page of a timeline only contains cursor entries.
-  if (tweetCount === 0 && entryCount > 0 && entryCount <= 3) pageStats.ended = true;
-  if (res.count > 0 && res.added === 0) pageStats.zeroNewStreak++;
-  else if (res.added > 0) pageStats.zeroNewStreak = 0;
-  runner?.render();
-  if (overlay?.pillVisible) void refreshPill();
-}
-
 async function start(ctx: ContentScriptContext) {
   const listener = (e: MessageEvent) => {
     if (e.source !== window || !isMainEnvelope(e.data)) return;
@@ -140,16 +168,32 @@ async function start(ctx: ContentScriptContext) {
   window.addEventListener('message', listener);
   ctx.onInvalidated(() => window.removeEventListener('message', listener));
 
-  browser.runtime.onMessage.addListener((msg: unknown) => {
-    if ((msg as { type?: string })?.type === 'sync/abort') runner?.stop('stopped', 'userStopped');
+  browser.runtime.onMessage.addListener((msg: unknown, _sender: unknown, sendResponse: (r: SyncPong) => void) => {
+    const type = (msg as { type?: string })?.type;
+    if (type === 'sync/abort') runner?.stop('stopped', 'userStopped');
+    if (type === 'sync/ping') sendResponse({ runId: runner?.active ? runner.runId : undefined, loading: !claimed });
     return false;
+  });
+
+  // Leaving for another site (or closing) ends the run, unless the next page here takes it over.
+  ctx.addEventListener(window, 'pagehide', () => {
+    if (runner?.active && contextAlive()) void send('sync/leaving', { runId: runner.runId }).catch(() => undefined);
+  });
+  // Back again from the browser's page cache: the run may have been ended meanwhile.
+  ctx.addEventListener(window, 'pageshow', (e) => {
+    const r = runner;
+    if (!e.persisted || !r?.active) return;
+    void send('sync/claim', {})
+      .then(({ task }) => task?.runId !== r.runId && r.abandon())
+      .catch(() => undefined);
   });
 
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
 
   void reportViewer();
 
-  const { task } = await send('sync/claim', {}).catch(() => ({ task: null }));
+  const { task } = await insist(() => send('sync/claim', {})).catch(() => ({ task: null }));
+  claimed = true;
   if (task) {
     runner = new SyncRunner(task);
     void runner.run();
@@ -199,13 +243,57 @@ async function refreshPill() {
 
 type FinishStatus = 'done' | 'stopped' | 'error';
 
+/** Longest wait for a rate limit: X's windows are 15 minutes. */
+const MAX_WAIT_MS = 16 * 60_000;
+/** Give up after this many retries in a row without a new page. */
+const MAX_RETRIES = 6;
+/** The same for waits of more than a minute. */
+const MAX_LONG_WAITS = 2;
+
 class SyncRunner {
   private stopped = false;
   private finished = false;
   private paused = false;
   private message = '';
+  private retries = 0;
+  private longWaits = 0;
 
   constructor(private task: SyncTask) {}
+
+  get runId() {
+    return this.task.runId;
+  }
+
+  get active() {
+    return !this.finished;
+  }
+
+  /** The pages of the timeline being synced. A folder or another list opened in this tab says nothing about it. */
+  private get pages() {
+    return pages.filter((p) => belongsToRun(this.task.source, p));
+  }
+
+  private get failure() {
+    return failures.find((f) => belongsToRun(this.task.source, f));
+  }
+
+  private get stats() {
+    const stored = this.pages.filter((p) => p.added);
+    return { found: stored.reduce((n, p) => n + p.posts.length, 0), added: stored.reduce((n, p) => n + p.added!.length, 0) };
+  }
+
+  private onTimeline() {
+    const p = location.pathname;
+    return this.likes ? /\/likes\/?$/.test(p) : /^\/i\/bookmarks(?!\/\d)/.test(p);
+  }
+
+  /** The run no longer exists (ended elsewhere, or the extension was updated): leave quietly. */
+  abandon() {
+    this.stopped = true;
+    this.finished = true;
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    overlay?.hideSync();
+  }
 
   private get likes() {
     return this.task.source === 'like';
@@ -225,7 +313,7 @@ class SyncRunner {
     getOverlay().showSync(
       progressCard(this.task, {
         paused: this.paused,
-        stats: { found: pageStats.found, added: pageStats.added },
+        stats: this.stats,
         message: this.message,
         onStop: () => this.stop('stopped', 'userStopped'),
       }),
@@ -240,11 +328,18 @@ class SyncRunner {
 
   private async finish(status: FinishStatus, reason?: SyncReason) {
     if (this.finished) return;
+    await settle(15_000);
+    if (this.finished) return;
     this.finished = true;
     document.removeEventListener('visibilitychange', this.onVisibility);
-    await settle(15_000);
-    const ended = pageStats.ended;
-    await send('sync/finish', { runId: this.task.runId, status, reason, ended }).catch(() => undefined);
+    const run = this.pages;
+    // Every page has to be in the library before a run may count as complete: a later quick sync
+    // would never go back for one that is missing.
+    if (status === 'done' && run.some((p) => !p.added)) status = 'error';
+    const done = status === 'done';
+    const ended = done && reachedEnd(run);
+    const frontier = done ? frontierOf(run, findViewerHandle()) : undefined;
+    await insist(() => send('sync/finish', { runId: this.task.runId, status, reason, ended, frontier })).catch(() => undefined);
     this.showResult(status, reason, ended);
     window.scrollTo({ top: 0 });
   }
@@ -254,7 +349,7 @@ class SyncRunner {
     o.showSync(
       resultCard(
         this.task,
-        { status, reason, ended, stats: { found: pageStats.found, added: pageStats.added } },
+        { status, reason, ended, stats: this.stats },
         {
           restart: () => void this.restart(),
           logIn: () => this.logIn(),
@@ -307,9 +402,12 @@ class SyncRunner {
       return;
     }
 
+    // If X itself sent the tab elsewhere, there is no address to hold it to.
+    const onTimeline = this.onTimeline();
+
     // Give the first page time to load (time in the background doesn't count: X waits too).
     let waited = 0;
-    while (!pageStats.batches && waited < 12_000 && !this.stopped) {
+    while (!this.pages.length && !this.failure && waited < 12_000 && !this.stopped) {
       await sleep(300);
       if (!document.hidden) waited += 300;
       if (isLoggedOut()) {
@@ -320,12 +418,27 @@ class SyncRunner {
 
     let lastHeight = 0;
     let idleRounds = 0;
-    let retries = 0;
+    let awayRounds = 0;
+    let seen = 0;
     const delay = this.task.mode === 'quick' ? 650 : 850;
 
     while (!this.stopped) {
+      if (!contextAlive()) return this.abandon();
       if (document.hidden) {
         await sleep(500);
+        continue;
+      }
+      if (onTimeline && !this.onTimeline()) {
+        if (isLoggedOut()) return this.stop('error', 'loggedOut');
+        // The user opened something else in this tab: don't scroll that.
+        if (++awayRounds > 2) return this.stop('stopped', 'userStopped');
+        await sleep(500);
+        continue;
+      }
+      awayRounds = 0;
+      if (this.failure) {
+        await this.backOff();
+        idleRounds = 0;
         continue;
       }
       const articles = document.querySelectorAll('article');
@@ -333,43 +446,75 @@ class SyncRunner {
       window.scrollTo({ top: document.documentElement.scrollHeight });
       await sleep(delay + Math.random() * 300);
       await settle(10_000);
+      if (this.stopped) return;
 
-      if (pageStats.ended) break;
-      if (this.task.mode === 'quick' && pageStats.zeroNewStreak >= 2) break;
+      const run = this.pages;
+      if (run.length > seen) {
+        // X is answering again: earlier hiccups don't count against the rest of a long import.
+        seen = run.length;
+        this.retries = 0;
+        this.longWaits = 0;
+      }
+      if (mostlyUnreadable(run)) return this.stop('error', 'loadFailed');
+      if (reachedEnd(run)) return this.stop('done');
+      if (this.task.mode === 'quick' && reachedFrontier(run, this.task.frontier, findViewerHandle())) return this.stop('done');
 
       const height = document.documentElement.scrollHeight;
-      const quietFor = Date.now() - pageStats.lastBatchAt;
+      const quietFor = Date.now() - lastPageAt;
       if (height === lastHeight && quietFor > 2500) {
-        idleRounds++;
-        const retry = findRetryButton();
-        if (retry) {
-          retries++;
-          if (retries > 6) {
-            this.stop('error', 'rateLimited');
-            return;
-          }
-          const seconds = Math.min(60, 5 * retries);
-          this.message = ot('overlay.slowDown', { seconds });
-          this.render();
-          await sleep(seconds * 1000);
-          retry.click();
-          this.message = '';
+        if (this.failure || findRetryButton()) {
+          await this.backOff();
           idleRounds = 0;
           continue;
         }
+        idleRounds++;
         // Nudge X's infinite scroll.
         window.scrollBy({ top: -900 });
         await sleep(350);
-        if (idleRounds >= (pageStats.batches ? 8 : 4)) break;
+        if (idleRounds >= (run.length ? 15 : 4)) break;
       } else {
         idleRounds = 0;
       }
       lastHeight = height;
     }
 
-    if (!this.stopped) {
-      this.stopped = true;
-      await this.finish(pageStats.batches ? 'done' : 'error', pageStats.batches ? undefined : isLoggedOut() ? 'loggedOut' : 'loadFailed');
+    // X went quiet before the end, or before the posts an earlier sync covered: not a finished sync.
+    if (this.stopped) return;
+    if (this.pages.length) this.stop('stopped', 'loadFailed');
+    else this.stop('error', isLoggedOut() ? 'loggedOut' : 'loadFailed');
+  }
+
+  /** X refused a page: wait as long as it asks (or a little longer each time), then have it try again. */
+  private async backOff() {
+    const f = this.failure;
+    const limited = !f || f.status === 429;
+    const wait = limited && f?.retryAfterMs !== undefined ? Math.min(MAX_WAIT_MS, Math.max(5000, f.retryAfterMs + 2000)) : Math.min(60, 5 * (this.retries + 1)) * 1000;
+    if (++this.retries > MAX_RETRIES || (wait > 60_000 && ++this.longWaits > MAX_LONG_WAITS)) {
+      this.stop('error', limited ? 'rateLimited' : isLoggedOut() ? 'loggedOut' : 'loadFailed');
+      return;
     }
+    const until = Date.now() + wait;
+    let shown = -1;
+    while (!this.stopped && this.failure === f && contextAlive()) {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0) break;
+      // Every change is read out by screen readers, so count down in steps.
+      const step = left > 60 ? 15 : 5;
+      const seconds = Math.ceil(left / step) * step;
+      if (seconds !== shown) {
+        shown = seconds;
+        this.message = ot('overlay.slowDown', { seconds });
+        this.render();
+      }
+      await sleep(Math.min(1000, until - Date.now()));
+    }
+    this.message = '';
+    if (this.stopped) return;
+    this.render();
+    const button = findRetryButton(!!f);
+    failures = failures.filter((x) => x !== f);
+    if (button) button.click();
+    else window.scrollBy({ top: -900 });
+    lastPageAt = Date.now();
   }
 }

@@ -53,13 +53,13 @@ export const CONTACT = SUPPORT_EMAIL
 
 /* -------------------------------------------------------------------------- */
 
-export const LEGAL_EFFECTIVE_DATE = "December 24, 2026";
+export const LEGAL_EFFECTIVE_DATE = "December 25, 2026";
 /** ISO date the privacy policy and terms were last changed (for <time dateTime>). */
-export const LEGAL_EFFECTIVE_ISO = "2026-12-24";
+export const LEGAL_EFFECTIVE_ISO = "2026-12-25";
 
 export const BROWSERS = ["Chrome", "Edge", "Brave", "Arc", "Opera", "Firefox"] as const;
 
-export const OG_IMAGE_ALT = "twtdash: find anything you saved on X. A screenshot of the twtdash library, with saved posts sorted into categories.";
+export const OG_IMAGE_ALT = "twtdash: find anything you saved on X. A search for “learn” over saved posts, with the matching words highlighted.";
 
 /** Store listings are live: install CTAs say "Add to Chrome"; otherwise they are honest manual downloads. */
 export function storeLive(browser: "chrome" | "firefox"): boolean {

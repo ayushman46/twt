@@ -1,7 +1,10 @@
 import { clsx, type ClassValue } from 'clsx';
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { twMerge } from 'tailwind-merge';
+import { createContext, forwardRef, useContext, useLayoutEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { extendTailwindMerge } from 'tailwind-merge';
 import { ArrowDownRight, ArrowUpRight, ChevronDown, LoaderCircle } from 'lucide-react';
+
+/** Our named type sizes (globals.css): without this, `text-body` next to `text-fg` would be dropped as a second colour. */
+const twMerge = extendTailwindMerge({ extend: { classGroups: { 'font-size': [{ text: ['bar', 'section', 'body', 'lead', 'read', 'page'] }] } } });
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -17,10 +20,11 @@ type Size = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
  * an edge in Windows High Contrast.
  */
 const variants: Record<Variant, string> = {
-  /* Solid accent fill. One per viewport. */
+  /* Ink. One per view. */
   primary: 'btn-brand border-transparent',
-  /* Bordered panel: the default for everything else. */
-  secondary: 'border-line bg-panel text-fg hover:bg-panel-2 hover:border-line-strong active:bg-panel-3',
+  /* Hairline edge: the default for everything else. */
+  secondary: 'border-line-strong bg-panel text-fg hover:bg-panel-2 active:bg-panel-3',
+  /* The accent tint: only for something that is on or selected. */
   soft: 'border-transparent bg-accent-soft text-accent hover:bg-accent/15',
   ghost: 'border-transparent text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
   outline: 'border-line-strong bg-panel text-fg hover:bg-panel-2 active:bg-panel-3',
@@ -29,10 +33,10 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  xs: 'h-7 gap-1.5 rounded-lg px-2.5 text-xs',
+  xs: 'h-7 gap-1.5 rounded-lg px-2.5 text-[12px]',
   sm: 'h-8 gap-1.5 rounded-lg px-3 text-[13px]',
-  md: 'h-9 gap-2 rounded-lg px-3.5 text-sm',
-  lg: 'h-11 gap-2 rounded-lg px-5 text-sm',
+  md: 'h-9 gap-2 rounded-lg px-3.5 text-[13px]',
+  lg: 'h-11 gap-2 rounded-lg px-5 text-[15px]',
   icon: 'h-9 w-9 rounded-lg',
   'icon-sm': 'h-7 w-7 rounded-md max-sm:h-9 max-sm:w-9',
 };
@@ -52,7 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border font-medium whitespace-nowrap select-none transition-colors duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+        'inline-flex shrink-0 items-center justify-center border font-medium whitespace-nowrap select-none transition-colors duration-150 ease-out disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
         variants[variant],
         sizes[size],
         className,
@@ -69,11 +73,11 @@ const field =
   'w-full border border-line-strong bg-panel text-fg outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-accent focus:shadow-[inset_0_0_0_1px_var(--accent)]';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...props }, ref) {
-  return <input ref={ref} className={cn(field, 'h-9 rounded-lg px-3 text-sm', className)} {...props} />;
+  return <input ref={ref} className={cn(field, 'h-9 rounded-lg px-3 text-[13px]', className)} {...props} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...props }, ref) {
-  return <textarea ref={ref} className={cn(field, 'resize-none rounded-lg px-3 py-2.5 text-sm leading-relaxed', className)} {...props} />;
+  return <textarea ref={ref} className={cn(field, 'resize-none rounded-lg px-3 py-2.5 text-[13px] leading-5', className)} {...props} />;
 });
 
 /**
@@ -88,7 +92,7 @@ export const Select = forwardRef<HTMLSelectElement, Omit<SelectHTMLAttributes<HT
   return (
     <span className={cn('relative inline-flex max-w-full min-w-0', wrapperClassName)}>
       {icon ? <span aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted [&_svg]:size-3.5">{icon}</span> : null}
-      <select ref={ref} className={cn(field, 'cursor-pointer appearance-none truncate rounded-lg pr-8', icon ? 'pl-8' : 'pl-2.5', size === 'sm' ? 'h-8 text-[13px]' : 'h-9 text-[14px]', className)} {...props}>
+      <select ref={ref} className={cn(field, 'cursor-pointer appearance-none truncate rounded-lg pr-8', icon ? 'pl-8' : 'pl-2.5', size === 'sm' ? 'h-8 text-[13px]' : 'h-9 text-[13px]', className)} {...props}>
         {children}
       </select>
       <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted" />
@@ -140,8 +144,8 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
   return (
     <div className="mx-auto flex max-w-md animate-rise flex-col items-center px-6 py-20 text-center">
       {icon ? <div className="mb-4 text-muted [&_svg]:size-6">{icon}</div> : null}
-      <h3 className="text-section text-fg">{title}</h3>
-      {children ? <div className="mt-1.5 text-sm leading-relaxed text-balance text-muted">{children}</div> : null}
+      <h2 className="text-section text-fg">{title}</h2>
+      {children ? <div className="mt-1.5 text-[13px] leading-5 text-balance text-muted">{children}</div> : null}
       {action ? <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
@@ -158,17 +162,37 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
 }
 
 /**
- * Page body: one max width and one gutter on every route, so titles share a left edge.
+ * What the dashboard shell puts around every page bar. The shell provides it; views never touch it.
+ * `register` tells the shell a page bar is on screen (it draws a plain one itself for screens without).
+ */
+export const PageChromeContext = createContext<{ register: () => () => void; below: ReactNode; menu: boolean } | null>(null);
+
+const PAGE_WIDTH = {
+  /** 1240px: dashboards, lists, settings. */
+  page: 'max-w-[1240px]',
+  /** One reading column (Recall, Ask). */
+  read: 'max-w-[824px]',
+  /** The whole sheet (the post wall, a table). */
+  full: 'max-w-none',
+} as const;
+
+/**
+ * Page body: one gutter on every route, so the bar's title and the content share a left edge.
  * Adopt with <Page><PageHeader …/>…</Page>.
  */
-export function Page({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mx-auto w-full max-w-[1240px] px-5 pb-16 sm:px-8', className)}>{children}</div>;
+export function Page({ children, className, width = 'page' }: { children: ReactNode; className?: string; width?: keyof typeof PAGE_WIDTH }) {
+  return <div className={cn('mx-auto w-full px-5 pb-16 sm:px-8', PAGE_WIDTH[width], className)}>{children}</div>;
 }
 
 /**
- * Page title (24/30 semibold), an optional one-line subtitle (14/20 muted) and right-aligned actions.
- * `icon` is a 30px tile before the title (a category or collection glyph) and `badge` a small count
- * after it; neither moves the title's baseline, so every route's title sits at the same y.
+ * The page bar: 52px, sticks to the top of the sheet, first child of <Page>. It is the page's <h1>.
+ *   title     15/600, one line (ends in an ellipsis; a string title is also its tooltip)
+ *   badge     the count, in muted text right after the title (no pill)
+ *   subtitle  a short fact about what is on screen ("Friday, December 25"), in muted text on wide
+ *             screens only. Never an explanation: that belongs in the empty state or a tooltip.
+ *   icon      a 16px glyph or a small avatar before the title
+ *   actions   right-aligned controls (sm size); they scroll sideways on a phone rather than wrap
+ * A view's own toolbar goes under it with `sticky top-under-bar z-10 bg-bg`, as a sibling inside <Page>.
  */
 export function PageHeader({
   title,
@@ -185,22 +209,29 @@ export function PageHeader({
   badge?: ReactNode;
   className?: string;
 }) {
+  const chrome = useContext(PageChromeContext);
+  const register = chrome?.register;
+  useLayoutEffect(() => register?.(), [register]);
   return (
-    <header className={cn('flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pt-8', className)}>
-      <div className="flex min-w-0 items-start gap-3">
-        {icon ? <span className="grid size-[30px] shrink-0 place-items-center rounded-lg border border-line bg-panel text-[16px] leading-none text-fg-2">{icon}</span> : null}
-        <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h1 tabIndex={-1} className="text-page min-w-0 break-words text-fg outline-none">
-              {title}
-            </h1>
-            {badge}
-          </div>
-          {subtitle ? <p className="mt-1 text-[14px] leading-5 text-muted">{subtitle}</p> : null}
+    <>
+      <header
+        data-page-bar
+        className={cn('sticky top-page z-20 -mx-5 flex h-page-bar items-center gap-3 bg-bg px-5 sm:-mx-8 sm:px-8', chrome?.menu && 'max-lg:pl-14 sm:max-lg:pl-16', className)}
+      >
+        {/* The count follows the title directly; whatever a view wraps it in, it is plain muted text here. */}
+        <div className="flex min-w-0 flex-1 items-center gap-2 [&>h1+span]:shrink-0 [&>h1+span]:rounded-none [&>h1+span]:bg-transparent [&>h1+span]:px-0 [&>h1+span]:text-[13px] [&>h1+span]:font-normal [&>h1+span]:text-muted">
+          {icon ? <span className="grid size-5 shrink-0 place-items-center text-[16px] leading-none text-muted [&>span]:!size-5 [&>span]:!text-[9px]">{icon}</span> : null}
+          <h1 tabIndex={-1} title={typeof title === 'string' ? title : undefined} className="text-bar -my-1 min-w-0 truncate py-1 text-fg outline-none">
+            {title}
+          </h1>
+          {badge}
+          {subtitle ? <div className="ml-1 min-w-0 flex-1 truncate text-[13px] text-muted max-lg:hidden">{subtitle}</div> : null}
         </div>
-      </div>
-      {actions ? <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
-    </header>
+        {/* The negative margin and padding leave room for focus rings inside the scroll box. */}
+        {actions ? <div className="-my-1 -mr-1 flex max-w-[65%] shrink-0 items-center gap-2 overflow-x-auto py-1 pr-1 [scrollbar-width:none]">{actions}</div> : null}
+      </header>
+      {chrome?.below}
+    </>
   );
 }
 
@@ -221,7 +252,7 @@ export interface StatDelta {
 }
 
 /**
- * One KPI: label (12/500 muted), value (24/600 tabular, or 16/600 two-line text
+ * One KPI: label (12/500 muted), value (24/600 tabular, or 15/600 two-line text
  * for words such as a category name), then one meta line (12 muted) or a delta.
  * Nothing is cut mid-word: long labels and meta lines wrap, and cells in a strip share a height.
  * With onClick the whole cell is a button.
@@ -243,7 +274,7 @@ export function Stat({
   value: ReactNode;
   /** 16px glyph before a text value. */
   icon?: ReactNode;
-  /** The value is a word or name (16/600, wraps to two lines) rather than a number. */
+  /** The value is a word or name (15/600, wraps to two lines) rather than a number. */
   text?: boolean;
   meta?: ReactNode;
   delta?: StatDelta;
@@ -264,7 +295,7 @@ export function Stat({
         ) : text ? (
           <>
             {icon ? <span className="shrink-0 text-muted [&_svg]:size-4">{icon}</span> : null}
-            <span className="line-clamp-2 min-w-0 text-[16px] leading-[22px] font-semibold tracking-[-0.01em] break-words text-fg" title={title}>
+            <span className="line-clamp-2 min-w-0 text-section break-words text-fg" title={title}>
               {value}
             </span>
           </>

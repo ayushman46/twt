@@ -4,8 +4,12 @@
  * asks the website for the latest version number (a plain GET, no user data)
  * and Settings → About shows a calm notice when it is newer than this build.
  * Any failure — offline, server down, odd reply — is silent.
+ *
+ * Each install has its own random time of day at which the next check becomes
+ * due, and waits a random moment after opening, so a thousand browsers
+ * starting at nine don't all ask at nine.
  */
-import { VERSION_URL } from '@twtdash/shared';
+import { abortableSleep, DAY_MS, parseRetryAfter, VERSION_URL } from '@twtdash/shared';
 import { browser } from 'wxt/browser';
 import { storage } from 'wxt/utils/storage';
 
@@ -18,19 +22,39 @@ export interface VersionInfo {
 }
 
 export interface UpdateState {
-  /** Last successful (or given-up) check, ms epoch. */
+  /** Last successful check, ms epoch. */
   checkedAt: number;
   latest: VersionInfo | null;
   /** Version whose notice the user dismissed (or already saw). */
   noticed?: string;
+  /** This install's place in the day, 0 to 1: random once, then fixed. */
+  offset?: number;
+  /** Failed checks in a row, and when to try again. */
+  failures?: number;
+  retryAt?: number;
 }
 
 export const EMPTY_UPDATE_STATE: UpdateState = { checkedAt: 0, latest: null };
 export const updateStateItem = storage.defineItem<UpdateState>('local:updateCheck', { fallback: EMPTY_UPDATE_STATE });
 
-export const CHECK_EVERY_MS = 24 * 3_600_000;
-/** After a failed check, try again on a later open, but not more than hourly. */
-const RETRY_AFTER_MS = 3_600_000;
+export const CHECK_EVERY_MS = DAY_MS;
+/** After a failed check, try again on a later open: after an hour or two at first, then less and less often. */
+const RETRY_BASE_MS = 3_600_000;
+const RETRY_CAP_MS = 12 * 3_600_000;
+/** Automatic checks wait up to this long after the dashboard opens. */
+export const STARTUP_SPREAD_MS = 60_000;
+
+/** Due once per day, when this install's own time of day has passed since the last check. */
+export function updateCheckDue(state: UpdateState, now: number): boolean {
+  if (state.retryAt && state.retryAt > now && state.retryAt < now + 2 * CHECK_EVERY_MS) return false;
+  if (state.checkedAt > now) return true; // the clock was set back
+  const shift = (state.offset ?? 0) * CHECK_EVERY_MS;
+  return Math.floor((now - shift) / CHECK_EVERY_MS) > Math.floor((state.checkedAt - shift) / CHECK_EVERY_MS);
+}
+
+async function readState(): Promise<UpdateState> {
+  return { ...EMPTY_UPDATE_STATE, ...(await updateStateItem.getValue()) };
+}
 
 /** "1.0.1" / "v1.2" → [1, 0, 1] / [1, 2]; null for anything else. */
 export function parseVersion(v: unknown): number[] | null {
@@ -100,47 +124,84 @@ export function canCheckForUpdates(): boolean {
   return typeof location !== 'undefined' && /^(chrome|moz|safari-web)-extension:$/.test(location.protocol);
 }
 
+export interface UpdateCheckOptions {
+  force?: boolean;
+  now?: number;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  /** Wait before an automatic check; by default a random part of a minute on real extension pages. */
+  delayMs?: number;
+}
+
+let running: Promise<UpdateState> | null = null;
+
 /**
  * Check at most once a day (or now, with `force`). Never throws; returns the
  * stored state, updated when the server answered with a valid version.
+ * Automatic checks started twice (dashboard and Settings) share one request.
  */
-export async function checkForUpdate(opts: { force?: boolean; now?: number; fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<UpdateState> {
-  const now = opts.now ?? Date.now();
+export function checkForUpdate(opts: UpdateCheckOptions = {}): Promise<UpdateState> {
+  if (opts.force) return runCheck(opts);
+  running ??= runCheck(opts).finally(() => (running = null));
+  return running;
+}
+
+async function runCheck(opts: UpdateCheckOptions): Promise<UpdateState> {
+  let now = opts.now ?? Date.now();
   let state: UpdateState;
   try {
-    state = { ...EMPTY_UPDATE_STATE, ...(await updateStateItem.getValue()) };
+    state = await readState();
+    if (state.offset === undefined) {
+      state.offset = Math.random();
+      await updateStateItem.setValue(state);
+    }
+    if (!opts.force) {
+      if (!updateCheckDue(state, now)) return state;
+      const delay = opts.delayMs ?? (canCheckForUpdates() ? Math.random() * STARTUP_SPREAD_MS : 0);
+      if (delay > 0) {
+        await abortableSleep(delay);
+        now += delay;
+        // Another tab may have checked meanwhile.
+        state = await readState();
+        if (!updateCheckDue(state, now)) return state;
+      }
+    }
   } catch {
     return EMPTY_UPDATE_STATE;
   }
-  if (!opts.force && now - state.checkedAt < CHECK_EVERY_MS && state.checkedAt <= now) return state;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return state;
   const doFetch = opts.fetch ?? globalThis.fetch;
   let info: VersionInfo | null = null;
+  let retryAfter = 0;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
     try {
       const res = await doFetch(VERSION_URL, { cache: 'no-store', credentials: 'omit', signal: controller.signal, headers: { accept: 'application/json' } });
       if (res.ok) info = parseVersionInfo(await res.json());
+      else retryAfter = parseRetryAfter(res.headers.get('retry-after'), now) ?? 0;
     } finally {
       clearTimeout(timer);
     }
   } catch {
     /* offline or blocked: silent */
   }
-  const next: UpdateState = info ? { ...state, checkedAt: now, latest: info } : { ...state, checkedAt: now - CHECK_EVERY_MS + RETRY_AFTER_MS };
   try {
-    await updateStateItem.setValue(next);
+    // Read again: the notice may have been dismissed while the request was out.
+    const { failures = 0, retryAt: _, ...latest } = await readState();
+    const wait = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failures, 6));
+    state = info ? { ...latest, checkedAt: now, latest: info } : { ...latest, failures: failures + 1, retryAt: now + Math.max(retryAfter, wait) + Math.random() * wait };
+    await updateStateItem.setValue(state);
   } catch {
     /* storage unavailable */
   }
-  return next;
+  return state;
 }
 
 /** Remember that the notice for `version` was shown or dismissed. */
 export async function markUpdateNoticed(version: string): Promise<void> {
   try {
-    const state = { ...EMPTY_UPDATE_STATE, ...(await updateStateItem.getValue()) };
+    const state = await readState();
     await updateStateItem.setValue({ ...state, noticed: version });
   } catch {
     /* storage unavailable */

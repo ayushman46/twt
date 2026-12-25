@@ -1,76 +1,49 @@
 import clsx from "clsx";
-import { ArrowRight, Check } from "lucide-react";
-import { ButtonLink } from "@/components/ui/button-link";
+import { DEFAULT_CATEGORIES } from "@twtdash/shared";
 import type { Dictionary } from "@/lib/i18n/types";
-import { installLabels } from "@/lib/install-cta";
-import { installHref } from "@/lib/site";
-import { MobileShare } from "./mobile-share";
-import { ProductShot } from "./product-shot";
+import { categoryNames } from "@/lib/i18n/categories";
+import { DEMO_POSTS } from "./demo/posts";
+import { InstallCta } from "./install-cta";
+import { LiveSearch } from "./live-search";
 
-/*
- * One promise, one filled button, and the real product straight away.
- * Nothing here is wrapped in <Reveal>: the headline and the capture are the
- * LCP candidates and must paint with the first frame.
+/**
+ * The promise, then the product itself: a working search over sample posts.
+ * Nothing here waits for a script or an image; the headline is the LCP.
  */
 export function Hero({ dict }: { dict: Dictionary }) {
   const t = dict.hero;
-  const cta = installLabels(dict);
+  const hindi = dict.locale === "hi";
+  const names = categoryNames(dict.locale);
+  const used = new Set(DEMO_POSTS.map((p) => p.category));
+  const categories = DEFAULT_CATEGORIES.filter((c) => used.has(c.id)).map((c) => ({ id: c.id, name: names[c.id] ?? c.name }));
+
   return (
-    <section aria-labelledby="hero-title" className="pb-16 pt-10 sm:pb-20 sm:pt-14 lg:pt-16">
-      <div className="container-page">
+    <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-24">
+      <div className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22.5rem)] lg:items-end">
         <h1
           id="hero-title"
           className={clsx(
-            "max-w-4xl text-balance font-semibold tracking-[-0.04em] text-fg",
-            // Devanagari needs more line height (app/globals.css), so the Hindi headline is set a step smaller.
-            dict.locale === "hi"
-              ? "text-[2.125rem] min-[400px]:text-[2.375rem] sm:text-[3rem] lg:text-[3.5rem]"
-              : "text-[2.5rem] leading-[1.05] min-[400px]:text-[2.75rem] sm:text-[3.5rem] lg:text-[4.25rem] lg:leading-[1.02]",
+            "font-semibold text-fg",
+            // Devanagari needs more line height (app/globals.css) and runs longer, so the Hindi headline is set smaller.
+            hindi
+              ? "text-[clamp(1.875rem,9.4vw,2.5rem)] sm:text-[3.5rem] lg:text-[3.75rem] xl:text-[4.5rem]"
+              : "text-[clamp(2.1rem,11.8vw,3.25rem)] leading-[0.98] tracking-[-0.05em] sm:text-[4.75rem] sm:leading-[0.95] lg:text-[5rem] xl:text-[6.25rem]",
           )}
         >
-          {t.titleLine1} <br className="hidden sm:block" />
-          {t.titleLine2}
+          <span className="block">{t.titleLine1} </span>
+          <span className="block">{t.titleLine2}</span>
         </h1>
-
-        <p className="mt-5 max-w-[38rem] text-pretty text-[17px] leading-relaxed text-muted sm:mt-6 sm:text-lg">{t.description}</p>
-
-        <div className="mt-7 flex flex-col gap-x-6 gap-y-4 sm:flex-row sm:items-center">
-          <ButtonLink href={installHref("chrome", dict.locale)} size="lg" className="w-full sm:w-auto">
-            {cta.chromeLong}
-          </ButtonLink>
-          <a
-            href={installHref("firefox", dict.locale)}
-            className="group inline-flex min-h-6 items-center gap-1.5 self-start text-[15px] font-medium text-fg-2 transition-colors duration-150 hover:text-fg sm:self-auto"
-          >
-            {t.firefox}
-            <ArrowRight className="size-4 text-muted transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-          </a>
-        </div>
-        {cta.note ? <p className="mt-3 text-[13px] text-muted">{cta.note}</p> : null}
-
-        <ul className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13.5px] text-muted">
-          {t.badges.map((badge) => (
-            <li key={badge} className="inline-flex items-center gap-1.5">
-              <Check className="size-3.5 text-fg-2" aria-hidden="true" />
-              {badge}
-            </li>
-          ))}
-        </ul>
-
-        <MobileShare t={t.mobile} />
-
-        <figure className="mt-10 sm:mt-12">
-          <div className="overflow-hidden rounded-lg border border-line-strong bg-panel">
-            <ProductShot
-              name={dict.locale === "hi" ? "library-hi" : "library"}
-              alt={t.shotAlt}
-              sizes="(min-width: 1264px) 1200px, calc(100vw - 3rem)"
-              priority
-              className="h-auto w-full"
-            />
+        <div className="lg:pb-1.5">
+          <p className="max-w-xl text-pretty text-[17px] leading-relaxed text-fg-2">{t.description}</p>
+          <div className="mt-6">
+            <InstallCta dict={dict} />
           </div>
-          <figcaption className="mt-3 text-[13px] text-muted">{t.shotCaption}</figcaption>
-        </figure>
+        </div>
+      </div>
+
+      <div className="mt-8 sm:mt-12">
+        <LiveSearch t={dict.demo} categories={categories} />
+        <p className="mt-3 max-w-3xl text-pretty text-[13.5px] leading-relaxed text-muted lg:ml-[208px]">{dict.demo.caption}</p>
       </div>
     </section>
   );

@@ -18,9 +18,11 @@
  * Functional: ₹/$ and monthly/yearly toggles (+ persistence), India detection
  *   by time zone, language switcher, FAQ keyboard + expanded state, mobile
  *   menu, install-page downloads.
- * Landing: section order, one filled button in the first screen, the real
- *   product captures (right theme and size, every file present, no layout
- *   shift), 8px radii, structured data (SoftwareApplication + FAQPage, no
+ * Landing: section order, one ink button in the first screen, the live search
+ *   (server-rendered, typing, categories, keyboard, constant height, static
+ *   without JavaScript), the phone's "send the link" action, the real product
+ *   captures (right theme and size, every file present, no layout shift),
+ *   12px radii, structured data (SoftwareApplication + FAQPage, no
  *   invented ratings), the share image, and the launch video block (absent
  *   without the file; lazy, muted and labelled with it).
  * Trust: honest install buttons, Pro never links to itself, /api/version
@@ -30,6 +32,10 @@
  *   wrong methods, unknown routes, no 500s, no HTML or stack traces.
  *
  * Optional environment:
+ *   For the license checks, start the server with LEMONSQUEEZY_STORE_ID=1 and
+ *   LEMONSQUEEZY_API_BASE=http://127.0.0.1:9 (nothing there: the junk keys then
+ *   never reach the real LemonSqueezy). Without a store id the suite checks that
+ *   every license is refused, and warns.
  *   SITE_CHECK_DEV_LICENSE  the server's TWTDASH_DEV_LICENSE (test value), so
  *                           body validation behind auth on /api/categorize and
  *                           /api/ask is exercised too.
@@ -73,8 +79,8 @@ const PAGES = [
 ];
 /** The two landing pages, which share every section. */
 const LANDINGS = [
-  { path: "/", lang: "en", heroShot: "library" },
-  { path: "/hi", lang: "hi", heroShot: "library-hi" },
+  { path: "/", lang: "en" },
+  { path: "/hi", lang: "hi" },
 ];
 const SCHEMES = ["dark", "light"];
 const VIEWPORTS = {
@@ -876,6 +882,15 @@ async function checkApi() {
   check(group, "GET /api/health is not cached", /no-store/.test(health.headers.get("cache-control") || ""), health.headers.get("cache-control"));
   check(group, "GET /api/health sends CORS headers", health.headers.get("access-control-allow-origin") === "*", health.headers.get("access-control-allow-origin"));
 
+  // Without LEMONSQUEEZY_STORE_ID the server can't tell our licenses from other stores', so it must refuse every
+  // one with this exact error. Which of the two servers this is, is asked once; all four routes must then agree.
+  const misconfigured = (r) => r.status === 500 && r.json?.error?.code === "server_misconfigured";
+  const probe = await api("/api/license/validate", { method: "POST", headers: json, body: JSON.stringify({ licenseKey: "JUNK-0000-0000-0000" }) });
+  const noStore = misconfigured(probe);
+  if (noStore) record(group, "license checks against a configured store", "warn", "this server has no LEMONSQUEEZY_STORE_ID: checked that it refuses every license instead");
+  const checkLicenseAnswer = (name, r, allowStatuses) =>
+    noStore ? check(group, `${name} (no store: 500 server_misconfigured)`, misconfigured(r) && !STACK_RE.test(r.text), short(r)) : checkClean(group, name, r, { allowStatuses });
+
   // CORS preflight on every route.
   for (const route of API_ROUTES) {
     const r = await api(route, {
@@ -911,9 +926,9 @@ async function checkApi() {
     check(group, `POST ${route} with a non-Bearer scheme → 401`, badScheme.status === 401 && isErrorBody(badScheme), short(badScheme));
     const hugeKey = await api(route, { method: "POST", headers: { ...json, authorization: `Bearer ${"k".repeat(5000)}`, "x-twtdash-instance": "x" }, body: minimalCategorize });
     check(group, `POST ${route} with an absurd key → 401`, hugeKey.status === 401 && isErrorBody(hugeKey), short(hugeKey));
-    // Junk credentials: the license check answers (401 invalid, or 502 if the license server is unreachable), never a 500.
+    // Junk credentials: the license check answers (401 invalid, or 502 if the license server is unreachable), or the store is not set.
     const junk = await api(route, { method: "POST", headers: { ...json, authorization: "Bearer junk-license-key", "x-twtdash-instance": "junk" }, body: minimalCategorize });
-    checkClean(group, `POST ${route} with junk credentials → clean JSON error`, junk, { allowStatuses: [401, 502] });
+    checkLicenseAnswer(`POST ${route} with junk credentials → clean JSON error`, junk, [401, 502]);
     check(group, `POST ${route} with junk credentials → error body`, isErrorBody(junk), short(junk));
   }
 
@@ -984,7 +999,7 @@ async function checkApi() {
 
   // License endpoints with junk keys: a clean JSON answer.
   const activate = await api("/api/license/activate", { method: "POST", headers: json, body: JSON.stringify({ licenseKey: "JUNK-0000-0000-0000", instanceName: "site-check" }) });
-  checkClean(group, "POST /api/license/activate with a junk key → clean JSON", activate, { allowStatuses: [200, 400, 401, 502] });
+  checkLicenseAnswer("POST /api/license/activate with a junk key → clean JSON", activate, [200, 400, 401, 502]);
   check(
     group,
     "POST /api/license/activate with a junk key → valid:false or an error body",
@@ -992,7 +1007,7 @@ async function checkApi() {
     short(activate),
   );
   const validate = await api("/api/license/validate", { method: "POST", headers: json, body: JSON.stringify({ licenseKey: "JUNK-0000-0000-0000", instanceId: "nope" }) });
-  checkClean(group, "POST /api/license/validate with a junk key → clean JSON", validate, { allowStatuses: [200, 400, 401, 502] });
+  checkLicenseAnswer("POST /api/license/validate with a junk key → clean JSON", validate, [200, 400, 401, 502]);
   check(group, "POST /api/license/validate with a junk key → valid:false or an error body", validate.json?.valid === false || isErrorBody(validate), short(validate));
   const longKey = await api("/api/license/activate", { method: "POST", headers: json, body: JSON.stringify({ licenseKey: "x".repeat(5000), instanceName: "y" }) });
   checkClean(group, "POST /api/license/activate with a 5,000-char key → 400", longKey, { allowStatuses: [400] });
@@ -1084,7 +1099,7 @@ function printReport(durationMs) {
 /* Landing page: structure, real product captures, structured data, video      */
 /* -------------------------------------------------------------------------- */
 
-const SECTION_ORDER = ["hero-title", "problem-title", "features-title", "india-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
+const SECTION_ORDER = ["hero-title", "problem-title", "how-title", "features-title", "india-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
 const VIDEO_FILE = join(here, "../public/media/twtdash-launch.mp4");
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -1111,31 +1126,32 @@ async function checkLanding(browser) {
               return r.width > 0 && r.height > 0 && r.top < vh && r.bottom > 0;
             };
             const probe = document.createElement("i");
-            probe.style.color = "var(--accent)";
+            probe.style.color = "var(--ink)";
             document.body.append(probe);
-            const accentRgb = getComputedStyle(probe).color;
+            const inkRgb = getComputedStyle(probe).color;
             probe.remove();
-            const filled = [...document.querySelectorAll("a, button")].filter((el) => inView(el) && getComputedStyle(el).backgroundColor === accentRgb);
-            const hero = document.querySelector("main figure img");
+            const filled = [...document.querySelectorAll("a, button")].filter((el) => inView(el) && getComputedStyle(el).backgroundColor === inkRgb);
+            const box = document.querySelector("main input[type=search]");
             return {
               filled: filled.map((el) => el.textContent.trim().slice(0, 40)),
-              heroSrc: hero?.currentSrc ?? "",
-              heroLoaded: Boolean(hero && hero.complete && hero.naturalWidth > 0),
-              heroEager: hero?.loading === "eager" && hero?.getAttribute("fetchpriority") === "high",
-              heroAlt: hero?.alt ?? "",
-              heroTop: hero ? Math.round(hero.getBoundingClientRect().top) : -1,
+              filledHref: filled[0]?.getAttribute("href") ?? "",
+              searchBottom: box ? Math.round(box.getBoundingClientRect().bottom) : -1,
+              query: box?.value ?? "",
+              results: document.querySelectorAll(".demo li").length,
+              marks: document.querySelectorAll(".demo mark").length,
               vh,
             };
           });
           check(group, "first screen: exactly one filled button", first.filled.length === 1, first.filled, ctx);
           const variant = `-${viewport === "phone" ? "narrow" : "wide"}-${scheme}-`;
-          check(group, "hero: real capture for this theme and screen size", first.heroSrc.includes(`/media/product/${spec.heroShot}${variant}`) && first.heroLoaded, first, ctx);
-          check(group, "hero: capture is eager, high priority and described", first.heroEager && first.heroAlt.length > 40, first, ctx);
-          if (viewport === "desktop") check(group, "hero: the product is visible without scrolling", first.heroTop > 0 && first.heroTop < first.vh - 120, first, ctx);
+          if (viewport === "phone") check(group, "phone: the primary action sends the install link to a computer", /^mailto:\?.*install/.test(first.filledHref), first, ctx);
+          else check(group, "desktop: the primary action installs", /\/install#chrome$|^https:\/\//.test(first.filledHref), first, ctx);
+          check(group, "hero: a live search with a query, results and highlights", first.query.length > 0 && first.results >= 3 && first.marks > 0, first, ctx);
+          if (viewport === "desktop") check(group, "hero: the search is visible without scrolling", first.searchBottom > 0 && first.searchBottom < first.vh - 120, first, ctx);
           const early = requests.filter((u) => /\.(mp4|webm)(\?|$)/.test(u) || /launch-poster/.test(u));
           check(group, "nothing from the video is fetched on load", early.length === 0, early, ctx);
-          const otherShots = requests.filter((u) => /\/media\/product\//.test(u) && !u.includes(`/${spec.heroShot}-wide-`) && !u.includes(`/${spec.heroShot}-narrow-`));
-          check(group, "captures below the fold are lazy", otherShots.length === 0, otherShots, ctx);
+          const shots = requests.filter((u) => /\/media\/product\//.test(u));
+          check(group, "captures (all below the fold) are lazy", shots.length === 0, shots, ctx);
 
           // Scroll through so lazy images load, watching for layout shift.
           await page.evaluate(() => {
@@ -1157,12 +1173,12 @@ async function checkLanding(browser) {
               ok: img.complete && img.naturalWidth > 0,
               alt: img.alt.length,
             }));
-            // 8px is the largest corner in the design; fully round shapes (dots, switches) are fine.
+            // 12px (sheets, tiles) is the largest corner in the design; fully round shapes (dots, switches) are fine.
             const bigRadius = [...document.querySelectorAll("main *, header *, footer *")]
               .filter((el) => {
                 const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
                 const box = el.getBoundingClientRect();
-                return r > 8 && r < Math.min(box.width, box.height) / 2 - 0.5;
+                return r > 12 && r < Math.min(box.width, box.height) / 2 - 0.5;
               })
               .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 50)}`);
             const decor = [...document.querySelectorAll("main *")].filter((el) => {
@@ -1173,10 +1189,10 @@ async function checkLanding(browser) {
           }, SECTION_ORDER);
           const missing = after.ids.filter((s) => s.top === null).map((s) => s.id);
           const sorted = after.ids.every((s, i) => i === 0 || s.top === null || after.ids[i - 1].top === null || s.top > after.ids[i - 1].top);
-          check(group, "sections: promise → problem → benefits → India → trust → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
+          check(group, "sections: promise → problem → steps → features → India → privacy → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
           const wrong = after.shots.filter((s) => !s.ok || !s.src.includes(variant) || s.alt < 40);
-          check(group, "six real captures, right theme and size, all described", after.shots.length === 6 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
-          check(group, "design: no corner larger than 8px", after.bigRadius.length === 0, after.bigRadius, ctx);
+          check(group, "four real captures, right theme and size, all described", after.shots.length === 4 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
+          check(group, "design: no corner larger than 12px", after.bigRadius.length === 0, after.bigRadius, ctx);
           check(group, "design: no gradients, shadows or blur", after.decor === 0, `${after.decor} elements`, ctx);
           check(group, "no layout shift while images load", after.cls < 0.02, `CLS ${after.cls.toFixed(4)}`, ctx);
           const fake = after.text.match(/testimonial|trusted by|rated \d|\d[\d,.]*\+? (users|customers|people)|★|⭐/i);
@@ -1233,7 +1249,7 @@ async function checkLanding(browser) {
       const res = await fetch(`${BASE}${file}`, { method: "HEAD" });
       if (res.status !== 200 || !/image\/webp/.test(res.headers.get("content-type") || "")) broken.push(`${file} → ${res.status}`);
     });
-    check(group, "every capture variant exists (6 screens × 2 sizes × 2 themes × 2 densities)", files.length === 48 && broken.length === 0, broken.length ? broken : `${files.length} files`, { page: spec.path });
+    check(group, "every capture variant exists (4 screens × 2 sizes × 2 themes × 2 densities)", files.length === 32 && broken.length === 0, broken.length ? broken : `${files.length} files`, { page: spec.path });
 
     // Structured data.
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => {
@@ -1282,6 +1298,76 @@ async function checkLanding(browser) {
   }
 }
 
+/** The live search on the home page: keyboard and pointer, constant height, and a static view without JavaScript. */
+async function checkLiveSearch(browser) {
+  const group = "live search";
+  const box = "main input[type=search]";
+  for (const spec of LANDINGS) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      const ctx = { page: spec.path, viewport };
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await newPage(context, { viewport });
+        const log = watch(page);
+        await page.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+        await waitForHydration(page, box);
+        const state = () =>
+          page.evaluate((sel) => ({
+            value: document.querySelector(sel).value,
+            cards: document.querySelectorAll(".demo li").length,
+            marks: [...document.querySelectorAll(".demo mark")].map((m) => m.textContent.toLowerCase()),
+            text: document.querySelector(".demo").textContent,
+            pressed: [...document.querySelectorAll(".demo [aria-pressed=true]")].map((b) => b.textContent),
+            height: document.documentElement.scrollHeight,
+            focused: document.activeElement === document.querySelector(sel),
+          }), box);
+        const replace = async (text) => {
+          await page.click(box, { count: 3 });
+          await page.keyboard.type(text);
+          await new Promise((r) => setTimeout(r, 150));
+        };
+        const first = await state();
+        await replace("naukri");
+        const cross = await state();
+        check(group, "“naukri” finds the hiring posts and marks the word", cross.cards === 2 && cross.marks.includes("hiring"), cross, ctx);
+        await replace("zzzz");
+        const none = await state();
+        check(group, "no match: says so, with no posts left behind", none.cards === 0 && none.text.includes("zzzz"), none, ctx);
+        check(group, "results never change the page height", new Set([first.height, cross.height, none.height]).size === 1, [first.height, cross.height, none.height], ctx);
+        await page.focus(box);
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Enter");
+        await new Promise((r) => setTimeout(r, 150));
+        const cleared = await state();
+        check(group, "keyboard: Tab reaches Clear, Enter empties the box and returns focus to it", cleared.value === "" && cleared.cards === 24 && cleared.focused, cleared, ctx);
+        if (viewport === "desktop") {
+          const buttons = await page.$$(".demo [aria-pressed]");
+          await buttons[1].focus();
+          await page.keyboard.press("Enter");
+          await new Promise((r) => setTimeout(r, 150));
+          const filtered = await state();
+          check(group, "categories: Enter narrows to one category", filtered.cards > 0 && filtered.cards < 24 && filtered.pressed.length === 1, filtered, ctx);
+        }
+        await axeInBothSchemes(page, group, "after searching", ctx);
+        check(group, "live search: no errors", log.console.length === 0 && log.pageErrors.length === 0, log, ctx);
+
+        const plain = await newPage(context, { viewport });
+        await plain.setJavaScriptEnabled(false);
+        await plain.goto(`${BASE}${spec.path}`, { waitUntil: "load" });
+        const cards = (await plain.$$(".demo li")).length;
+        const marks = (await plain.$$(".demo mark")).length;
+        let dead = 0;
+        for (const b of await plain.$$(".demo button")) if (await b.isVisible()) dead++;
+        check(group, "without JavaScript: results are shown and no button is dead", cards >= 3 && marks > 0 && dead === 0, { cards, marks, dead }, ctx);
+      } catch (err) {
+        check(group, "live search run", false, String(err?.stack ?? err), ctx);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+}
+
 /** The launch video is optional: the page must be right with and without the file. */
 async function checkVideo(browser) {
   const group = "video";
@@ -1311,14 +1397,14 @@ async function checkVideo(browser) {
             label: video?.getAttribute("aria-label") ?? "",
             button: section?.querySelector("button")?.textContent.trim() ?? "",
             posterLazy: poster ? poster.loading === "lazy" : null,
-            beforeProblem: section ? Boolean(section.compareDocumentPosition(document.getElementById("problem-title")) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+            afterSteps: section ? Boolean(section.compareDocumentPosition(document.getElementById("how-title")) & Node.DOCUMENT_POSITION_PRECEDING) : null,
           };
         });
         if (!present) {
           check(group, "no video file: the block is left out", !info.section && !info.video, info, ctx);
           continue;
         }
-        check(group, "video block sits right under the hero", info.section && info.video && info.beforeProblem === true, info, ctx);
+        check(group, "video block sits after the three steps", info.section && info.video && info.afterSteps === true, info, ctx);
         check(
           group,
           "video: preload=none, muted, inline, labelled, with a named play button",
@@ -1404,6 +1490,7 @@ async function checkTrust(browser) {
       const proOk = info.pro.length > 0 && info.pro.every((p) => (p.kind === "soon" ? p.tag !== "A" : /^https:\/\//.test(p.href ?? "")));
       check(group, "Pro: a real checkout link, or a plain “opens soon” note", proOk, info.pro, { page: path });
       check(group, "landing says what leaves the device and how to check the download", /NVIDIA/.test(info.main) && /SHA-256/.test(info.main), "", { page: path });
+      check(group, "landing says that pictures load from X and that updates are checked here", /pbs\.twimg\.com/.test(info.main) && /twtdash\.vercel\.app/.test(info.main), "", { page: path });
     } finally {
       await context.close();
     }
@@ -1418,7 +1505,8 @@ async function checkTrust(browser) {
   }
   for (const path of ["/privacy", "/hi/privacy"]) {
     const html = (await cachedGet(`${BASE}${path}`)).body;
-    check(group, "privacy page explains permissions and the update check", html.includes('id="permissions"') && html.includes('id="update-check"') && /x\.com/.test(html), "", { page: path });
+    check(group, "privacy page explains permissions, media from X and the update check", html.includes('id="permissions"') && html.includes('id="media-from-x"') && html.includes('id="update-check"') && /video\.twimg\.com/.test(html), "", { page: path });
+    check(group, "privacy page says how long sorting results are kept", /ten minutes|दस मिनट/.test(html), "", { page: path });
   }
 }
 
@@ -1467,6 +1555,7 @@ async function main() {
     await checkDownloads(browser);
     console.log("  landing, video and trust checks…");
     await checkLanding(browser);
+    await checkLiveSearch(browser);
     await checkVideo(browser);
     await checkTrust(browser);
     console.log("  API checks…");

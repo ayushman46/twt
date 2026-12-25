@@ -4,58 +4,74 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * twtdash design system. A neutral canvas, one accent, hairline borders.
+ * twtdash design system: one sheet of paper on a desk. `ground` is the desk (window and sidebar),
+ * `bg` the sheet, `tile` a post on it, `panel` what floats above (menus, dialogs, inputs).
+ * Tone and space separate things; hairlines are for tables, inputs, popovers and the sheet's edge.
+ * Primary actions are ink. The accent marks focus, links, unread, selection and chart highlights.
  * Light and dark are tuned separately. No gradients, glows or glass.
  */
 :root {
   color-scheme: light;
   /* Geist has no Indian scripts: fall back to the OS's Indic UI fonts (Windows: Nirmala UI; macOS/iOS: Kohinoor & Sangam; Android/ChromeOS/Linux: Noto). */
   --font-indic: 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Bengali', 'Noto Sans Gurmukhi', 'Noto Sans Gujarati', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Kohinoor Devanagari', 'Kohinoor Bangla', 'Kohinoor Gujarati', 'Kohinoor Telugu', 'Tamil Sangam MN', 'Kannada Sangam MN', 'Malayalam Sangam MN', 'Gurmukhi MN', 'Mangal', 'Vrinda', 'Raavi', 'Shruti', 'Latha', 'Gautami', 'Tunga', 'Kartika';
-  --bg: #f7f7f5;
-  --bg-2: #f1f1ee;
+  --ground: #eeeeeb;
+  --bg: #ffffff;
+  --bg-2: #f8f8f6;
+  --tile: #f6f6f4;
+  --tile-hover: #f0f0ed;
   --panel: #ffffff;
-  --panel-2: #f5f5f2;
-  --panel-3: #ebebe7;
-  --sidebar: #f7f7f5;
+  --panel-2: #f4f4f2;
+  --panel-3: #e9e9e5;
+  --sidebar: var(--ground);
+  /* Primary actions. */
+  --ink: #18181a;
+  --ink-hover: #343437;
+  --ink-fg: #ffffff;
   --line: rgb(17 17 17 / 0.08);
   --line-strong: rgb(17 17 17 / 0.14);
   --fg: #141414;
   --fg-2: #3b3b39;
-  /* muted is the quiet text colour (≥4.5:1 on bg, panel, panel-2 and the hover/active fills). */
+  /* muted is the quiet text colour (≥4.5:1 on ground, bg, tile, panel, panel-2, and on the hover/active fills over them). */
   --muted: #5f5f5b;
   /* faint is NOT a text colour: placeholders, disabled states and decorative icons only (≥3:1). */
-  --faint: #8a8a85;
-  /* Interaction fills: translucent, so they read on bg, sidebar and panel alike. */
+  --faint: #858580;
+  /* Interaction fills: translucent, so they read on ground, bg, tile and panel alike. */
   --hover: rgb(17 17 17 / 0.045);
   --active: rgb(17 17 17 / 0.075);
   --accent: #3d5bd9;
   --accent-hover: #3149bf;
   --accent-soft: rgb(61 91 217 / 0.08);
   --accent-fg: #ffffff;
-  /* Solid accent fill for primary buttons (white text ≥4.5:1 in both themes). */
+  /* Solid accent fill for switches and the logo (white on it ≥4.5:1 in both themes). Buttons use --ink. */
   --accent-fill: #3d5bd9;
   --accent-fill-hover: #3149bf;
   --accent-fill-fg: #ffffff;
-  /* Focus ring: the solid accent (5.3:1 on bg). */
+  /* Focus ring: the solid accent (4.9:1 or more on every surface). */
   --ring: var(--accent);
   --selection: rgb(61 91 217 / 0.2);
   --mark: rgb(250 204 21 / 0.35);
-  --good: #17803d;
+  --good: #146c33;
   --bad: #b42318;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.035);
   --shadow-hover: 0 6px 20px -10px rgb(0 0 0 / 0.14);
   --shadow-pop: 0 18px 48px -18px rgb(0 0 0 / 0.24), 0 0 0 1px rgb(0 0 0 / 0.05);
-  --glass: rgb(247 247 245 / 0.96);
+  --glass: var(--bg);
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #0c0c0d;
-  --bg-2: #101011;
-  --panel: #141416;
-  --panel-2: #1a1a1d;
-  --panel-3: #222226;
-  --sidebar: #0c0c0d;
+  --ground: #09090a;
+  --bg: #111113;
+  --bg-2: #141416;
+  --tile: #19191c;
+  --tile-hover: #1f1f23;
+  --panel: #1a1a1d;
+  --panel-2: #202024;
+  --panel-3: #28282d;
+  --sidebar: var(--ground);
+  --ink: #f2f2f0;
+  --ink-hover: #d9d9d5;
+  --ink-fg: #111113;
   --line: rgb(255 255 255 / 0.075);
   --line-strong: rgb(255 255 255 / 0.13);
   --fg: #f2f2f0;
@@ -64,27 +80,56 @@
   --faint: #8a8a85;
   --hover: rgb(255 255 255 / 0.05);
   --active: rgb(255 255 255 / 0.08);
-  --accent: #7f8fff;
-  --accent-hover: #95a2ff;
-  --accent-soft: rgb(127 143 255 / 0.12);
-  --accent-fg: #0c0c0d;
-  /* Lavender is right for text and rings on near-black, wrong as a button fill: use a deeper indigo with white text (4.7:1). */
+  --accent: #8b99ff;
+  --accent-hover: #a3aeff;
+  --accent-soft: rgb(139 153 255 / 0.12);
+  --accent-fg: #111113;
+  /* Lavender is right for text and rings on near-black, wrong as a solid fill: use a deeper indigo with white text (4.7:1). */
   --accent-fill: #5566e8;
   --accent-fill-hover: #4c5ce0;
   --accent-fill-fg: #ffffff;
-  /* Focus ring: the solid accent (6.8:1 on bg). */
+  /* Focus ring: the solid accent (6.3:1 or more on every surface). */
   --ring: var(--accent);
-  --selection: rgb(127 143 255 / 0.3);
+  --selection: rgb(139 153 255 / 0.3);
   --mark: rgb(250 204 21 / 0.26);
   --good: #4ade80;
   --bad: #ff7a70;
   --shadow-card: none;
   --shadow-hover: 0 10px 28px -14px rgb(0 0 0 / 0.7);
   --shadow-pop: 0 24px 64px -16px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.06);
-  --glass: rgb(12 12 13 / 0.96);
+  --glass: var(--bg);
+}
+
+/*
+ * Page geometry. The window scrolls, not the sheet: the sheet's edge is drawn by a fixed-size sticky
+ * frame (.sheet-frame, in App.tsx) that masks what scrolls past it. Everything that sticks, sticks inside:
+ *   top-page        the page bar (PageHeader)
+ *   top-under-bar   a view's own sticky toolbar, right beneath the page bar
+ *   bottom-page     something docked to the sheet's bottom edge
+ *   min-h-page / h-page   the visible height of the sheet
+ */
+:root {
+  --sheet-gap: 0px;
+  --page-bar-h: 52px;
+}
+@media (min-width: 768px) {
+  :root {
+    --sheet-gap: 8px;
+  }
+}
+
+@theme {
+  --spacing-page-bar: var(--page-bar-h);
+  --spacing-under-bar: calc(var(--sheet-gap) + var(--page-bar-h));
 }
 
 @theme inline {
+  --color-ground: var(--ground);
+  --color-tile: var(--tile);
+  --color-tile-hover: var(--tile-hover);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-ink-fg: var(--ink-fg);
   --color-bg: var(--bg);
   --color-bg-2: var(--bg-2);
   --color-panel: var(--panel);
@@ -108,13 +153,31 @@
   --color-accent-fill-fg: var(--accent-fill-fg);
   --color-ring: var(--ring);
   /*
-   * Type scale: 11 · 12 · 13 · 14 · 16/600 · 24/30 600. Use text-[11px]…text-[14px] for
-   * UI text, text-section for section titles and text-page for page titles.
+   * Type scale: 11 · 12 · 13 · 15 · 19 · 24. Use text-[11px]…text-[13px] for UI text and:
+   *   text-bar      15/20 600  the page bar's title
+   *   text-section  15/22 600  section titles
+   *   text-body     15/23      a post's words
+   *   text-lead     19/27 500  a short post's words (see isLeadPost in TweetCard)
+   *   text-read     18/28      a post in the reading pane
+   *   text-page     24/30 600  a figure or statement that is the screen (Wrapped, Welcome)
+   * cn() knows these are sizes: it never drops them for a text colour.
    */
-  --text-section: 16px;
+  --text-bar: 15px;
+  --text-bar--line-height: 20px;
+  --text-bar--font-weight: 600;
+  --text-bar--letter-spacing: -0.01em;
+  --text-section: 15px;
   --text-section--line-height: 22px;
   --text-section--font-weight: 600;
   --text-section--letter-spacing: -0.01em;
+  --text-body: 15px;
+  --text-body--line-height: 23px;
+  --text-lead: 19px;
+  --text-lead--line-height: 27px;
+  --text-lead--font-weight: 500;
+  --text-lead--letter-spacing: -0.014em;
+  --text-read: 18px;
+  --text-read--line-height: 28px;
   --text-page: 24px;
   --text-page--line-height: 30px;
   --text-page--font-weight: 600;
@@ -127,12 +190,12 @@
   --shadow-card: var(--shadow-card);
   --shadow-hover: var(--shadow-hover);
   --shadow-pop: var(--shadow-pop);
-  --animate-fade-in: fade-in 0.2s ease-out both;
-  --animate-rise: rise 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade-in: fade-in 0.15s ease-out both;
+  --animate-rise: rise 0.18s ease-out both;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-indeterminate: indeterminate 1.3s ease-in-out infinite;
-  --animate-pop: pop 0.3s cubic-bezier(0.34, 1.4, 0.64, 1);
-  --animate-slide-in: slide-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-pop: pop 0.18s ease-out;
+  --animate-slide-in: slide-in 0.18s ease-out both;
 }
 
 @keyframes fade-in {
@@ -158,7 +221,7 @@
 @keyframes slide-in {
   from {
     opacity: 0;
-    transform: translateX(40px);
+    transform: translateX(16px);
   }
   to {
     opacity: 1;
@@ -184,6 +247,12 @@
   }
 }
 
+@keyframes skeleton {
+  to {
+    opacity: 0.55;
+  }
+}
+
 @keyframes pop {
   0% {
     transform: scale(1);
@@ -206,7 +275,6 @@
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-feature-settings: 'ss01', 'ss02', 'cv11';
     letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -223,6 +291,10 @@
   /* Headings and <main> take focus after a route change so screen readers announce the page: that is a position, not a control, so no ring. */
   :is(h1, h2, main)[tabindex='-1']:focus-visible {
     outline: none;
+  }
+  /* The dashboard sits on the desk (overscroll shows it too); the popup is all sheet. */
+  body:has(> #root > .on-ground) {
+    background: var(--ground);
   }
   button {
     cursor: pointer;
@@ -241,6 +313,19 @@
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
   }
+}
+
+@utility top-page {
+  top: var(--sheet-gap);
+}
+@utility bottom-page {
+  bottom: var(--sheet-gap);
+}
+@utility min-h-page {
+  min-height: calc(100dvh - 2 * var(--sheet-gap));
+}
+@utility h-page {
+  height: calc(100dvh - 2 * var(--sheet-gap));
 }
 
 @layer utilities {
@@ -268,14 +353,25 @@
     font-weight: 600;
     letter-spacing: -0.02em;
   }
-  /* Primary action: solid accent fill, no glow. One per viewport. */
+  /* Primary action: ink. One per view. */
   .btn-brand {
-    background-color: var(--accent-fill);
-    color: var(--accent-fill-fg);
-    transition: background-color 150ms ease;
+    background-color: var(--ink);
+    color: var(--ink-fg);
+    transition: background-color 150ms ease-out;
   }
   .btn-brand:hover {
-    background-color: var(--accent-fill-hover);
+    background-color: var(--ink-hover);
+  }
+  /*
+   * The sheet's edge. It covers nothing inside; the wide ground-coloured shadow hides whatever scrolls
+   * past the rounded corners and into the 8px margin. Sits above the page, below the sidebar.
+   */
+  .sheet-frame {
+    pointer-events: none;
+    border-radius: 12px;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 0 0 40px var(--ground);
   }
   /* Keyboard hints (keycaps, "Ctrl K", "press →") mean nothing on a touch screen. */
   @media (pointer: coarse) {
@@ -292,9 +388,8 @@
     background: var(--glass);
   }
   .skeleton {
-    background: linear-gradient(90deg, var(--panel-2) 25%, var(--panel-3) 37%, var(--panel-2) 63%);
-    background-size: 400% 100%;
-    animation: shimmer 1.4s ease infinite;
+    background: var(--tile);
+    animation: skeleton 1.4s ease-in-out infinite alternate;
   }
   .glow-accent {
     box-shadow: none;
@@ -321,6 +416,18 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/*
+ * Sticky toolbars inside a view stack under the page bar. Views written before the page bar existed get
+ * their offset here; new ones use the `top-under-bar` class.
+ */
+[data-page-bar] ~ [data-library-toolbar] {
+  top: var(--spacing-under-bar);
+  margin-top: 0;
+}
+[data-page-bar] ~ div > nav {
+  top: calc(var(--spacing-under-bar) + 16px);
 }
 
 /*
@@ -354,6 +461,16 @@
 }
 :is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :is(.text-xs, .text-\[12px\]) {
   font-size: 13px;
+}
+/* A post in an Indian language (its own lang attribute): room for the matras. The tile estimates in Layouts use the same numbers. */
+.text-body:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+  line-height: 25px;
+}
+.text-lead:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+  line-height: 30px;
+}
+.text-read:is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) {
+  line-height: 31px;
 }
 /* Keep Latin islands (handles, code, numbers marked lang="en") at their designed size. */
 :is(:lang(hi), :lang(mr), :lang(bn), :lang(pa), :lang(gu), :lang(ta), :lang(te), :lang(kn), :lang(ml)) :lang(en):is(.text-\[11px\], .text-xs, .text-\[12px\]) {
@@ -411,4 +528,9 @@
   [role='switch']:disabled > span {
     background: GrayText;
   }
+}
+
+/* Text inside a primary button that still names the old indigo pair (RecallView) follows the ink button. */
+.btn-brand .text-accent-fill-fg {
+  color: var(--ink-fg);
 }

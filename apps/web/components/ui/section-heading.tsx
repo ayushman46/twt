@@ -1,49 +1,27 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
 
-/** Section title + one supporting paragraph. Left-aligned so it shares the page's left edge. */
-export function SectionHeading({
-  id,
-  title,
-  description,
-  align = "left",
-  className,
-}: {
-  id?: string;
-  title: ReactNode;
-  description?: ReactNode;
-  align?: "center" | "left";
-  className?: string;
-}) {
+/** The one h2 style on the landing page. */
+export const h2Class =
+  "text-balance text-[2.125rem] font-semibold leading-[1.04] tracking-[-0.04em] text-fg sm:text-[3rem] lg:text-[3.5rem] lg:leading-[1]";
+
+/** Section title, with an optional paragraph that sits to its right on wide screens, on the same baseline. */
+export function SectionHeading({ id, title, description, className }: { id?: string; title: ReactNode; description?: ReactNode; className?: string }) {
   return (
-    <div className={clsx("flex flex-col", align === "center" ? "mx-auto max-w-2xl items-center text-center" : "max-w-2xl", className)}>
-      <h2 id={id} className="text-balance text-[1.875rem] font-semibold leading-[1.1] tracking-[-0.03em] text-fg sm:text-[2.5rem] sm:leading-[1.05]">
+    <div className={clsx("grid grid-cols-1 gap-x-12 gap-y-5 lg:grid-cols-12 lg:items-end", className)}>
+      <h2 id={id} className={clsx(h2Class, description ? "lg:col-span-7" : "max-w-4xl lg:col-span-12")}>
         {title}
       </h2>
-      {description ? <p className="mt-4 max-w-xl text-pretty text-base leading-relaxed text-muted sm:text-[17px]">{description}</p> : null}
+      {description ? <p className="max-w-xl text-pretty text-[17px] leading-relaxed text-muted lg:col-span-5 lg:pb-1">{description}</p> : null}
     </div>
   );
 }
 
-/** A landing-page section: consistent rhythm, a hairline on top, and an optional heading. */
-export function Section({
-  id,
-  labelledBy,
-  children,
-  className,
-  divider = true,
-}: {
-  id?: string;
-  labelledBy: string;
-  children: ReactNode;
-  className?: string;
-  divider?: boolean;
-}) {
+/** A landing-page section. Space separates sections; there are no rules between them. */
+export function Section({ id, labelledBy, children, className }: { id?: string; labelledBy: string; children: ReactNode; className?: string }) {
   return (
     <section id={id} aria-labelledby={labelledBy} className={className}>
-      <div className="container-page">
-        <div className={clsx("py-16 sm:py-20", divider && "border-t border-line")}>{children}</div>
-      </div>
+      <div className="container-page py-14 sm:py-20 lg:py-24">{children}</div>
     </section>
   );
 }

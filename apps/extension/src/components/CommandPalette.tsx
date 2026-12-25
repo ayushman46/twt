@@ -47,7 +47,7 @@ import { useLibrary } from '@/hooks/library';
 import { navigate, scopeHash, searchLibrary, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
 import { useUi } from '@/store/ui';
-import { Avatar, Logo } from './Brand';
+import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { startSync } from './SyncControl';
@@ -101,9 +101,9 @@ function Row({ entry }: { entry: Entry }) {
       value={entry.value}
       onSelect={entry.run}
       className={cn(
-        'relative flex h-9 cursor-default items-center gap-3 rounded-lg px-2.5 text-[14px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
+        'relative flex h-9 cursor-default items-center gap-3 rounded-lg px-2.5 text-[13px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
         highlightCls,
-        'data-[selected=true]:bg-accent-soft data-[selected=true]:text-fg data-[selected=true]:before:opacity-100 forced-colors:data-[selected=true]:outline-2 forced-colors:data-[selected=true]:-outline-offset-2 forced-colors:data-[selected=true]:outline-solid',
+        'data-[selected=true]:bg-active data-[selected=true]:text-fg data-[selected=true]:before:opacity-100 forced-colors:data-[selected=true]:outline-2 forced-colors:data-[selected=true]:-outline-offset-2 forced-colors:data-[selected=true]:outline-solid',
       )}
     >
       <span aria-hidden className="grid w-5 shrink-0 place-items-center text-[16px]">
@@ -378,14 +378,14 @@ export function CommandPalette() {
               if (lost && !document.querySelector('[role="dialog"]')) returnFocus(from);
             }, 150);
           }}
-          className="fixed top-[min(13vh,6rem)] left-1/2 z-[61] flex max-h-[calc(100dvh-min(13vh,6rem)-1rem)] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-pop outline-none"
+          className="fixed top-[min(13vh,6rem)] left-1/2 z-[61] flex max-h-[calc(100dvh-min(13vh,6rem)-1rem)] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-pop outline-none"
         >
           <D.Title className="sr-only">{t('palette.title')}</D.Title>
           <D.Description className="sr-only">{t('palette.description')}</D.Description>
           <Command label={t('palette.title')} loop shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-3 border-b border-line px-4">
               <Search aria-hidden className="size-4 shrink-0 text-muted" />
-              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t('palette.placeholder')} className="h-12 min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-faint" />
+              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t('palette.placeholder')} className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-faint" />
               <span aria-hidden>
                 <Kbd>Esc</Kbd>
               </span>
@@ -399,7 +399,7 @@ export function CommandPalette() {
                 </Command.Group>
               ))}
             </Command.List>
-            <div aria-hidden className="flex shrink-0 items-center gap-4 border-t border-line bg-panel-2 px-4 py-2 text-[12px] text-muted">
+            <div aria-hidden className="flex shrink-0 items-center gap-4 border-t border-line px-4 py-2 pointer-coarse:hidden text-[12px] text-muted">
               <span className="kbd-hint flex items-center gap-1.5">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd> {t('palette.navigate')}
@@ -409,9 +409,6 @@ export function CommandPalette() {
               </span>
               <span className="kbd-hint flex items-center gap-1.5">
                 <Kbd>Esc</Kbd> {t('palette.close')}
-              </span>
-              <span className="ml-auto flex items-center gap-1.5">
-                <Logo className="size-4" /> twtdash
               </span>
             </div>
           </Command>

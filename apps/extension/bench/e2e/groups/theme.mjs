@@ -94,12 +94,14 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('the sample-data banner follows the theme (light on light, dark on dark)', async () => {
-      // Relative luminance of the banner's own background, in each theme, switching with the toggle.
+      // Relative luminance of what the banner's words sit on (it is one line on the sheet, with no fill of its own), in each theme.
       const banner = () =>
         page.evaluate(() => {
           const el = document.querySelector('[data-demo-banner]');
           if (!el) return null;
-          const [r, g, b] = getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number);
+          let on = el;
+          while (on.parentElement && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(on).backgroundColor)) on = on.parentElement;
+          const [r, g, b] = getComputedStyle(on).backgroundColor.match(/[\d.]+/g).map(Number);
           return { dark: document.documentElement.classList.contains('dark'), lum: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
         });
       const seen = [];

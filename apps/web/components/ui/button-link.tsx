@@ -9,16 +9,17 @@ const base =
   "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 
 const variants: Record<Variant, string> = {
-  // Solid accent, no glow.
-  primary: "bg-accent text-accent-fg hover:bg-accent-hover",
+  // Ink on paper. One per screen.
+  primary: "bg-ink text-ink-fg hover:bg-ink-hover",
   secondary: "border border-line-strong bg-panel text-fg hover:bg-panel-2",
   ghost: "text-fg-2 hover:bg-panel-2 hover:text-fg",
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px]",
-  md: "h-9 px-4 text-sm",
-  lg: "h-11 px-5 text-[15px]",
+  // Phones get a 44px target at every size.
+  sm: "h-11 px-3.5 text-[13.5px] sm:h-8 sm:px-3 sm:text-[13px]",
+  md: "h-11 px-4 text-sm sm:h-9",
+  lg: "h-12 px-6 text-[15.5px]",
 };
 
 export function buttonClasses({ variant = "primary", size = "md", className }: { variant?: Variant; size?: Size; className?: string } = {}) {

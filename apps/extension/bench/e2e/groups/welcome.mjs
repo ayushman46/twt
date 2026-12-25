@@ -112,6 +112,28 @@ export async function run({ base, suite }) {
       suite.untrack(ctx);
     }
 
+    const sync = suite.track(await newPage(browser, { viewport: 'desktop', theme: 'light', label: 'welcome:sync' }));
+    await suite.check('one filled button, and what it does in words', async () => {
+      await openApp(sync.page, base, { hash: '#/welcome' });
+      const w = await sync.page.evaluate(() => ({ buttons: [...document.querySelectorAll('main button')].filter((b) => getComputedStyle(b).backgroundColor === getComputedStyle(document.body).color).length, steps: document.querySelectorAll('main ol li').length, text: document.querySelector('main').innerText }));
+      assertEq(w.steps, 3, 'steps');
+      assert(/never asks for your X password/i.test(w.text), 'the password promise is missing');
+      assert(w.buttons <= 1, `${w.buttons} filled buttons`);
+    });
+    await suite.check('during an import: progress, then the newest posts as they arrive', async () => {
+      await openApp(sync.page, base, { query: 'sync=syncing', hash: '#/welcome' });
+      const text = () => sync.page.$eval('main', (m) => m.innerText);
+      assert(/58\s*found/.test(await text()), 'no progress');
+      assert(!/sample data/i.test(await text()), 'samples offered during an import');
+      await openApp(sync.page, base, { query: 'demo&sync=syncing', hash: '#/welcome' });
+      await sync.page.waitForFunction(() => document.querySelectorAll('main section[aria-labelledby="arrivals"] li').length === 6, { timeout: 8000 });
+      await sync.page.goto(`${base}?reset#/home`, { waitUntil: 'domcontentloaded' });
+      await sync.page.waitForFunction(() => !location.search.includes('reset'), { timeout: 15000 });
+      await waitIdb(sync.page, 'bookmarks', (r) => r.length === 0, { timeout: 15000 });
+    });
+    await sync.page.close();
+    suite.untrack(sync);
+
     const ctx = suite.track(await newPage(browser, { viewport: 'desktop', theme: 'dark', label: 'welcome:params' }));
     await suite.check('?demo seeds only an empty library; ?reset clears posts', async () => {
       const { page } = ctx;

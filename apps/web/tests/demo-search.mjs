@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+/**
+ * The home page's live search must behave like the extension it stands for.
+ *
+ *   node tests/demo-search.mjs            check
+ *   node tests/demo-search.mjs --write    first regenerate components/landing/demo/aliases.ts
+ *
+ * Bundles the extension's real search, classifier and sample posts, and the
+ * site's port of them (components/landing/demo), then compares:
+ *   - every demo post with the extension's sample post: text, author, tags, category;
+ *   - the results, and their order, for every word in the posts, the starts of
+ *     those words, and every word in the extension's Hindi/Hinglish dictionary.
+ * Also checks that every search the page suggests has results.
+ * No build or server needed. Exit code 1 on any difference.
+ */
+import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ext = resolve(web, "../extension");
+const slash = (p) => p.replaceAll("\\", "/");
+const esbuild = createRequire(join(ext, "package.json"))("esbuild");
+const work = mkdtempSync(join(tmpdir(), "twtdash-demo-search-"));
+const aliasFile = join(web, "components/landing/demo/aliases.ts");
+
+/** demo.ts keeps its seeds private: this exposes them to the test only. */
+const demoSource = readFileSync(join(ext, "src/lib/demo.ts"), "utf8");
+const crossSource = readFileSync(join(ext, "src/lib/crossscript.ts"), "utf8");
+const expose = {
+  name: "expose",
+  setup(build) {
+    build.onLoad({ filter: /[\\/]extension[\\/]src[\\/]lib[\\/]demo\.ts$/ }, () => ({ contents: `${demoSource}\nexport { SEEDS, PEOPLE };`, loader: "ts" }));
+    build.onLoad({ filter: /[\\/]extension[\\/]src[\\/]lib[\\/]crossscript\.ts$/ }, () => ({ contents: `${crossSource}\nexport { EQUIVALENTS };`, loader: "ts" }));
+  },
+};
+
+async function load(name, contents) {
+  const outfile = join(work, `${name}.mjs`);
+  await esbuild.build({
+    stdin: { contents, resolveDir: ext, loader: "ts" },
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile,
+    logLevel: "error",
+    alias: { "@twtdash/shared": resolve(ext, "../../packages/shared/src/index.ts") },
+    plugins: [expose],
+  });
+  return import(pathToFileURL(outfile).href);
+}
+
+const problems = [];
+let checks = 0;
+const same = (name, got, want) => {
+  checks++;
+  if (JSON.stringify(got) !== JSON.stringify(want)) problems.push(`${name}\n    site ${JSON.stringify(got)}\n    app  ${JSON.stringify(want)}`);
+};
+
+try {
+  const app = await load(
+    "app",
+    `export { classifyTweet, compileCategories } from "./src/lib/classify";
+     export { defaultCategories } from "./src/lib/db";
+     export { SearchIndex } from "./src/lib/scan-search";
+     export { foldText } from "./src/lib/query";
+     export { domainOf } from "./src/lib/parse";
+     export { EQUIVALENTS, equivalentsOf, soundOf } from "./src/lib/crossscript";
+     export { SEEDS, PEOPLE } from "./src/lib/demo";
+     export { buildIndiaDemoPosts } from "./src/lib/demo-india";`,
+  );
+  const { DEMO_POSTS, categoryNames } = await load(
+    "posts",
+    `export { DEMO_POSTS } from "${slash(web)}/components/landing/demo/posts"; export { categoryNames } from "${slash(web)}/lib/i18n/categories";`,
+  );
+
+  const categories = app.defaultCategories();
+  const compiled = app.compileCategories(categories);
+  const labels = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+  const library = app.SEEDS.map((s, i) => {
+    const p = app.PEOPLE[s.who];
+    const urls = [...(s.extra ?? []), ...(s.link ? [s.link.url] : [])];
+    const tweet = {
+      id: String(i + 1).padStart(3, "0"),
+      text: s.text,
+      author: { name: p.name, handle: p.handle },
+      media: [],
+      links: urls.map((url) => ({ url, display: `${url.replace("https://", "").slice(0, 28)}…`, domain: app.domainOf(url) })),
+      card: s.link ? { url: s.link.url, title: s.link.title, description: s.link.description, domain: app.domainOf(s.link.url) } : undefined,
+    };
+    return { ...tweet, tags: s.tags ?? [], note: "", collections: [], updatedAt: 1, category: app.classifyTweet(tweet, compiled).category };
+  });
+  for (const b of app.buildIndiaDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", "") });
+
+  const mine = DEMO_POSTS.map((p) => library.find((b) => b.id === p.id));
+  DEMO_POSTS.forEach((p, i) => {
+    const b = mine[i];
+    same(`post ${p.id}`, [p.text, p.name, p.handle, p.tags, p.category, p.title], b && [b.text, b.author.name, b.author.handle, b.tags, b.category, b.card?.title]);
+  });
+
+  const labelsHi = categoryNames("hi");
+
+  // The dictionary, cut down to what can match a word in one of the demo posts or category names.
+  const wordsOf = (texts) => app.foldText(texts.filter(Boolean).join(" ")).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const inPosts = [
+    ...new Set(mine.flatMap((b) => wordsOf([b.text, b.author.name, b.author.handle, b.card?.title, b.card?.description, ...b.links.map((l) => l.display), ...b.tags]))),
+  ];
+  const words = [...new Set([...inPosts, ...mine.flatMap((b) => wordsOf([labels[b.category], labelsHi[b.category]]))])];
+  const deva = inPosts
+    .filter((w) => /^[\u0900-\u097f]+$/.test(w))
+    .map((w) => [w, app.soundOf(w)])
+    .filter(([, s]) => s.key.length > 1);
+  const aliases = {};
+  const listed = {};
+  for (const form of [...app.EQUIVALENTS.keys()].sort()) {
+    const forms = app.equivalentsOf(form);
+    const useful = words.filter((w) => forms.some((f) => w.startsWith(f.base) && f.tails.has(w.slice(f.base.length))));
+    if (useful.length) aliases[form] = useful;
+    if (!/^[a-z]/.test(form)) continue;
+    const keys = [...new Set(forms.filter((f) => /[\u0900-\u097f]/.test(f.base)).map((f) => app.soundOf(f.base).key))].filter((k) => deva.some(([, s]) => s.key === k));
+    if (keys.length) listed[form] = keys;
+  }
+  const line = (o) =>
+    Object.entries(o)
+      .map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},\n`)
+      .join("");
+  const source = `/**
+ * Generated by \`node tests/demo-search.mjs --write\` from the extension's
+ * dictionary and sound rules (apps/extension/src/lib/crossscript.ts), cut down
+ * to what can match a post in posts.ts.
+ */
+
+/** A dictionary word and the words in the posts that mean the same. */
+export const ALIASES: Record<string, string[]> = {
+${line(aliases)}};
+
+/** Latin words the dictionary also has in Devanagari, by the consonants of that spelling. */
+export const LISTED: Record<string, string[]> = {
+${line(listed)}};
+
+/** The Devanagari words in the posts: consonants, and the vowels around them. */
+export const SOUNDS: Array<[word: string, consonants: string, vowels: string[]]> = [
+${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}];
+`;
+  if (process.argv.includes("--write")) writeFileSync(aliasFile, source);
+  same("aliases.ts is up to date (run with --write)", readFileSync(aliasFile, "utf8").replaceAll("\r\n", "\n") === source, true);
+
+  const site = await load("site", `export * from "${slash(web)}/components/landing/demo/search";`);
+  const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_sipnotes", "#sip", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम"]);
+  for (const w of words) for (const n of [2, 3, 4, 5, w.length]) queries.add(w.slice(0, n));
+  for (const s of crossSource.match(/const SYNONYM_SOURCE[\s\S]*?\n\];/)[0].matchAll(/'([^']+)'/g)) for (const w of s[1].split(" ")) queries.add(w);
+  for (const [lang, names] of [["en", labels], ["hi", labelsHi]]) {
+    const index = new app.SearchIndex();
+    index.sync(mine, { key: lang, of: (b) => names[b.category] });
+    const siteIndex = site.indexPosts(DEMO_POSTS, names);
+    for (const q of queries) {
+      if (!q) continue;
+      const want = [...index.search(q)].sort((a, b) => b[1] - a[1] || mine.findIndex((m) => m.id === a[0]) - mine.findIndex((m) => m.id === b[0])).map(([id]) => id);
+      same(`search "${q}" (${lang})`, site.search(DEMO_POSTS, siteIndex, q).posts.map((p) => p.id), want);
+    }
+  }
+
+  // Every search the page itself suggests finds something, and every example shows its post with a word marked.
+  for (const [lang, names] of [["en", labels], ["hi", labelsHi]]) {
+    const copy = readFileSync(join(web, `lib/i18n/${lang}.tsx`), "utf8");
+    const siteIndex = site.indexPosts(DEMO_POSTS, names);
+    const offered = [copy.match(/initial: "([^"]+)"/)[1], ...[...copy.match(/suggestions: \[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])];
+    for (const q of offered) same(`suggested "${q}" (${lang}) finds posts`, site.search(DEMO_POSTS, siteIndex, q).posts.length > 0, true);
+    const examples = [...copy.matchAll(/\{ query: "([^"]+)", lang: "[^"]+", post: "([^"]+)" \}/g)];
+    same(`examples in the India section (${lang})`, examples.length, 3);
+    for (const [, q, id] of examples) {
+      const { posts, terms } = site.search(DEMO_POSTS, siteIndex, q);
+      const post = posts.find((p) => p.id === id);
+      same(`example "${q}" (${lang}) finds ${id} and marks a word`, !!post && site.markWords(post.text, terms).some((r) => r.hit), true);
+    }
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+for (const p of problems.slice(0, 20)) console.log(`FAIL  ${p}`);
+console.log(`demo-search: ${checks - problems.length} of ${checks} checks passed`);
+process.exit(problems.length ? 1 : 0);

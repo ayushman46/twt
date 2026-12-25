@@ -1,3 +1,7 @@
+/*
+ * What a post carries besides its words. On a tile or in the reading pane each is a borderless block in
+ * a translucent fill (`BLOCK`), so it reads on any surface in both themes.
+ */
 import { FileText, Link2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { fmtCompact, fmtLongDate, fmtShortDate, mediaUrl } from '@/lib/format';
@@ -7,6 +11,8 @@ import { MediaGrid } from './Media';
 import { TweetText } from './TweetText';
 import { cn } from './ui/primitives';
 
+const BLOCK = 'block overflow-hidden rounded-lg bg-hover transition-colors duration-150 ease-out hover:bg-active';
+
 export function QuotedPost({ q, highlight, className }: { q: QuotedTweet; highlight?: string[]; className?: string }) {
   return (
     <a
@@ -14,11 +20,11 @@ export function QuotedPost({ q, highlight, className }: { q: QuotedTweet; highli
       target="_blank"
       rel="noreferrer noopener"
       onClick={(e) => e.stopPropagation()}
-      className={cn('block rounded-xl border border-line p-3 transition-colors hover:bg-panel-2/60', className)}
+      className={cn(BLOCK, 'p-3', className)}
     >
       <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
         <Avatar src={q.author.avatar} name={q.author.name} handle={q.author.handle} size={18} />
-        <span className="truncate font-semibold text-fg">{q.author.name}</span>
+        <span className="truncate font-medium text-fg">{q.author.name}</span>
         {q.author.verified ? <Verified className="size-3.5" /> : null}
         <span className="truncate text-[12px] text-muted">
           @{q.author.handle}
@@ -32,37 +38,36 @@ export function QuotedPost({ q, highlight, className }: { q: QuotedTweet; highli
           ) : null}
         </span>
       </div>
-      {q.text ? <TweetText text={q.text} highlight={highlight} className="mt-1.5 line-clamp-5 text-[13px] leading-[1.5] text-fg-2" /> : null}
-      {q.media.length ? <MediaGrid media={q.media} compact className="mt-2" /> : null}
+      {q.text ? <TweetText text={q.text} highlight={highlight} className="mt-1.5 line-clamp-5 text-[13px] leading-5 text-fg-2" /> : null}
+      {q.media.length ? <MediaGrid media={q.media} compact className="mt-2 rounded-md border-0" /> : null}
     </a>
   );
 }
 
-export function LinkPreview({ card, className }: { card: LinkCard; className?: string }) {
-  const large = !!card.image;
+/** `noImage`: the picture is already shown elsewhere (a tile puts it at its top edge). */
+export function LinkPreview({ card, className, noImage }: { card: LinkCard; className?: string; noImage?: boolean }) {
+  const large = !!card.image && !noImage;
   return (
     <a
       href={card.url}
       target="_blank"
       rel="noreferrer noopener"
       onClick={(e) => e.stopPropagation()}
-      className={cn('group/link block overflow-hidden rounded-xl border border-line transition-colors hover:bg-panel-2/60', className)}
+      className={cn(BLOCK, className)}
     >
       {large ? (
-        <div className="aspect-[1.91/1] overflow-hidden border-b border-line bg-panel-2">
-          <img src={mediaUrl(card.image!, 'medium')} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-500 group-hover/link:scale-[1.02]" />
+        <div className="aspect-[1.91/1] overflow-hidden bg-hover">
+          <img src={mediaUrl(card.image!, 'medium')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
         </div>
       ) : null}
-      <div className="flex items-start gap-3 px-3 py-2.5">
-        {!large ? (
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-panel-2 text-muted">
-            <Link2 className="size-4" />
-          </span>
-        ) : null}
+      <div className="px-3 py-2.5">
         <div className="min-w-0">
-          <div className="truncate text-[12px] text-muted">{card.domain}</div>
-          {card.title ? <div className="line-clamp-2 text-[13px] leading-snug font-medium text-fg">{card.title}</div> : null}
-          {card.description && !large ? <div className="mt-0.5 line-clamp-1 text-[12px] text-muted">{card.description}</div> : null}
+          <div className="flex items-center gap-1.5 text-[12px] leading-4 text-muted">
+            <Link2 aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{card.domain}</span>
+          </div>
+          {card.title ? <div className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] font-medium text-fg">{card.title}</div> : null}
+          {card.description && !card.image ? <div className="mt-0.5 line-clamp-1 text-[12px] text-muted">{card.description}</div> : null}
         </div>
       </div>
     </a>
@@ -78,11 +83,11 @@ export function PollView({ poll }: { poll: Poll }) {
       {poll.options.map((o) => {
         const pct = Math.round((o.votes / total) * 100);
         return (
-          <div key={o.label} className="relative overflow-hidden rounded-lg bg-panel-2 px-3 py-1.5 text-[13px]">
-            <div className={cn('absolute inset-y-0 left-0 rounded-lg', o.votes === max ? 'bg-accent/25' : 'bg-panel-3')} style={{ width: `${pct}%` }} />
+          <div key={o.label} className="relative overflow-hidden rounded-md bg-hover px-3 py-1.5 text-[13px]">
+            <div className={cn('absolute inset-y-0 left-0', o.votes === max ? 'bg-accent/20' : 'bg-active')} style={{ width: `${pct}%` }} />
             <div className="relative flex justify-between gap-3">
-              <span className={cn('truncate', o.votes === max && 'font-semibold')}>{o.label}</span>
-              <span className="text-muted tabular-nums">{pct}%</span>
+              <span className={cn('truncate', o.votes === max && 'font-medium')}>{o.label}</span>
+              <span className="text-fg-2 tabular-nums">{pct}%</span>
             </div>
           </div>
         );
@@ -95,14 +100,14 @@ export function PollView({ poll }: { poll: Poll }) {
 export function ArticleCard({ article, url }: { article: Article; url: string }) {
   const t = useT();
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className="block overflow-hidden rounded-xl border border-line transition-colors hover:bg-panel-2/60">
-      {article.cover ? <img src={article.cover} alt="" loading="lazy" className="aspect-[2.4/1] w-full border-b border-line object-cover" /> : null}
+    <a href={url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className={BLOCK}>
+      {article.cover ? <img src={article.cover} alt="" loading="lazy" className="aspect-[2.4/1] w-full object-cover" /> : null}
       <div className="px-3 py-2.5">
         <div className="flex items-center gap-1.5 text-[12px] text-muted">
           <FileText className="size-3.5" /> {t('parts.article')}
         </div>
-        <div className="mt-0.5 line-clamp-2 text-[14px] leading-snug font-semibold text-fg">{article.title}</div>
-        {article.preview ? <div className="mt-1 line-clamp-2 text-[12px] leading-[1.5] text-muted">{article.preview}</div> : null}
+        <div className="mt-0.5 line-clamp-2 text-[15px] leading-5 font-medium text-fg">{article.title}</div>
+        {article.preview ? <div className="mt-1 line-clamp-2 text-[12px] leading-[18px] text-muted">{article.preview}</div> : null}
       </div>
     </a>
   );

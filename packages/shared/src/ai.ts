@@ -7,6 +7,8 @@
  * endpoint (build.nvidia.com); any OpenAI-compatible server works the same.
  */
 
+import { isRetryableStatus, parseRetryAfter, type RetryHint } from './retry';
+
 /** NVIDIA API catalog — free, rate-limited access to hosted open models. */
 export const NVIDIA_API_BASE = 'https://integrate.api.nvidia.com/v1';
 /** Where users create a free `nvapi-…` key. */
@@ -92,9 +94,23 @@ function buildSystemPrompt(categories: AiCategoryInput[], summaries: boolean): s
   ].join('\n');
 }
 
+/** First `max` UTF-16 units, never ending in half an emoji (servers reject the broken character). */
+export function sliceText(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
-  return text.slice(0, max).trimEnd() + ' […]';
+  return sliceText(text, max).trimEnd() + ' […]';
+}
+
+/** Text from a server reply: anything that isn't a string counts as missing. */
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function escapeXml(text: string): string {
@@ -140,13 +156,16 @@ export function buildCategorizeRequest({ categories, tweets, summaries, model }:
 }
 
 function cleanTag(tag: string): string {
-  return tag
-    .toLowerCase()
-    .replace(/^#+/, '')
-    .replace(/[^\p{L}\p{N}\s.+-]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 32);
+  return sliceText(
+    tag
+      .toLowerCase()
+      .replace(/^#+/, '')
+      // \p{M}: vowel signs and viramas. Without them "हिन्दी" turns into "हनद".
+      .replace(/[^\p{L}\p{M}\p{N}\s.+-]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    32,
+  ).trim();
 }
 
 /**
@@ -190,24 +209,34 @@ export function parseCategorizeOutput(
   validTweetIds: Iterable<string>,
   validCategoryIds: Iterable<string>,
 ): AiResult[] {
-  const tweetIds = new Set(validTweetIds);
-  const categoryIds = new Set(validCategoryIds);
   const data = extractJson(text);
   const results = Array.isArray(data) ? data : (data as { results?: unknown } | null)?.results;
   if (!Array.isArray(results)) throw new Error('The AI response did not include results.');
+  return sanitizeAiResults(results, validTweetIds, validCategoryIds);
+}
+
+/** Control characters and invisible direction overrides have no place in a stored tag or gist. */
+const UNSAFE_CHARS = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]+/g;
+
+/**
+ * Keep only rows that are safe to store, whoever sent them: known post ids,
+ * known categories, and strings where strings belong.
+ */
+export function sanitizeAiResults(results: readonly unknown[], validTweetIds: Iterable<string>, validCategoryIds: Iterable<string>): AiResult[] {
+  const tweetIds = new Set(validTweetIds);
+  const categoryIds = new Set(validCategoryIds);
   const out: AiResult[] = [];
   const seen = new Set<string>();
-  for (const r of results as Array<Record<string, unknown>>) {
-    const id = String(r?.id ?? '');
-    const category = String(r?.category ?? '')
-      .trim()
-      .toLowerCase();
+  for (const r of results) {
+    if (!isObject(r)) continue;
+    const id = typeof r.id === 'number' ? String(r.id) : asText(r.id);
+    const category = asText(r.category).trim().toLowerCase();
     if (!tweetIds.has(id) || seen.has(id) || !categoryIds.has(category)) continue;
     seen.add(id);
     const tags = Array.isArray(r.tags)
-      ? [...new Set((r.tags as unknown[]).map((t) => cleanTag(String(t))).filter((t) => t.length > 1))].slice(0, 4)
+      ? [...new Set((r.tags as unknown[]).slice(0, 20).map((t) => cleanTag(asText(t).slice(0, 200))).filter((t) => t.length > 1))].slice(0, 4)
       : [];
-    const summary = typeof r.summary === 'string' ? r.summary.trim().slice(0, 180) : '';
+    const summary = sliceText(asText(r.summary).slice(0, 2000).replace(UNSAFE_CHARS, ' ').trim(), 180);
     out.push({ id, category, tags, summary });
   }
   return out;
@@ -225,10 +254,45 @@ export class AiCallError extends Error {
     readonly kind: AiCallErrorKind,
     readonly status = 0,
     readonly retryAfter?: string,
+    /** The hosted API's own error code (`ApiErrorCode`), when it sent one. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'AiCallError';
   }
+}
+
+/** Whether to retry a failed AI call, and when the server wants us back. */
+export function aiRetryHint(err: unknown): RetryHint {
+  if (!(err instanceof AiCallError)) return { retry: false };
+  if (err.kind === 'network') return { retry: true };
+  return {
+    retry: err.kind === 'http' && isRetryableStatus(err.status) && err.code !== 'server_misconfigured',
+    afterMs: parseRetryAfter(err.retryAfter),
+  };
+}
+
+/** Turn a failed response of the hosted twtdash API into an `AiCallError`. Survives any body: HTML, empty, junk JSON. */
+export async function apiCallError(res: Response): Promise<AiCallError> {
+  const body: unknown = await res.json().catch(() => null);
+  const e = isObject(body) && isObject(body.error) ? body.error : {};
+  const code = asText(e.code) || undefined;
+  const retryAfter = res.headers.get('retry-after') ?? (typeof e.retryAfter === 'number' ? String(e.retryAfter) : undefined);
+  return new AiCallError(upstreamMessage(body, res.status), code === 'refusal' ? 'refusal' : 'http', res.status, retryAfter, code);
+}
+
+/** Read a JSON reply. A dropped connection or a page that isn't JSON (hotel Wi-Fi) is a network failure, not a bad AI answer. */
+async function readCompletion(res: Response, signal?: AbortSignal): Promise<ChatCompletion> {
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (err) {
+    if (signal?.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw err;
+    throw new AiCallError(signal?.aborted ? 'The AI service took too long to respond.' : 'Could not reach the AI service.', 'network');
+  }
+  if (!isObject(data)) throw new AiCallError('Unexpected AI response.', 'invalid_output');
+  if (data.error && !data.choices) throw new AiCallError(upstreamMessage(data, 502), 'http', streamErrorStatus(data as StreamChunk));
+  return data as ChatCompletion;
 }
 
 interface ChatCompletion {
@@ -279,9 +343,9 @@ export async function requestCategorization(call: CategorizeCall): Promise<Categ
     const body = await res.json().catch(() => null);
     throw new AiCallError(upstreamMessage(body, res.status), 'http', res.status, res.headers.get('retry-after') ?? undefined);
   }
-  const data = (await res.json().catch(() => null)) as ChatCompletion | null;
-  const choice = data?.choices?.[0];
-  const text = choice?.message?.content ?? '';
+  const data = await readCompletion(res, signal);
+  const choice = data.choices?.[0];
+  const text = asText(choice?.message?.content);
   if (choice?.finish_reason === 'content_filter') throw new AiCallError('The AI declined to categorize this batch.', 'refusal');
   let results: AiResult[];
   try {
@@ -296,8 +360,8 @@ export async function requestCategorization(call: CategorizeCall): Promise<Categ
   }
   return {
     results,
-    model: data?.model || call.model,
-    usage: data?.usage ? { input_tokens: data.usage.prompt_tokens ?? 0, output_tokens: data.usage.completion_tokens ?? 0 } : undefined,
+    model: asText(data.model) || call.model,
+    usage: chunkUsage(data.usage),
   };
 }
 
@@ -350,8 +414,9 @@ export interface AskPostInput {
   quoted?: string;
   /** Link-card or article title. */
   cardTitle?: string;
-  /** The user's own note on the post. */
+  /** @deprecated Private. Sent by old extension versions; accepted, but never passed on to the AI. */
   note?: string;
+  /** @deprecated As `note`. */
   tags?: string[];
 }
 
@@ -479,8 +544,7 @@ function renderAskPost(p: AskPostInput, n: number): string {
   lines.push(escapeXml(clip(p.text.trim() || '(no text)', ASK_LIMITS.postChars)));
   if (p.quoted) lines.push(`quoting: ${escapeXml(clip(p.quoted, 800))}`);
   if (p.cardTitle) lines.push(`link: ${escapeXml(clip(p.cardTitle, 300))}`);
-  if (p.note) lines.push(`their note: ${escapeXml(clip(p.note, 800))}`);
-  if (p.tags?.length) lines.push(`tags: ${escapeXml(p.tags.slice(0, 10).join(', '))}`);
+  // `note` and `tags` are deliberately left out, also for old extension versions that still send them.
   lines.push('</post>');
   return lines.join('\n');
 }
@@ -716,16 +780,21 @@ interface StreamChunk {
 export interface ChatStreamResult {
   text: string;
   finishReason?: string;
+  /** The connection closed before the server said it was done: `text` is only part of the answer. */
+  interrupted?: boolean;
   model?: string;
   usage?: { input_tokens: number; output_tokens: number };
 }
 
 function chunkUsage(u: StreamChunk['usage']): ChatStreamResult['usage'] {
-  return u ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0 } : undefined;
+  const n = (v: unknown) => (typeof v === 'number' ? v : 0);
+  return isObject(u) ? { input_tokens: n(u.prompt_tokens), output_tokens: n(u.completion_tokens) } : undefined;
 }
 
 function streamErrorStatus(obj: StreamChunk, fallback = 502): number {
-  const e = typeof obj.error === 'object' ? obj.error : undefined;
+  const e = isObject(obj.error) ? (obj.error as { code?: unknown; status?: unknown }) : undefined;
+  if (e?.code === 'rate_limited') return 429;
+  if (e?.code === 'busy') return 503;
   for (const v of [e?.status, e?.code, obj.status]) if (typeof v === 'number' && v >= 400 && v < 600) return v;
   return fallback;
 }
@@ -742,9 +811,9 @@ export async function readChatStream(res: Response, opts: { onText?: (text: stri
     const data = (await res.json().catch(() => null)) as StreamChunk | null;
     if (data && (data.error || (data.detail && !data.choices))) throw new AiCallError(upstreamMessage(data, res.status), 'http', streamErrorStatus(data));
     const choice = data?.choices?.[0];
-    const text = stripThinking(choice?.message?.content ?? '');
+    const text = stripThinking(asText(choice?.message?.content));
     if (text) opts.onText?.(text);
-    return { text, finishReason: choice?.finish_reason ?? undefined, model: data?.model, usage: chunkUsage(data?.usage) };
+    return { text, finishReason: asText(choice?.finish_reason) || undefined, model: asText(data?.model) || undefined, usage: chunkUsage(data?.usage) };
   }
 
   const filter = new ThinkFilter();
@@ -771,15 +840,18 @@ export async function readChatStream(res: Response, opts: { onText?: (text: stri
     }
     let obj: StreamChunk;
     try {
-      obj = JSON.parse(data) as StreamChunk;
+      const parsed: unknown = JSON.parse(data);
+      if (!isObject(parsed)) return;
+      obj = parsed;
     } catch {
-      return; // not JSON: keep-alive noise
+      return; // not JSON: keep-alive noise, or a frame cut off by a dropped connection
     }
     if (event === 'error' || obj.error || (obj.detail && !obj.choices)) {
-      failure = new AiCallError(upstreamMessage(obj, 502), 'http', streamErrorStatus(obj));
+      const code = isObject(obj.error) ? asText((obj.error as { code?: unknown }).code) || undefined : undefined;
+      failure = new AiCallError(upstreamMessage(obj, 502), code === 'refusal' ? 'refusal' : 'http', streamErrorStatus(obj), undefined, code);
       return;
     }
-    if (obj.model) out.model = obj.model;
+    if (asText(obj.model)) out.model = obj.model;
     if (obj.usage) out.usage = chunkUsage(obj.usage);
     const choice = obj.choices?.[0];
     if (!choice) return;
@@ -789,7 +861,7 @@ export async function readChatStream(res: Response, opts: { onText?: (text: stri
       filter.push(piece);
       emit();
     }
-    if (choice.finish_reason) out.finishReason = choice.finish_reason;
+    if (asText(choice.finish_reason)) out.finishReason = choice.finish_reason!;
   });
 
   const reader = res.body.getReader();
@@ -797,6 +869,7 @@ export async function readChatStream(res: Response, opts: { onText?: (text: stri
   // Stop reading as soon as the caller cancels, even if the body stream ignores the signal.
   const onAbort = () => void reader.cancel().catch(() => undefined);
   opts.signal?.addEventListener('abort', onAbort, { once: true });
+  if (opts.signal?.aborted) onAbort();
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -821,6 +894,8 @@ export async function readChatStream(res: Response, opts: { onText?: (text: stri
   filter.finish();
   emit();
   out.text = filter.text.trim();
+  // A clean close without [DONE] or a finish reason still means the answer was cut off.
+  if (!finished && !out.finishReason) out.interrupted = true;
   return out;
 }
 
@@ -870,10 +945,11 @@ async function postChatCompletion(
 export function finishAnswer(out: ChatStreamResult, model: string): AskCallResult {
   if (out.finishReason === 'content_filter') throw new AiCallError('The AI declined to answer this question.', 'refusal');
   if (!out.text) {
+    if (out.interrupted) throw new AiCallError('The connection to the AI service dropped.', 'network');
     if (out.finishReason === 'length') throw new AiCallError('The AI ran out of room before it started answering.', 'truncated');
     throw new AiCallError('The AI returned an empty answer.', 'invalid_output');
   }
-  return { answer: out.text, model: out.model || model, truncated: out.finishReason === 'length', usage: out.usage };
+  return { answer: out.text, model: out.model || model, truncated: out.finishReason === 'length' || !!out.interrupted, usage: out.usage };
 }
 
 /** Open a streaming answer request; throws `AiCallError` for HTTP failures before any text arrives. */
@@ -890,14 +966,14 @@ export async function streamAnswer(call: AskCall & { onText?: (text: string) => 
 /** Non-streaming variant of `streamAnswer`. */
 export async function requestAnswer(call: AskCall): Promise<AskCallResult> {
   const res = await postChatCompletion(call, buildAskRequest({ ...call, stream: false }), 'application/json');
-  const data = (await res.json().catch(() => null)) as ChatCompletion | null;
-  const choice = data?.choices?.[0];
+  const data = await readCompletion(res, call.signal);
+  const choice = data.choices?.[0];
   return finishAnswer(
     {
-      text: stripThinking(choice?.message?.content ?? ''),
-      finishReason: choice?.finish_reason ?? undefined,
-      model: data?.model,
-      usage: chunkUsage(data?.usage),
+      text: stripThinking(asText(choice?.message?.content)),
+      finishReason: asText(choice?.finish_reason) || undefined,
+      model: asText(data.model) || undefined,
+      usage: chunkUsage(data.usage),
     },
     call.model,
   );
@@ -1010,10 +1086,10 @@ export interface TranslateCallResult {
 /** Translate one post. */
 export async function requestTranslation(call: TranslateCall): Promise<TranslateCallResult> {
   const res = await postChatCompletion(call, buildTranslateRequest(call), 'application/json');
-  const data = (await res.json().catch(() => null)) as ChatCompletion | null;
-  const choice = data?.choices?.[0];
+  const data = await readCompletion(res, call.signal);
+  const choice = data.choices?.[0];
   if (choice?.finish_reason === 'content_filter') throw new AiCallError('The AI declined to translate this post.', 'refusal');
-  const text = cleanTranslation(choice?.message?.content ?? '', call.text);
+  const text = cleanTranslation(asText(choice?.message?.content), call.text);
   if (!text) throw new AiCallError('The AI returned an empty translation.', choice?.finish_reason === 'length' ? 'truncated' : 'invalid_output');
-  return { text, model: data?.model || call.model, truncated: choice?.finish_reason === 'length' };
+  return { text, model: asText(data.model) || call.model, truncated: choice?.finish_reason === 'length' };
 }

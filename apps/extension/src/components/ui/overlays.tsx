@@ -69,7 +69,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   );
 }
 
-const tipCls = 'z-[80] flex items-center gap-2 rounded-lg border border-line bg-panel px-2 py-1 text-xs font-medium text-fg shadow-pop';
+const tipCls = 'z-[80] flex items-center gap-2 rounded-lg border border-line bg-panel px-2 py-1 text-[12px] font-medium text-fg shadow-pop';
 
 function TipShortcut({ children }: { children: ReactNode }) {
   return (
@@ -202,7 +202,7 @@ export const MenuSub = M.Sub;
 export const MenuGroup = M.Group;
 
 const menuPanel =
-  'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-sm text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto';
+  'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-[13px] text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto';
 
 export function MenuContent({ className, align = 'end', ...props }: ComponentPropsWithRef<typeof M.Content>) {
   return (
@@ -213,16 +213,16 @@ export function MenuContent({ className, align = 'end', ...props }: ComponentPro
 }
 
 /**
- * The highlighted item takes the accent tint plus a 2px accent bar on its leading edge, so the
- * keyboard position reads at a glance (a grey tint alone was 1.06:1). Forced colours get an outline.
+ * The highlighted item takes a neutral fill plus a 2px ink bar on its leading edge, so the keyboard
+ * position reads at a glance (a grey tint alone was 1.06:1). Forced colours get an outline.
  */
 export const highlightCls =
-  'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent before:opacity-0 forced-colors:before:hidden';
+  'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0 forced-colors:before:hidden';
 
 const itemCls = cn(
   'relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none data-[disabled]:opacity-40 [&_svg]:size-4 [&_svg]:text-muted',
   highlightCls,
-  'data-[highlighted]:bg-accent-soft data-[highlighted]:text-fg data-[highlighted]:before:opacity-100 forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:outline-offset-[-2px] forced-colors:data-[highlighted]:outline-solid',
+  'data-[highlighted]:bg-active data-[highlighted]:text-fg data-[highlighted]:before:opacity-100 forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:outline-offset-[-2px] forced-colors:data-[highlighted]:outline-solid',
 );
 
 /** A shortcut hint shown at the end of a menu item. Hidden from screen readers; the item carries aria-keyshortcuts. */
@@ -254,7 +254,7 @@ export function MenuCheckItem({ className, children, ...props }: ComponentPropsW
     <M.CheckboxItem className={cn(itemCls, 'pr-8', className)} {...props}>
       {children}
       <M.ItemIndicator className="absolute right-2.5">
-        <Check className="!text-accent" />
+        <Check className="!text-fg" />
       </M.ItemIndicator>
     </M.CheckboxItem>
   );
@@ -269,7 +269,7 @@ export function MenuRadioItem({ className, children, ...props }: ComponentPropsW
     <M.RadioItem className={cn(itemCls, 'pr-8', className)} {...props}>
       {children}
       <M.ItemIndicator className="absolute right-2.5">
-        <Check className="!text-accent" />
+        <Check className="!text-fg" />
       </M.ItemIndicator>
     </M.RadioItem>
   );
@@ -277,7 +277,7 @@ export function MenuRadioItem({ className, children, ...props }: ComponentPropsW
 
 export function MenuSubTrigger({ className, children, ...props }: ComponentPropsWithoutRef<typeof M.SubTrigger>) {
   return (
-    <M.SubTrigger className={cn(itemCls, 'data-[state=open]:bg-accent-soft', className)} {...props}>
+    <M.SubTrigger className={cn(itemCls, 'data-[state=open]:bg-active', className)} {...props}>
       {children}
       <ChevronRight className="ml-auto !size-3.5" />
     </M.SubTrigger>
@@ -313,7 +313,7 @@ export function PopoverContent({ className, align = 'start', onCloseAutoFocus, .
         align={align}
         sideOffset={8}
         collisionPadding={12}
-        className={cn('z-[70] rounded-xl border border-line bg-panel p-3 text-sm text-fg shadow-pop outline-none data-[state=open]:animate-fade-in', className)}
+        className={cn('z-[70] rounded-xl border border-line bg-panel p-3 text-[13px] text-fg shadow-pop outline-none data-[state=open]:animate-fade-in', className)}
         {...props}
         onCloseAutoFocus={(e) => {
           onCloseAutoFocus?.(e);
@@ -378,13 +378,13 @@ export function Dialog({
             returnFocus(origin.current);
           }}
           className={cn(
-            'fixed top-[max(1rem,8vh)] left-1/2 z-[61] flex max-h-[calc(100dvh-max(1rem,8vh)-1rem)] w-[calc(100vw-32px)] max-w-lg -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-2xl border border-line bg-panel text-fg shadow-pop outline-none',
+            'fixed top-[max(1rem,8vh)] left-1/2 z-[61] flex max-h-[calc(100dvh-max(1rem,8vh)-1rem)] w-[calc(100vw-32px)] max-w-lg -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-xl border border-line bg-panel text-fg shadow-pop outline-none',
             className,
           )}
         >
           {/* The title and Close stay put; only the body scrolls, so Close never sits on top of a field. */}
           <div className={cn('flex shrink-0 items-start gap-3 px-5 pt-4', title ? 'pb-1' : 'absolute top-0 right-0 z-10 pb-0')}>
-            {title ? <D.Title className="min-w-0 flex-1 pt-1 text-[16px] leading-6 font-semibold tracking-tight">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
+            {title ? <D.Title className="min-w-0 flex-1 text-section pt-1">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
             {!hideClose ? (
               <D.Close className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" aria-label={t('common.close')}>
                 <X className="size-4" />
@@ -397,7 +397,7 @@ export function Dialog({
             // The focus trap wraps around without scrolling; keep whatever gets focus on screen.
             onFocus={(e) => e.target.scrollIntoView({ block: 'nearest' })}
           >
-            {description ? <D.Description className="text-sm text-muted">{description}</D.Description> : null}
+            {description ? <D.Description className="text-[13px] leading-5 text-muted">{description}</D.Description> : null}
             <div className={cn(description ? 'mt-4' : title ? 'mt-3' : 'mt-5')}>{children}</div>
           </div>
           {footer ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-5 py-3.5">{footer}</div> : null}
@@ -424,7 +424,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, label }: { chec
       disabled={disabled}
       className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full bg-panel-3 shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors data-[state=checked]:bg-accent-fill data-[state=checked]:shadow-none disabled:opacity-50"
     >
-      <S.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-[18px]" />
+      <S.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-150 data-[state=checked]:translate-x-[18px]" />
     </S.Root>
   );
 }

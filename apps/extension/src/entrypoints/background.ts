@@ -1,8 +1,9 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { db, ensureCategories, uid } from '@/lib/db';
+import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
-import type { Message, MessageMap, MessageType, SyncTask } from '@/lib/messages';
+import type { Message, MessageMap, MessageType, SyncPing, SyncPong, SyncTask } from '@/lib/messages';
 import {
   backfillItem,
   getSettings,
@@ -12,10 +13,12 @@ import {
   syncStateItem,
   unseenItem,
   viewerItem,
+  type BackfillInfo,
   type SyncMode,
   type SyncState,
 } from '@/lib/storage';
-import type { Collection, Source, SyncReason } from '@/lib/types';
+import { advanceFrontier, belongsToRun, frontierFromHistory, type Frontier } from '@/lib/sync-frontier';
+import type { Source, SyncReason, SyncRun } from '@/lib/types';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
@@ -23,7 +26,11 @@ const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
     await ensureCategories();
-    if (reason === 'install') await openDashboard('#/welcome');
+    if (reason === 'install') return openDashboard('#/welcome');
+    // Pages opened before an update can't talk to this version any more, so a run in one is over.
+    const s = await syncStateItem.getValue();
+    if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped');
+    await mergeDuplicateFolders();
   });
 
   browser.runtime.onStartup.addListener(async () => {
@@ -72,12 +79,15 @@ function withSyncState<T>(fn: () => Promise<T>): Promise<T> {
 const handlers: Handlers = {
   async 'capture/timeline'(msg, sender) {
     const state = await syncStateItem.getValue();
-    const isSyncTab = isSyncActive(state) && sender.tab?.id === state.tabId;
+    // Other lists opened in the sync tab (a folder, say) are saved, but aren't part of the run.
+    const inRun = isSyncActive(state) && sender.tab?.id === state.tabId && belongsToRun(state.source, msg);
+    // Just looking at one's likes on X doesn't import them.
+    if (msg.source === 'like' && !inRun && !(await getSettings()).captureLikes) return { count: 0, added: 0, updated: 0 };
     let collectionId: string | undefined;
     if (msg.folderId) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
-    const res = await ingestTweets(msg.tweets, { source: msg.source, collectionId });
+    const res = await ingestTweets(msg.tweets, { source: msg.source, collectionId, restoreRemoved: inRun && state.restoreRemoved });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
-    if (isSyncTab) {
+    if (inRun) {
       await withSyncState(async () => {
         const latest = await syncStateItem.getValue();
         if (latest.runId !== state.runId || !isSyncActive(latest)) return;
@@ -86,7 +96,7 @@ const handlers: Handlers = {
         await syncStateItem.setValue({ ...latest, status, found: latest.found + res.count, added: latest.added + res.added });
       });
     }
-    return { count: res.count, added: res.added, updated: res.updated };
+    return { count: res.count, added: res.added, updated: res.updated, addedIds: res.addedIds };
   },
 
   async 'capture/saved'(msg) {
@@ -114,7 +124,7 @@ const handlers: Handlers = {
 
   async 'capture/undo'(msg) {
     // Same rule as un-bookmarking on X: a post the user had already organized stays.
-    const result = await removeSource(msg.tweetId, msg.source, true);
+    const result = await removeSource(msg.tweetId, msg.source, true, { stillOnX: true });
     if (result === 'removed') await unseenItem.setValue(Math.max(0, (await unseenItem.getValue()) - 1));
     return { ok: true };
   },
@@ -137,16 +147,29 @@ const handlers: Handlers = {
     const s = await syncStateItem.getValue();
     if (!isSyncActive(s) || !s.runId || sender.tab?.id !== s.tabId) return { task: null };
     const viewer = await viewerItem.getValue();
+    const { complete, frontier } = await firstImport(s.source);
     const task: SyncTask = {
       runId: s.runId,
       source: s.source,
       mode: s.mode,
       viewerHandle: viewer?.handle,
-      backfillComplete: await isBackfillComplete(s.source),
+      backfillComplete: complete,
+      frontier,
       ownTab: !!s.ownTab,
     };
-    if (s.status === 'starting') await syncStateItem.setValue({ ...s, status: 'running' });
+    await withSyncState(async () => {
+      const now = await syncStateItem.getValue();
+      if (now.runId === s.runId && now.status === 'starting') await syncStateItem.setValue({ ...now, status: 'running' });
+    });
     return { task };
+  },
+
+  async 'sync/leaving'(msg, sender) {
+    // A reload, or X moving to another address, brings a page that claims the run again.
+    await sleep(LEAVE_GRACE_MS);
+    const s = await syncStateItem.getValue();
+    if (s.runId === msg.runId && isSyncActive(s) && sender.tab?.id === s.tabId && !(await isRunAlive(s))) await finishSync(msg.runId, 'stopped');
+    return { ok: true };
   },
 
   async 'sync/progress'(msg) {
@@ -160,7 +183,7 @@ const handlers: Handlers = {
   },
 
   async 'sync/finish'(msg) {
-    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended });
+    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, frontier: msg.frontier });
     return { ok: true };
   },
 
@@ -179,6 +202,10 @@ const handlers: Handlers = {
   async 'sync/focus'() {
     const s = await syncStateItem.getValue();
     if (!isSyncActive(s) || s.tabId === undefined) return { ok: false };
+    if (!(await isRunAlive(s))) {
+      await finishSync(s.runId!, 'stopped');
+      return { ok: false };
+    }
     return { ok: await focusTab(s.tabId) };
   },
 
@@ -221,40 +248,31 @@ function handle(msg: Message, sender: Browser.runtime.MessageSender): Promise<un
   return fn(msg as never, sender);
 }
 
-async function ensureFolderCollection(folderId: string, name?: string): Promise<Collection | undefined> {
-  if (!folderId) return undefined;
-  const existing = await db.collections.where('xFolderId').equals(folderId).first();
-  if (existing) {
-    if (name && existing.name !== name) await db.collections.update(existing.id, { name });
-    return existing;
-  }
-  const count = await db.collections.count();
-  const col: Collection = {
-    id: uid('col_'),
-    name: name ?? 'X folder',
-    emoji: '',
-    icon: 'folder',
-    color: '#7C5CFF',
-    description: 'Imported from your X bookmark folders',
-    xFolderId: folderId,
-    createdAt: Date.now(),
-    order: count,
-  };
-  await db.collections.add(col);
-  return col;
+/**
+ * The first import of `source`: whether it has reached the end of the timeline, and how far down a
+ * quick sync has to read. Runs recorded before this was tracked have no `ended` flag: a finished full
+ * sync counts. Libraries from before frontiers get one worked out from their sync history, once.
+ */
+async function firstImport(source: Source): Promise<{ complete: boolean; frontier?: Frontier }> {
+  const info = (await backfillItem.getValue())[source];
+  if (info?.completedAt && info.frontier) return { complete: true, frontier: info.frontier };
+  const runs = await db.syncRuns.toArray();
+  const legacy = runs.find((r) => r.source === source && r.mode === 'full' && r.status === 'done' && r.ended === undefined);
+  const completedAt = info?.completedAt ?? (legacy && (legacy.finishedAt ?? legacy.startedAt));
+  if (!completedAt) return { complete: false };
+  const saves: Array<{ id: string; savedAt: number; capturedAt: number }> = [];
+  await db.bookmarks
+    .where('sources')
+    .equals(source)
+    .each((b) => void saves.push({ id: b.id, savedAt: b.savedAt, capturedAt: b.capturedAt }));
+  const frontier = frontierFromHistory(runs, source, info?.startedAt ?? completedAt, saves);
+  await patchBackfill(source, { completedAt, frontier });
+  return { complete: true, frontier };
 }
 
-/**
- * A full import of `source` has reached the end of the timeline. Runs recorded
- * before this was tracked have no `ended` flag: a finished full sync counts.
- */
-async function isBackfillComplete(source: Source): Promise<boolean> {
+async function patchBackfill(source: Source, patch: BackfillInfo) {
   const b = await backfillItem.getValue();
-  if (b[source]?.completedAt) return true;
-  const legacy = await db.syncRuns.filter((r) => r.source === source && r.mode === 'full' && r.status === 'done' && r.ended === undefined).first();
-  if (!legacy) return false;
-  await backfillItem.setValue({ ...b, [source]: { ...b[source], completedAt: legacy.finishedAt ?? legacy.startedAt } });
-  return true;
+  await backfillItem.setValue({ ...b, [source]: { ...b[source], ...patch } });
 }
 
 async function focusTab(tabId: number): Promise<boolean> {
@@ -262,6 +280,36 @@ async function focusTab(tabId: number): Promise<boolean> {
   if (!tab) return false;
   if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
   return true;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const LEAVE_GRACE_MS = 4000;
+/** A tab that was just told to open X may take this long before its page can answer. */
+const START_GRACE_MS = 30_000;
+const PING_TIMEOUT_MS = 1500;
+
+/**
+ * Is a page still running this sync? The tab may have moved to another site, or its page may belong to
+ * an earlier version of the extension: then nobody will ever report the end of the run.
+ */
+async function isRunAlive(s: SyncState): Promise<boolean> {
+  if (s.tabId === undefined) return false;
+  if (s.status === 'starting' && Date.now() - (s.startedAt ?? 0) < START_GRACE_MS) return true;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(700); // between two pages of the tab, nobody answers for a moment
+    const tab = await browser.tabs.get(s.tabId).catch(() => null);
+    if (!tab) return false;
+    // Put to sleep by the browser: bringing it to the front loads it again, and it claims the run.
+    if (tab.discarded) return true;
+    const ping: SyncPing = { type: 'sync/ping' };
+    const answer = await Promise.race([
+      (browser.tabs.sendMessage(s.tabId, ping) as Promise<SyncPong | undefined>).catch(() => undefined),
+      // A frozen page doesn't answer, but it is there.
+      sleep(PING_TIMEOUT_MS).then((): SyncPong => ({ runId: s.runId })),
+    ]);
+    if (answer?.loading || (answer?.runId && answer.runId === s.runId)) return true;
+  }
+  return false;
 }
 
 function syncUrl(source: Source, handle?: string): string {
@@ -289,13 +337,24 @@ async function pickSyncTab(previous: SyncState, sender?: Browser.runtime.Message
   return tab?.id === undefined ? null : { id: tab.id, own: true };
 }
 
-async function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender): Promise<MessageMap['sync/start']['res']> {
+/** One start at a time: two quick presses must not open two runs. */
+let starting: Promise<unknown> = Promise.resolve();
+function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender): Promise<MessageMap['sync/start']['res']> {
+  const run = starting.then(() => startSyncNow(source, requested, sender));
+  starting = run.catch(() => undefined);
+  return run;
+}
+
+async function startSyncNow(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender): Promise<MessageMap['sync/start']['res']> {
   const current = await syncStateItem.getValue();
-  if (isSyncActive(current) && current.tabId !== undefined && (await focusTab(current.tabId))) return { ok: true, mode: current.mode };
+  if (isSyncActive(current)) {
+    if ((await isRunAlive(current)) && (await focusTab(current.tabId!))) return { ok: true, mode: current.mode };
+    if (current.runId) await finishSync(current.runId, 'stopped');
+  }
 
   // Until a full import has reached the end, every sync is a full one: a quick
   // sync would stop at the posts already imported and miss everything older.
-  const complete = await isBackfillComplete(source);
+  const { complete } = await firstImport(source);
   const mode: SyncMode = complete ? requested : 'full';
 
   const viewer = await viewerItem.getValue();
@@ -315,11 +374,14 @@ async function startSync(source: Source, requested: SyncMode, sender?: Browser.r
     startedAt: now,
     found: 0,
     added: 0,
+    // Full resync, chosen from the menu: the way to get back posts removed from twtdash. An import that
+    // is only being finished, or repeated for likes, leaves them out.
+    restoreRemoved: complete && requested === 'full' && source === 'bookmark',
   };
   await syncStateItem.setValue(state);
   if (!complete) {
     const b = await backfillItem.getValue();
-    if (!b[source]?.startedAt) await backfillItem.setValue({ ...b, [source]: { ...b[source], startedAt: now } });
+    if (!b[source]?.startedAt) await patchBackfill(source, { startedAt: now });
   }
   // Same address: reload, so the page starts fresh and claims the run.
   if (tab.url === url) await browser.tabs.reload(tab.id).catch(() => undefined);
@@ -328,20 +390,21 @@ async function startSync(source: Source, requested: SyncMode, sender?: Browser.r
   return { ok: true, mode };
 }
 
-type FinishInfo = { reason?: SyncReason; ended?: boolean };
+type FinishInfo = { reason?: SyncReason; ended?: boolean; frontier?: Frontier };
 
 function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}) {
   return withSyncState(() => finishSyncNow(runId, status, info));
 }
 
-async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended }: FinishInfo) {
+async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, frontier }: FinishInfo) {
   const s = await syncStateItem.getValue();
   if (s.runId !== runId || !isSyncActive(s)) return;
   const finishedAt = Date.now();
   const done = status === 'done';
   const why = done ? undefined : reason;
   const reachedEnd = done && !!ended;
-  await db.syncRuns.put({
+  // The history is nice to have; without it the run must still end, or no sync could start again.
+  const record: SyncRun = {
     id: runId,
     source: s.source,
     mode: s.mode,
@@ -352,16 +415,18 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     status,
     reason: why,
     ended: reachedEnd,
-  });
+  };
+  await db.syncRuns.put(record).catch((err: unknown) => console.error('[twtdash] sync history', err));
   // Only a finished run counts as "synced"; a stopped or failed one never does.
   // Written before the state, so no screen ever sees "done" without its facts.
   if (done) {
     const last = await lastSyncItem.getValue();
     await lastSyncItem.setValue({ ...last, [s.source]: finishedAt });
-    if (reachedEnd) {
-      const b = await backfillItem.getValue();
-      await backfillItem.setValue({ ...b, [s.source]: { startedAt: b[s.source]?.startedAt ?? s.startedAt, completedAt: finishedAt } });
-    }
+    const info = (await backfillItem.getValue())[s.source];
+    // Only a run that joined up with older coverage, or read everything, moves the frontier.
+    const patch: BackfillInfo = { frontier: advanceFrontier(info?.frontier, frontier) };
+    if (reachedEnd) Object.assign(patch, { startedAt: info?.startedAt ?? s.startedAt, completedAt: finishedAt });
+    if (reachedEnd || info?.completedAt) await patchBackfill(s.source, patch);
   }
   await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, message: undefined });
 }

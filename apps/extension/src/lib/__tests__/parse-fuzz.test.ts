@@ -667,7 +667,7 @@ describe('parse edge cases', () => {
 
   it('returns an empty result for cursor-only pages', () => {
     const r = parseTimeline(endPage);
-    expect(r).toEqual({ tweets: [], cursorBottom: 'B', entryCount: 2 });
+    expect(r).toEqual({ tweets: [], cursorBottom: 'B', entryCount: 2, unreadable: 0 });
     const r2 = parseTimeline({ data: { t: { instructions: [{ entries: [{ entryId: 'cursor-bottom-0', content: { itemContent: { value: 'INNER' } } }] }] } } });
     expect(r2.cursorBottom).toBe('INNER');
   });

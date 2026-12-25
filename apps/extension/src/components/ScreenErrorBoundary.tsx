@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
 import { t } from '@/i18n/core';
+import { bookmarkStore } from '@/lib/library-store';
 import { Button, EmptyState, Page } from './ui/primitives';
 
 interface Props {
@@ -48,4 +49,25 @@ export class ScreenErrorBoundary extends Component<Props, { error: Error | null 
       </Page>
     );
   }
+}
+
+/** The library database could not be opened or read (blocked, full disk, damaged). */
+export function LibraryFailed() {
+  return (
+    <Page>
+      <div role="alert">
+        <EmptyState
+          icon={<TriangleAlert />}
+          title={t('app.libraryFailed')}
+          action={
+            <Button variant="secondary" onClick={bookmarkStore.retry}>
+              {t('app.screenErrorRetry')}
+            </Button>
+          }
+        >
+          {t('app.libraryFailedBody')}
+        </EmptyState>
+      </div>
+    </Page>
+  );
 }

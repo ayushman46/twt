@@ -90,14 +90,14 @@ export function VideoPlayer({
 
   return (
     <section aria-labelledby="video-title" data-launch-video="">
-      <div className="container-page grid grid-cols-1 items-center gap-5 pb-16 sm:pb-20 lg:grid-cols-12 lg:gap-12">
+      <div className="container-page grid grid-cols-1 items-end gap-5 pb-14 sm:pb-20 lg:grid-cols-12 lg:gap-12 lg:pb-24">
         <div className="lg:col-span-4">
-          <h2 id="video-title" className="text-balance text-[1.375rem] font-semibold leading-tight tracking-[-0.02em] text-fg sm:text-[1.5rem]">
+          <h2 id="video-title" className="text-balance text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-fg sm:text-[1.75rem]">
             {t.title}
           </h2>
-          <p className="mt-2 text-pretty text-[15.5px] leading-relaxed text-muted sm:mt-3">{t.description}</p>
+          <p className="mt-2 text-pretty text-[15.5px] leading-relaxed text-fg-2 sm:mt-3">{t.description}</p>
         </div>
-        <div className="relative aspect-video overflow-hidden rounded-lg border border-line-strong bg-panel lg:col-span-8">
+        <div className="sheet relative aspect-video overflow-hidden lg:col-span-8">
           <video
             ref={ref}
             className="absolute inset-0 size-full bg-panel object-cover"

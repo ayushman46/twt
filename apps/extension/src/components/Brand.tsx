@@ -4,7 +4,7 @@ import { t } from '@/i18n/core';
 import { avatarUrl, initials } from '@/lib/format';
 import { cn } from './ui/primitives';
 
-/** twtdash mark: a flat accent-fill tile (the button indigo, so the dark-theme tile is not lavender), a white bookmark and an accent pill cut into it. Same geometry as the toolbar icon. */
+/** twtdash mark: a flat accent-fill tile (a deeper indigo than --accent in the dark theme, so the tile is not lavender), a white bookmark and an accent pill cut into it. Same geometry as the toolbar icon. */
 export function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 128 128" className={cn('size-7 shrink-0', className)} aria-hidden="true">
@@ -27,10 +27,10 @@ export function Avatar({ src, name, handle, size = 40, className }: { src?: stri
     <span
       aria-hidden
       className={cn(
-        'relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-panel-2 font-medium text-muted select-none ring-1 ring-line',
+        'relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-panel-3 font-medium text-fg-2 select-none',
         className,
       )}
-      style={{ width: size, height: size, fontSize: size * 0.38 }}
+      style={{ width: size, height: size, fontSize: Math.max(8, size * 0.38) }}
     >
       {url ? <img src={url} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={() => setFailed(true)} /> : initials(name || handle)}
     </span>
@@ -38,6 +38,6 @@ export function Avatar({ src, name, handle, size = 40, className }: { src?: stri
 }
 
 export function Verified({ className }: { className?: string }) {
-  // One quiet colour everywhere (fg-2 badge, panel-coloured tick): the accent is kept for state such as unread.
-  return <BadgeCheck role="img" className={cn('size-4 shrink-0 fill-fg-2 text-panel forced-colors:fill-[CanvasText]', className)} aria-label={t('brand.verified')} />;
+  // One quiet colour everywhere (muted badge, sheet-coloured tick): the accent is kept for state such as unread.
+  return <BadgeCheck role="img" className={cn('size-4 shrink-0 fill-muted text-bg forced-colors:fill-[CanvasText]', className)} aria-label={t('brand.verified')} />;
 }

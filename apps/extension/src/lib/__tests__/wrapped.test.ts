@@ -14,6 +14,10 @@ import {
   type PersonaFeatures,
   type PersonaId,
   type WrappedStats,
+  mostlyCategory,
+  shareDrafts,
+  topInterest,
+  wrappedYears,
 } from '../wrapped';
 
 let seq = 0;
@@ -188,7 +192,8 @@ describe('computeWrapped — periods and comparisons', () => {
     const s12 = computeWrapped(list, { period: '12m', now: NOW, timeZone: IST });
     expect(s12.total).toBe(25);
     expect(s12.previous?.total).toBe(1);
-    expect(s12.timeline.buckets).toHaveLength(12);
+    // 16 Jun 2025 to 15 Jun 2026: thirteen calendar months, the first one partial.
+    expect(s12.timeline.buckets).toHaveLength(13);
 
     const all = computeWrapped(list, { period: 'all', now: NOW, timeZone: IST });
     expect(all.total).toBe(26);
@@ -209,6 +214,83 @@ describe('computeWrapped — periods and comparisons', () => {
     const s = computeWrapped(list, { period: 'all', now: NOW, timeZone: UTC });
     expect(s.timeline.unit).toBe('year');
     expect(s.timeline.buckets.map((b) => b.label)).toEqual(['2019', '2020', '2021', '2022', '2023', '2024', '2025', '2026']);
+  });
+});
+
+describe('the finished year stays available', () => {
+  const saves2026 = Array.from({ length: 365 }, (_, i) => bm(Date.UTC(2026, 0, 1, 6) + i * 86_400_000));
+  const saves2025 = Array.from({ length: 20 }, (_, i) => bm(Date.UTC(2025, 9, 1 + i, 6)));
+  const lib = [...saves2025, ...saves2026];
+  const at = (iso: string) => Date.parse(iso);
+
+  it('shows the year that just ended through January', () => {
+    for (const now of [at('2027-01-01T00:00:00+05:30'), at('2027-01-01T09:00:00+05:30'), at('2027-01-31T23:59:00+05:30')]) {
+      const s = computeWrapped(lib, { period: 'year', now, timeZone: IST });
+      expect(s).toMatchObject({ label: '2026', year: 2026, yearFinished: true, total: 365 });
+      expect(countByPeriod(lib, now, IST).year).toBe(365);
+    }
+    expect(computeWrapped(lib, { period: 'year', now: at('2026-12-31T23:59:00+05:30'), timeZone: IST })).toMatchObject({ label: '2026', yearFinished: false });
+    // Even after a few saves in the new year.
+    const more = [...lib, ...Array.from({ length: 8 }, (_, i) => bm(at('2027-01-02T09:00:00+05:30') + i))];
+    expect(computeWrapped(more, { period: 'year', now: at('2027-01-05T09:00:00+05:30'), timeZone: IST })).toMatchObject({ label: '2026', total: 365 });
+    // The other periods carry the same year, so its tab keeps its name.
+    expect(computeWrapped(more, { period: '30d', now: at('2027-01-05T09:00:00+05:30'), timeZone: IST }).year).toBe(2026);
+  });
+
+  it('moves on in February, or in January when last year has too little to tell', () => {
+    expect(computeWrapped(lib, { period: 'year', now: at('2027-02-01T00:00:00+05:30'), timeZone: IST })).toMatchObject({ label: '2027', total: 0 });
+    const newcomer = [bm(at('2026-12-31T10:00:00+05:30')), ...Array.from({ length: 6 }, (_, i) => bm(at('2027-01-02T09:00:00+05:30') + i))];
+    expect(computeWrapped(newcomer, { period: 'year', now: at('2027-01-05T09:00:00+05:30'), timeZone: IST })).toMatchObject({ label: '2027', total: 6 });
+  });
+
+  it('opens any year on request and compares it with the whole year before', () => {
+    const now = at('2027-06-10T09:00:00+05:30');
+    const s = computeWrapped(lib, { period: 'year', year: 2026, now, timeZone: IST });
+    expect(s).toMatchObject({ label: '2026', total: 365, yearFinished: true, previous: { total: 20, label: '2025' } });
+    expect(s.timeline.buckets).toHaveLength(12);
+    expect(s.timeline.buckets.reduce((a, b) => a + b.count, 0)).toBe(365);
+    expect(s.perDay).toBeCloseTo(1);
+    expect(countByPeriod(lib, now, IST, 2026).year).toBe(365);
+    const growth = s.allFacts.find((f) => f.id === 'growth')!;
+    expect(growth).toMatchObject({ key: 'growthTimesYear', vars: { year: '2025' } });
+    expect(growth.text).toContain('as much as in 2025');
+    expect(shareDrafts(s)[0]).toContain('My 2026 on X');
+  });
+
+  it('lists the years with saves, newest first, always with this one', () => {
+    expect(wrappedYears(lib, at('2027-01-01T09:00:00+05:30'), IST)).toEqual([
+      { year: 2027, count: 0 },
+      { year: 2026, count: 365 },
+      { year: 2025, count: 20 },
+    ]);
+    // Local years, no corrupt dates.
+    expect(wrappedYears([bm(Date.UTC(2025, 11, 31, 19)), bm(NaN), bm(0), bm(Date.UTC(2090, 0, 1))], NOW, IST)).toEqual([{ year: 2026, count: 1 }]);
+  });
+});
+
+describe('rolling windows match their chart', () => {
+  const now = Date.parse('2026-12-25T10:00:00+05:30');
+  const chart = (s: WrappedStats) => s.timeline.buckets.reduce((a, b) => a + b.count, 0);
+  const many = (iso: string, n: number) => Array.from({ length: n }, (_, i) => bm(Date.parse(iso) + i));
+
+  it('gives the first, partial month its own column', () => {
+    const list = [...many('2025-12-28T12:00:00+05:30', 40), ...many('2026-06-10T12:00:00+05:30', 10), ...many('2025-12-25T12:00:00+05:30', 3)];
+    const s = computeWrapped(list, { period: '12m', now, timeZone: IST });
+    expect(s.total).toBe(50);
+    expect(chart(s)).toBe(50);
+    expect(s.previous?.total).toBe(3);
+    expect(s.timeline.buckets).toHaveLength(13);
+    expect(s.timeline.buckets[0]).toMatchObject({ key: '2025-12', count: 40 });
+    expect(s.busiestMonth?.label).toBe('December 2025');
+  });
+
+  it('starts 30 days at a local midnight', () => {
+    const list = [...many('2026-11-25T15:00:00+05:30', 9), ...many('2026-11-26T00:00:00+05:30', 1), ...many('2026-12-01T12:00:00+05:30', 3)];
+    const s = computeWrapped(list, { period: '30d', now, timeZone: IST });
+    expect(s.total).toBe(4);
+    expect(chart(s)).toBe(4);
+    expect(s.previous?.total).toBe(9);
+    expect(countByPeriod(list, now, IST)['30d']).toBe(4);
   });
 });
 
@@ -354,6 +436,41 @@ describe('personas', () => {
 
     const dev = Array.from({ length: 60 }, (_, i) => bm(Date.UTC(2026, 0, 2 + i, 6, 0), { category: i % 5 === 0 ? 'humor' : 'dev', read: (i % 2) as 0 | 1 }));
     expect(computeWrapped(dev, { period: 'year', now: NOW, timeZone: IST }).persona.id).toBe('builder');
+  });
+});
+
+describe('uncategorised saves and lopsided shares', () => {
+  const at = Date.UTC(2026, 2, 3, 9);
+  const lib = (n: number, patch: (i: number) => Partial<Bookmark>) => computeWrapped(Array.from({ length: n }, (_, i) => bm(at + i * 86_400_000, patch(i))), { period: 'year', now: NOW, timeZone: IST });
+
+  it('never presents "Other" as an interest', () => {
+    const s = lib(10, (i) => ({ category: 'other', author: author(`u${i}`) }));
+    expect(s.persona).toMatchObject({ id: 'polymath', why: { key: 'mixed' } });
+    expect(s.persona.reason).not.toMatch(/interests/);
+    expect(topInterest(s)).toBeNull();
+    expect(shareDrafts(s).join()).not.toMatch(/mostly|Other/);
+    // It keeps its row, so the percentages add up.
+    expect(s.categories).toEqual([expect.objectContaining({ id: 'other', share: 1 })]);
+  });
+
+  it('leads with the first real interest, and says "mostly" only when it is', () => {
+    const s = lib(20, (i) => ({ category: i < 11 ? 'other' : i < 18 ? 'sports' : 'news', author: author(`u${i}`) }));
+    expect(topInterest(s)?.id).toBe('sports');
+    expect(mostlyCategory(s)?.id).toBe('sports');
+    expect(shareDrafts(s)[0]).toContain('mostly Sports');
+    const spread = lib(20, (i) => ({ category: ['other', 'other', 'sports', 'news', 'dev', 'ai', 'health'][i % 7]!, author: author(`u${i}`) }));
+    expect(topInterest(spread)).not.toBeNull();
+    expect(mostlyCategory(spread)).toBeNull();
+    expect(shareDrafts(spread)[0]).not.toContain('mostly');
+  });
+
+  it('says a percentage instead of a false "1 in every 2"', () => {
+    const all = lib(10, () => ({ facets: ['thread'] }));
+    expect(all.allFacts.find((f) => f.id === 'author')).toMatchObject({ key: 'authorMost', vars: { pct: 100 }, text: '100% of your saves were from @paulg.' });
+    expect(all.allFacts.find((f) => f.id === 'threads')).toMatchObject({ key: 'threadsMost', vars: { pct: 100 }, text: '100% of your saves were threads.' });
+    const half = lib(10, (i) => ({ author: author(i % 2 ? 'a' : `u${i}`), facets: i % 2 ? ['thread'] : [] }));
+    expect(half.allFacts.find((f) => f.id === 'author')).toMatchObject({ key: 'author', vars: { every: 2 } });
+    expect(half.allFacts.find((f) => f.id === 'threads')).toMatchObject({ key: 'threads', vars: { every: 2 } });
   });
 });
 

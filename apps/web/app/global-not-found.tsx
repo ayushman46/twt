@@ -23,8 +23,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0c0c0d" },
-    { media: "(prefers-color-scheme: light)", color: "#f7f7f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090a" },
+    { media: "(prefers-color-scheme: light)", color: "#eeeeeb" },
   ],
   colorScheme: "dark light",
 };
@@ -36,10 +36,10 @@ export default function GlobalNotFound() {
         <script dangerouslySetInnerHTML={{ __html: HEAD_SCRIPT }} />
       </head>
       <body className="flex min-h-dvh flex-col">
-        <header className="border-b border-line">
+        <header>
           <div className="container-page flex h-14 items-center">
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- outside both root layouts: a full page load is intended */}
-            <a href="/" aria-label="twtdash home" className="-m-1 rounded-md p-1">
+            <a href="/" aria-label="twtdash home" className="-m-1 flex min-h-11 items-center rounded-md p-1">
               <Wordmark />
             </a>
           </div>
@@ -47,12 +47,12 @@ export default function GlobalNotFound() {
         <main id="main" className="flex-1">
           <div className="container-page flex min-h-[60vh] flex-col items-start justify-center py-24">
             <p className="font-mono text-[13px] text-muted">404</p>
-            <h1 className="mt-3 text-balance text-[2.25rem] font-semibold leading-[1.08] tracking-[-0.035em] text-fg sm:text-[3rem]">
+            <h1 className="mt-3 text-balance text-[2.75rem] font-semibold leading-[1] tracking-[-0.045em] text-fg sm:text-[4.5rem]">
               This page doesn’t exist
             </h1>
             <p className="mt-4 max-w-md text-[17px] text-muted">The page you’re looking for doesn’t exist or has moved.</p>
             <p lang="hi" className="mt-1 max-w-md text-[17px] text-muted">
-              यह page मौजूद नहीं है या कहीं और चला गया है।
+              यह पेज मौजूद नहीं है या कहीं और चला गया है।
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- outside both root layouts: a full page load is intended */}

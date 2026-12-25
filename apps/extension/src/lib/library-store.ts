@@ -18,15 +18,19 @@ export interface StoreSnapshot {
   /** True until the full library has been read. */
   partial: boolean;
   version: number;
+  /** The database could not be read. `retry()` tries again. */
+  failed: boolean;
 }
 
 const FIRST_SLICE = 150;
 const PAGE = 400;
+/** Re-read this much before the newest change seen: a write that started earlier may land after it. Unchanged rows are skipped. */
+const OVERLAP_MS = 10_000;
 const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 
 class BookmarkStore {
   private map = new Map<string, Bookmark>();
-  private snapshot: StoreSnapshot = { list: [], partial: true, version: 0 };
+  private snapshot: StoreSnapshot = { list: [], partial: true, version: 0, failed: false };
   private listeners = new Set<() => void>();
   private started = false;
   private loaded = false;
@@ -44,7 +48,7 @@ class BookmarkStore {
   };
 
   private emit(partial: boolean) {
-    this.snapshot = { list: Array.from(this.map.values()), partial, version: this.snapshot.version + 1 };
+    this.snapshot = { list: Array.from(this.map.values()), partial, version: this.snapshot.version + 1, failed: false };
     for (const l of this.listeners) l();
   }
 
@@ -55,11 +59,35 @@ class BookmarkStore {
     }
   }
 
+  /**
+   * Load the library; on failure say so (a blocked or damaged database would otherwise look like
+   * loading for ever). `retry` starts again.
+   */
   private async start() {
     if (this.started) return;
     this.started = true;
+    try {
+      await this.load();
+    } catch (e) {
+      console.error('[twtdash] the library did not load', e);
+      for (const s of this.subs.splice(0)) s.unsubscribe();
+      this.started = false;
+      this.snapshot = { ...this.snapshot, failed: true };
+      for (const l of this.listeners) l();
+    }
+  }
+
+  retry = () => {
+    if (!this.snapshot.failed) return;
+    this.snapshot = { ...this.snapshot, failed: false };
+    for (const l of this.listeners) l();
+    void this.start();
+  };
+
+  private async load() {
     (globalThis as { __twtdashProgressive?: boolean }).__twtdashProgressive = true;
     const t0 = performance.now();
+    const startedAt = Date.now();
 
     const first = await db.bookmarks.orderBy('savedAt').reverse().limit(FIRST_SLICE).toArray();
     this.absorb(first);
@@ -78,11 +106,13 @@ class BookmarkStore {
       this.emit(false);
     }
     this.loaded = true;
+    // Rows that changed after their page was read, while the rest was still loading.
+    this.cursor = Math.min(this.cursor, startedAt);
     perfStat('loadAll', performance.now() - t0);
     mark('data:complete');
 
     this.subs.push(
-      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.cursor).toArray()).subscribe({
+      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.cursor - OVERLAP_MS).toArray()).subscribe({
         next: (rows) => this.applyChanges(rows),
         error: (e) => console.error('[twtdash] live updates failed', e),
       }),

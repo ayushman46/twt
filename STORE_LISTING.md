@@ -54,10 +54,10 @@ Translate a post into English, Hindi, Hinglish or another Indian language. Needs
 Turn on AI to get sharper categories, automatic tags, one-line gists, answers to your questions and post translations — free with your own NVIDIA API key (build.nvidia.com, no credit card), or with twtdash Pro (no key needed).
 
 ★ MADE FOR INDIA
-Hindi covers the core app (library, search, settings, insights and the toolbar popup); Recall, Shelf, Ask and Wrapped are in English for now. Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi are available in beta. Urdu works for voice and translation. Numbers group the Indian way (1,23,456) with lakh and crore, and categories understand Hinglish.
+The whole app is available in Hindi. Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi are available in beta. Urdu works for voice and translation. Numbers group the Indian way (1,23,456) with lakh and crore, and categories understand Hinglish.
 
 ★ PRIVATE BY DESIGN
-Your library lives in your browser. No account, no tracking, no ads. Nothing leaves your device unless you switch on AI or use voice search.
+Your library lives in your browser. No account, no tracking, no ads. Images and videos in your posts load from X, and twtdash checks once a day for a new version. Posts are sent to an AI service only if you switch AI on. Your notes, tags and collection names are never sent.
 
 ★ YOURS TO KEEP
 Export to Markdown (Obsidian/Notion-ready), CSV or JSON any time.
@@ -80,10 +80,11 @@ twtdash helps users organize, search and revisit the posts they have bookmarked 
 
 ## Data usage disclosures (Chrome privacy tab)
 
-- Collects: **Website content** (posts the user has bookmarked/liked on X) — stored locally only. If the user enables AI, the post text, author handle and link domains needed for categories are sent to NVIDIA's API (directly, or via the twtdash API for Pro users) solely to categorize them; not stored by twtdash. For Ask, the question, recent conversation turns and up to 20 matching posts are sent; for translation, the text of the post being translated. These are used only to produce the answer and are not logged or stored by twtdash.
+- Collects: **Website content** (posts the user has bookmarked/liked on X) — stored locally only. If the user enables AI, the post text, author, links and link titles, quoted post, media descriptions and the names of the user's categories are sent to NVIDIA's API (directly, or via the twtdash API for Pro users) solely to categorize them; the twtdash API keeps sorting results for up to 10 minutes to answer retries. For Ask, the question, recent conversation turns and up to 20 matching posts with their category names and save dates are sent; for translation, the text of the post being translated. These are used only to produce the answer and are not logged or stored by twtdash. Private notes, tags and collection names are never sent.
+- Images, avatars and videos in posts load from X's own servers (pbs.twimg.com, video.twimg.com). Once a day the extension asks twtdash.vercel.app for the latest version number; no user data is included.
 - Voice search: the browser's speech recognition handles the audio (Chrome sends it to its speech service). twtdash receives only the recognized text.
 - Not sold to third parties; not used for unrelated purposes; not used for creditworthiness or lending.
-- Privacy policy URL: https://twtdash.app/privacy
+- Privacy policy URL: https://twtdash.vercel.app/privacy
 
 ## Reviewer notes
 No X login is needed to evaluate the UI: open the dashboard (toolbar icon → Open dashboard) and click **Explore with sample data**. To test sync, log in to x.com with any account that has bookmarks, then click the toolbar icon → **Sync my bookmarks**. Recall, Shelf and Wrapped work on the sample library and need no AI key. Ask and translation need an NVIDIA key (Settings → AI) or Pro; without one, Ask shows matching posts. Voice search needs Chrome, Edge or Safari.

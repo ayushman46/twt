@@ -9,7 +9,12 @@
  *
  * Scenario switches (GET /__sim/state?...): loggedout=1|0, extra=<n new posts
  * at the top>, ratelimit=<page index that fails once with 429>, delay=<ms each
- * Bookmarks page takes, to leave time to interrupt or pause a sync>.
+ * Bookmarks page takes, to leave time to interrupt or pause a sync>. Set on
+ * `sim.state` only: retryLabel (X's button is in the user's language) and
+ * retryAfter=<seconds until x-rate-limit-reset>.
+ *
+ * Besides the bookmarks there are the user's likes (/simuser/likes) and one
+ * bookmark folder (/i/bookmarks/77).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -118,7 +123,7 @@ const entry = (p) => ({
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
-  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, requests: [] };
+  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, requests: [] };
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
@@ -130,8 +135,11 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
   const isTomb = (p) => BigInt(p.id) - BASE_ID < BigInt(posts) && Number(BigInt(p.id) - BASE_ID) % tombstoneEvery === tombstoneEvery - 1;
   const expected = () => library().filter((p) => !isTomb(p));
 
-  function bookmarksPage(cursorValue) {
-    const all = library();
+  /** Liked long ago: three bookmarked posts, and 27 that are only liked. */
+  const likes = () => [...library().filter((p) => !isTomb(p)).slice(0, 3), ...Array.from({ length: 27 }, (_, i) => makePost(600 + i, NOW))].map((p, i) => ({ ...p, savedAt: NOW - 200 * DAY - i * 3_600_000 }));
+  const folder = () => expected().slice(10, 14);
+
+  function bookmarksPage(cursorValue, all = library()) {
     const offset = cursorValue ? Number(String(cursorValue).replace(/^c/, '')) || 0 : 0;
     const slice = all.slice(offset, offset + PAGE);
     const entries = slice.map((p) => {
@@ -175,17 +183,20 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
         const pageIndex = vars.cursor ? Number(String(vars.cursor).replace(/^c/, '')) / PAGE : 0;
         if (pageIndex === state.ratelimit && !state.rateLimited) {
           state.rateLimited = true;
-          return json(res, 429, { errors: [{ message: 'Rate limit exceeded', code: 88 }] });
+          const reset = state.retryAfter ? { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + state.retryAfter) } : {};
+          return json(res, 429, { errors: [{ message: 'Rate limit exceeded', code: 88 }] }, reset);
         }
         if (state.delay) return void setTimeout(() => json(res, 200, bookmarksPage(vars.cursor)), state.delay);
         return json(res, 200, bookmarksPage(vars.cursor));
       }
+      if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op === 'Likes' ? likes() : folder()));
+      if (op === 'BookmarkFoldersSlice') return json(res, 200, { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items: [{ __typename: 'BookmarkCollection', id: '77', name: 'Recipes' }] } } } } } });
       if (op === 'HomeTimeline') return json(res, 200, homeTimeline());
       if (op === 'CreateBookmark') return json(res, 200, { data: { tweet_bookmark_put: 'Done' } });
       if (op === 'DeleteBookmark') return json(res, 200, { data: { tweet_bookmark_delete: 'Done' } });
       return json(res, 404, { errors: [{ message: `unknown op ${op}` }] });
     }
-    if (url.pathname === '/i/bookmarks') return html(res, state.loggedout ? LOGGED_OUT : BOOKMARKS_PAGE);
+    if (['/i/bookmarks', '/i/bookmarks/77', '/simuser/likes'].includes(url.pathname)) return html(res, state.loggedout ? LOGGED_OUT : BOOKMARKS_PAGE.replace('__RETRY__', state.retryLabel));
     if (url.pathname === '/home') return html(res, state.loggedout ? LOGGED_OUT : HOME_PAGE);
     if (url.pathname === '/favicon.ico') {
       res.writeHead(204);
@@ -194,15 +205,17 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     return html(res, `<!doctype html><title>X</title><p>Sim page ${url.pathname}</p>`);
   }
 
-  return { state, handler, expected, homePosts, PAGE };
+  return { state, handler, expected, homePosts, likes, folder, PAGE };
 }
 
 const SHELL_CSS = `body{margin:0;background:#000;color:#e7e9ea;font:15px/1.4 system-ui,sans-serif}nav{position:fixed;left:0;top:0;width:80px}main{margin-left:100px;max-width:600px}article{border-bottom:1px solid #2f3336;padding:16px;min-height:140px}`;
 
 const BOOKMARKS_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bookmarks / X</title><style>${SHELL_CSS}</style></head><body>
 <nav><a data-testid="AppTabBar_Profile_Link" href="/simuser">Profile</a></nav>
-<main><div data-testid="primaryColumn"><h2>Bookmarks</h2><section id="tl"></section><div id="status"></div></div></main>
+<main><div data-testid="primaryColumn"><h2>Bookmarks</h2><button aria-label="More" aria-haspopup="menu">…</button><section id="tl"></section><div id="status"></div></div></main>
 <script>
+const OP = /likes/.test(location.pathname) ? 'Likes' : /77/.test(location.pathname) ? 'BookmarkFolderTimeline' : 'Bookmarks';
+if (OP === 'BookmarkFolderTimeline') fetch('/i/api/graphql/SIMbf/BookmarkFoldersSlice?variables=%7B%7D');
 let cursor = null, loading = false, ended = false, n = 0;
 const handleOf = (t) => { const u = t.core && t.core.user_results && t.core.user_results.result; return (u && ((u.legacy && u.legacy.screen_name) || (u.core && u.core.screen_name))) || 'x'; };
 function get(url) {
@@ -215,12 +228,12 @@ function get(url) {
 async function load() {
   if (loading || ended) return;
   loading = true;
-  const vars = { count: 20, cursor, includePromotedContent: true };
-  const r = await get('/i/api/graphql/SIMbk1/Bookmarks?variables=' + encodeURIComponent(JSON.stringify(vars)));
+  const vars = { count: 20, ...(cursor ? { cursor } : {}), includePromotedContent: true, ...(OP === 'Likes' ? { userId: '900' } : {}), ...(OP === 'BookmarkFolderTimeline' ? { bookmark_collection_id: '77' } : {}) };
+  const r = await get('/i/api/graphql/SIMbk1/' + OP + '?variables=' + encodeURIComponent(JSON.stringify(vars)));
   if (r.status !== 200) {
-    // Like X: a "Retry" button the extension knows how to press.
+    // Like X: a button to try again, labelled in the user's language.
     const s = document.getElementById('status');
-    s.innerHTML = '<p>Something went wrong.</p><button role="button">Retry</button>';
+    s.innerHTML = '<p>Something went wrong.</p><button role="button">__RETRY__</button>';
     s.querySelector('button').onclick = () => { s.innerHTML = ''; loading = false; load(); };
     return;
   }

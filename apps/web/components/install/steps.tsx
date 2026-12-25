@@ -4,7 +4,7 @@ import { Info, type LucideIcon } from "lucide-react";
 /** Building blocks shared by the English and Hindi install guides. */
 
 export function Steps({ children }: { children: ReactNode }) {
-  return <ol className="mt-8 rounded-lg border border-line bg-panel p-5 sm:p-7">{children}</ol>;
+  return <ol className="mt-8 sheet p-5 sm:p-8">{children}</ol>;
 }
 
 export function Step({ n, title, children, figure }: { n: number; title: string; children: ReactNode; figure?: ReactNode }) {
@@ -58,11 +58,11 @@ export function GuideSection({
 }) {
   const titleId = id ? `${id}-title` : undefined;
   return (
-    <section id={id} aria-labelledby={titleId} className="mt-14 border-t border-line pt-12">
-      <h2 id={titleId} className="text-[1.5rem] font-semibold leading-tight tracking-[-0.025em] text-fg sm:text-[1.75rem]">
+    <section id={id} aria-labelledby={titleId} className="mt-16 pt-2">
+      <h2 id={titleId} className="text-balance text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] text-fg sm:text-[2.25rem]">
         {title}
       </h2>
-      {lead ? <p className="mt-2 text-[15px] leading-relaxed text-muted">{lead}</p> : null}
+      {lead ? <p className="mt-2 text-[16px] leading-relaxed text-muted">{lead}</p> : null}
       {children}
     </section>
   );

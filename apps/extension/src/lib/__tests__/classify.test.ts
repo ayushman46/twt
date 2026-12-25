@@ -83,6 +83,60 @@ describe('rule-based categorizer', () => {
   });
 });
 
+describe('words with a second meaning', () => {
+  it.each([
+    // "Share this" is not a stock tip.
+    ['इस पोस्ट को ज्यादा से ज्यादा शेयर करें', 'other'],
+    ['इस वीडियो को शेयर करें और पेज को फॉलो करें', 'other'],
+    ['मैंने अपना अनुभव शेयर किया है', 'other'],
+    ['ही पोस्ट सर्वांना शेअर करा', 'other'],
+    ['शेयर 5% गिरा, निवेशक परेशान', 'finance'],
+    ['इस शेयर की कीमत एक साल में दोगुनी हुई', 'finance'],
+    // A sip of something is not a Systematic Investment Plan.
+    ['Had a sip of filter coffee and watched the rain in Bengaluru', 'other'],
+    ['ek sip chai aur baarish', 'other'],
+    ['Take a sip of water before every meeting', 'other'],
+    ['My SIP completed five years today', 'finance'],
+    ['Started a monthly sip of 5000 last year', 'finance'],
+    // Admitted to hospital, not recruited.
+    ['सड़क हादसे के बाद घायलों को अस्पताल में भर्ती कराया गया', ['health', 'news']],
+    ['मां को अस्पताल में भर्ती कराया है, दुआ कीजिए', 'health'],
+    ['पुलिस भर्ती का फॉर्म आज से शुरू', 'career'],
+  ])('%s → %s', (text, expected) => {
+    expect([expected].flat()).toContain(cat(post(text)));
+  });
+});
+
+describe('scripts', () => {
+  it.each([
+    ['మా తండ్రి నాకు నేర్పిన విలువలు'], // Telugu "father" vs Kannada "team"
+    ['ఆ తండ్రి కన్నీళ్లు'],
+    ['जयंत पाटलांनी आज भेट घेतली'], // a surname vs Tamil "song"
+    ['शीला जी को जन्मदिन की शुभकामनाएं'], // a name vs Malayalam "habit"
+  ])('does not match a word of another language: %s', (text) => {
+    expect(cat(post(text))).toBe('other');
+  });
+
+  it('does not file a place name under culture', () => {
+    expect(cat(post('पाटलिपुत्र का इतिहास बहुत पुराना है'))).not.toBe('culture');
+  });
+
+  it.each(['क्रिकेट', 'ক্রিকেট', 'ક્રિકેટ', 'క్రికెట్', 'ಕ್ರಿಕೆಟ್', 'கிரிக்கெட்', 'ക്രിക്കറ്റ്'])('still shares loanwords across scripts: %s', (word) => {
+    expect(cat(post(word))).toBe('sports');
+  });
+
+  it('still matches a word in its own script', () => {
+    expect(cat(post('ನಮ್ಮ ತಂಡಕ್ಕೆ ಶುಭಾಶಯ'))).toBe('sports');
+    expect(cat(post('இந்த பாடல் மிகவும் பிடிக்கும்'))).toBe('culture');
+  });
+});
+
+it('leaves a post in "other" when two topics are level on weak signals', () => {
+  const r = classifyTweet(post('hospital minister'), compiled);
+  expect(r.scores).toMatchObject({ health: 2, news: 2 });
+  expect(r.category).toBe('other');
+});
+
 describe('author affinity', () => {
   it('borrows the dominant category of an author', () => {
     const others = [

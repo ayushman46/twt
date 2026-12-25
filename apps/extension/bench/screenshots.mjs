@@ -56,7 +56,7 @@ async function open(hash, { dark = true, demo = true, width = 1440, height = 900
   await sleep(1200);
   // Marketing shots: hide the "sample data" banner.
   await page.evaluate(() => {
-    for (const el of document.querySelectorAll('main > div')) if (el.textContent?.includes('exploring sample data')) el.style.display = 'none';
+    for (const el of document.querySelectorAll('[data-demo-banner]')) el.style.display = 'none';
   });
   await sleep(400);
   return page;
@@ -69,9 +69,6 @@ try {
   await p.close();
 
   p = await open('#/home');
-  await p.evaluate(() => {
-    for (const el of document.querySelectorAll('main > div')) if (el.textContent?.includes('exploring sample data')) el.style.display = 'none';
-  });
   await save(p, 'home-dark');
   await p.close();
 
@@ -80,7 +77,7 @@ try {
   await sleep(1500);
   await save(p, 'library-dark');
   // Detail panel: click the body of the first card.
-  const card = await p.$('main article[data-id]');
+  const card = await p.$('main [data-id]');
   const cardBox = await card.boundingBox();
   await p.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + 80);
   await p.waitForSelector('[data-detail]');
@@ -99,7 +96,7 @@ try {
   await p.close();
 
   p = await open('#/insights');
-  await p.waitForSelector('main svg[role="img"]');
+  await p.waitForSelector('main h2');
   await sleep(600);
   await save(p, 'insights-dark');
   await p.close();
@@ -112,6 +109,14 @@ try {
 
   p = await open('#/home', { dark: false });
   await save(p, 'home-light');
+  await p.close();
+
+  p = await open('#/recall', { dark: false });
+  await save(p, 'recall-light');
+  await p.close();
+
+  p = await open('#/shelf', { dark: false });
+  await save(p, 'shelf-light');
   await p.close();
 
   p = await open('#/settings/ai');

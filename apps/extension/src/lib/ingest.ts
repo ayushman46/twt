@@ -4,7 +4,8 @@
  */
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { classifyTweet, compileCategories, inferFromAuthor } from './classify';
-import { db } from './db';
+import { db, type Dismissed } from './db';
+import { dismiss, savedAgain, undismiss } from './dismissed';
 import { computeFacets } from './facets';
 import { bookmarkTimeFromSortIndex, type TimelineTweet } from './parse';
 import type { Bookmark, Category, Source, TweetData } from './types';
@@ -102,6 +103,8 @@ interface IngestOptions {
   collectionId?: string;
   /** Real-time capture: the post was saved just now. */
   savedNow?: boolean;
+  /** Also bring back posts the user had removed from twtdash (a Full resync they asked for). */
+  restoreRemoved?: boolean;
 }
 
 export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions): Promise<IngestSummary & { addedIds: string[] }> {
@@ -110,10 +113,36 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
   const unique = items.filter((i) => (seen.has(i.tweet.id) ? false : (seen.add(i.tweet.id), true)));
   if (!unique.length) return { count: 0, added: 0, updated: 0, addedIds: [] };
 
-  const categories = await loadCategories();
-  const compiled = compileCategories(categories);
+  const compiled = compileCategories(await loadCategories());
+  // One transaction from reading to the last write: the dashboard edits the same rows (stars, notes,
+  // removals), and an edit that landed in between would be overwritten. Only Dexie calls in here.
+  return db.transaction('rw', db.bookmarks, db.dismissed, () => store(unique, opts, compiled));
+}
+
+async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: ReturnType<typeof compileCategories>): Promise<IngestSummary & { addedIds: string[] }> {
+  const ids = batch.map((i) => i.tweet.id);
+  const [rows, removedHere] = await Promise.all([db.bookmarks.bulkGet(ids), db.dismissed.bulkGet(ids)]);
+  // Taken once the rows are locked: open dashboards look for changes by this time.
   const now = Date.now();
-  const existing = await db.bookmarks.bulkGet(unique.map((i) => i.tweet.id));
+
+  const back: string[] = [];
+  const positions: Dismissed[] = [];
+  const keep = batch.map((item, i) => {
+    const d = removedHere[i];
+    if (!d?.sources.includes(opts.source)) return true;
+    const main = opts.source === 'bookmark' && !opts.collectionId;
+    if (opts.savedNow || opts.restoreRemoved || rows[i]?.sources.includes(opts.source) || (main && savedAgain(d, item))) {
+      back.push(d.id);
+      return true;
+    }
+    if (main && !d.sortIndex && item.sortIndex) positions.push({ ...d, sortIndex: item.sortIndex });
+    return false;
+  });
+  if (back.length) await undismiss(back, opts.source);
+  if (positions.length) await db.dismissed.bulkPut(positions);
+  const unique = batch.filter((_, i) => keep[i]);
+  const existing = rows.filter((_, i) => keep[i]);
+
   const toPut: Bookmark[] = [];
   const addedIds: string[] = [];
   let updated = 0;
@@ -135,8 +164,12 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
       const base = opts.partial && !prev.partial ? prev : { ...prev, ...fields };
       const hadSource = prev.sources.includes(opts.source);
       const sources = hadSource ? prev.sources : [...prev.sources, opts.source];
+      // When a post is both, the library shows when it was bookmarked, not when it was liked.
+      const bookmarked = opts.source === 'like' && prev.sources.includes('bookmark');
       let savedAt = prev.savedAt;
-      if (opts.savedNow) {
+      if (bookmarked) {
+        if (exactTime !== undefined && !opts.savedNow) nextOrderTime(opts.source, exactTime);
+      } else if (opts.savedNow) {
         if (!hadSource) savedAt = now;
       } else if (exactTime !== undefined) {
         savedAt = nextOrderTime(opts.source, exactTime);
@@ -149,7 +182,7 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
         ...base,
         sources,
         facets: opts.partial && !prev.partial ? prev.facets : facets,
-        sortIndex: sortIndex ?? prev.sortIndex,
+        sortIndex: bookmarked ? prev.sortIndex : (sortIndex ?? (hadSource ? prev.sortIndex : undefined)),
         savedAt,
         partial: opts.partial ? prev.partial : undefined,
         collections: opts.collectionId && !prev.collections.includes(opts.collectionId) ? [...prev.collections, opts.collectionId] : prev.collections,
@@ -157,17 +190,16 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
         removedFromX: undefined,
         updatedAt: now,
       };
-      if ((prev.categorySource === 'rule' || prev.categorySource === 'author' || prev.partial) && !opts.partial) {
+      if ((prev.categorySource === 'rule' || prev.categorySource === 'author') && !opts.partial) {
         const c = classifyTweet(next, compiled);
         if (c.category !== FALLBACK_CATEGORY_ID || prev.categorySource === 'rule') {
           next.category = c.category;
           next.categorySource = 'rule';
         }
       }
-      // A re-read with nothing new keeps updatedAt, so live views and search caches stay put.
-      if (sameData(next, prev)) next.updatedAt = prev.updatedAt;
-      toPut.push(next);
       updated++;
+      // A re-read with nothing new writes nothing, so live views and search caches stay put.
+      if (!sameData(next, prev)) toPut.push(next);
       return;
     }
 
@@ -217,15 +249,16 @@ export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions):
     if (changes.length) await db.bookmarks.bulkPut(changes);
   }
 
-  return { count: unique.length, added: addedIds.length, updated, addedIds };
+  return { count: batch.length, added: addedIds.length, updated, addedIds };
 }
 
 /**
  * Posts the user has organized here: a note, tags, a star, or one of their own
- * collections (X bookmark folders don't count — they mirror X).
+ * collections (X bookmark folders don't count — they mirror X, and neither do
+ * tags only the AI added).
  */
 export async function isCurated(b: Bookmark): Promise<boolean> {
-  if (b.note?.trim() || b.tags.length || b.starred === 1) return true;
+  if (b.note?.trim() || b.tags.some((t) => !b.aiTags?.includes(t)) || b.starred === 1) return true;
   if (!b.collections.length) return false;
   const cols = await db.collections.bulkGet(b.collections);
   return cols.some((c) => !!c && !c.xFolderId);
@@ -235,8 +268,15 @@ export async function isCurated(b: Bookmark): Promise<boolean> {
  * Remove a source from a post (un-bookmark / un-like on X, or Undo on the
  * save toast). With `mirrorDeletions`, a post left without sources is deleted —
  * unless the user curated it: then it stays, marked as removed from X.
+ * `stillOnX`: Undo removes it here only, so syncing must not add it again.
  */
-export async function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean): Promise<RemoveResult> {
+export function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean, { stillOnX = false } = {}): Promise<RemoveResult> {
+  return db.transaction('rw', db.bookmarks, db.collections, db.dismissed, () => dropSource(tweetId, source, mirrorDeletions, stillOnX));
+}
+
+async function dropSource(tweetId: string, source: Source, mirrorDeletions: boolean, stillOnX: boolean): Promise<RemoveResult> {
+  // Gone from X: saving it there again later is a new save.
+  if (!stillOnX) await undismiss([tweetId], source);
   const b = await db.bookmarks.get(tweetId);
   if (!b || !b.sources.includes(source)) return 'unchanged';
   const now = Date.now();
@@ -247,6 +287,7 @@ export async function removeSource(tweetId: string, source: Source, mirrorDeleti
   }
   if (mirrorDeletions && !(await isCurated(b))) {
     await db.bookmarks.delete(tweetId);
+    if (stillOnX) await dismiss([{ ...b, sources: [source] }]);
     return 'removed';
   }
   await db.bookmarks.update(tweetId, { sources, removedFromX: now, updatedAt: now });
@@ -281,7 +322,22 @@ export async function recategorizeAll(keepAi: boolean): Promise<number> {
     const inferred = inferFromAuthor(byAuthor.get(b.author.handle) ?? [], b.id);
     if (inferred) final.set(b.id, { ...b, category: inferred, categorySource: 'author', updatedAt: now });
   }
-  const list = [...final.values()];
-  for (let i = 0; i < list.length; i += 500) await db.bookmarks.bulkPut(list.slice(i, i + 500));
-  return list.length;
+  // The library may have changed since it was read: touch only the category, only on rows that still
+  // exist, and never one the user (or, when kept, the AI) has sorted in the meantime.
+  const ids = [...final.keys()];
+  let updated = 0;
+  for (let i = 0; i < ids.length; i += 500) {
+    await db.bookmarks
+      .where('id')
+      .anyOf(ids.slice(i, i + 500))
+      .modify((b) => {
+        if (b.categorySource === 'user' || (keepAi && b.categorySource === 'ai')) return;
+        const { category, categorySource } = final.get(b.id)!;
+        b.category = category;
+        b.categorySource = categorySource;
+        b.updatedAt = Date.now();
+        updated++;
+      });
+  }
+  return updated;
 }

@@ -15,7 +15,7 @@ export function SharedHead() {
 export function SiteShell({ dict, children }: { dict: Dictionary; children: ReactNode }) {
   // The header is a client component: hand it only its own strings.
   const labels = installLabels(dict);
-  const header = { ...dict.header, cta: labels.chromeShort, ctaLong: labels.chromeLong };
+  const header = { ...dict.header, cta: labels.chromeShort };
   return (
     <>
       <a

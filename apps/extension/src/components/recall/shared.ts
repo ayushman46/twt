@@ -1,0 +1,54 @@
+import { t, type MessageKey } from '@/i18n';
+import { countdownParts, type RatingHint, type RecallRating } from '@/lib/recall';
+import type { Bookmark, RecallCard } from '@/lib/types';
+
+/** One post of today's session: the live bookmark and its schedule. */
+export interface RecallRow {
+  id: string;
+  b?: Bookmark;
+  card?: RecallCard;
+}
+export type PlayableRow = RecallRow & { b: Bookmark };
+
+export interface Outlook {
+  tomorrow: number;
+  week: number;
+  mastered: number;
+  inRotation: number;
+}
+
+export const RATINGS: ReadonlyArray<{ id: RecallRating; key: string }> = [
+  { id: 'again', key: '1' },
+  { id: 'good', key: '2' },
+  { id: 'mastered', key: '3' },
+  { id: 'notUseful', key: '4' },
+];
+
+export const ratingLabel = (r: RecallRating) => t(`recall.rating.${r}` as MessageKey);
+
+/** "later today", "in 3 days", "won’t come back"… */
+export const hintText = (h: RatingHint) => t(`recall.when.${h.unit}` as MessageKey, { count: h.count });
+
+/** "6h 12m" until the next session, in the UI language. */
+export function countdown(ms: number): string {
+  const { h, m } = countdownParts(ms);
+  if (h) return t('recall.countdownHm', { h, m });
+  return m ? t('recall.countdownM', { m }) : t('recall.countdownSoon');
+}
+
+/** Whole days, then 30-day months and 365-day years. */
+export function savedAgo(savedAt: number, now: number): string {
+  const days = Math.floor((now - savedAt) / 86_400_000);
+  if (days < 1) return t('recall.savedToday');
+  if (days < 2) return t('recall.savedYesterday');
+  if (days < 30) return t('recall.savedDaysAgo', { count: days });
+  const months = Math.floor(days / 30);
+  if (days < 365 && months < 12) return t('recall.savedMonthsAgo', { count: months });
+  return t('recall.savedYearsAgo', { count: Math.max(1, Math.floor(days / 365)) });
+}
+
+/** What to call a post in one line: its words without links, else its headline. */
+export function postLine(b: Bookmark): string {
+  const words = b.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  return words || b.article?.title || b.card?.title || t('common.mediaPost');
+}

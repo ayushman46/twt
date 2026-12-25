@@ -10,15 +10,17 @@
 import type { TweetData } from '../../types';
 import { posts as eastWest } from './data/east-west';
 import { linkPosts, posts as en } from './data/en';
+import { posts as everyday, reportedPosts } from './data/everyday';
 import { posts as enIn } from './data/en-in';
 import { posts as hiMr } from './data/hi-mr';
 import { posts as hinglish } from './data/hinglish';
 import { posts as south } from './data/south';
+import { unseenPosts } from './data/unseen';
 import type { EvalGroup, EvalPost } from './types';
 
 export type Split = 'dev' | 'test';
 
-export interface EvalItem extends EvalPost {
+export interface EvalItem extends Omit<EvalPost, 'split'> {
   split: Split;
 }
 
@@ -61,11 +63,12 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-export const ALL_POSTS: EvalPost[] = [...en, ...linkPosts, ...enIn, ...hinglish, ...hiMr, ...south, ...eastWest];
+export const ALL_POSTS: EvalPost[] = [...en, ...linkPosts, ...enIn, ...hinglish, ...hiMr, ...south, ...eastWest, ...everyday, ...reportedPosts, ...unseenPosts];
 
 function assignSplits(list: EvalPost[]): EvalItem[] {
   const seen = new Map<string, number>();
   return list.map((p) => {
+    if (p.split) return { ...p, split: p.split };
     const key = `${p.group}|${p.gold}`;
     const n = seen.get(key) ?? hash(key) % 2;
     seen.set(key, n + 1);

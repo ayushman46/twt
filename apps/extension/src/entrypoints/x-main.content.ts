@@ -65,9 +65,37 @@ function viewerId(): string | null {
   return v.replace(/^u=/, '');
 }
 
+/** Someone else's likes are not the user's library. */
+function isOthersLikes(op: string, vars: Record<string, unknown>): boolean {
+  if (op !== 'Likes') return false;
+  const me = viewerId();
+  return !!me && !!vars.userId && String(vars.userId) !== me;
+}
+
+const folderOf = (op: string, vars: Record<string, unknown>) => (op === 'BookmarkFolderTimeline' ? String(vars.bookmark_collection_id ?? '') : undefined);
+
+/** How long X asks to wait, by its own clock. */
+function retryAfterMs(header: (name: string) => string | null): number | undefined {
+  const reset = Number(header('x-rate-limit-reset')) * 1000;
+  if (!reset) return undefined;
+  return Math.max(0, reset - (Date.parse(header('date') ?? '') || Date.now()));
+}
+
+/**
+ * A timeline page didn't load. The page only shows a button for it, in the user's language, so a
+ * running sync is told here: it must wait and retry, not take the silence for the end of the list.
+ */
+function onFailure(op: string, url: string, body: unknown, status: number, extra: { retryAfterMs?: number; lost?: boolean } = {}) {
+  const source = TIMELINES[op];
+  if (!source) return;
+  const vars = variablesOf(url, body);
+  if (isOthersLikes(op, vars)) return;
+  post({ kind: 'failed', source, op, folderId: folderOf(op, vars), status, ...extra });
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function onResponse(op: string, url: string, body: unknown, data: any) {
-  if (!data || typeof data !== 'object' || (data.errors && !data.data)) return;
+function onResponse(op: string, url: string, body: unknown, data: any, status: number) {
+  if (!data || typeof data !== 'object' || (data.errors && !data.data)) return onFailure(op, url, body, status);
   const vars = variablesOf(url, body);
   const tweetId = vars.tweet_id ? String(vars.tweet_id) : '';
 
@@ -98,17 +126,17 @@ function onResponse(op: string, url: string, body: unknown, data: any) {
   if (source) {
     const parsed = parseTimeline(data);
     for (const t of parsed.tweets) remember(t.tweet);
-    if (op === 'Likes') {
-      const me = viewerId();
-      if (me && vars.userId && String(vars.userId) !== me) return;
-    }
+    if (isOthersLikes(op, vars)) return;
     post({
       kind: 'timeline',
       source,
       op,
       tweets: parsed.tweets,
       entryCount: parsed.entryCount,
-      folderId: op === 'BookmarkFolderTimeline' ? String(vars.bookmark_collection_id ?? '') : undefined,
+      folderId: folderOf(op, vars),
+      cursor: vars.cursor ? String(vars.cursor) : Object.keys(vars).length ? undefined : '',
+      bottom: parsed.cursorBottom,
+      unreadable: parsed.unreadable,
     });
     return;
   }
@@ -117,11 +145,12 @@ function onResponse(op: string, url: string, body: unknown, data: any) {
   if (!MUTATION_RE.test(op)) for (const t of collectTweets(data)) remember(t);
 }
 
-function safely(fn: () => void) {
+function safely(fn: () => void, onError?: () => void) {
   try {
     fn();
   } catch (err) {
     console.debug('[twtdash] could not read response', err);
+    onError?.();
   }
 }
 
@@ -147,14 +176,22 @@ function install() {
     if (m) {
       const op = m[1]!;
       this.addEventListener('load', () => {
-        if (this.status < 200 || this.status >= 300) return;
-        safely(() => {
-          let data: unknown = null;
-          if (this.responseType === 'json') data = this.response;
-          else if (this.responseType === '' || this.responseType === 'text') data = JSON.parse(this.responseText);
-          onResponse(op, url, body, data);
-        });
+        if (this.status < 200 || this.status >= 300) {
+          safely(() => onFailure(op, url, body, this.status, { retryAfterMs: retryAfterMs((n) => this.getResponseHeader(n)) }));
+          return;
+        }
+        safely(
+          () => {
+            let data: unknown = null;
+            if (this.responseType === 'json') data = this.response;
+            else if (this.responseType === '' || this.responseType === 'text') data = JSON.parse(this.responseText);
+            onResponse(op, url, body, data, this.status);
+          },
+          () => onFailure(op, url, body, this.status, { lost: true }),
+        );
       });
+      // No answer at all. (Not `abort`: X cancels requests itself when the user moves on.)
+      for (const type of ['error', 'timeout']) this.addEventListener(type, () => safely(() => onFailure(op, url, body, 0)));
     }
     return origSend.call(this, body);
   };
@@ -170,7 +207,20 @@ function install() {
       else if (input instanceof Request && !init?.body) bodyPromise = input.clone().text().catch(() => '');
       else bodyPromise = Promise.resolve('');
     }
-    const res = await origFetch.call(this, input, init);
+    let res: Response;
+    try {
+      res = await origFetch.call(this, input, init);
+    } catch (err) {
+      if (m && (err as Error | null)?.name !== 'AbortError') {
+        const op = m[1]!;
+        void bodyPromise?.then((body) => safely(() => onFailure(op, url, body, 0)));
+      }
+      throw err;
+    }
+    if (m && !res.ok) {
+      const op = m[1]!;
+      void bodyPromise?.then((body) => safely(() => onFailure(op, url, body, res.status, { retryAfterMs: retryAfterMs((n) => res.headers.get(n)) })));
+    }
     if (m && res.ok) {
       const op = m[1]!;
       res
@@ -178,9 +228,15 @@ function install() {
         .json()
         .then(async (data) => {
           const body = await bodyPromise;
-          safely(() => onResponse(op, url, body, data));
+          safely(
+            () => onResponse(op, url, body, data, res.status),
+            () => onFailure(op, url, body, res.status, { lost: true }),
+          );
         })
-        .catch(() => undefined);
+        .catch((err: unknown) => {
+          // The answer broke off or wasn't JSON. X reads the same bytes, so it can't show the page either.
+          if ((err as Error | null)?.name !== 'AbortError') void bodyPromise?.then((body) => safely(() => onFailure(op, url, body, res.status)));
+        });
     }
     return res;
   };

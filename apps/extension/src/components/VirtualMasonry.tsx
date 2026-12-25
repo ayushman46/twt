@@ -45,6 +45,12 @@ function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; o
 /** Lets keyboard navigation scroll to items that aren't mounted yet. */
 export const virtualRegistry: { scrollToKey?: (key: string) => boolean } = {};
 
+/** Where the page's sticky bars end, measured from the top of the window: a post above this line is hidden under them. */
+export function stickyBottom(): number {
+  const bar = document.querySelector<HTMLElement>('[data-library-toolbar]') ?? document.querySelector<HTMLElement>('[data-page-bar]');
+  return bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).top) || 0) : 0;
+}
+
 export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, squareRatio, keepKey, label }: VirtualMasonryProps<T>) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -64,6 +70,13 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
 
   const cols = width ? Math.max(1, Math.min(maxCols, Math.floor((width + gap) / (minColWidth + gap)))) : 1;
   const colWidth = width ? (width - gap * (cols - 1)) / cols : minColWidth;
+
+  // Heights measured at another column width say nothing about this one: back to estimates until remeasured.
+  const measuredAt = useRef(colWidth);
+  if (Math.abs(measuredAt.current - colWidth) > 0.5) {
+    measuredAt.current = colWidth;
+    measured.current.clear();
+  }
 
   // Column assignment uses estimates only, so items never jump columns as they get measured.
   const assignment = useMemo(() => {
@@ -105,6 +118,58 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
+
+  /*
+   * The list got wider or narrower (the reading pane opened or closed, the sidebar folded, the window was
+   * resized): columns reflow, so hold one post where it was on screen: the current one if it is in view,
+   * else the first visible. It is held for a moment, while newly mounted posts report their real heights.
+   */
+  const shown = useRef({ layout, colWidth, items });
+  const hold = useRef<{ key: string; y: number; until: number } | null>(null);
+  useLayoutEffect(() => {
+    const prev = shown.current;
+    shown.current = { layout, colWidth, items };
+    const el = ref.current;
+    if (!el) return;
+    const scrolled = -el.getBoundingClientRect().top;
+    if (prev.items === items && Math.abs(prev.colWidth - colWidth) > 0.5) {
+      // At the top of the list nothing has scrolled away: leave it there.
+      if (scrolled > 0) {
+        const { tops, hs } = prev.layout;
+        const from = scrolled + stickyBottom();
+        const inView = (i: number) => tops[i]! + hs[i]! > from && tops[i]! < scrolled + window.innerHeight;
+        let i = keepKey ? (keyIndex.get(keepKey) ?? -1) : -1;
+        if (i < 0 || !inView(i)) {
+          i = -1;
+          for (let k = 0; k < items.length; k++) if (inView(k) && (i < 0 || tops[k]! < tops[i]!)) i = k;
+        }
+        if (i >= 0) hold.current = { key: getKey(items[i]!), y: tops[i]! - scrolled, until: performance.now() + 400 };
+      }
+      // Posts whose height happens not to change never reach the ResizeObserver: read what is mounted now.
+      if (!squareRatio) {
+        for (const child of el.children) {
+          const key = (child as HTMLElement).dataset.vkey;
+          if (key) measured.current.set(key, (child as HTMLElement).offsetHeight);
+        }
+        setVersion((v) => v + 1);
+        return;
+      }
+    }
+    const h = hold.current;
+    if (!h) return;
+    const i = keyIndex.get(h.key);
+    if (i === undefined || performance.now() > h.until) {
+      hold.current = null;
+      return;
+    }
+    const delta = layout.tops[i]! - scrolled - h.y;
+    if (Math.abs(delta) < 1) return;
+    window.scrollBy({ top: delta, behavior: 'instant' });
+    // Move the mounted window along in the same frame, so there is no blank paint.
+    const top = -el.getBoundingClientRect().top;
+    setRange({ top, bottom: top + window.innerHeight });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, colWidth, items]);
 
   // Latest layout/range for the ResizeObserver callback.
   const live = useRef({ layout, range, keyIndex });
@@ -170,9 +235,10 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       const el = ref.current;
       if (i === undefined || !el) return false;
       const absTop = el.getBoundingClientRect().top + window.scrollY + layout.tops[i]!;
-      const viewTop = window.scrollY + 140;
+      const clear = stickyBottom() + 12;
+      const viewTop = window.scrollY + clear;
       const viewBottom = window.scrollY + window.innerHeight - 40;
-      if (absTop < viewTop) window.scrollTo({ top: absTop - 140 });
+      if (absTop < viewTop) window.scrollTo({ top: absTop - clear });
       else if (absTop + layout.hs[i]! > viewBottom) window.scrollTo({ top: absTop + layout.hs[i]! - window.innerHeight + 40 });
       return true;
     };

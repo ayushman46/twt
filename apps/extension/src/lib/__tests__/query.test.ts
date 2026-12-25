@@ -54,7 +54,7 @@ describe('parseQuery', () => {
   it('parses relative and absolute dates', () => {
     const q = parseQuery('after:7d before:2025-01-01');
     expect(q.after).toBeGreaterThan(Date.now() - 8 * 86_400_000);
-    expect(q.before).toBe(Date.parse('2025-01-01'));
+    expect(q.before).toBe(new Date(2025, 0, 1).getTime());
   });
 
   it('detects empty queries', () => {
@@ -117,7 +117,7 @@ describe('saved: operator (when a post was saved to the library)', () => {
     expect(parseQuery('saved:2w').saved).toBeLessThanOrEqual(Date.now() - 14 * DAY);
     expect(parseQuery('saved:3m').saved).toBeLessThanOrEqual(Date.now() - 90 * DAY);
     expect(parseQuery('saved:1y').saved).toBeLessThanOrEqual(Date.now() - 365 * DAY);
-    expect(parseQuery('saved:2025-01-01').saved).toBe(Date.parse('2025-01-01'));
+    expect(parseQuery('saved:2025-01-01').saved).toBe(new Date(2025, 0, 1).getTime());
     expect(parseQuery('SAVED:30D').saved).toBeDefined();
     expect(parseQuery('saved:whenever').saved).toBeUndefined();
   });

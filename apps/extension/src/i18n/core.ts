@@ -143,7 +143,8 @@ function pluralCategory(n: number): Intl.LDMLPluralRule {
 
 function formatValue(v: string | number | null | undefined): string {
   if (v === null || v === undefined) return '';
-  return typeof v === 'number' ? numberFormat().format(v) : v;
+  // Indian languages all group as 12,34,567; Intl's own data for Kannada says 1,234,567.
+  return typeof v === 'number' ? (locale === 'en' ? numberFormat() : numberFormat(undefined, 'en-IN')).format(v) : v;
 }
 
 /** Index of the brace that closes the one at `open`. */
@@ -275,10 +276,11 @@ function apply(next: Locale, msgs: Messages) {
   } catch {
     /* storage unavailable */
   }
+  // Even when nothing changed here: the panel on x.com may still hold another language.
+  scheduleOverlaySync();
   if (!changed) return;
   version++;
   for (const fn of listeners) fn();
-  scheduleOverlaySync();
 }
 
 /** Switch language (loads its dictionary first). Resolves once applied. */

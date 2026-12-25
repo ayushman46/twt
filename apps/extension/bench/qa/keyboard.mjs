@@ -40,6 +40,7 @@ const active = (page) =>
       label: el.getAttribute('aria-label'),
       text: (el.textContent ?? '').trim().slice(0, 40),
       post: el.getAttribute('data-id'),
+      author: el.getAttribute('data-author'),
       inPost: el.closest('[data-id]')?.getAttribute('data-id') ?? null,
       inPanel: !!el.closest('[data-detail]'),
       inDialog: !!el.closest('[role="dialog"]'),
@@ -147,7 +148,7 @@ try {
     assert(stopNow.length === 1 && stopNow[0] === ids[0], `Tab stop did not follow focus: ${stopNow}`);
   });
 
-  await suite.check('open a post: focus moves into the panel, stays there, Escape returns to the card', async () => {
+  await suite.check('open a post: focus moves into the docked panel, Escape returns to the card', async () => {
     const id = await focusFirstPost(page);
     await press(page, 'Enter');
     await page.waitForSelector('[data-detail]', { timeout: 3000 });
@@ -159,13 +160,8 @@ try {
       const by = d.getAttribute('aria-labelledby');
       return { modal: d.getAttribute('aria-modal'), name: by ? document.getElementById(by)?.textContent?.trim() : null };
     });
-    assert(named.modal === 'true' && named.name, `panel is not a named modal: ${show(named)}`);
+    assert(named.modal === null && named.name, `the docked panel must be named and not modal: ${show(named)}`);
     await shot(page, 'detail-panel');
-    for (let i = 0; i < 40; i++) {
-      await press(page, 'Tab', { gap: 15 });
-      const t = await active(page);
-      assert(t.inPanel, `Tab ${i + 1} left the panel: ${show(t)}`);
-    }
     // j keeps working inside the panel and Escape returns to the post that was on screen last.
     await page.evaluate(() => document.querySelector('[data-detail] h2')?.focus());
     await press(page, 'j');
@@ -180,16 +176,36 @@ try {
     assert(back.post === ids[1], `Escape did not return focus to the card of the post last shown (${ids[1]}); first was ${id}: ${show(back)}`);
   });
 
+  await suite.check('below 1280 px the panel is a modal that keeps Tab inside', async () => {
+    const wide = page.viewport();
+    await page.setViewport({ ...wide, width: 1100 });
+    await sleep(300);
+    await focusFirstPost(page);
+    await press(page, 'Enter');
+    await page.waitForSelector('[data-detail][aria-modal="true"]', { timeout: 3000 });
+    await waitFor(page, () => !!document.activeElement?.closest?.('[data-detail]'));
+    for (let i = 0; i < 40; i++) {
+      await press(page, 'Tab', { gap: 15 });
+      const t = await active(page);
+      assert(t.inPanel, `Tab ${i + 1} left the panel: ${show(t)}`);
+    }
+    await page.evaluate(() => document.querySelector('[data-detail] h2')?.focus());
+    await press(page, 'Escape');
+    await waitFor(page, () => !document.querySelector('[data-detail]'));
+    await page.setViewport(wide);
+    await sleep(300);
+  });
+
   await suite.check('Enter on a button inside a card activates the button, not the post', async () => {
     await focusFirstPost(page);
-    const n = await tabUntil(page, (x) => x.tag === 'BUTTON' && /^@/.test(x.text), { max: 4 }); // the @handle button inside the focused card
+    const n = await tabUntil(page, (x) => x.tag === 'BUTTON' && !!x.author, { max: 4 }); // the author button in the focused tile's footer
     const a = await active(page);
-    assert(n > 0 && a.inPost, `expected the @handle button inside the card: ${show(a)}`);
+    assert(n > 0 && a.inPost, `expected the author button inside the card: ${show(a)}`);
     await press(page, 'Enter');
     await sleep(250);
     assert(!(await page.$('[data-detail]')), 'Enter on a card button opened the post');
     const q = await page.$eval('main input[type="search"]', (i) => i.value);
-    assert(/^from:/.test(q), `the @handle button did not run its own action (search is "${q}")`);
+    assert(/^from:/.test(q), `the author button did not run its own action (search is "${q}")`);
     const f = await active(page);
     assert(f.tag === 'INPUT', `focus did not move to the search box: ${show(f)}`);
     await press(page, 'Escape');
@@ -321,8 +337,8 @@ try {
     await press(page, 'Enter');
     await waitFor(page, () => /#zz-kbd/.test(document.querySelector('[data-detail]')?.textContent ?? ''));
     await sleep(500);
-    const said = await page.evaluate(() => document.querySelector('[data-detail] [role="status"]')?.textContent?.trim());
-    assert(said, 'adding a tag was not announced inside the panel');
+    const said = await page.evaluate(() => document.querySelector('#root [role="status"].sr-only')?.textContent?.trim());
+    assert(said, 'adding a tag was not announced');
     assert((await active(page)).role === 'combobox', 'focus left the tag field after adding a tag');
     await press(page, 'Escape');
     await sleep(120);

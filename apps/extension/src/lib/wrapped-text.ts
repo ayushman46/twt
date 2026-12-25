@@ -5,7 +5,7 @@
  */
 import { catName, t, type MessageKey, type Vars } from '@/i18n/core';
 import { fmtCompact, fmtDate } from './format';
-import { WRAPPED_SITE, type FunFact, type WrappedStats } from './wrapped';
+import { mostlyCategory, WRAPPED_SITE, type FunFact, type WrappedStats } from './wrapped';
 
 const DAY = 86_400_000;
 
@@ -39,7 +39,7 @@ export function factText(f: FunFact, s: WrappedStats): string {
 
 /** The share post at three lengths, longest first, for lib/wrapped's buildShareText. */
 export function shareDraftsText(s: WrappedStats): string[] {
-  const cat = s.categories[0];
+  const cat = mostlyCategory(s);
   const head = t('wrapped.shareHead', { period: s.period, year: s.label });
   const who = t('wrapped.shareIam', { name: personaName(s) });
   const saves = t('wrapped.shareSaves', { count: s.total });

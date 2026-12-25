@@ -90,8 +90,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Typing here never triggers the library's single-key shortcuts.
-    e.stopPropagation();
+    // Typing here never triggers the library's single-key shortcuts. Escape goes on once the list is closed: the panel then leaves the field.
+    if (e.key !== 'Escape' || shown) e.stopPropagation();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setOpen(true);
@@ -168,8 +168,8 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
             onClick={() => pick(o)}
             className={cn(
               'relative flex h-8 cursor-default items-center gap-2 rounded-lg px-2.5 text-[13px] text-fg-2',
-              'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent before:opacity-0',
-              i === current && 'bg-accent-soft text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
+              'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0',
+              i === current && 'bg-active text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
             )}
           >
             {o.create ? (

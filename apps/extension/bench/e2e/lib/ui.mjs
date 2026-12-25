@@ -326,6 +326,9 @@ export async function waitIdb(page, store, predicate, { timeout = 6000 } = {}) {
 
 /** Visible sonner toast action button (e.g. Undo). */
 export async function clickToastAction(page, re = L.undo, timeout = 5000) {
+  await page.waitForSelector('[data-sonner-toast] button[data-button]', { timeout });
+  // Toasts slide in: a click on a moving button misses. Wait until every toast has stopped.
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].every((el) => el.dataset.mounted === 'true' && el.getAnimations().length === 0), { timeout });
   await clickText(page, '[data-sonner-toast] button[data-button]', re, { timeout });
 }
 
