@@ -11,6 +11,10 @@ import { Button } from '../ui/primitives';
 
 const ROW = '-mx-3 flex min-h-10 w-[calc(100%+24px)] items-baseline gap-4 rounded-lg px-3 py-2 text-left text-[15px] leading-[23px] text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
 
+/** A way on, inside a line of quiet text. */
+export const TEXT_LINK =
+  'rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:decoration-current';
+
 /** What leaves this browser, and who answers. Said before the first question, not in a policy. */
 export function PrivacyLine({ settings }: { settings: Settings }) {
   const t = useT();
@@ -19,9 +23,9 @@ export function PrivacyLine({ settings }: { settings: Settings }) {
   const model = AI_MODELS.find((m) => m.id === settings.ai.model)?.label ?? settings.ai.model;
   return (
     <p className="text-[13px] leading-5 text-muted">
-      {ready ? (pro ? t('ask.sentPro') : t('ask.sentNvidiaModel', { model })) : t('ask.noAi')} {t('ask.neverSent')}{' '}
+      {ready ? `${pro ? t('ask.sentPro') : t('ask.sentNvidiaModel', { model })} ${t('ask.neverSent')}` : t('ask.searchedHere')}{' '}
       {ready ? null : (
-        <button type="button" onClick={() => navigate('#/settings/ai')} className="rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:decoration-current">
+        <button type="button" onClick={() => navigate('#/settings/ai')} className={TEXT_LINK}>
           {t('ask.turnOnAi')}
         </button>
       )}
@@ -52,7 +56,7 @@ export function Start({ composer, settings, suggestions, recent, onPick, onResto
       <h2 className="text-page text-balance text-fg">{t('ask.startTitle', { count: lib.counts.total })}</h2>
       {/* The library's own count leaves archived posts out. */}
       {lib.counts.archived ? <p className="mt-1 text-[13px] leading-5 text-muted">{t('common.includesArchived', { count: lib.counts.archived })}</p> : null}
-      <p className="mt-2 text-[15px] leading-[23px] text-muted">{t('ask.startBody')}</p>
+      <p className="mt-2 text-[15px] leading-[23px] text-muted">{aiReady(settings) ? t('ask.startBody') : t('ask.startBodyLocal')}</p>
       <div className="mt-6">{composer}</div>
       <div className="mt-3">
         <PrivacyLine settings={settings} />

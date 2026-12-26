@@ -188,7 +188,7 @@ export function validateAskRequest(body: unknown): ValidationResult<AskRouteRequ
 
 function apiKey(): string {
   const key = process.env.NVIDIA_API_KEY?.trim();
-  if (!key) throw new AskError(500, "server_misconfigured", "AI is not configured on this server.");
+  if (!key) throw new AskError(500, "unavailable", "This feature is not available right now.");
   return key;
 }
 
@@ -216,7 +216,7 @@ export function mapAskError(err: unknown, model: string, what: "answer" | "trans
         return new AskError(...upstreamLimited(err));
       }
       if (err.status === 401 || err.status === 403 || err.status === 404) {
-        return new AskError(500, "server_misconfigured", "AI is not configured correctly on this server.");
+        return new AskError(500, "unavailable", "This feature is not available right now.");
       }
       return new AskError(502, "upstream_error", "The AI service returned an error. Please try again.", RETRY_SOON);
   }

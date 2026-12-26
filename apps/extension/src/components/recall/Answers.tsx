@@ -27,7 +27,7 @@ const MAX_LINES = { label: 2, hint: 1 };
  * The four answers. Each says what it is and what happens next ("Again · later today").
  * One row of four. On a phone, where a language's hints do not fit a quarter of the width on one line, two rows of two.
  */
-export function Answers({ card, chosen, alone, now, onRate, disabled, keys }: { card?: RecallCard; /** The answer just given, while its post is on its way out. */ chosen?: RecallRating; alone: boolean; now: number; onRate: (r: RecallRating) => void; disabled: boolean; keys: boolean }) {
+export function Answers({ id, card, said, chosen, alone, now, onRate, disabled, keys }: { /** The post the answers are for. */ id: string; card?: RecallCard; /** Its words, read once when a screen reader enters the answers. */ said?: string; /** The answer just given, while its post is on its way out. */ chosen?: RecallRating; alone: boolean; now: number; onRate: (r: RecallRating) => void; disabled: boolean; keys: boolean }) {
   const t = useT();
   const locale = useLocale();
   const group = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ export function Answers({ card, chosen, alone, now, onRate, disabled, keys }: { 
 
   return (
     <div className="relative">
-      <div ref={group} role="group" aria-label={t('recall.rate')} className="group/answers grid grid-cols-4 gap-1.5 data-pairs:grid-cols-2 sm:gap-2">
+      <div ref={group} role="group" aria-label={t('recall.rate')} aria-describedby={said ? 'recall-said' : undefined} className="group/answers grid grid-cols-4 gap-1.5 data-pairs:grid-cols-2 sm:gap-2">
         {RATINGS.map((r) => {
           const suggested = r.id === 'good';
           return (
@@ -92,19 +92,24 @@ export function Answers({ card, chosen, alone, now, onRate, disabled, keys }: { 
                 'flex min-h-[max(56px,var(--answer-h,0px))] min-w-0 items-center gap-2 max-sm:items-start rounded-xl border border-transparent px-0.5 py-2 text-center transition-[color,background-color,outline-color] duration-150 ease-out select-none sm:min-h-14 sm:px-4 sm:text-left',
                 // The answer just given keeps an ink ring while its post leaves. High contrast draws "transparent", so there it is the page's own colour.
                 'outline-2 outline-offset-2 outline-transparent outline-solid focus-visible:outline-accent data-chosen:outline-fg forced-colors:outline-[Canvas] forced-colors:focus-visible:outline-[Highlight] forced-colors:data-chosen:outline-[CanvasText]',
-                suggested ? 'btn-brand' : 'bg-tile text-fg hover:bg-tile-hover active:bg-panel-3',
+                suggested ? 'btn-brand' : 'bg-tile text-fg hover:bg-tile-hover active:bg-tile-active',
               )}
             >
               <span className="min-w-0 flex-1">
                 <span className={LABEL}>{ratingLabel(r.id)}</span>
                 <span className="sr-only">, </span>
-                <span className={cn(HINT, suggested ? 'text-ink-fg' : 'text-muted')}>{hintText(ratingHint(card, r.id, now, undefined, alone))}</span>
+                <span className={cn(HINT, suggested ? 'text-ink-fg' : 'text-muted')}>{hintText(ratingHint(id, card, r.id, now, undefined, alone))}</span>
               </span>
               {keys ? <Kbd className={cn('hidden shrink-0 self-start sm:inline-flex', suggested ? 'border-ink-fg/30 bg-transparent text-ink-fg' : 'bg-transparent')}>{r.key}</Kbd> : null}
             </button>
           );
         })}
       </div>
+      {said ? (
+        <span id="recall-said" hidden>
+          {said}
+        </span>
+      ) : null}
       <div aria-hidden className="invisible absolute top-0 left-0 h-0 overflow-hidden text-center sm:hidden">
         <div ref={ruler}>
           {RATINGS.map((r) => (

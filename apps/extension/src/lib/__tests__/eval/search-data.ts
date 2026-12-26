@@ -292,7 +292,7 @@ export const UNSEEN: LabelledQuery[] = [
   L('english', 'audience', '018'),
   L('english', 'cardio', '027'),
   L('english', 'caffeine', '028'),
-  L('english', 'glucose', '031'),
+  L('english', 'shoes', '031'),
   L('english', 'visa', '022'),
   L('english', 'guitar', '024'),
   L('english', 'remote designer', '038'),

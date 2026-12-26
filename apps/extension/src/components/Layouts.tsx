@@ -12,7 +12,7 @@ import { PostDate } from './PostDate';
 import { useUi } from '@/store/ui';
 import { AvatarSelect, CARD_LINES, CategoryChip, CheckMark, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, cardClick, isIndic, isLongPost, postHeading, postScale } from './TweetCard';
 import { Highlight, highlightRegex, postLang } from './TweetText';
-import { VirtualMasonry, virtualRegistry } from './VirtualMasonry';
+import { VirtualMasonry, barsBottom, bottomCovered, heldAt, scrollToSee, virtualRegistry } from './VirtualMasonry';
 import { EmptyState, cn } from './ui/primitives';
 
 export type Density = 'comfortable' | 'compact';
@@ -28,6 +28,8 @@ export interface LayoutProps {
   focusId: string | null;
   /** The post open in the docked reading pane, if any. */
   openId?: string | null;
+  /** Read since you opened Unread, and still listed: set a tone quieter than what is left to read. */
+  held?: ReadonlySet<string>;
   selectMode: boolean;
   showSummary: boolean;
   showMetrics: boolean;
@@ -42,6 +44,9 @@ export interface LayoutProps {
 
 const getId = (b: Bookmark) => b.id;
 
+/** For what is listed in Unread though you have just read it: the words step back, like a read row of the table. */
+const useHeldClass = (held: LayoutProps['held']) => useCallback((b: Bookmark) => (held?.has(b.id) && b.read ? '[&_.text-fg]:text-fg-2' : undefined), [held]);
+
 /** Which post holds the list's single Tab stop. */
 function useTabStop(items: Bookmark[], focusId: string | null): string | undefined {
   return focusId && items.some((b) => b.id === focusId) ? focusId : items[0]?.id;
@@ -53,7 +58,7 @@ function useTabStop(items: Bookmark[], focusId: string | null): string | undefin
  * right, nothing moves while you scroll. Change one, change the other.
  */
 /** Average character width and line height per scale: [px a character, Latin line, Indic line]. */
-const TYPE = { display: [11.1, 29, 34], lead: [9.05, 26, 30], body: [7.6, 23, 25] } as const;
+const TYPE = { display: [11.1, 29, 34], narrow: [10.1, 27, 31], lead: [9.05, 26, 30], body: [7.6, 23, 25] } as const;
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const FOOTER = COARSE ? 36 : 28;
 
@@ -72,7 +77,8 @@ function estimateCard(b: Bookmark, colWidth: number): number {
   const blocks: number[] = [];
   const linkImage = !b.media.length && !!b.card?.image;
   if (b.text) {
-    const [char, latin, indic] = TYPE[postScale(b)];
+    const scale = postScale(b);
+    const [char, latin, indic] = TYPE[scale === 'display' && textW <= 240 ? 'narrow' : scale];
     blocks.push(countLines(b.text, textW / char, CARD_LINES) * (isIndic(b) ? indic : latin) + (isLongPost(b) ? 24 : 0));
   }
   const small = textW / 6.6;
@@ -80,7 +86,8 @@ function estimateCard(b: Bookmark, colWidth: number): number {
   if (b.poll) blocks.push(b.poll.options.length * 37.5 + 18);
   if (!b.media.length && b.card) blocks.push(36 + (b.card.title ? 2 + 18 * countLines(b.card.title, (textW - 24) / 6.8, 2) : 0) + (b.card.description && !b.card.image ? 20 : 0));
   if (b.quoted) blocks.push(44 + (b.quoted.text ? 6 + 20 * countLines(b.quoted.text, (textW - 24) / 6.7, 5) : 0) + (b.quoted.media.length ? Math.min(260, (textW - 24) * 0.6) + 8 : 0));
-  if (b.summary) blocks.push(20 * countLines(b.summary, small, 12));
+  // It starts with "AI summary:".
+  if (b.summary) blocks.push(20 * countLines(`AI summary: ${b.summary}`, small, 12));
   if (b.note.trim()) blocks.push(20 * countLines(b.note, (textW - 22) / 6.6, 3));
   if (b.collections.length || b.removedFromX) blocks.push(24);
 
@@ -121,7 +128,7 @@ export function MasonryGrid(p: LayoutProps) {
     [p.categoryMap, p.collectionMap, p.highlight, p.selection, p.focusId, tabStop, p.openId, p.selectMode, p.showSummary, dateBy, p.onOpen, p.onToggleSelect, p.onSearch],
   );
   // 290: three columns in the sheet at 1440, two beside the docked reading pane.
-  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} resetKey={p.resetKey} label={t('layout.posts')} />;
+  return <VirtualMasonry items={p.items} getKey={getId} estimate={estimateCard} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} resetKey={p.resetKey} itemClass={useHeldClass(p.held)} label={t('layout.posts')} />;
 }
 
 interface RowProps {
@@ -234,7 +241,7 @@ const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, cur
       <span className="grid w-4 shrink-0 place-items-center">
         {b.starred ? (
           <>
-            <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" />
+            <Star aria-hidden className="size-3.5 fill-star text-star" />
             <span className="sr-only">{t('nav.starred')}</span>
           </>
         ) : null}
@@ -278,6 +285,7 @@ export function ListLayout(p: LayoutProps) {
   const t = useT();
   const re = useMemo(() => highlightRegex(p.highlight), [p.highlight]);
   const tabStop = useTabStop(p.items, p.focusId);
+  const itemClass = useHeldClass(p.held);
   const compact = p.density === 'compact';
   const Row = compact ? CompactRow : ListRow;
   const dateBy = dateBasis(p.sort);
@@ -330,6 +338,7 @@ export function ListLayout(p: LayoutProps) {
         overscan={1200}
         keepKey={p.focusId}
         resetKey={p.resetKey}
+        itemClass={itemClass}
         label={t('layout.posts')}
       />
     </div>
@@ -351,9 +360,15 @@ const SORT_COLUMNS = {
 
 const ASCENDING: ReadonlySet<SortKey> = new Set(['author', 'likes-asc', 'views-asc', 'saved-asc', 'oldest']);
 
+/** The rows to draw when the table's body starts `top` pixels above the window: a page of them, and some to either side. */
+function rowsAt(top: number, count: number, ROW: number) {
+  return { start: Math.max(0, Math.floor(top / ROW) - 15), end: Math.min(count, Math.ceil((top + window.innerHeight) / ROW) + 15) };
+}
+
 const FADE = 'transition-opacity duration-[120ms] motion-reduce:transition-none';
 
-const TH = 'z-10 bg-bg shadow-[inset_0_-1px_0_var(--line-strong)]';
+/** One weight for every heading: a browser sets a plain `th` in bold. */
+const TH = 'z-10 bg-bg font-medium shadow-[inset_0_-1px_0_var(--line-strong)]';
 
 /** A column header that sorts on click. `aria-sort` says which column orders the rows, and which way. */
 function SortHeader({
@@ -398,7 +413,12 @@ export function TableLayout(p: LayoutProps) {
   const re = useMemo(() => highlightRegex(p.highlight), [p.highlight]);
   const boxRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
-  const [range, setRange] = useState({ start: 0, end: 40 });
+  const [range, setRange] = useState(() => {
+    // Coming from another layout: the rows around the post that keeps its place, not the first ones for a frame nobody sees.
+    const to = virtualRegistry.landing;
+    const i = to ? p.items.findIndex((b) => b.id === to.id) : -1;
+    return to && i >= 0 ? rowsAt(i * ROW - to.y, p.items.length, ROW) : { start: 0, end: 40 };
+  });
   const allSelected = useMemo(() => p.selection.size >= p.items.length && p.items.length > 0 && p.items.every((b) => p.selection.has(b.id)), [p.items, p.selection]);
   /** One update for the whole list; the last post goes through onToggleSelect so Shift+click still extends from it. */
   const toggleAll = () => {
@@ -414,8 +434,6 @@ export function TableLayout(p: LayoutProps) {
   /** The header sticks right under the library's toolbar while the rows scroll. */
   const [fit, setFit] = useState<TableFit>('full');
   const [stickyTop, setStickyTop] = useState(0);
-  const pinnedTop = useRef(stickyTop);
-  pinnedTop.current = stickyTop;
 
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -437,16 +455,22 @@ export function TableLayout(p: LayoutProps) {
     };
   }, []);
 
+  const live = useRef({ items: p.items, ROW });
+  live.current = { items: p.items, ROW };
+  /** Draw the rows that are in the window now. */
+  const look = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const { items, ROW } = live.current;
+    const to = rowsAt(-el.getBoundingClientRect().top, items.length, ROW);
+    setRange((r) => (r.start === to.start && r.end === to.end ? r : to));
+  }, []);
+
   useEffect(() => {
     let raf = 0;
     const read = () => {
       raf = 0;
-      const el = bodyRef.current;
-      if (!el) return;
-      const top = -el.getBoundingClientRect().top;
-      const start = Math.max(0, Math.floor(top / ROW) - 15);
-      const end = Math.min(p.items.length, Math.ceil((top + window.innerHeight) / ROW) + 15);
-      setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+      look();
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(read);
@@ -459,16 +483,34 @@ export function TableLayout(p: LayoutProps) {
       window.removeEventListener('resize', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [p.items.length, ROW]);
+  }, [p.items.length, ROW, look]);
+
+  // Before the first paint, like the other layouts (see virtualRegistry). Rows have one height, so the place is exact at once.
+  useLayoutEffect(() => {
+    virtualRegistry.look = look;
+    virtualRegistry.placeAt = (key, y) => {
+      const { items, ROW } = live.current;
+      const i = items.findIndex((b) => b.id === key);
+      const el = bodyRef.current;
+      if (i < 0 || !el) return false;
+      window.scrollBy({ top: el.getBoundingClientRect().top + i * ROW - heldAt(y, ROW, barsBottom()), behavior: 'instant' });
+      look();
+      return true;
+    };
+    return () => {
+      virtualRegistry.look = virtualRegistry.placeAt = undefined;
+    };
+  }, [look]);
 
   useEffect(() => {
     virtualRegistry.scrollToKey = (key) => {
       const i = p.items.findIndex((b) => b.id === key);
       const el = bodyRef.current;
       if (i < 0 || !el) return false;
-      const abs = el.getBoundingClientRect().top + window.scrollY + i * ROW;
-      // Clear of the toolbar and the pinned header above, and of the bulk bar below.
-      if (abs < window.scrollY + pinnedTop.current + 48 || abs + ROW > window.scrollY + window.innerHeight - 40) window.scrollTo({ top: abs - window.innerHeight / 2 });
+      const top = el.getBoundingClientRect().top + i * ROW;
+      // Out of sight: to the middle of the room between the bars, so the rows around it are seen too.
+      const bar = barsBottom();
+      if (scrollToSee(top, top + ROW, bar)) window.scrollBy({ top: top - (bar + window.innerHeight - bottomCovered() - ROW) / 2, behavior: 'instant' });
       // Mount the row now so keyboard focus can land on it.
       const start = Math.max(0, i - 20);
       setRange((r) => (i >= r.start && i < r.end ? r : { start, end: Math.min(p.items.length, start + 60) }));
@@ -480,7 +522,8 @@ export function TableLayout(p: LayoutProps) {
   }, [p.items, ROW]);
 
   const rows = p.items.slice(range.start, range.end);
-  const th = cn(TH, 'sticky');
+  // Not in a very low window (a phone on its side, 400% zoom): there it would take a quarter of what is left for posts.
+  const th = cn(TH, 'sticky [@media(max-height:400px)]:static');
   const thStyle = { top: stickyTop };
   const full = fit === 'full';
   const slim = fit === 'slim';
@@ -553,7 +596,7 @@ export function TableLayout(p: LayoutProps) {
             const selected = p.selection.has(b.id);
             const category = p.categoryMap.get(b.category);
             const showBox = selected || p.selectMode;
-            const star = b.starred ? <Star aria-hidden className="size-3.5 fill-amber-400 text-amber-400" /> : null;
+            const star = b.starred ? <Star aria-hidden className="size-3.5 fill-star text-star" /> : null;
             return (
               <tr
                 key={b.id}

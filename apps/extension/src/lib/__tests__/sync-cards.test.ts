@@ -56,8 +56,39 @@ describe('sync card on x.com', () => {
     expect(labels(lost)).toEqual(['Try again']);
   });
 
-  it('logged out: "Log in to X" first, then "Try again"; no row of zeros', () => {
-    const v = resultCard(FIRST, { status: 'error', reason: 'loggedOut', ended: false, stats: { found: 0, added: 0 } }, H);
+  it('logged out: asks for the login, says what happens after it, and can be stopped; no row of zeros', () => {
+    const out = { status: 'error', reason: 'loggedOut', ended: false, stats: { found: 0, added: 0 } } as const;
+    const v = resultCard(FIRST, out, H);
+    expect(v).toMatchObject({ state: 'stopped', title: 'Log in to X first', subtitle: 'Log in here and the import starts by itself.' });
+    expect(labels(v)).toEqual(['Log in to X', 'Stop']);
+    expect(v.stats).toBeUndefined();
+    expect(resultCard(LATER, out, H).subtitle).toBe('Log in here and the sync starts by itself.');
+    // Already on the login page: nothing to open.
+    expect(labels(resultCard(FIRST, { ...out, atLogin: true }, H))).toEqual(['Stop']);
+    // Closing it is a no as well: nothing starts at a login much later.
+    const cancel = () => undefined;
+    expect(resultCard(FIRST, out, { ...H, cancel }).onClose).toBe(cancel);
+  });
+
+  it('nothing on X: says so instead of "synced", without a row of zeros, and offers the likes', () => {
+    const nothing = { status: 'done', ended: true, stats: { found: 0, added: 0 } } as const;
+    const v = resultCard({ ...FIRST, ownTab: false }, nothing, H);
+    expect(v).toMatchObject({ state: 'done', title: 'No bookmarks found on X' });
+    expect(v.stats).toBeUndefined();
+    expect(labels(v)).toEqual(['Import likes instead']);
+    const likes = resultCard({ ...FIRST, source: 'like', ownTab: false }, nothing, H);
+    expect(likes.title).toBe('No likes found on X');
+    expect(labels(likes)).toEqual(['Open dashboard']);
+  });
+
+  it('says how many posts were left out because the user had removed them', () => {
+    const v = resultCard(LATER, { status: 'done', ended: false, stats: { found: 40, added: 2, skipped: 3 } }, H);
+    expect(v.hint).toBe('3 posts you removed from twtdash were left out.');
+    expect(resultCard(LATER, { status: 'done', ended: false, stats: { found: 40, added: 2, skipped: 0 } }, H).hint).toBeUndefined();
+  });
+
+  it('logged out again after a login: "Log in to X" first, then "Try again"', () => {
+    const v = resultCard({ ...FIRST, resumed: true }, { status: 'error', reason: 'loggedOut', ended: false, stats: { found: 0, added: 0 } }, H);
     expect(v).toMatchObject({ state: 'error', title: 'You’re logged out of X' });
     expect(labels(v)).toEqual(['Log in to X', 'Try again']);
     expect(v.stats).toBeUndefined();

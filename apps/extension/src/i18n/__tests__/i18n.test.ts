@@ -126,6 +126,7 @@ describe('dictionaries', () => {
     expect(english).toEqual([]);
     expect(hi['settings.proFeatureAsk']).toContain(`“${hi['sidebar.ask']}”`);
     expect(hi['deleteAll.recall']).toContain(hi['nav.recall']);
+    expect(hi['shortcuts.sayPost']).toContain(hi['nav.recall']);
   });
 
   for (const code of LOCALES.filter((l) => l !== 'en')) {

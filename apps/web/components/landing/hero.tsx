@@ -3,6 +3,7 @@ import { DEFAULT_CATEGORIES } from "@twtdash/shared";
 import type { Dictionary } from "@/lib/i18n/types";
 import { categoryNames } from "@/lib/i18n/categories";
 import { DEMO_POSTS } from "./demo/posts";
+import { indexPosts, search } from "./demo/search";
 import { InstallCta } from "./install-cta";
 import { LiveSearch } from "./live-search";
 
@@ -14,12 +15,15 @@ export function Hero({ dict }: { dict: Dictionary }) {
   const t = dict.hero;
   const hindi = dict.locale === "hi";
   const names = categoryNames(dict.locale);
-  const used = new Set(DEMO_POSTS.map((p) => p.category));
-  const categories = DEFAULT_CATEGORIES.filter((c) => used.has(c.id)).map((c) => ({ id: c.id, name: names[c.id] ?? c.name }));
+  const categories = DEFAULT_CATEGORIES.map((c) => ({ id: c.id, name: names[c.id] ?? c.name, count: DEMO_POSTS.filter((p) => p.category === c.id).length })).filter((c) => c.count);
+  const labels = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+  const { posts, terms } = search(DEMO_POSTS, indexPosts(DEMO_POSTS, labels), dict.demo.initial);
+  // The searched-but-not-shown part of a post stays on the server.
+  const first = { posts: posts.map((post) => ({ ...post, more: undefined })), terms };
 
   return (
     <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-12">
-      <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,23.75rem)] lg:items-end xl:gap-x-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="hero-head grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,23.75rem)] lg:items-end xl:gap-x-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <h1
           id="hero-title"
           className={clsx(
@@ -42,7 +46,7 @@ export function Hero({ dict }: { dict: Dictionary }) {
       </div>
 
       <div className="mt-8 sm:mt-12">
-        <LiveSearch t={dict.demo} categories={categories} />
+        <LiveSearch t={dict.demo} categories={categories} total={DEMO_POSTS.length} first={first} />
         <p className="mt-3 max-w-3xl text-pretty text-[13.5px] leading-relaxed text-muted lg:ml-[208px] lg:max-w-none">{dict.demo.caption}</p>
       </div>
     </section>

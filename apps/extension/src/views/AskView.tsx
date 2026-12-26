@@ -3,7 +3,7 @@ import { FlaskConical, MessagesSquare, SquarePen } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AiError, aiReady, whileAiAllowed } from '@/lib/ai-config';
-import { AskError, askAi, clearAskHistory, ensureAiAccess, loadAskHistory, needTopicMessage, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
+import { AskError, askAi, clearAskHistory, ensureAiAccess, loadAskHistory, needTopicMessage, noMatchMessage, notSavedMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
 import { loadDemoLibrary } from '@/lib/demo';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
@@ -16,7 +16,7 @@ import { announce, inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { useLocale, useT } from '@/i18n';
 import { Composer } from '@/components/ask/Composer';
 import { Start } from '@/components/ask/Start';
-import { TurnView } from '@/components/ask/Turn';
+import { handleList, peopleNotes, TurnView } from '@/components/ask/Turn';
 import { controllers, hasMatches, isComplete, MAX_MATCHES, newId, persistSession, useAsk, type Turn } from '@/components/ask/store';
 import { DetailPanel } from '@/components/DetailPanel';
 import { SyncButton } from '@/components/SyncControl';
@@ -47,6 +47,9 @@ function EmptyActions() {
     </>
   );
 }
+
+/** Between the page bar and the question that was just asked. */
+const TURN_GAP = 24;
 
 export function AskView({ route, settings }: { route: Route; settings: Settings }) {
   const t = useT();
@@ -104,7 +107,13 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
   const lastId = turns[turns.length - 1]?.id;
   useEffect(() => {
     if (!lastId) return;
-    const frame = requestAnimationFrame(() => document.getElementById(`turn-${lastId}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    const frame = requestAnimationFrame(() => {
+      const turn = document.getElementById(`turn-${lastId}`);
+      const bar = document.querySelector('[data-page-bar]');
+      if (!turn || !bar) return;
+      // Measured, not scrollIntoView: that adds the page's own scroll padding on top. `smooth` moves even where the system asks for no motion.
+      window.scrollBy({ top: turn.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - TURN_GAP, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    });
     return () => cancelAnimationFrame(frame);
   }, [lastId]);
 
@@ -117,8 +126,9 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         categoryCounts: lib.counts.categories,
         authors: lib.authors,
         locale,
+        ai: ready,
       }),
-    [lib.bookmarks, lib.categories, lib.counts.categories, lib.authors, locale],
+    [lib.bookmarks, lib.categories, lib.counts.categories, lib.authors, locale, ready],
   );
 
   const threadPosts = useMemo(() => {
@@ -201,25 +211,31 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
             weak: retrieval.weak,
             needsTopic: retrieval.needsTopic,
             topic: retrieval.topic,
+            people: retrieval.people,
           });
           // The list appears above the field, where the focus stays: say that it came, or that nothing did.
-          announce(retrieval.needsTopic && !matchIds.length ? t('ask.needTopic') : retrieval.weak && matchIds.length ? `${t('ask.matchesWeak')}: ${t('ask.found', { count: matchIds.length })}` : t('ask.matchesReady', { count: matchIds.length }));
+          const { missing, nothing } = peopleNotes(t, retrieval.people);
+          if (missing || nothing) announce([missing, nothing, matchIds.length && t('ask.found', { count: matchIds.length })].filter(Boolean).join(' '));
+          else announce(retrieval.needsTopic && !matchIds.length ? t('ask.needTopic') : retrieval.weak && matchIds.length ? `${t('ask.matchesWeak')}: ${t('ask.found', { count: matchIds.length })}` : t('ask.matchesReady', { count: matchIds.length }));
           return;
         }
         // Nothing new found, but there is an answer to go on from: let the AI judge, with that answer's posts.
-        const context = retrieval.context.length || !prior ? retrieval.context : prior.contextIds.map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b);
+        // Someone nothing was saved from is an answer in itself.
+        const nobody = retrieval.people && !retrieval.people.saved.length ? handleList(retrieval.people.missing) : '';
+        const context = retrieval.context.length || !prior || nobody ? retrieval.context : prior.contextIds.map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b);
         if (!context.length) {
-          const answer = (retrieval.needsTopic ? needTopicMessage : noMatchMessage)(retrieval.analysis.language);
+          const { language } = retrieval.analysis;
+          const answer = nobody ? notSavedMessage(language, nobody) : (retrieval.needsTopic ? needTopicMessage : noMatchMessage)(language);
           if (replacing) restore({ error: answer });
           else {
             patch({ status: 'done', mode: 'empty', answer, windowEmpty: retrieval.windowEmpty });
-            announce(retrieval.needsTopic ? t('ask.needTopic') : t('ask.matchesReady', { count: 0 }));
+            announce(nobody ? t('ask.personNotSaved', { handle: nobody }) : retrieval.needsTopic ? t('ask.needTopic') : t('ask.matchesReady', { count: 0 }));
           }
           return;
         }
 
         const contextIds = context.map((b) => b.id);
-        const about = { contextIds, windowEmpty: retrieval.windowEmpty, topic: retrieval.topic };
+        const about = { contextIds, windowEmpty: retrieval.windowEmpty, topic: retrieval.topic, people: retrieval.people };
         patch(replacing ? { status: 'thinking', retry: { reading: contextIds.length } } : { status: 'thinking', ...about });
         await access;
         controller.signal.throwIfAborted();
@@ -361,6 +377,11 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     );
   }
 
+  // Said once, under the first posts found: not under every question, nor where there is nothing to write about.
+  const offerId = ready ? undefined : turns.find((t) => hasMatches(t))?.id;
+  /** The AI wrote something that can be wrong. A list of posts can't. */
+  const written = turns.some((t) => t.mode === 'ai' && !!t.answer);
+
   const composer = (hero: boolean) => <Composer value={value} onChange={setValue} onSubmit={() => ask(value)} onStop={stop} busy={busy} hero={hero} inputRef={hero ? heroRef : dockRef} />;
 
   return (
@@ -379,15 +400,15 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         <div className="flex w-full flex-1 flex-col">
           {turns.length ? (
             <>
-              {/* The bottom padding keeps the end of the last answer clear of the docked composer. */}
-              <div ref={thread} className="flex-1 space-y-12 pt-6 pb-10">
+              {/* The bottom padding keeps the end of the last answer clear of the docked composer, the scroll margin whatever gets the focus. */}
+              <div ref={thread} className="flex-1 space-y-12 pt-6 pb-10 [&_:is(a,button)]:scroll-mb-[calc(var(--ask-dock,98px)+var(--sheet-gap)+4px)]">
                 {turns.map((t, i) => (
-                  <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} onRetry={retry} onOpen={onOpen} />
+                  <TurnView key={t.id} turn={t} settings={settings} last={i === turns.length - 1} offer={t.id === offerId} onRetry={retry} onOpen={onOpen} />
                 ))}
               </div>
               <div ref={dock} className="sticky bottom-page z-10 bg-bg pt-2 pb-3 md:pb-[max(12px,env(safe-area-inset-bottom))]">
                 {composer(false)}
-                <p className="mt-2 text-[12px] leading-[18px] text-pretty text-muted">{t('ask.disclaimer')}</p>
+                {written ? <p className="mt-2 text-[12px] leading-[18px] text-pretty text-muted">{t('ask.disclaimer')}</p> : null}
               </div>
             </>
           ) : (

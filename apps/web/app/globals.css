@@ -168,6 +168,64 @@ html:not([data-period="monthly"]) .period-btn[data-period-btn="yearly"] {
   color: var(--fg);
 }
 
+/* ---------- Words for this browser (data-device from lib/head-script.ts; nothing is set without JavaScript) ---------- */
+
+html:not([data-device="chrome"]) .on-chrome,
+html:not([data-device="edge"]) .on-edge,
+html[data-device="edge"] .off-edge,
+html:not([data-device="firefox"]) .on-firefox,
+html[data-device="firefox"] .off-firefox,
+html:not([data-device="safari"]) .on-safari,
+html:is([data-device="chrome"], [data-device="edge"]) .off-chromium,
+/*
+ * What only a computer can do, and what stands in for it on phones and tablets. The device decides, at any width: half
+ * a laptop's screen, or 200% zoom, is still a computer. The width only stands in when the device is not known.
+ */
+html[data-device="phone"] .desk-only,
+html[data-device]:not([data-device="phone"]) .phone-only {
+  display: none !important;
+}
+/* A notice makes the text beside the headline long: line them up at the top. */
+html:is([data-device="firefox"], [data-device="safari"]) .hero-head {
+  align-items: start;
+}
+.fold {
+  margin-top: 1.25rem;
+}
+@media (width < 48rem) {
+  html:not([data-device]) .desk-only {
+    display: none !important;
+  }
+}
+@media (width >= 48rem) {
+  html:not([data-device]) .phone-only {
+    display: none !important;
+  }
+}
+/* The install steps (components/install/phone-fold.tsx) are a closed <details> on phones and always open on computers. */
+@supports selector(::details-content) {
+  html[data-device]:not([data-device="phone"]) .fold {
+    margin-top: 0;
+  }
+  html[data-device]:not([data-device="phone"]) .fold > summary {
+    display: none;
+  }
+  html[data-device]:not([data-device="phone"]) .fold::details-content {
+    content-visibility: visible;
+  }
+  @media (width >= 48rem) {
+    html:not([data-device]) .fold {
+      margin-top: 0;
+    }
+    html:not([data-device]) .fold > summary {
+      display: none;
+    }
+    html:not([data-device]) .fold::details-content {
+      content-visibility: visible;
+    }
+  }
+}
+
 /* ---------- Reveal on scroll (CSS + a few lines in lib/head-script.ts; no animation library) ---------- */
 
 html[data-rv] [data-reveal]:not([data-shown]) {

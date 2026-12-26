@@ -181,10 +181,10 @@ export function SiteHeader({
           <div className="md:hidden">
             <LanguageSwitch locale={locale} label={t.language} compact />
           </div>
-          {/* Phones can't install extensions: the header CTA starts at md, and the menu links to the guide instead. */}
-          <div className="hidden md:block">
+          {/* Phones can't install extensions, and a narrow window has no room next to the menu, which links to the guide. */}
+          <div className="desk-only max-md:hidden">
             <ButtonLink href={download ? chromeZip : chromeHref} download={download || undefined} size="sm" variant={quiet ? "secondary" : "primary"}>
-              {t.cta}
+              {download ? t.download : t.cta}
             </ButtonLink>
           </div>
           <button

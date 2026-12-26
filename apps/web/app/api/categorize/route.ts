@@ -38,7 +38,7 @@ export async function POST(request: Request) {
 
   // 4. Server configuration (checked before consuming any quota)
   if (!isAiConfigured()) {
-    return apiError(500, "server_misconfigured", "AI categorization is not configured on this server.");
+    return apiError(500, "unavailable", "This feature is not available right now.");
   }
 
   const user = licenseFingerprint(auth.licenseKey);

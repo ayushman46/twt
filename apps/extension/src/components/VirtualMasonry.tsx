@@ -26,12 +26,14 @@ export interface VirtualMasonryProps<T> {
   resetKey?: string;
   /** Items the arrow keys can land on. All of them, unless one post fills several (the gallery's pictures). */
   isStop?: (item: T) => boolean;
+  /** Classes for an item's box. It can change while the item stays mounted. */
+  itemClass?: (item: T) => string | undefined;
 }
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 /** Observes its own size for the lifetime of the mount (not on every render). */
-function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; observer: ResizeObserver | null; style: CSSProperties; children: ReactNode; pos: number; size: number }) {
+function VItem({ vkey, observer, style, className, children, pos, size }: { vkey: string; className?: string; observer: ResizeObserver | null; style: CSSProperties; children: ReactNode; pos: number; size: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -40,7 +42,7 @@ function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; o
     return () => observer.unobserve(el);
   }, [observer]);
   return (
-    <div ref={ref} role="listitem" aria-posinset={pos} aria-setsize={size} data-vkey={vkey} style={{ ...style, contain: 'layout style' }}>
+    <div ref={ref} role="listitem" className={className} aria-posinset={pos} aria-setsize={size} data-vkey={vkey} style={{ ...style, contain: 'layout style' }}>
       {children}
     </div>
   );
@@ -50,6 +52,8 @@ function VItem({ vkey, observer, style, children, pos, size }: { vkey: string; o
 const SLIDE_MS = 160;
 /** How long a post is held in its place after a new width, while newly mounted ones report their heights. */
 const HOLD_MS = 400;
+/** The longest a post put in its place from code is held there, while nobody scrolls. */
+const PLACED_MS = 4000;
 
 /** The list as it was last put on screen. */
 interface Placed<T> {
@@ -72,15 +76,72 @@ export const virtualRegistry: {
   neighbour?: (key: string, dir: Direction) => string | null;
   /** Before putting the page at a saved position: false while the columns still have to follow a new width. Once true, no post is being held in place any more. */
   settle?: () => boolean;
+  /**
+   * Put this item `y` pixels from the top of the window, before the next paint, and keep it there while the items
+   * around it are measured. Also right after mounting, when nothing is laid out yet. False: it is not in this list.
+   */
+  placeAt?: (key: string, y: number) => boolean;
+  /** While another layout is drawn for the first time: the post `placeAt` is about to put at `y`. */
+  landing?: { id: string; y: number };
+  /** The page stands where `placeAt` put it: nobody has scrolled since. */
+  holding?: () => boolean;
+  /** The page was scrolled from code: draw what is there now in the same frame. */
+  look?: () => void;
 } = {};
+
+/** How far the bars docked to the bottom of the window reach up (the phone's tab bar, the bulk bar): a post below that line is hidden. */
+export function bottomCovered(): number {
+  let covered = 0;
+  for (const el of document.querySelectorAll('[data-tab-bar], [data-bulk]')) {
+    const r = el.getBoundingClientRect();
+    if (r.height) covered = Math.max(covered, window.innerHeight - (r.top - risen(el) - risen(el.parentElement)));
+  }
+  return covered;
+}
+
+/** How far an element that is still sliding in is from where it will stand. */
+function risen(el: Element | null): number {
+  const { transform } = el ? getComputedStyle(el) : { transform: 'none' };
+  return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+}
+
+/** The same, and under the table's own header while that is pinned: where posts begin to be seen. (The cells stick, their row does not.) */
+export function barsBottom(): number {
+  const cell = document.querySelector('main [data-table-box] thead th');
+  const bar = stickyBottom();
+  return cell && getComputedStyle(cell).position === 'sticky' ? bar + cell.getBoundingClientRect().height : bar;
+}
+
+/** Room between a post the keyboard goes to and the bars. */
+const CLEAR = 12;
+
+/** Where to scroll so that something from `top` to `bottom` (window coordinates) is seen between the bars; one taller than that shows its beginning. 0: it is. */
+export function scrollToSee(top: number, bottom: number, barBottom: number): number {
+  const room = window.innerHeight - bottomCovered() - barBottom;
+  // A very low window: the post comes before the air around it.
+  const clear = Math.max(0, Math.min(CLEAR, (room - bottom + top) / 2));
+  const from = barBottom + clear;
+  const to = barBottom + room - clear;
+  if (top < from || bottom - top > to - from) return top - from;
+  return bottom > to ? bottom - to : 0;
+}
+
+/**
+ * Where a held post goes: where it was, unless so little of it would be left under the bars that it could not be found.
+ * A long post read halfway is a single line in the table.
+ */
+export const heldAt = (y: number, height: number, barBottom: number) => (y + height < barBottom + Math.min(40, height) ? barBottom + CLEAR : y);
 
 /** Where the page's sticky bars end, measured from the top of the window: a post above this line is hidden under them. */
 export function stickyBottom(): number {
   const bar = document.querySelector<HTMLElement>('[data-library-toolbar]') ?? document.querySelector<HTMLElement>('[data-page-bar]');
-  return bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).top) || 0) : 0;
+  if (!bar) return 0;
+  const style = getComputedStyle(bar);
+  // On a very low window a bar may scroll away with the page.
+  return style.position === 'sticky' ? bar.offsetHeight + (parseFloat(style.top) || 0) : Math.max(0, bar.getBoundingClientRect().bottom);
 }
 
-export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, keepKey, label, resetKey, isStop }: VirtualMasonryProps<T>) {
+export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, keepKey, label, resetKey, isStop, itemClass }: VirtualMasonryProps<T>) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [version, setVersion] = useState(0);
@@ -183,24 +244,72 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
+  // Latest layout/range for callbacks.
+  const live = useRef({ layout, range, keyIndex, width });
+  live.current = { layout, range, keyIndex, width };
+
   /*
    * The list got wider or narrower (the reading pane opened or closed, the sidebar folded, the window was
    * resized): columns reflow, so hold one post where it was on screen: the current one if it is in view,
    * else the first visible. It is held for a moment, while newly mounted posts report their real heights.
    */
   const shown = useRef({ layout, colWidth, items, page: typeof window !== 'undefined' ? window.innerWidth : 0 });
-  const hold = useRef<{ key: string; y: number; until: number } | null>(null);
+  const hold = useRef<{ key: string; y: number; until: number; placed?: boolean; at?: number } | null>(null);
+  /**
+   * A post put in its place from code: still to be put there (laying out thousands of posts takes a slow computer longer
+   * than any hold), or put there and not scrolled away from. Their real heights may come late as well.
+   */
+  const standing = () => {
+    const h = hold.current;
+    return !!h?.placed && (h.at === undefined || Math.abs(window.scrollY - h.at) <= 1);
+  };
+  /** Something else has scrolled the page since `placeAt` did: Home, the scrollbar, focus. (A page that got shorter stops at its end by itself.) */
+  const scrolledAway = () => {
+    const h = hold.current;
+    return !!h?.placed && !standing() && window.scrollY < document.documentElement.scrollHeight - window.innerHeight - 1;
+  };
+  /** Scroll the held post back to its place, if the items around it moved it. */
+  const keepHeld = () => {
+    const el = ref.current;
+    const h = hold.current;
+    if (!el || !h) return;
+    const { layout, keyIndex } = live.current;
+    const i = keyIndex.get(h.key);
+    if (i === undefined || (performance.now() > h.until && !standing()) || scrolledAway()) {
+      hold.current = null;
+      return;
+    }
+    const y = h.placed ? heldAt(h.y, layout.hs[i]!, stickyBottom()) : h.y;
+    const delta = layout.tops[i]! + el.getBoundingClientRect().top - y;
+    if (Math.abs(delta) >= 1) {
+      window.scrollBy({ top: delta, behavior: 'instant' });
+      look();
+    }
+    if (h.at === undefined) h.until = performance.now() + HOLD_MS;
+    h.at = window.scrollY;
+  };
+  /** Move the mounted window along in the same frame, so there is no blank paint. */
+  const look = () => {
+    if (!ref.current) return;
+    const top = -ref.current.getBoundingClientRect().top;
+    setRange({ top, bottom: top + window.innerHeight });
+  };
   useLayoutEffect(() => {
     const prev = shown.current;
     shown.current = { layout, colWidth, items, page: window.innerWidth };
     const el = ref.current;
     if (!el) return;
     const scrolled = -el.getBoundingClientRect().top;
-    if (prev.items === items && Math.abs(prev.colWidth - colWidth) > 0.5) {
-      const { tops, hs } = prev.layout;
-      const from = scrolled + stickyBottom();
-      const inView = (i: number) => tops[i]! + hs[i]! > from && tops[i]! < scrolled + window.innerHeight;
-      let i = keepKey ? (keyIndex.get(keepKey) ?? -1) : -1;
+    const resized = prev.items === items && Math.abs(prev.colWidth - colWidth) > 0.5;
+    const { tops, hs } = prev.layout;
+    const from = resized ? scrolled + stickyBottom() : 0;
+    const inView = (i: number) => tops[i]! + hs[i]! > from && tops[i]! < scrolled + window.innerHeight;
+    const h = hold.current;
+    const kept = resized && keepKey ? (keyIndex.get(keepKey) ?? -1) : -1;
+    // A post put in its place from code stays the one that is held, until another one in view is opened or closed.
+    const takesOver = !!h?.placed && h.at !== undefined && h.key !== keepKey && kept >= 0 && inView(kept);
+    if (resized && (takesOver || !(h?.placed && (performance.now() < h.until || standing())))) {
+      let i = kept;
       // At its top nothing has scrolled away: the list stays there, except for the post just opened or closed beside it.
       const atTop = scrolled <= 0;
       if (i < 0 || !inView(i) || (atTop && prev.page !== window.innerWidth)) {
@@ -208,6 +317,8 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
         if (!atTop) for (let k = 0; k < items.length; k++) if (inView(k) && (i < 0 || tops[k]! < tops[i]!)) i = k;
       }
       if (i >= 0) hold.current = { key: getKey(items[i]!), y: tops[i]! - scrolled, until: performance.now() + HOLD_MS };
+    }
+    if (resized) {
       // Posts whose height happens not to change never reach the ResizeObserver: read what is mounted now.
       for (const child of el.children) {
         const key = (child as HTMLElement).dataset.vkey;
@@ -216,19 +327,7 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       setVersion((v) => v + 1);
       return;
     }
-    const h = hold.current;
-    if (!h) return;
-    const i = keyIndex.get(h.key);
-    if (i === undefined || performance.now() > h.until) {
-      hold.current = null;
-      return;
-    }
-    const delta = layout.tops[i]! - scrolled - h.y;
-    if (Math.abs(delta) < 1) return;
-    window.scrollBy({ top: delta, behavior: 'instant' });
-    // Move the mounted window along in the same frame, so there is no blank paint.
-    const top = -el.getBoundingClientRect().top;
-    setRange({ top, bottom: top + window.innerHeight });
+    keepHeld();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, colWidth, items]);
 
@@ -268,6 +367,45 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, colWidth, items]);
 
+  // Before the first paint, so a layout that has just replaced another one can be told where to stand.
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    virtualRegistry.look = look;
+    virtualRegistry.placeAt = (key, y) => {
+      const el = ref.current;
+      const { keyIndex, width } = live.current;
+      const k = keyIndex.has(key) ? key : `${key}:0`;
+      if (!el || !keyIndex.has(k)) return false;
+      hold.current = { key: k, y, until: performance.now() + HOLD_MS, placed: true };
+      el.style.overflowAnchor = 'none';
+      clearTimeout(timer);
+      timer = setTimeout(drop, PLACED_MS);
+      // Not measured yet: the pass that lays it out does the rest.
+      if (width) keepHeld();
+      return true;
+    };
+    virtualRegistry.holding = standing;
+    // The reader's own scrolling wins.
+    const drop = () => {
+      hold.current = null;
+      if (ref.current) ref.current.style.overflowAnchor = '';
+    };
+    const onScroll = () => {
+      const h = hold.current;
+      if (h?.placed && !standing() && (performance.now() > h.until || scrolledAway())) drop();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', drop, { passive: true });
+    window.addEventListener('touchmove', drop, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      virtualRegistry.look = virtualRegistry.placeAt = virtualRegistry.holding = undefined;
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', drop);
+      window.removeEventListener('touchmove', drop);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     virtualRegistry.settle = () => {
       if (ref.current?.clientWidth !== width) return false;
@@ -278,10 +416,6 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       virtualRegistry.settle = undefined;
     };
   }, [width]);
-
-  // Latest layout/range for the ResizeObserver callback.
-  const live = useRef({ layout, range, keyIndex });
-  live.current = { layout, range, keyIndex };
 
   // Track the visible window (re-render only after moving a meaningful distance).
   useEffect(() => {
@@ -349,12 +483,14 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       const i = keyIndex.get(key) ?? keyIndex.get(`${key}:0`);
       const el = ref.current;
       if (i === undefined || !el) return false;
-      const absTop = el.getBoundingClientRect().top + window.scrollY + layout.tops[i]!;
-      const clear = stickyBottom() + 12;
-      const viewTop = window.scrollY + clear;
-      const viewBottom = window.scrollY + window.innerHeight - 40;
-      if (absTop < viewTop) window.scrollTo({ top: absTop - clear });
-      else if (absTop + layout.hs[i]! > viewBottom) window.scrollTo({ top: absTop + layout.hs[i]! - window.innerHeight + 40 });
+      const bar = stickyBottom();
+      let top = el.getBoundingClientRect().top + layout.tops[i]!;
+      let bottom = top + layout.hs[i]!;
+      // No room for the date above a row as well: the row itself is what has to be seen.
+      const card = bottom - top > window.innerHeight - bottomCovered() - bar ? el.querySelector(`[data-id="${CSS.escape(key)}"]`) : null;
+      if (card) ({ top, bottom } = card.getBoundingClientRect());
+      const by = scrollToSee(top, bottom, bar);
+      if (by) window.scrollBy({ top: by, behavior: 'instant' });
       return true;
     };
     if (maxCols > 1)
@@ -399,8 +535,12 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     };
   }, [layout, keyIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const top = range.top - overscan;
-  const bottom = range.bottom + overscan;
+  // A post is about to be put in its place: draw what will be around it, not first what is at the old place.
+  const to = hold.current?.placed && hold.current.at === undefined ? hold.current : null;
+  const toIndex = to ? keyIndex.get(to.key) : undefined;
+  const from = to && toIndex !== undefined ? layout.tops[toIndex]! - to.y : range.top;
+  const top = from - overscan;
+  const bottom = from + range.bottom - range.top + overscan;
   const visible: number[] = [];
   for (const list of assignment.colItems) {
     // Binary search the first item in this column that ends below `top`.
@@ -431,7 +571,7 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
             const key = getKey(item);
             const c = assignment.colOf[i]!;
             return (
-              <VItem key={key} vkey={key} pos={i + 1} size={items.length} observer={observer} style={{ position: 'absolute', top: 0, left: 0, width: colWidth, transform: `translate3d(${c * (colWidth + gap)}px, ${layout.tops[i]}px, 0)` }}>
+              <VItem key={key} vkey={key} className={itemClass?.(item)} pos={i + 1} size={items.length} observer={observer} style={{ position: 'absolute', top: 0, left: 0, width: colWidth, transform: `translate3d(${c * (colWidth + gap)}px, ${layout.tops[i]}px, 0)` }}>
                 {render(item, i)}
               </VItem>
             );

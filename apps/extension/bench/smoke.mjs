@@ -75,9 +75,9 @@ try {
 
   await check('star toggles', async () => {
     const id = await page.$eval('article[data-id]', (e) => e.getAttribute('data-id'));
-    const before = await page.$$eval(`article[data-id="${id}"] .fill-amber-400`, (l) => l.length);
+    const before = await page.$$eval(`article[data-id="${id}"] .fill-star`, (l) => l.length);
     await page.$eval(`article[data-id="${id}"] button[aria-label="Star"]`, (b) => b.click());
-    await page.waitForFunction((i, n) => document.querySelectorAll(`article[data-id="${i}"] .fill-amber-400`).length !== n, { timeout: 5000 }, id, before);
+    await page.waitForFunction((i, n) => document.querySelectorAll(`article[data-id="${i}"] .fill-star`).length !== n, { timeout: 5000 }, id, before);
     await page.$eval(`article[data-id="${id}"] button[aria-label="Star"]`, (b) => b.click());
   });
 

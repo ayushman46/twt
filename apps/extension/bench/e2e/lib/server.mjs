@@ -71,8 +71,9 @@ export async function serveStatic(dir, port, maxPort = port + 9) {
           return;
         }
       }
+      const body = readFileSync(target);
       res.writeHead(200, { 'content-type': MIME[extname(target).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-store' });
-      res.end(readFileSync(target));
+      res.end(body);
     } catch (e) {
       res.writeHead(500);
       res.end(String(e));

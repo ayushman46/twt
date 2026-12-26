@@ -38,6 +38,7 @@ import {
 } from '@twtdash/shared';
 import { API_BASE, aiReady, requestAiAccess, whileAiAllowed } from './ai-config';
 import { AskError, accessError, toAskError } from './ai-errors';
+import { findPeople, type NamedPeople } from './ask-person';
 import { onWipe } from './wipe-signal';
 export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
@@ -79,6 +80,7 @@ const STOPWORDS = new Set(
     'क्या मैंने मैने मेरे मेरी मेरा मुझे मैं के का की को से में पर बारे है हैं था थी थे और या भी कुछ कोई कौन कब कैसे क्यों कहां कहाँ',
     'सब सारे वाला वाली वाले यह ये वह वो इस उस इसमें उसमें लिए कर करो किया किए किये करना बताओ बताइए बताएं बताये दिखाओ चाहिए',
     'रहा रही रहे हुआ हुई हुए गया गई एक ना नहीं तो अब अभी सिर्फ बस अपने अपना अपनी हम हमने तुम आप आपने ने हो होता होती जो तक साथ',
+    'ne samri saransh dijiye dijie समरी दें दीजिए दीजिये',
     'सेव सहेजा सहेजे सहेजी पोस्ट पोस्ट्स ट्वीट बुकमार्क संक्षेप सारांश पढ़ा पढ़े आज कल आजकल हफ्ते सप्ताह महीने महीना माह साल दिन पिछले हाल नए नई',
   ]
     .join(' ')
@@ -132,11 +134,41 @@ const ANSWER_WORDS = new Set(
 /** "in 3 points", "5 lines": a small number says how long, not what about. */
 const isAnswerWord = (word: string) => ANSWER_WORDS.has(word) || ANSWER_WORDS.has(stem(word)) || /^\d{1,2}$/.test(word);
 
-/** Related English topic words, for Ask only: library search keeps to what was typed. */
+/**
+ * Words that say what to do with somebody's posts, or with a pile of them, not what they are about: "what does @x think",
+ * "the main ideas from @x", "key takeaways from my design posts". Only left out of such questions: "ideas" alone is a topic.
+ */
+const GIST_WORDS = new Set(
+  [
+    'say says said saying think thinks thought thoughts write writes wrote written tweeted posted talk talks talked talking opinion opinions view views take takes',
+    'idea ideas main key takeaway takeaways point points insight insights tip tips lesson lessons feed compare vs versus best top favourite favorite recommend recommends recommended suggest suggests suggested',
+    'kaha kahaa kehna kehte kehta kehti bola boli likha likhi likhte socha sochte sochta raay rai baat baatein baten mukhya khaas khas nichod',
+    'कहा कही कहना कहते कहता कहती बोला बोली लिखा लिखी लिखे लिखते सोचा सोचते सोचता राय बात बातें बातों मुख्य खास ख़ास निचोड़ शेयर',
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .map(normalizeText),
+);
+
+/**
+ * "news from @x", "advice from Maya": the same, but only when somebody is named. Without a person they are the topic:
+ * "summarize my news bookmarks" (News is a category, and Ask suggests that question itself).
+ */
+const PERSON_GIST_WORDS = new Set('advice news update updates salah सलाह'.split(' ').map(normalizeText));
+
+const SUMMARY = new RegExp(
+  String.raw`\b(?:summari[sz]e|summary|summaries|recap|tl;?dr|takeaways?|(?:key|main) (?:points|ideas|insights|lessons)|(?:give|write)(?: me)? an overview|samri|saransh|nichod)\b|(?<![\p{L}\p{M}])(?:समरी|सारांश|संक्षेप|निचोड|मुख्य बातें)`,
+  'u',
+);
+
+/** Does the question ask for something to be written, which search alone can't do? */
+export const isSummaryRequest = (question: string) => SUMMARY.test(normalizeText(question));
+
+/** Related topic words, for Ask only: library search keeps to what was typed. */
 const RELATED = (() => {
   const map = new Map<string, Set<string>>();
-  for (const group of ['gym workout exercise fitness', 'diet nutrition protein fitness']) {
-    const list = group.split(' ').map((w) => stem(w));
+  for (const group of ['gym workout exercise fitness', 'diet nutrition protein fitness', 'मनोरंजन entertainment']) {
+    const list = group.split(' ').map((w) => stem(normalizeText(w)));
     for (const a of list) {
       const set = map.get(a) ?? new Set<string>();
       for (const b of list) if (b !== a) set.add(b);
@@ -196,8 +228,8 @@ const TIME_RULES: TimeRule[] = [
     window: (now) => ({ since: startOfDay(now, -1), until: startOfDay(now) }),
   },
   { re: /\b(?:this|is)\s+(?:week|hafte|hafta)\b|इस\s+(?:हफ्ते|हफ्ता|सप्ताह)/, window: (now) => ({ since: now.getTime() - 7 * DAY }) },
-  // "The past month" runs up to now; "last month" is the whole one before this.
-  { re: /\bpast\s+(week|month|year)\b/, window: (now, m) => ({ since: now.getTime() - ({ week: 7, month: 30, year: 365 }[m[1]!] ?? 7) * DAY }) },
+  // "The past month" and "in the last month" run up to now; "last month" is the whole one before this.
+  { re: /\b(?:past|(?:in|over|during|within)\s+the\s+last)\s+(week|month|year)\b/, window: (now, m) => ({ since: now.getTime() - ({ week: 7, month: 30, year: 365 }[m[1]!] ?? 7) * DAY }) },
   // The Monday to Sunday before this one, as last month and last year are whole ones.
   { re: new RegExp(String.raw`\b(?:last|pichh?l[aei])\s+(?:week|hafte|hafta)\b|पिछल[ाीे]\s+(?:हफ्ते|हफ्ता|सप्ताह)|${LAST_WEEK}`), window: (now) => ({ since: startOfWeek(now, -1), until: startOfWeek(now) }) },
   { re: /\b(?:this|is)\s+(?:month|mahine|mahina)\b|इस\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now) }) },
@@ -478,6 +510,8 @@ export interface RankOptions {
   substring?: Map<string, number>;
   /** Posts to favour (what the previous answer cited, for vague follow-ups). */
   boostIds?: string[];
+  /** Look at these posts only. */
+  only?: (b: Bookmark) => boolean;
   now?: number;
 }
 
@@ -489,15 +523,16 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   const now = opts.now ?? Date.now();
   const q = typeof question === 'string' ? analyzeQuestion(question, now) : question;
   const inWindow = (b: Bookmark) => (q.since === undefined || b.savedAt >= q.since) && (q.until === undefined || b.savedAt < q.until);
-  const windowed = q.since !== undefined || q.until !== undefined ? bookmarks.filter(inWindow) : bookmarks;
+  const all = opts.only ? bookmarks.filter(opts.only) : bookmarks;
+  const windowed = q.since !== undefined || q.until !== undefined ? all.filter(inWindow) : all;
   // A time window with nothing in it shouldn't hide everything; fall back to the whole library.
-  const pool = windowed.length ? windowed : bookmarks;
+  const pool = windowed.length ? windowed : all;
   const boost = new Set(opts.boostIds ?? []);
   const recencyWeight = (b: Bookmark) => (q.recency ? 1 + 0.35 * Math.exp(-Math.max(0, now - b.savedAt) / (30 * DAY)) : 1);
 
   if (!q.terms.length && !q.authors.length) {
     // No topic, person or time ("kya hai?"): everything would match, which answers nothing.
-    if (q.since === undefined && q.until === undefined && !q.recency) return [];
+    if (q.since === undefined && q.until === undefined && !q.recency && !opts.only) return [];
     // "What did I save this week?" → the window itself, newest first.
     return pool
       .map((b) => ({ b, score: (boost.has(b.id) ? 2 : 1) + b.savedAt / (now * 10 || 1) }))
@@ -632,6 +667,34 @@ export interface Retrieval {
   weak: boolean;
   /** The question a later follow-up goes back to: this one, or the one it followed when it names no topic itself. */
   topic: string;
+  /** The question asks for these people's posts, and only theirs were searched. */
+  people?: PeopleAsked;
+}
+
+export interface PeopleAsked {
+  /** Handles with posts in the library. */
+  saved: string[];
+  /** Handles without any. */
+  missing: string[];
+  /** What was asked for and they have nothing of: `ranked` holds their other posts. */
+  nothing?: 'topic' | 'time';
+}
+
+/** The analysis of a question, without the words that only say whose posts, or what to do with them. */
+function understand(question: string, bookmarks: Bookmark[], now: number): { analysis: QuestionAnalysis; people: NamedPeople | null } {
+  const people = findPeople(question, bookmarks, isStopword);
+  const full = analyzeQuestion(people ? people.rest : question, now);
+  const gist = !!people || isSummaryRequest(question);
+  const keep = full.words.map((w) => !(gist && GIST_WORDS.has(w)) && !(people && PERSON_GIST_WORDS.has(w)));
+  const analysis: QuestionAnalysis = {
+    ...full,
+    terms: full.terms.filter((_, i) => keep[i]),
+    words: full.words.filter((_, i) => keep[i]),
+    alts: full.alts.filter((_, i) => keep[i]),
+    authors: people ? [...[...people.saved, ...people.missing].map((h) => h.toLowerCase()), ...full.authors] : full.authors,
+    language: detectQuestionLanguage(question),
+  };
+  return { analysis, people };
 }
 
 export interface PreviousTurn {
@@ -655,7 +718,7 @@ export function retrieveForQuestion(
   opts: RankOptions & { previous?: PreviousTurn; substringSearch?: (text: string) => Map<string, number>; limit?: number } = {},
 ): Retrieval {
   const now = opts.now ?? Date.now();
-  let analysis = analyzeQuestion(question, now);
+  let { analysis, people } = understand(question, bookmarks, now);
   let boostIds = opts.boostIds;
   let topic = question;
   if (opts.previous?.contextIds?.length && analysis.terms.length && !analysis.authors.length && analysis.since === undefined && analysis.words.every(isAnswerWord)) {
@@ -664,8 +727,13 @@ export function retrieveForQuestion(
     if (same.length) return { analysis, ranked: same.map((b, i) => ({ b, score: same.length - i })), context: same.slice(0, ASK_LIMITS.posts), windowEmpty: false, needsTopic: false, weak: false, topic: opts.previous.question };
   }
   if (opts.previous && analysis.terms.length < (opts.previous.vagueOnly ? 1 : 2) && !analysis.authors.length && !(opts.previous.vagueOnly && (analysis.since !== undefined || analysis.recency))) {
-    if (!analysis.terms.length) topic = opts.previous.question;
-    const prev = analyzeQuestion(opts.previous.question, now);
+    const before = understand(opts.previous.question, bookmarks, now);
+    const prev = before.analysis;
+    if (!analysis.terms.length) {
+      topic = opts.previous.question;
+      // "Tell me more" is still about them; "and cricket?" may be about anyone.
+      people = before.people;
+    }
     const extra = prev.terms.map((t, i) => [t, prev.words[i]!, prev.alts[i]!] as const).filter(([t]) => !analysis.terms.includes(t));
     analysis = {
       ...analysis,
@@ -683,12 +751,36 @@ export function retrieveForQuestion(
   // The scanner folds case, so it would find every "it" for IT.
   const typed = analysis.words.filter((w) => !analysis.acronyms.includes(w)).join(' ');
   const substring = opts.substring ?? (opts.substringSearch && typed ? opts.substringSearch(typed) : undefined);
+  if (people) return { ...fromPeople(people, analysis, bookmarks, { ...opts, substring, boostIds, now }), topic };
   const ranked = rankBookmarks(analysis, bookmarks, { ...opts, substring, boostIds, now });
   const windowed = analysis.since !== undefined || analysis.until !== undefined;
   const windowEmpty = windowed && !bookmarks.some((b) => (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));
   const needsTopic = !analysis.terms.length && !analysis.authors.length && !windowed && !analysis.recency;
   const weak = !!ranked.length && !analysis.authors.length && analysis.terms.length > 1 && (ranked[0]!.matched ?? 0) < analysis.terms.length / 2;
   return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, needsTopic, weak, topic };
+}
+
+/** Only what these people posted: on the topic, or when there is nothing on it, their other posts. */
+function fromPeople(people: NamedPeople, analysis: QuestionAnalysis, bookmarks: Bookmark[], opts: RankOptions & { limit?: number }): Omit<Retrieval, 'topic'> {
+  const { since, until, terms } = analysis;
+  const named = new Set([...people.saved, ...people.missing].map((h) => h.toLowerCase()));
+  // They are in every post left, so they say nothing about which one fits best.
+  const q = { ...analysis, authors: analysis.authors.filter((a) => !named.has(a)) };
+  const rank = (a: QuestionAnalysis) => (people.saved.length ? rankBookmarks(a, bookmarks, { ...opts, only: people.isTheirs }) : []);
+  const found = rank(q);
+  // The scanner also finds letters inside other words. Under "from them, about that" only the words themselves count.
+  const ranked = terms.length ? found.filter((r) => r.matched) : found;
+  const outside = (since !== undefined || until !== undefined) && !bookmarks.some((b) => people.isTheirs(b) && (since === undefined || b.savedAt >= since) && (until === undefined || b.savedAt < until));
+  const shown = ranked.length ? ranked : rank({ ...q, terms: [], words: [], alts: [], acronyms: [], authors: [] });
+  return {
+    analysis,
+    ranked: shown,
+    context: selectContext(shown, { limit: opts.limit }),
+    windowEmpty: false,
+    needsTopic: false,
+    weak: !!ranked.length && terms.length > 1 && (ranked[0]!.matched ?? 0) < terms.length / 2,
+    people: { saved: people.saved, missing: people.missing, nothing: !people.saved.length ? undefined : outside ? 'time' : ranked.length ? undefined : 'topic' },
+  };
 }
 
 /* ------------------------------------------------------------- Context */
@@ -1187,6 +1279,13 @@ export function noMatchMessage(language: QuestionLanguage): string {
   return 'Nothing in your saved posts matches that. Try different words, or sync your latest bookmarks.';
 }
 
+/** Shown when a question asks for the posts of someone nothing was saved from. `handles`: "a" or "a, @b". */
+export function notSavedMessage(language: QuestionLanguage, handles: string): string {
+  if (language === 'devanagari') return `आपने @${handles} की कोई पोस्ट सेव नहीं की है।`;
+  if (language === 'hinglish') return `Aapne @${handles} ki koi post save nahi ki hai.`;
+  return `You haven’t saved anything from @${handles}.`;
+}
+
 /** Shown when a question names nothing to look for. */
 export function needTopicMessage(language: QuestionLanguage): string {
   if (language === 'devanagari') return 'कोई विषय, किसी का नाम या समय बताएं, जैसे “निवेश” या “पिछला हफ्ता”।';
@@ -1211,7 +1310,7 @@ const TOPIC_WORDS: Record<string, { en: string; hi: string; hinglish: string }> 
   learning: { en: 'learning', hi: 'पढ़ाई', hinglish: 'learning' },
   tools: { en: 'tools', hi: 'टूल्स', hinglish: 'tools' },
   news: { en: 'news', hi: 'न्यूज़', hinglish: 'news' },
-  culture: { en: 'movies and culture', hi: 'फ़िल्मों', hinglish: 'movies' },
+  culture: { en: 'movies and culture', hi: 'मनोरंजन', hinglish: 'entertainment' },
   humor: { en: 'memes', hi: 'मीम्स', hinglish: 'memes' },
 };
 
@@ -1241,6 +1340,8 @@ export function suggestQuestions(input: {
   now?: number;
   /** UI language code ('en', 'hi', …). */
   locale?: string;
+  /** Without AI, only what search can answer is suggested: no summaries, no "main ideas". Default: with. */
+  ai?: boolean;
 }): Suggestion[] {
   const now = input.now ?? Date.now();
   const top = input.categories
@@ -1257,6 +1358,19 @@ export function suggestQuestions(input: {
   const [c1, c2, c3] = top;
   const monthlyTop = top.find((c) => (thisMonth.get(c.id) ?? 0) >= 2);
   const topAuthor = input.authors[0] && input.authors[0].count >= 2 ? input.authors[0] : undefined;
+  if (input.ai === false) {
+    const about = (c: Category | undefined, hindi: boolean) => {
+      if (c) out.push(hindi ? { text: `${topicFor(c).hi} के बारे में मैंने क्या सेव किया?`, lang: 'hi' } : { text: `What did I save about ${topicFor(c).en}?`, lang: 'en' });
+    };
+    const hi = input.locale === 'hi';
+    about(c1, hi);
+    if (recentCount) out.push(hi ? { text: 'इस हफ़्ते मैंने क्या सेव किया?', lang: 'hi' } : { text: 'What did I save this week?', lang: 'en' });
+    if (topAuthor) out.push(hi ? { text: `@${topAuthor.handle} की पोस्ट`, lang: 'hi' } : { text: `Posts from @${topAuthor.handle}`, lang: 'en' });
+    // Other languages have no questions of their own yet: they get a mix, as with AI.
+    about(c2, input.locale !== 'en');
+    about(c3, hi);
+    return out;
+  }
   if (input.locale === 'en') {
     if (c1) out.push({ text: `What did I save about ${topicFor(c1).en}?`, lang: 'en' });
     if (c2) out.push({ text: `What are the key takeaways from my ${topicFor(c2).en} posts?`, lang: 'en' });

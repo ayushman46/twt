@@ -33,10 +33,10 @@ export async function run({ base, suite }) {
     const seed = suite.track(await newPage(browser, { label: 'wrapped:seed' }));
     await openApp(seed.page, base, { query: 'demo', hash: '#/home' });
     const demo = await idbAll(seed.page, 'bookmarks');
-    // 24 posts in 2026, 12 in 2025, 3 in January 2027. Local time, noon.
+    // 24 posts in 2026, 12 in 2025, 3 in January 2027. Local time, noon; stored a day later, or on the day itself they would look imported, with no known save time.
     const at = (y, m, d) => new Date(y, m, d, 12).getTime();
     const dates = [...Array.from({ length: 24 }, (_, i) => at(2026, i % 12, 3 + i)), ...Array.from({ length: 12 }, (_, i) => at(2025, i, 5))];
-    await idbPut(seed.page, 'bookmarks', demo.map((b, i) => ({ ...b, savedAt: dates[i % dates.length], archived: 0, note: SECRET, tags: [SECRET], updatedAt: Date.now() })));
+    await idbPut(seed.page, 'bookmarks', demo.map((b, i) => ({ ...b, savedAt: dates[i % dates.length], capturedAt: dates[i % dates.length] + 86_400_000, archived: 0, note: SECRET, tags: [SECRET], updatedAt: Date.now() })));
     const in2026 = demo.filter((_, i) => i % dates.length < 24).length;
     await seed.page.close();
     suite.untrack(seed);

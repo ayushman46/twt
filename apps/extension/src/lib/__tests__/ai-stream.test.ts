@@ -143,7 +143,7 @@ describe('asking a busy server', () => {
     expect(await run(() => fail(429, {}, { 'retry-after': '40000' }))).toMatchObject([{ key: 'ask.error.proLimit' }, 1]);
     expect(await run(() => fail(400))).toMatchObject([{ key: 'ask.error.api' }, 1]);
     expect(await run(() => fail(401, { error: { code: 'license_invalid', message: 'x' } }))).toMatchObject([{ code: 'license' }, 1]);
-    expect(await run(() => fail(500, { error: { code: 'server_misconfigured', message: 'x' } }))).toMatchObject([{ key: 'ask.error.proDown' }, 1]);
+    expect(await run(() => fail(500, { error: { code: 'unavailable', message: 'x' } }))).toMatchObject([{ key: 'ask.error.proDown' }, 1]);
   });
   it('stop during the wait ends it at once', async () => {
     const c = new AbortController();

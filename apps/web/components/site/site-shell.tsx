@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Dictionary } from "@/lib/i18n/types";
-import { installLabels } from "@/lib/install-cta";
+import { DownloadLabel, installLabels } from "@/lib/install-cta";
 import { DOWNLOADS, installHref, storeLive } from "@/lib/site";
 import { HEAD_SCRIPT } from "@/lib/head-script";
 import { SiteFooter } from "./site-footer";
@@ -15,7 +15,7 @@ export function SharedHead() {
 export function SiteShell({ dict, children }: { dict: Dictionary; children: ReactNode }) {
   // The header is a client component: hand it only its own strings.
   const labels = installLabels(dict);
-  const header = { ...dict.header, cta: labels.chromeShort };
+  const header = { ...dict.header, cta: labels.chromeShort, download: <DownloadLabel chrome={dict.installCta.manual.chromeShort} edge={dict.installCta.manual.edgeShort} /> };
   return (
     <>
       <a

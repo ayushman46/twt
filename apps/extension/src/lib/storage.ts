@@ -4,6 +4,13 @@ import { isLanguagePref, type LanguagePref } from '@/i18n/codes';
 import type { Frontier } from './sync-frontier';
 import type { Source, SyncReason } from './types';
 
+declare module './types' {
+  interface SyncRun {
+    /** Posts left out because the user had removed them from twtdash. */
+    skipped?: number;
+  }
+}
+
 export type ViewMode = 'grid' | 'list' | 'table' | 'gallery';
 export type AiProvider = 'off' | 'pro' | 'byok';
 
@@ -135,6 +142,14 @@ export interface SyncState {
   reason?: SyncReason;
   /** The run scrolled to the very end of the timeline. */
   ended?: boolean;
+  /** Posts left out because the user had removed them from twtdash. */
+  skipped?: number;
+  /** This run brought the first posts of the user's own, and the sample posts made way for them: none is left. */
+  samplesGone?: boolean;
+  /** The run ended because nobody is logged in to X: logging in in the same tab starts it again (see `waitsForLogin`). */
+  awaitingLogin?: boolean;
+  /** Started by that login, not by a press: it does not wait for a second one. */
+  resumed?: boolean;
   /** Legacy English text from older versions (newer runs use `reason`). */
   message?: string;
 }
@@ -165,6 +180,15 @@ export interface BackfillInfo {
 }
 export type Backfill = Partial<Record<Source, BackfillInfo>>;
 export const backfillItem = storage.defineItem<Backfill>('local:backfill', { fallback: {} });
+
+/** How long a login may take and still start the sync it was for. */
+export const LOGIN_WAIT_MS = 15 * 60_000;
+
+/** The sync starts by itself once the user has logged in to X in its tab. */
+export function waitsForLogin(s: SyncState, now = Date.now()): boolean {
+  const since = now - (s.finishedAt ?? 0);
+  return s.status === 'error' && !!s.awaitingLogin && since >= 0 && since < LOGIN_WAIT_MS;
+}
 
 export function isSyncActive(s: SyncState): boolean {
   return s.status === 'starting' || s.status === 'running' || s.status === 'paused';

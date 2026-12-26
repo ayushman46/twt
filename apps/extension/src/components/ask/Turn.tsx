@@ -4,18 +4,20 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
-import { navigate } from '@/hooks/route';
-import { answerToClipboard, linkKey, linkKeys, needTopicMessage, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
+import { navigate, searchLibrary } from '@/hooks/route';
+import { aiReady, type AiErrorCode } from '@/lib/ai-config';
+import { answerToClipboard, isSummaryRequest, linkKey, linkKeys, needTopicMessage, noMatchMessage, notSavedMessage, parseMarkdownLite, type PeopleAsked } from '@/lib/ask';
 import { fmtRelative, mediaUrl } from '@/lib/format';
 import { proPrice } from '@/lib/pricing';
-import type { AiErrorCode } from '@/lib/ai-config';
+import { fromAuthor } from '@/lib/query';
 import type { Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
 import { PostDate } from '../PostDate';
 import { Button, cn } from '../ui/primitives';
+import { TEXT_LINK } from './Start';
 import { Citation, Markdown, postText, type RenderCtx } from './Answer';
-import type { Turn } from './store';
+import { MAX_MATCHES, type Turn } from './store';
 
 type Numbered = { n: number; b: Bookmark };
 
@@ -200,19 +202,55 @@ function Sources({ cited, uncited, onOpen }: { cited: Numbered[]; uncited: Numbe
   );
 }
 
+/** "a, @b": the strings bring the first @ themselves. */
+export const handleList = (handles: string[]) => handles.join(', @');
+
+/** Of the people asked for, whose posts were not saved, and what those who were have nothing of. */
+export function peopleNotes(t: ReturnType<typeof useT>, people: PeopleAsked | undefined): { missing?: string; nothing?: string } {
+  if (!people) return {};
+  return {
+    missing: people.missing.length ? t('ask.personNotSaved', { handle: handleList(people.missing) }) : undefined,
+    nothing: people.nothing && t(people.nothing === 'time' ? 'ask.personNotThen' : 'ask.personNothing', { handle: handleList(people.saved) }),
+  };
+}
+
+/** Said when there is no post to show. No AI is answering here, so it is in the language of the screen (an English one still mirrors a Hindi or Hinglish question). */
+function nothingFound(t: ReturnType<typeof useT>, { question, people, needsTopic }: Turn) {
+  const english = getLocale() === 'en';
+  const language = detectQuestionLanguage(question);
+  if (people && !people.saved.length) return english ? notSavedMessage(language, handleList(people.missing)) : peopleNotes(t, people).missing;
+  if (needsTopic) return english ? needTopicMessage(language) : t('ask.needTopic');
+  return english ? noMatchMessage(language) : t('ask.noMatch');
+}
+
 const FIRST_MATCHES = 8;
 
 /** Answers without AI: the best matches, and the rest of them right here. (The library's search needs every word, so it would show others.) */
-function Matches({ matches, weak, onOpen }: { matches: Bookmark[]; weak?: boolean; onOpen: (id: string) => void }) {
+function Matches({ matches, turn, settings, onOpen }: { matches: Bookmark[]; turn: Turn; settings: Settings; onOpen: (id: string) => void }) {
   const t = useT();
+  const { nothing } = peopleNotes(t, turn.people);
+  const summary = isSummaryRequest(turn.question);
+  const sentence = nothing ?? (summary ? t('ask.summaryPosts') : undefined);
   const [all, setAll] = useState(false);
   const more = matches.length > FIRST_MATCHES;
+  // A full list may leave posts out: it gives no total, and for one person points to all of theirs in the library.
+  const full = matches.length >= MAX_MATCHES;
+  const author = full && turn.people?.saved.length === 1 ? turn.people.saved[0] : undefined;
   return (
     <>
-      <h3 className="mb-1 text-[13px] text-muted">
-        {weak ? t('ask.matchesWeak') : t('ask.matchesIntro')}
-        {more ? <span className="tabular-nums"> · {t('ask.found', { count: matches.length })}</span> : null}
-      </h3>
+      <div className="mb-1 text-[13px] leading-5 text-muted">
+        <h3 className="inline">{sentence ?? (turn.weak ? t('ask.matchesWeak') : t('ask.matchesIntro'))}</h3>
+        {/* After a whole sentence the count reads as an afterthought; "Show all" has it. */}
+        {more && !sentence && !full ? <span className="tabular-nums"> · {t('ask.found', { count: matches.length })}</span> : null}
+        {summary && !nothing && !aiReady(settings) ? (
+          <>
+            {' '}
+            <button type="button" onClick={() => navigate('#/settings/ai')} className={TEXT_LINK}>
+              {t('ask.turnOnAi')}
+            </button>
+          </>
+        ) : null}
+      </div>
       <ul>
         {(all ? matches : matches.slice(0, FIRST_MATCHES)).map((b) => (
           <PostRow key={b.id} b={b} onOpen={onOpen} />
@@ -223,19 +261,24 @@ function Matches({ matches, weak, onOpen }: { matches: Bookmark[]; weak?: boolea
           {all ? t('sidebar.showFewer') : t('ask.showAll', { count: matches.length })}
         </Button>
       ) : null}
+      {author ? (
+        <Button size="sm" variant="ghost" className="mt-1" onClick={() => searchLibrary(fromAuthor(author))}>
+          {t('detail.moreFrom', { handle: author })}
+        </Button>
+      ) : null}
     </>
   );
 }
 
 /**
  * The last turn fills what is left of the screen, so a new question lands right under the page bar with nothing
- * empty to scroll past: the bar and the 24px under it, the list's own 40px below, the docked field as tall as it is
- * (--ask-dock, set by the view; 98px until measured), the phone's tab bar.
+ * empty to scroll past: the bar and the 24px under it (TURN_GAP in the view), the list's own 40px below, the docked
+ * field as tall as it is (--ask-dock, set by the view; 98px until measured), the phone's tab bar.
  */
 const LAST_TURN = 'min-h-[calc(100dvh-var(--spacing-under-bar)-64px-var(--ask-dock,98px)-var(--sheet-gap)-var(--tab-bar-h))]';
 
-/** A question and what came back. */
-export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
+/** A question and what came back. `offer`: say here how to get written answers. */
+export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; offer: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
   const t = useT();
   const { byId } = useLibrary();
   const streaming = turn.status === 'streaming';
@@ -256,8 +299,9 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
   const working = turn.status === 'searching' || turn.status === 'thinking';
   const finished = turn.status === 'done' || turn.status === 'stopped';
 
+  // transition-none: under reduced motion every change of size is a very short transition, and the view would measure this turn before it ends.
   return (
-    <article id={`turn-${turn.id}`} data-turn={turn.status} className={cn('scroll-mt-[calc(var(--spacing-under-bar)+24px)]', last && LAST_TURN)}>
+    <article id={`turn-${turn.id}`} data-turn={turn.status} className={cn('transition-none', last && LAST_TURN)}>
       <h2 dir="auto" className="text-[19px] leading-[28px] font-semibold tracking-[-0.014em] break-words whitespace-pre-wrap text-fg">
         {turn.question}
       </h2>
@@ -266,6 +310,9 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
       <div className="mt-4">
         {turn.windowEmpty && turn.status !== 'searching' ? <p className="mb-3 text-[13px] leading-5 text-muted">{t('ask.windowEmpty')}</p> : null}
 
+        {/* With nobody else to show, this is the whole answer, said below. */}
+        {turn.people?.saved.length && turn.people.missing.length ? <p className="mb-3 text-[13px] leading-5 text-muted">{peopleNotes(t, turn.people).missing}</p> : null}
+
         {working ? <Working turn={turn} /> : turn.retry?.failed ? <RetryFailed retry={turn.retry} /> : null}
 
         {working && !turn.retry ? null : turn.status === 'error' ? (
@@ -273,14 +320,13 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
         ) : turn.mode === 'matches' ? (
           <>
             {matches.length ? (
-              <Matches matches={matches} weak={turn.weak} onOpen={onOpen} />
+              <Matches matches={matches} turn={turn} settings={settings} onOpen={onOpen} />
             ) : (
               <p dir="auto" className="text-body text-fg-2">
-                {/* No AI is answering here, so this is the app speaking: in the reader's UI language (English UI still mirrors a Hindi or Hinglish question). */}
-                {getLocale() === 'en' ? (turn.needsTopic ? needTopicMessage : noMatchMessage)(detectQuestionLanguage(turn.question)) : t(turn.needsTopic ? 'ask.needTopic' : 'ask.noMatch')}
+                {nothingFound(t, turn)}
               </p>
             )}
-            {turn.needsTopic ? null : <GetAnswers settings={settings} />}
+            {offer ? <GetAnswers settings={settings} /> : null}
           </>
         ) : (
           <div className={cn('text-[15px] leading-[26px] text-fg', working && 'mt-4')}>

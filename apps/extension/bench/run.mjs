@@ -167,7 +167,7 @@ async function oneRun(browser) {
         const card = document.querySelector('article[data-id]');
         const id = card.getAttribute('data-id');
         const btn = card.querySelector('button[aria-label="Star"]');
-        const count = () => document.querySelector(`article[data-id="${id}"]`)?.querySelectorAll('.fill-amber-400').length ?? -1;
+        const count = () => document.querySelector(`article[data-id="${id}"]`)?.querySelectorAll('.fill-star').length ?? -1;
         const before = count();
         const t0 = performance.now();
         btn.click();
@@ -185,7 +185,8 @@ async function oneRun(browser) {
 
   // 4. Search: per-keystroke latency typing "design".
   const keyTimes = await page.evaluate(async () => {
-    const input = document.querySelector('input[placeholder^="Search text"]');
+    const input = document.querySelector('main input[type=search]');
+    input.focus();
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const out = [];
     let q = '';

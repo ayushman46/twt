@@ -34,7 +34,7 @@ describe('which failures are retried', () => {
     for (const s of [200, 301, 400, 401, 403, 404, 409, 413, 422, 451, 501, 505]) expect(isRetryableStatus(s), String(s)).toBe(false);
   });
   it('a misconfigured server is not asked again; unknown newer codes fall back to the status', () => {
-    expect(aiRetryHint(new AiCallError('x', 'http', 500, undefined, 'server_misconfigured')).retry).toBe(false);
+    expect(aiRetryHint(new AiCallError('x', 'http', 500, undefined, 'unavailable')).retry).toBe(false);
     expect(aiRetryHint(new AiCallError('x', 'http', 503, '4', 'some_future_code'))).toEqual({ retry: true, afterMs: 4_000 });
     expect(aiRetryHint(new TypeError('bug')).retry).toBe(false);
   });

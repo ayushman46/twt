@@ -9,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, newPage } from '../e2e/lib/browser.mjs';
-import { PREVIEW_DIST, RESULTS_DIR, SCRATCH } from '../e2e/lib/env.mjs';
+import { PREVIEW_DIST, RESULTS_DIR, SCRATCH, arg } from '../e2e/lib/env.mjs';
 import { Suite, printTable, summarize } from '../e2e/lib/harness.mjs';
 import { buildPreview, serveStatic } from '../e2e/lib/server.mjs';
 import { clippedText, openApp, overflowReport, setHash } from '../e2e/lib/ui.mjs';
@@ -20,7 +20,7 @@ mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 buildPreview({ skip: !process.argv.includes('--build') });
-const server = await serveStatic(PREVIEW_DIST, 5370);
+const server = await serveStatic(PREVIEW_DIST, Number(arg('port', 5370)));
 const { browser, close } = await launch('hindi');
 const suite = new Suite('hindi');
 try {
@@ -59,7 +59,7 @@ try {
 } finally {
   await close();
   await server.close();
-  writeFileSync(join(RESULTS_DIR, 'hindi.json'), JSON.stringify({ at: new Date().toISOString(), summary: summarize(suite.results), results: suite.results }, null, 2));
+  writeFileSync(arg('out') ? String(arg('out')) : join(RESULTS_DIR, 'hindi.json'), JSON.stringify({ at: new Date().toISOString(), summary: summarize(suite.results), results: suite.results }, null, 2));
   printTable(suite.results, 'Hindi UI');
   process.exitCode = suite.results.some((r) => r.status === 'fail') ? 1 : 0;
 }

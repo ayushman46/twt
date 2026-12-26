@@ -2,9 +2,9 @@
 import { getLocale, t, type MessageKey } from '@/i18n';
 import { fmtAgo, fmtAgoShort, fmtShortDate } from './format';
 import { MessageError } from './messages';
-import type { SyncAction, SyncView } from './sync-status';
+import { foundNone, type SyncAction, type SyncView } from './sync-status';
 import type { SyncMode, SyncState } from './storage';
-import type { SyncReason, SyncRun } from './types';
+import type { Source, SyncReason, SyncRun } from './types';
 
 const REASONS: Record<SyncReason, MessageKey> = {
   userStopped: 'sync.reason.userStopped',
@@ -23,6 +23,7 @@ export function syncReasonText(reason: SyncReason | undefined): string {
 
 /** One line that says where syncing stands. `total` is the number of posts in the library. */
 export function syncStatusText(v: SyncView, total: number): string {
+  if (v.kind === 'failed' && v.login) return t(v.login === 'waiting' ? 'sync.logInFirst' : v.first ? 'sync.loggedInFirst' : 'sync.loggedIn');
   switch (v.kind) {
     case 'syncing':
       return t('sync.inXTab');
@@ -63,6 +64,8 @@ export function syncActionLabel(action: SyncAction, v: SyncView): string {
   switch (action) {
     case 'focus':
       return t('sync.goToXTab');
+    case 'logIn':
+      return t('sync.logIn');
     case 'firstSync':
       return t('sync.syncBookmarks');
     case 'resumeImport':
@@ -89,6 +92,8 @@ const FIXES: Partial<Record<SyncReason, MessageKey>> = {
 export function syncFixText(v: SyncView): string | undefined {
   switch (v.kind) {
     case 'failed':
+      if (v.login === 'waiting') return t(v.first ? 'sync.fix.logInImport' : 'sync.fix.logInSync');
+      if (v.login === 'back') return undefined;
       return t((v.reason && FIXES[v.reason]) || 'sync.fix.generic');
     case 'interrupted':
       return t('sync.fix.interrupted');
@@ -103,7 +108,7 @@ export function syncFixText(v: SyncView): string | undefined {
 
 /** Is this state a problem the user should notice (shown in the warning colour)? */
 export function syncNeedsAttention(v: SyncView): boolean {
-  return v.kind === 'failed' || v.kind === 'interrupted' || v.kind === 'paused';
+  return (v.kind === 'failed' && v.login !== 'back') || v.kind === 'interrupted' || v.kind === 'paused';
 }
 
 /** A message to the background got no usable answer: say so in plain words, never the raw error. */
@@ -116,9 +121,31 @@ export function sendErrorText(err: unknown): string {
  * What a finished run says (the dashboard's result toast). `firstImportDone`:
  * a full import of this source has reached the end at some point.
  */
-export function syncResult(s: SyncState, firstImportDone = false): { kind: 'success' | 'info' | 'error'; title: string; description?: string; retry?: { label: string; mode: SyncMode } } | null {
+export interface SyncResult {
+  kind: 'success' | 'info' | 'error';
+  title: string;
+  description?: string;
+  /** What to do about it; `source` when that is another sync than the one that ended. */
+  retry?: { label: string; mode: SyncMode; source?: Source };
+}
+
+export function syncResult(s: SyncState, firstImportDone = false): SyncResult | null {
+  const r = outcome(s, firstImportDone);
+  if (!r) return null;
+  // What else happened to the library on the way.
+  const also = [r.description, s.samplesGone ? t('sync.samplesRemoved') : '', skippedText(s.skipped)].filter(Boolean).join(' ');
+  return also ? { ...r, description: also } : r;
+}
+
+/** "3 posts you removed from twtdash were left out.", or nothing. */
+export function skippedText(skipped: number | undefined): string | undefined {
+  return skipped ? t('sync.skipped', { count: skipped }) : undefined;
+}
+
+function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
   const likes = s.source === 'like';
   if (s.status === 'done') {
+    if (foundNone(s)) return likes ? { kind: 'info', title: t('sync.noneLikes') } : { kind: 'info', title: t('sync.noneBookmarks'), retry: { label: t('sync.importLikes'), mode: 'full', source: 'like' } };
     // A quick sync only runs once the first import is complete, so it ends "up to date" too.
     const complete = !!s.ended || s.mode === 'quick';
     if (!complete && firstImportDone) {
@@ -146,7 +173,11 @@ export function syncResult(s: SyncState, firstImportDone = false): { kind: 'succ
 }
 
 /** How a past run ended, for the sync history (nothing to add for a run that finished). */
-export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended'>): string | undefined {
+export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'skipped'>): string | undefined {
+  return [runEnd(r), skippedText(r.skipped)].filter(Boolean).join(' · ') || undefined;
+}
+
+function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended'>): string | undefined {
   if (r.status === 'error') return t('sync.runFailed', { reason: syncReasonText(r.reason) });
   if (r.status === 'stopped') return t('sync.runStopped', { reason: syncReasonText(r.reason) });
   // Runs recorded before `ended` existed say nothing either way.

@@ -37,7 +37,7 @@ export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
       onClick={() => navigate('#/recall')}
       onPointerEnter={() => void loadRecall()}
       onFocus={() => void loadRecall()}
-      className="fp-recall group block rounded-xl bg-tile p-4 text-left transition-colors duration-150 ease-out hover:bg-tile-hover"
+      className="fp-recall group block rounded-xl bg-tile p-4 text-left transition-colors duration-150 ease-out hover:bg-tile-hover active:bg-tile-active"
     >
       <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
         <span className="text-section text-fg">{done ? t('recall.todayDone') : t('recall.widgetTitle')}</span>

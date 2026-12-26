@@ -95,6 +95,31 @@ describe('sorting again (sync-recategorize-clobber, data-recategorize-stale-writ
     await vi.waitFor(() => expect(seen(1)?.note).toBe('late'));
     off();
   });
+
+  it('an open dashboard drops deleted posts when as many come in with them', async () => {
+    await ingestTweets(range(0, 5).map(item), { source: 'bookmark' });
+    const { bookmarkStore } = await import('../library-store');
+    const off = bookmarkStore.subscribe(() => {});
+    const ids = () => bookmarkStore.get().list.map((b) => b.id).sort().join();
+    const want = async () => (await db.bookmarks.toCollection().primaryKeys()).sort().join();
+    await vi.waitFor(async () => expect(ids()).toBe(await want()));
+    await tick(50);
+    // The count is the same as before and, as rows take longer to read, can be there before them.
+    const store = bookmarkStore as unknown as { applyChanges(rows: unknown[]): void };
+    const apply = store.applyChanges.bind(store);
+    store.applyChanges = (rows) => void setTimeout(() => apply(rows), 40);
+    try {
+      const from = await get(0);
+      await db.transaction('rw', db.bookmarks, async () => {
+        await db.bookmarks.bulkDelete([idOf(0), idOf(1)]);
+        await db.bookmarks.bulkPut([20, 21].map((i) => ({ ...from, id: idOf(i), updatedAt: Date.now() })));
+      });
+      await vi.waitFor(async () => expect(ids()).toBe(await want()));
+    } finally {
+      delete (store as { applyChanges?: unknown }).applyChanges;
+    }
+    off();
+  });
 });
 
 describe('what the user chose', () => {

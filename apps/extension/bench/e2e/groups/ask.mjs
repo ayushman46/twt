@@ -73,10 +73,118 @@ export async function run({ base, suite }) {
   const { browser, close } = await launch('ask');
   try {
     const off = await demoPage(browser, suite, base, { hash: '#/ask' });
-    await suite.check('before a question: the field, and what is never sent', async () => {
+    await suite.check('without AI, before a question: promises matching posts, not answers; only suggests what search can do', async () => {
       await off.page.waitForSelector(FIELD);
       const text = await off.page.$eval('main', (m) => m.innerText);
-      assert(/private notes, tags and collection names are never added to what is sent/i.test(text), 'privacy line missing');
+      assert(/see the saved posts that fit best/.test(text) && /runs in your browser/.test(text), text.slice(0, 400));
+      assert(!/Answers come only|every claim/.test(text), 'promises written answers');
+      const asks = await off.page.$$eval('main ul button', (l) => l.map((b) => b.innerText.trim()));
+      assert(asks.length >= 4, `suggestions: ${asks.join(' | ')}`);
+      for (const q of asks) assert(/^(What did I save (about .+|this week)\?|Posts from @\w+)$/.test(q), `suggests: ${q}`);
+      return { note: asks.join(' | ') };
+    });
+    await suite.check('without AI: a summary request shows the posts and says why; the offer comes once; no disclaimer', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', theme: 'light', label: 'ask:summary' });
+      const { page: p } = c;
+      await p.waitForSelector(FIELD);
+      const turn = (i) => p.$$eval('main [data-turn]', (a, k) => ({ text: a[k].innerText, ids: [...a[k].querySelectorAll('[data-id]')].map((e) => e.dataset.id), link: [...a[k].querySelectorAll('button')].some((b) => b.textContent.trim() === 'Get written answers') }), i);
+      await askFor(p, 'zzqqxx');
+      await waitTurn(p, 'done', 1);
+      assert(!/Want a written answer/.test((await turn(0)).text), 'offers to write about nothing');
+      await askFor(p, 'What did I save about AI?');
+      await waitTurn(p, 'done', 2);
+      assert(/Want a written answer/.test((await turn(1)).text) && !(await turn(1)).link, 'no offer under the first posts');
+      await askFor(p, 'Summarize my design bookmarks');
+      await waitTurn(p, 'done', 3);
+      const s = await turn(2);
+      assert(s.ids.length > 0 && /These are the posts to read\. Written summaries need AI\./.test(s.text) && s.link, s.text.slice(0, 300));
+      assert(!/Want a written answer/.test(s.text), 'the offer is repeated');
+      assert(!/can still be wrong/.test(await p.$eval('main', (m) => m.innerText)), 'a disclaimer without an answer');
+      await settle(p);
+      await p.screenshot({ path: join(SHOTS_DIR, 'ask-summary-light.png') });
+      await p.close();
+      suite.untrack(c);
+    });
+    await suite.check('without AI: a named person’s posts only; nothing on the topic, or nothing saved, is said', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', theme: 'light', label: 'ask:person' });
+      const { page: p } = c;
+      await p.waitForSelector(FIELD);
+      const rows = await idbAll(p, 'bookmarks');
+      const by = (h) => rows.filter((b) => b.author.handle === h).map((b) => b.id).sort().join();
+      let n = 0;
+      const answer = async (q) => {
+        await askFor(p, q);
+        await waitTurn(p, 'done', ++n);
+        // All of them, not the first eight.
+        await p.$$eval('main [data-turn]', (a) => [...a.at(-1).querySelectorAll('button')].find((b) => /^Show all/.test(b.textContent.trim()))?.click());
+        await sleep(60);
+        return p.$$eval('main [data-turn]', (a) => ({ text: a.at(-1).innerText, ids: [...a.at(-1).querySelectorAll('[data-id]')].map((e) => e.dataset.id).sort().join() }));
+      };
+      assert(by('mayabuilds').length > 0, 'the demo has nobody to ask for');
+      for (const q of ['Posts from @mayabuilds', 'What did Maya Chen say?', 'माया चेन की पोस्ट']) assertEq((await answer(q)).ids, by('mayabuilds'), q);
+      const off = await answer('what does @mayabuilds say about cricket');
+      assert(/Nothing from @mayabuilds about that\. Their other saved posts:/.test(off.text), off.text.slice(0, 200));
+      assertEq(off.ids, by('mayabuilds'), 'their other posts');
+      await settle(p);
+      await p.screenshot({ path: join(SHOTS_DIR, 'ask-person-light.png') });
+      const quiet = rows.map((b) => b.author.handle).find((h) => rows.every((b) => b.author.handle !== h || b.savedAt < Date.now() - 3 * 86_400_000));
+      const then = await answer(`posts from @${quiet} yesterday`);
+      assert(then.text.includes(`You saved nothing from @${quiet} in that time. Their other saved posts:`), then.text.slice(0, 200));
+      assertEq(then.ids, by(quiet), 'their posts from other times');
+      const both = await answer('posts from @mayabuilds and @nobody_saved');
+      assert(/You haven’t saved anything from @nobody_saved\./.test(both.text), both.text.slice(0, 200));
+      assertEq(both.ids, by('mayabuilds'), 'the one who is saved');
+      const none = await answer('posts from @nobody_saved');
+      assert(/You haven’t saved anything from @nobody_saved\./.test(none.text), none.text.slice(0, 200));
+      assertEq(none.ids, '', 'someone else’s posts');
+      await p.close();
+      suite.untrack(c);
+    });
+    await suite.check('360, keyboard only: a post that gets the focus is never behind the field or the bar', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', label: 'ask:keys', viewport: { width: 360, height: 740 } });
+      const { page: p } = c;
+      await p.waitForSelector(FIELD);
+      await askFor(p, 'Posts from @mayabuilds');
+      await waitTurn(p, 'done', 1);
+      await p.focus(FIELD);
+      let rows = 0;
+      let worst = Infinity;
+      await p.keyboard.down('Shift');
+      for (let i = 0; i < 14; i++) {
+        await p.keyboard.press('Tab');
+        const room = await p.evaluate((f) => {
+          const e = document.activeElement;
+          if (!e.closest('[data-turn]')) return null;
+          const box = e.getBoundingClientRect();
+          return Math.min(box.top - document.querySelector('[data-page-bar]').getBoundingClientRect().bottom, document.querySelector(f).closest('.sticky').getBoundingClientRect().top - box.bottom);
+        }, FIELD);
+        if (room !== null) (rows++, (worst = Math.min(worst, room)));
+      }
+      await p.keyboard.up('Shift');
+      assert(rows >= 6 && worst >= 0, `${rows} rows, the worst ${-worst}px hidden`);
+      await p.close();
+      suite.untrack(c);
+      return { note: `${Math.round(worst)}px at the closest` };
+    });
+    await suite.check('reduced motion: a new question is under the bar at once', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', label: 'ask:still' });
+      const { page: p } = c;
+      await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      await p.waitForSelector(FIELD);
+      await askFor(p, 'What did I save about AI?');
+      await waitTurn(p, 'done', 1);
+      await p.evaluate(() => {
+        window.__tops = new Set();
+        addEventListener('scroll', () => window.__tops.add(Math.round(scrollY)));
+      });
+      await askFor(p, 'What did I save about design?');
+      await waitTurn(p, 'done', 2);
+      await sleep(600);
+      const r = await p.evaluate(() => ({ stops: [...window.__tops], gap: [...document.querySelectorAll('main [data-turn]')].at(-1).getBoundingClientRect().top - document.querySelector('[data-page-bar]').getBoundingClientRect().bottom }));
+      assert(r.stops.length >= 1 && r.stops.length <= 2, `scrolled through ${r.stops.join()}`);
+      assert(Math.abs(r.gap - 24) <= 2, `the question is ${r.gap}px under the bar`);
+      await p.close();
+      suite.untrack(c);
     });
     await suite.check('a search ends in words for a screen reader: how many posts, or none; archived posts are named', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/ask' });
@@ -102,6 +210,8 @@ export async function run({ base, suite }) {
       return { note: `${n} found` };
     });
     await suite.check('without AI: matching posts, one opens in the reading pane, New chat starts over', async () => {
+      // A check above that failed leaves its page in front, and a page behind another gets no frames.
+      await off.page.bringToFront();
       await askFor(off.page, 'postgres index');
       await waitTurn(off.page, 'done', 1);
       const ids = await off.page.$$eval('main [data-turn] [data-id]', (e) => e.map((x) => x.dataset.id));
@@ -230,6 +340,12 @@ export async function run({ base, suite }) {
       await page.evaluate(() => (window.__ai.sent.length = 0));
     });
 
+    await suite.check('with AI, before a question: what is never sent', async () => {
+      const text = await page.$eval('main', (m) => m.innerText);
+      assert(/private notes, tags and collection names are never added to what is sent/i.test(text), 'privacy line missing');
+      assert(/every claim links to the post/.test(text), 'start text');
+    });
+
     await suite.check('an answer streams in, with citations that open the post; the field moves to the bottom', async () => {
       await askFor(page, 'What did I save about AI?');
       await waitTurn(page, 'done', 1);
@@ -241,6 +357,7 @@ export async function run({ base, suite }) {
       const gap = await page.$eval(FIELD, (f) => innerHeight - f.getBoundingClientRect().bottom);
       assert(gap < 160, `field ends ${gap}px above the bottom`);
       assert((await page.evaluate(HISTORY)).includes('clearest one'), 'finished answer not kept');
+      assert(/can still be wrong/.test(await page.$eval('main', (m) => m.innerText)), 'no disclaimer under a written answer');
     });
 
     await suite.check('notes, tags and collection names are not in the request', async () => {
@@ -330,6 +447,21 @@ export async function run({ base, suite }) {
       assert(!/secret server words/.test(text), 'raw server text shown');
     });
 
+    await suite.check('someone nothing was saved from: said at once, nothing is sent; someone who was: only their posts are', async () => {
+      const sent = () => page.evaluate(() => window.__ai.sent.length);
+      const n = await sent();
+      const turns = await page.$$eval('main [data-turn]', (a) => a.length);
+      await mode(page, 'ok');
+      await askFor(page, 'What does @nobody_saved think about pricing?');
+      await waitTurn(page, 'done', turns + 1);
+      assert(/You haven’t saved anything from @nobody_saved\./.test(await page.$$eval('main [data-turn]', (a) => a.at(-1).innerText)), 'no plain answer');
+      assertEq(await sent(), n, 'requests');
+      await askFor(page, 'What are the main ideas from @mayabuilds?');
+      await waitTurn(page, 'done', turns + 2);
+      const posts = await page.evaluate(() => JSON.parse(window.__ai.sent.at(-1)).messages.at(-1).content.match(/^author: .*$/gm));
+      assert(posts.length > 0 && posts.every((a) => a.startsWith('author: @mayabuilds ')), posts.join(' | '));
+    });
+
     await suite.check('the conversation is still there after visiting another page', async () => {
       const n = await page.$$eval('main [data-turn]', (a) => a.length);
       await page.evaluate(() => (location.hash = '#/shelf'));
@@ -349,6 +481,16 @@ export async function run({ base, suite }) {
         await c.page.waitForSelector(FIELD, { timeout: 60_000 });
         await askFor(c.page, 'What did I save about design?');
         await waitTurn(c.page, 'done', 1);
+        // Someone with more posts than a list here holds: the way to all of them is under it.
+        const count = new Map();
+        for (const b of await idbAll(c.page, 'bookmarks')) count.set(b.author.handle, (count.get(b.author.handle) ?? 0) + 1);
+        const [handle, n] = [...count].sort((x, y) => y[1] - x[1])[0];
+        assert(n > 50, `the most from one person: ${n}`);
+        await askFor(c.page, `Posts from @${handle}`);
+        await waitTurn(c.page, 'done', 2);
+        assert(!/50 found/.test(await c.page.$$eval('main [data-turn]', (a) => a.at(-1).innerText)), `says 50 of ${n} is all there is`);
+        await clickText(c.page, 'main [data-turn] button', new RegExp(`^More from @${handle}$`));
+        await c.page.waitForFunction((h) => location.hash.startsWith('#/library') && decodeURIComponent(location.hash).includes(`from:"${h}"`), {}, handle);
         await c.page.close();
         suite.untrack(c);
       },

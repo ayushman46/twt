@@ -21,7 +21,7 @@ export type RecallRating = 'again' | 'good' | 'mastered' | 'notUseful';
 export const DAY_MS = 86_400_000;
 export const CARDS_PER_DAY_OPTIONS = [5, 10, 20, 30] as const;
 export const DEFAULT_CARDS_PER_DAY = 10;
-/** SM-2 starting ease; with the fixed ladder below it yields 3 → 7 → 14 → 31 → 68 → 150 days. */
+/** SM-2 starting ease; with the fixed ladder below it yields about 3 → 7 → 14 → 31 → 68 → 150 days. */
 export const DEFAULT_EASE = 2.2;
 export const MIN_EASE = 1.3;
 export const MAX_EASE = 3;
@@ -137,13 +137,24 @@ export function newCard(id: string, now: number): RecallCard {
   return { id, due: now, interval: 0, ease: DEFAULT_EASE, reps: 0, lapses: 0, state: 'new' };
 }
 
-/** Interval (days) a "Good" rating would give this card. */
-export function goodInterval(card: RecallCard | undefined): number {
+/**
+ * Posts answered together must not all come back together: each gets its own few days more or less.
+ * Fixed by the post and the step it is on, so a button's hint and the schedule always agree.
+ */
+function spread(days: number, id: string, reps: number): number {
+  const r = mix(fnv1a(id, fnv1a(String(reps)))) / 4294967296;
+  if (days < 7) return days + (r < 0.5 ? 0 : 1);
+  const by = days < 14 ? 1 : days <= 20 ? 2 : Math.round(days / 10);
+  return days - by + Math.floor(r * (2 * by + 1));
+}
+
+/** Interval (days) a "Good" rating would give this post. */
+export function goodInterval(id: string, card: RecallCard | undefined): number {
   const reps = (card?.reps ?? 0) + 1;
   const prev = card?.interval ?? 0;
   const raw = reps <= GOOD_STEPS.length ? GOOD_STEPS[reps - 1]! : Math.round(prev * (card?.ease ?? DEFAULT_EASE));
   // Always grow, never past a year.
-  return Math.min(MAX_INTERVAL, Math.max(raw, prev + 1, 1));
+  return Math.min(MAX_INTERVAL, Math.max(spread(raw, id, reps), prev + 1));
 }
 
 /** Was this card already sent back with "Again soon" earlier today? A second "Again" then means tomorrow. */
@@ -155,7 +166,7 @@ export function againToday(card: RecallCard | undefined, now: number, tz?: strin
  * Apply a rating and return the card's next state (pure).
  * - again:     lapse → back later today (end of this session), ease −0.2 if it had
  *              graduated, ladder restarts; a second "Again" on the same day → tomorrow
- * - good:      climb the ladder (3, 7, 14 days) then × ease
+ * - good:      climb the ladder (about 3, 7, 14 days) then × ease
  * - mastered / notUseful: retired, never resurfaces
  */
 export function schedule(card: RecallCard | undefined, id: string, rating: RecallRating, now: number, tz?: string, opts: { alone?: boolean } = {}): RecallCard {
@@ -186,10 +197,11 @@ export function schedule(card: RecallCard | undefined, id: string, rating: Recal
       };
     }
     case 'good': {
-      const interval = goodInterval(c);
+      const interval = goodInterval(id, c);
       return {
         ...base,
-        state: interval >= 7 ? 'review' : 'learning',
+        // Learned from the second "Good" in a row, whether that was 6 days or 8.
+        state: c.reps > 0 || interval >= 7 ? 'review' : 'learning',
         reps: c.reps + 1,
         interval,
         ease: Math.min(MAX_EASE, c.ease),
@@ -234,9 +246,9 @@ export function againRequeues(card: RecallCard | undefined, now: number, tz?: st
 }
 
 /** Short hint shown under each rating button: exactly what the rating will do (the view phrases it). */
-export function ratingHint(card: RecallCard | undefined, rating: RecallRating, now = Date.now(), tz?: string, alone = false): RatingHint {
+export function ratingHint(id: string, card: RecallCard | undefined, rating: RecallRating, now = Date.now(), tz?: string, alone = false): RatingHint {
   if (rating === 'again') return againRequeues(card, now, tz, alone) ? { unit: 'later', count: 0 } : intervalParts(1);
-  if (rating === 'good') return intervalParts(goodInterval(card));
+  if (rating === 'good') return intervalParts(goodInterval(id, card));
   return { unit: rating === 'mastered' ? 'never' : 'archive', count: 0 };
 }
 
@@ -357,11 +369,27 @@ export interface QueueInput {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
+/** At least this share of a session is posts you have not gone over yet, however many are due. */
+export const NEW_SHARE = 0.4;
+
+/** How late a card is, measured by its own interval: two days late matters after 3 days, hardly after 60. */
+const overdue = (c: RecallCard, now: number) => (now - c.due) / (Math.max(1, c.interval) * DAY_MS);
+
+/** Both lists in their own order, spread evenly through each other. `a` begins. */
+function interleave(a: readonly string[], b: readonly string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && i * b.length <= j * a.length) ? a[i++]! : b[j++]!);
+  return out;
+}
+
 /**
- * Today's queue: due reviews first (oldest due first), then new picks.
- * New picks take the best-scoring posts per category (priority + seeded daily
- * jitter) and interleave categories round-robin so a session never turns into
- * ten posts about the same thing. Pure and deterministic; one O(n) pass.
+ * Today's queue: due reviews (the most overdue for their interval first) and
+ * new picks, mixed. New picks get NEW_SHARE of the places; what one kind
+ * leaves free goes to the other. They are the best-scoring posts per category
+ * (priority + seeded daily jitter), categories round-robin, so a session never
+ * turns into ten posts about the same thing. Pure and deterministic; one O(n) pass.
  */
 export function buildQueue(input: QueueInput): string[] {
   const { limit, now, day } = input;
@@ -380,12 +408,11 @@ export function buildQueue(input: QueueInput): string[] {
     }
     due = input.dueCards
       .filter((c) => c.state !== 'done' && c.due <= now && !exclude.has(c.id) && playable(byId.get(c.id)))
-      .sort((a, b) => a.due - b.due || cmpId(a.id, b.id))
+      .sort((a, b) => overdue(b, now) - overdue(a, now) || cmpId(a.id, b.id))
       .slice(0, limit)
       .map((c) => c.id);
   }
-  const need = limit - due.length;
-  if (need <= 0) return due;
+  const need = Math.max(Math.ceil(limit * NEW_SHARE), limit - due.length);
 
   const taken = new Set(due);
   const known = input.knownIds.size ? input.knownIds : null;
@@ -423,7 +450,7 @@ export function buildQueue(input: QueueInput): string[] {
     }
     if (!any) break;
   }
-  return due.concat(picks);
+  return interleave(due.slice(0, limit - picks.length), picks);
 }
 
 /* ───────────────────────── Streaks ───────────────────────── */

@@ -16,10 +16,6 @@ export const API_PATHS = {
 /** GET /api/health */
 export interface HealthResponse {
   ok: true;
-  /** NVIDIA_API_KEY is configured */
-  ai: boolean;
-  /** License validation is configured (LemonSqueezy store/product or a dev key) */
-  licensing: boolean;
 }
 
 /** Header carrying the license instance id returned by activation. Required by /api/categorize. */
@@ -128,7 +124,7 @@ export type ApiErrorCode =
   | 'not_found'
   | 'refusal'
   | 'upstream_error'
-  | 'server_misconfigured'
+  | 'unavailable'
   /** 503: too much traffic right now; nothing was counted against the quota. */
   | 'busy';
 

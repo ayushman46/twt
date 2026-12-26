@@ -49,7 +49,7 @@ export class CategorizeError extends Error {
 export async function categorizeWithAi(request: CategorizeApiRequest, ctx: AiCallContext): Promise<CategorizeApiResponse> {
   const apiKey = process.env.NVIDIA_API_KEY?.trim();
   if (!apiKey) {
-    throw new CategorizeError(500, "server_misconfigured", "AI categorization is not configured on this server.");
+    throw new CategorizeError(500, "unavailable", "This feature is not available right now.");
   }
 
   const model = getModel();
@@ -101,7 +101,7 @@ function mapUpstreamError(err: unknown, model: string): CategorizeError {
         return new CategorizeError(...upstreamLimited(err));
       }
       if (err.status === 401 || err.status === 403 || err.status === 404) {
-        return new CategorizeError(500, "server_misconfigured", "AI categorization is not configured correctly on this server.");
+        return new CategorizeError(500, "unavailable", "This feature is not available right now.");
       }
       return new CategorizeError(502, "upstream_error", "The AI service returned an error. Please try again.", RETRY_SOON);
   }

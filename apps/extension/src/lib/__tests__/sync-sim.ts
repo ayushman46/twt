@@ -14,8 +14,11 @@ vi.mock('@/entrypoints/x-bridge.content/overlay', () => ({
     pillVisible = false;
     showSync(v: { title: string; subtitle: string }) {
       card.last = v;
+      card.open = true;
     }
-    hideSync() {}
+    hideSync() {
+      card.open = false;
+    }
     showPill() {}
     hidePill() {}
     toast() {
@@ -26,6 +29,8 @@ vi.mock('@/entrypoints/x-bridge.content/overlay', () => ({
 
 interface Shown {
   last?: { title: string; subtitle: string };
+  /** It is on the page right now. */
+  open?: boolean;
 }
 const card: Shown = {};
 const shown = (): Shown => card;
@@ -178,6 +183,13 @@ export interface SyncRunOptions {
   intercept?: (msg: Record<string, unknown>) => void;
   /** Stop looking after this much simulated time. */
   minutes?: number;
+  /** Leave the page open for so long after the run has ended. */
+  stayMinutes?: number;
+  /**
+   * What happens in the open page after the run has ended. `goTo`: X changes the address without loading a page.
+   * Both wait for a few (simulated) seconds after it.
+   */
+  after?: (page: { goTo: (path: string) => Promise<void>; wait: () => Promise<void>; card: () => { subtitle?: string; open: boolean } }) => Promise<void>;
 }
 
 /** Press Sync, and let it run until it has ended (or `minutes` have passed). */
@@ -185,6 +197,7 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   const { syncStateItem } = await import('../storage');
   const w = globalThis as unknown as Record<string, unknown>;
   const listeners: Array<(e: unknown) => void> = [];
+  const onAddress: Array<() => void> = [];
   const x = new FakeX((msg) => listeners.forEach((f) => f({ source: w, data: { source: 'twtdash:main', msg: structuredClone(msg) } })));
   x.bookmarks = bookmarks;
   if (o.source === 'like') {
@@ -236,7 +249,7 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   try {
     vi.resetModules();
     const cs = (await import('@/entrypoints/x-bridge.content/index')).default as unknown as { main(ctx: unknown): void };
-    cs.main({ onInvalidated() {}, addEventListener() {} });
+    cs.main({ onInvalidated() {}, addEventListener: (_: unknown, type: string, f: () => void) => void (type === 'wxt:locationchange' && onAddress.push(f)) });
     const until = from + (o.minutes ?? 60) * 60_000;
     do {
       await vi.advanceTimersByTimeAsync(100);
@@ -247,6 +260,23 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
     } while (['starting', 'running', 'paused'].includes(state.status) && Date.now() < until);
     // The card is updated right after the background was told.
     for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(1), await realTick();
+    const wait = async () => {
+      for (let i = 0; i < 40; i++) {
+        await vi.advanceTimersByTimeAsync(100);
+        do await realTick();
+        while (busy);
+      }
+    };
+    await o.after?.({
+      wait,
+      goTo: async (path) => {
+        x.path = path;
+        onAddress.forEach((f) => f());
+        await wait();
+      },
+      card: () => ({ subtitle: shown().last?.subtitle, open: !!shown().open }),
+    });
+    if (o.stayMinutes) await vi.advanceTimersByTimeAsync(o.stayMinutes * 60_000);
   } finally {
     vi.useRealTimers();
   }

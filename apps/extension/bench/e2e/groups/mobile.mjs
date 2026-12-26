@@ -5,7 +5,7 @@
  */
 import { launch, newPage } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { aria, ctrlK, dismissToasts, icon, openApp, overflowReport, setHash } from '../lib/ui.mjs';
+import { aria, ctrlK, dismissToasts, icon, openApp, overflowReport, readCount, setHash, waitCount } from '../lib/ui.mjs';
 
 export const name = 'mobile';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,11 +62,12 @@ export async function run({ base, suite, opts = {} }) {
         const hidden = [];
         for (const h of SCREENS) {
           await setHash(page, h);
-          // A virtual list grows as it is measured: go to the end until it stays there.
-          for (let last = -1, i = 0; i < 12; i++) {
+          // A virtual list grows as it is measured, and a post in Recall as its picture gets its room: go to the end until it stays there.
+          for (let last = -1, same = 0, i = 0; i < 20; i++) {
             const y = await page.evaluate(() => (window.scrollTo(0, document.documentElement.scrollHeight), window.scrollY));
             await sleep(120);
-            if (y === last) break;
+            same = y === last ? same + 1 : 0;
+            if (same === 3) break;
             last = y;
           }
           const under = await page.evaluate(() => {
@@ -79,7 +80,7 @@ export async function run({ base, suite, opts = {} }) {
             return [...document.querySelectorAll('main button, main a, main input, main textarea, main p, main span, main h2, main h3')]
               .filter((e) => {
                 const r = e.getBoundingClientRect();
-                return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.width > 2 && r.height > 2 && r.bottom > top + 1 && (e.textContent.trim() || e.getAttribute('aria-label')) && !boxed(e);
+                return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.width > 2 && r.height > 2 && r.bottom > top + 1 && (e.textContent.trim() || e.getAttribute('aria-label')) && !e.closest('.sr-only') && !boxed(e);
               })
               .map((e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 30)}" +${Math.round(e.getBoundingClientRect().bottom - top)}px`)
               .slice(0, 2);
@@ -192,6 +193,113 @@ export async function run({ base, suite, opts = {} }) {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[role=dialog]'), { timeout: 3000 });
         assertEq(await at(), '#/home closed', 'after the palette');
+      });
+
+      await suite.check(`Back closes what is open, the topmost only, and never leaves a dead step behind (${theme})`, async () => {
+        const at = () => page.evaluate(() => `${location.hash} ${document.querySelectorAll('[role=menu], [role=dialog]:not([data-detail])').length} ${document.querySelector('[data-detail]') ? 'post' : ''}`.trim());
+        const focus = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+        const back = async () => {
+          await page.evaluate(() => history.back());
+          await sleep(450);
+        };
+        const open = async (sel) => {
+          // Found and scrolled to in one go: between two calls the list may have drawn it anew.
+          const hit = await page.evaluateHandle((s) => {
+            const e = [...document.querySelectorAll(s)].find((x) => x.checkVisibility() && x.offsetWidth > 0);
+            e?.scrollIntoView({ block: 'nearest' });
+            return e ?? null;
+          }, sel);
+          if (!hit.asElement()) throw new Error(`nothing to press: ${sel}`);
+          await hit.asElement().click();
+          await sleep(350);
+        };
+        const pick = (re) => page.evaluate((src) => [...document.querySelectorAll('[role^=menuitem]')].filter((e) => new RegExp(src).test(e.textContent)).at(-1).click(), re);
+        await setHash(page, '#/home');
+        await setHash(page, '#/library/all');
+        await page.evaluate(() => scrollTo(0, 0));
+        const all = await readCount(page);
+        for (const [what, sel, name] of [['Filters', 'main button[aria-label="Filters"]', 'Filters'], ['Sort', 'main button[aria-label^="Sort by"]', 'Sort by: Recently saved']]) {
+          await open(sel);
+          assertEq(await at(), '#/library/all 1', `${what} open`);
+          await back();
+          assertEq(await at(), '#/library/all 0', `${what} after Back`);
+          assertEq(await focus(), name, `focus after ${what}`);
+        }
+        // What was chosen in it stays.
+        await open('main button[aria-label="Filters"]');
+        await page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Images').click());
+        await page.waitForFunction(() => location.hash.includes('has%3Aimage'));
+        await back();
+        assertEq(await at(), '#/library/all?q=has%3Aimage 0', 'a filter chosen, then Back');
+        assertEq(await page.$eval('main input[type=search]', (e) => e.value.trim()), 'has:image', 'the search');
+        await page.evaluate(() => { const e = document.querySelector('main input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); });
+        await page.waitForFunction(() => location.hash === '#/library/all');
+        // The address is first, the posts follow.
+        await waitCount(page, (n) => n === all);
+        // The post's menu, then a dialog from it: one Back for the dialog, and the menu is gone too.
+        await open(`main article[data-id] button:has(${icon('ellipsis')})`);
+        await back();
+        assertEq(await at(), '#/library/all 0', 'the menu of a post');
+        await open(`main article[data-id] button:has(${icon('ellipsis')})`);
+        await page.evaluate(() => [...document.querySelectorAll('[role=menuitem]')].find((e) => /Add to collection/.test(e.textContent)).click());
+        await sleep(300);
+        await pick('New collection');
+        await page.waitForSelector('[role=dialog] form input');
+        await sleep(400);
+        await back();
+        assertEq(await at(), '#/library/all 0', 'a dialog from a menu');
+        await ctrlK(page);
+        await page.waitForSelector('[cmdk-input]');
+        await sleep(200);
+        await back();
+        assertEq(await at(), '#/library/all 0', 'the palette');
+        // Over an open post: first the menu, then the post.
+        await page.evaluate(() => document.querySelector('main article[data-id]').click());
+        await page.waitForSelector('[data-detail]');
+        await sleep(400);
+        await open(aria('more', '[data-detail] button'));
+        assertEq(await at(), '#/library/all 1 post', 'the menu over a post');
+        await back();
+        assertEq(await at(), '#/library/all 0 post', 'Back leaves the post');
+        // Closed by hand right after its menu: the post goes for good.
+        await open(aria('more', '[data-detail] button'));
+        await page.keyboard.press('Escape');
+        await sleep(60);
+        await page.keyboard.press('Escape');
+        await sleep(700);
+        assertEq(await at(), '#/library/all 0', 'menu and post closed by hand');
+        // Ten times open and closed by hand, some faster than the step is taken back: the next Back is the page's.
+        for (let i = 0; i < 10; i++) {
+          await open('main button[aria-label^="Sort by"]');
+          await page.keyboard.press('Escape');
+          await sleep(i % 2 ? 40 : 400);
+        }
+        await back();
+        assertEq(await at(), '#/home 0', 'one Back after ten menus');
+        // Reloaded right after closing something: the page does come back, and the step left behind is no page of its own.
+        await setHash(page, '#/library/all');
+        await open('main button[aria-label^="Sort by"]');
+        await page.keyboard.press('Escape');
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForSelector('[data-tab-bar]');
+        await sleep(500);
+        await back();
+        assertEq(await at(), '#/home 0', 'one Back after a reload');
+        // Two layers, and a link from the upper one.
+        await page.click(aria('openMenu', '[data-tab-bar] button'));
+        await sleep(350);
+        const lang = `#app-drawer button:has(${icon('languages')})`;
+        await page.click(lang);
+        await sleep(300);
+        await back();
+        assert((await page.$('#app-drawer')) && !(await page.$('[role=menu]')), 'Back closed more than the menu in the sheet');
+        await page.click(lang);
+        await sleep(300);
+        await pick('languages');
+        await page.waitForFunction(() => location.hash === '#/settings/general');
+        await sleep(400);
+        await back();
+        assertEq(await at(), '#/home 0', 'Back from a page opened out of two layers');
       });
 
       await suite.check(`each tab keeps its place; its own tab goes to the top (${theme})`, async () => {

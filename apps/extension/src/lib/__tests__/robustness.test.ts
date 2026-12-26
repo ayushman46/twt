@@ -1135,7 +1135,6 @@ describe('recall: property checks on random libraries', () => {
         expect(q.length).toBeLessThanOrEqual(Math.max(0, limit));
         expect(new Set(q).size, 'no duplicates').toBe(q.length);
         const dueIds = new Set(input.dueCards.filter((c) => c.state !== 'done').map((c) => c.id));
-        let seenNew = false;
         for (const id of q) {
           const b = byId.get(id)!;
           expect(b).toBeDefined();
@@ -1143,15 +1142,26 @@ describe('recall: property checks on random libraries', () => {
           expect(b.partial).toBeFalsy();
           expect(exclude.has(id)).toBe(false);
           if (categories?.length) expect(categories).toContain(b.category);
-          if (dueIds.has(id)) expect(seenNew, 'due reviews come before new posts').toBe(false);
-          else {
-            seenNew = true;
-            expect(knownIds.has(id), 'only posts without a Recall row are new').toBe(false);
-          }
+          if (!dueIds.has(id)) expect(knownIds.has(id), 'only posts without a Recall row are new').toBe(false);
         }
         // Enough eligible posts → the queue is full.
         const eligibleNew = lib.filter((b) => !b.archived && !b.partial && (!categories?.length || categories.includes(b.category)) && !knownIds.has(b.id) && !exclude.has(b.id)).length;
         expect(q.length).toBe(Math.min(limit, eligibleNew + q.filter((id) => dueIds.has(id)).length));
+        // Two in five places are for new posts when there are that many; due ones never lose a place that new ones leave free.
+        const due = q.filter((id) => dueIds.has(id));
+        const fresh = q.length - due.length;
+        expect(fresh, 'new posts keep their share').toBeGreaterThanOrEqual(Math.min(Math.ceil(limit * 0.4), eligibleNew));
+        const eligibleDue = [...dueIds].filter((id) => {
+          const b = byId.get(id)!;
+          return !b.archived && !b.partial && (!categories?.length || categories.includes(b.category)) && !exclude.has(id);
+        }).length;
+        expect(due.length, 'due posts take what is left').toBe(Math.min(eligibleDue, limit - Math.min(eligibleNew, Math.max(Math.ceil(limit * 0.4), limit - eligibleDue))));
+        // Mixed: at no point is one kind more than a place ahead of its share.
+        let seenDue = 0;
+        q.forEach((id, i) => {
+          if (dueIds.has(id)) seenDue++;
+          if (due.length && fresh) expect(Math.abs(seenDue - ((i + 1) * due.length) / q.length), 'due and new are mixed').toBeLessThanOrEqual(1);
+        });
         // Deterministic and independent of input order.
         expect(buildQueue({ ...input, bookmarks: shuffle(r, lib) })).toEqual(q);
       }

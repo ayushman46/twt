@@ -32,7 +32,7 @@ function proHttpError(err: AiCallError): AiError {
   if (err.code === 'unauthorized' || err.code === 'license_invalid') return new AskError('ask.error.license', undefined, 'license');
   if (err.status === 429 && wait !== undefined && wait > DAILY_LIMIT_MS) return new AskError('ask.error.proLimit', { detail: '' }, 'rate', true, wait);
   if (err.status === 429 || err.status === 503) return new AskError('ask.error.proBusy', undefined, 'rate', true, wait);
-  if (err.status >= 500 || err.status === 408) return new AskError('ask.error.proDown', undefined, 'other', err.code !== 'server_misconfigured', wait);
+  if (err.status >= 500 || err.status === 408) return new AskError('ask.error.proDown', undefined, 'other', err.code !== 'unavailable', wait);
   return new AskError('ask.error.api', { status: String(err.status) }, 'other');
 }
 

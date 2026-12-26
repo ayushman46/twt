@@ -88,8 +88,8 @@ export function storeLive(browser: "chrome" | "firefox"): boolean {
   return Boolean(browser === "chrome" ? CHROME_STORE_URL : FIREFOX_ADDON_URL);
 }
 
-/** Install CTA target for a locale: the store listing when live, else that language's install guide. */
+/** Install CTA target for a locale: the store listing when live, else that language's install guide, which starts the Chrome download (components/install/auto-download.tsx). */
 export function installHref(browser: "chrome" | "firefox", locale: "en" | "hi" = "en"): string {
   const store = browser === "chrome" ? CHROME_STORE_URL : FIREFOX_ADDON_URL;
-  return store || `${locale === "hi" ? "/hi" : ""}/install#${browser}`;
+  return store || `${locale === "hi" ? "/hi" : ""}/install${browser === "chrome" ? "?start=chrome" : ""}#${browser}`;
 }

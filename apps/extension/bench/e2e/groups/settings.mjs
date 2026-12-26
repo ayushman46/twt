@@ -16,14 +16,14 @@ export async function run({ base, suite }) {
     await suite.check('before the first import, Sync & capture offers one sync and an honest time (newcomer-4)', async () => {
       await setHash(page, '#/settings/sync');
       const row = await page.waitForSelector('main [data-setting="sync-quick"]').then((e) => e.evaluate((x) => x.textContent));
-      assert(/Sync bookmarks/.test(row) && /minute per 1,000/.test(row), `first sync row says "${row}"`);
+      assert(/Sync bookmarks/.test(row) && /a few minutes/.test(row), `first sync row says "${row}"`);
       assert(!/seconds/.test(row), 'a first import does not take seconds');
       assert(!(await page.$('main [data-setting="sync-full"]')), 'Full resync is offered before anything was synced');
       assert(await page.$('aside [aria-label="Sync bookmarks"]'), 'the sidebar does not offer the first import');
       // From here on the bookmarks have been synced once: every row is there.
       await openApp(page, base, { query: 'demo&sync=synced', hash: '#/settings/sync' });
       await page.waitForSelector('main [data-setting="sync-full"]');
-      assert(/seconds/.test(await page.$eval('main [data-setting="sync-quick"]', (e) => e.textContent)), 'a later sync is the quick one');
+      assert(/since the last sync/.test(await page.$eval('main [data-setting="sync-quick"]', (e) => e.textContent)), 'a later sync is the quick one');
       assertEq(await page.$eval('aside [data-sync-status]', (e) => e.textContent), 'Synced 2h', 'sidebar status');
       // Its name starts with the words on it (axe label-content-name-mismatch, off by default), so "click Synced 2h" works.
       assertEq(await page.$eval('aside button:has([data-sync-status])', (e) => e.getAttribute('aria-label').startsWith(e.textContent)), true, 'the button is named after its words');

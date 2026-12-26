@@ -105,6 +105,11 @@ export function takePendingScroll(): number | null {
   return y;
 }
 
+let changing = false;
+
+/** The search and sort being set right now come from the address (a link, Back, Forward), not from the reader's hands. */
+export const addressChanging = () => changing;
+
 /**
  * What the address says the library should show: a history entry we wrote (Back, Forward, reload)
  * wins, including its scroll position; otherwise the link's own `?q=&sort=` (no `q` is no search).
@@ -114,6 +119,9 @@ export function readLibraryEntry({ preferLink = false } = {}): { q: string; sort
   // Only the entry being opened may move the page: a position nobody took must not reach the next view.
   pendingScroll = null;
   if (!isLibraryHash(location.hash)) return null;
+  // The caller puts what this returns in the store before it does anything else.
+  changing = true;
+  queueMicrotask(() => (changing = false));
   const link = readLibraryAddress(location.hash);
   const entry = savedEntry();
   if (entry && !(preferLink && (link.q !== undefined || link.sort !== undefined))) {

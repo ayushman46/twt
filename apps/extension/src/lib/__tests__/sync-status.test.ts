@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDLE_SYNC, type Backfill, type SyncState } from '../storage';
-import { backfillComplete, importInterrupted, loggedOutOfX, needsFirstImport, primaryAction, syncView, type LastSync } from '../sync-status';
+import { backfillComplete, importInterrupted, loggedOutOfX, needsFirstImport, primaryAction, staleSince, syncView, type LastSync } from '../sync-status';
 
 const NEVER: LastSync = { bookmark: null, like: null };
 const run = (patch: Partial<SyncState>): SyncState => ({ ...IDLE_SYNC, runId: 'run_1', mode: 'full', startedAt: 1000, ...patch });
@@ -47,6 +47,32 @@ describe('syncView', () => {
     expect(primaryAction(v)).toMatchObject({ action: 'retry', mode: 'full' });
   });
 
+  it('waits for the login only as long as it would start by itself, then knows when it is there', () => {
+    const out = run({ status: 'error', reason: 'loggedOut', finishedAt: 9000, awaitingLogin: true });
+    const at = (minutes: number) => 9000 + minutes * 60_000;
+    const waiting = syncView(out, NEVER, STARTED, null, at(14));
+    expect(waiting).toMatchObject({ kind: 'failed', login: 'waiting', first: true });
+    expect(primaryAction(waiting)).toEqual({ action: 'logIn', source: 'bookmark', mode: 'full' });
+    // 15 minutes later it is an ordinary failure.
+    const late = syncView(out, NEVER, STARTED, null, at(16));
+    expect(late).not.toHaveProperty('login');
+    expect(primaryAction(late).action).toBe('retry');
+    // Logged in in another tab: ready, and it is the first import that starts.
+    const back = syncView(out, NEVER, STARTED, { seenAt: at(2) }, at(3));
+    expect(back).toMatchObject({ login: 'back' });
+    expect(primaryAction(back).action).toBe('firstSync');
+    expect(primaryAction(syncView(out, { bookmark: 5000, like: null }, COMPLETE, { seenAt: at(2) }, at(3))).action).toBe('sync');
+    // Stopped: nothing starts, and nothing says so.
+    expect(syncView({ ...out, awaitingLogin: undefined }, NEVER, STARTED, null, at(1))).not.toHaveProperty('login');
+  });
+
+  it('a sync that read the whole list and found nothing says so', () => {
+    const none = { status: 'done', ended: true, found: 0, finishedAt: 5000 } as const;
+    expect(syncView(run(none), { bookmark: 5000, like: null }, COMPLETE)).toEqual({ kind: 'synced', at: 5000, none: 'bookmark' });
+    // Not read to the end: not known.
+    expect(syncView(run({ ...none, ended: false }), { bookmark: 5000, like: null }, COMPLETE)).not.toHaveProperty('none');
+  });
+
   it('a stopped later sync is "stopped", not "synced"; Resume repeats it', () => {
     const v = syncView(run({ status: 'stopped', mode: 'quick', reason: 'userStopped', found: 20, finishedAt: 9000 }), { bookmark: 5000, like: null }, COMPLETE);
     expect(v).toMatchObject({ kind: 'stopped', reason: 'userStopped', found: 20 });
@@ -54,7 +80,7 @@ describe('syncView', () => {
   });
 
   it('only a finished import says "synced", with the time it finished', () => {
-    const v = syncView(run({ status: 'done', ended: true, finishedAt: 5000 }), { bookmark: 5000, like: null }, COMPLETE);
+    const v = syncView(run({ status: 'done', ended: true, found: 58, finishedAt: 5000 }), { bookmark: 5000, like: null }, COMPLETE);
     expect(v).toEqual({ kind: 'synced', at: 5000 });
     expect(primaryAction(v)).toEqual({ action: 'sync', source: 'bookmark', mode: 'quick' });
     // Libraries synced before the first import was tracked have no record of it: still synced.
@@ -97,6 +123,20 @@ describe('needsFirstImport', () => {
     const firstImport = needsFirstImport(last, backfill);
     expect(firstImport).toBe(true);
     expect(primaryAction({ ...syncView(IDLE_SYNC, last, backfill), firstImport })).toEqual({ action: 'firstSync', source: 'bookmark', mode: 'full' });
+  });
+});
+
+describe('staleSince', () => {
+  const HOUR = 3_600_000;
+  const now = Date.UTC(2026, 9, 20, 12);
+  it('counts whole days, and says nothing under one', () => {
+    expect(staleSince(now - 23 * HOUR, now)).toBeNull();
+    expect(staleSince(now - 25 * HOUR, now)).toBe(1);
+    expect(staleSince(now - 5 * 24 * HOUR, now)).toBe(5);
+  });
+  it('says nothing without a sync, or when the clock was set back', () => {
+    expect(staleSince(null, now)).toBeNull();
+    expect(staleSince(now + 3 * 24 * HOUR, now)).toBeNull();
   });
 });
 

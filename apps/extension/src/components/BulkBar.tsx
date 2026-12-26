@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, Bot, CircleCheck, CircleDot, Download, FolderP
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithRef } from 'react';
 import { useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
+import { draftTag } from '@/lib/drafts';
 import { archivePosts, readPosts, removeSelected, starPosts, tagPosts } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
@@ -36,6 +37,9 @@ const ICON = `${FLOAT} rounded-lg`;
 /** An action of the phone's bar: one of eight columns, 52px tall, a 20px icon. */
 const ICON_PHONE = 'h-[52px] w-full max-sm:h-[52px] max-sm:w-full rounded-lg px-0 data-[state=open]:bg-active data-[state=open]:text-fg [&_svg]:size-5';
 
+/** Whose half-typed tag the bar's field holds: closing it by accident does not lose the word, ending the selection does. */
+const DRAFT = 'selection';
+
 /**
  * Actions for the selected posts. Rendered before the results in the DOM (so it is a few Tabs
  * away, not hundreds) while it stays pinned to the bottom of the screen: a floating ink bar, and on a
@@ -67,6 +71,10 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
     if (editor.intent === 'collection') setCollectionOpen(true);
     clearEditor();
   }, [editor, n, clearEditor]);
+
+  useEffect(() => {
+    if (!n) draftTag(DRAFT, '');
+  }, [n]);
 
   // Centred on the page, not the window: clear of the sidebar and of a post open beside the list.
   const open = n > 0;
@@ -144,8 +152,7 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
       <Tip label={allStarred ? t('common.unstar') : t('common.star')} shortcut="S">
         <Item>
           <Button size="icon-sm" variant="ghost" className={icon} onClick={() => void starPosts(selected, !allStarred)} aria-label={allStarred ? t('common.unstar') : t('common.star')} aria-keyshortcuts="S">
-            {/* On the light ink of the dark theme amber-400 all but disappears, and amber-600 is only 2.8:1. */}
-            <Star className={allStarred ? cn('fill-amber-400 text-amber-400', !phone && 'dark:fill-amber-700 dark:text-amber-700') : ''} />
+            <Star className={allStarred ? 'fill-star text-star' : ''} />
           </Button>
         </Item>
       </Tip>
@@ -226,8 +233,10 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
         <PopoverContent side="top" align="center" className="w-72" aria-label={t('bulk.addTag')}>
           <TagCombobox
             autoFocus
-            escapeCancels
+            draftFor={DRAFT}
+            onDone={() => setTagOpen(false)}
             side="top"
+            touch={phone}
             exclude={tagsOnAll}
             label={t('bulk.addTag')}
             placeholder={t('bulk.tagPlaceholder')}
@@ -261,7 +270,15 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           <MenuItem onSelect={() => void runExport(() => exportMarkdown(selected, exportContext))}>{t('common.exportMd')}</MenuItem>
           <MenuItem onSelect={() => void runExport(() => exportCsv(selected, exportContext))}>{t('common.exportCsv')}</MenuItem>
           <MenuItem onSelect={() => void runExport(() => exportObsidian(selected, exportContext))}>{t('export.obsidian')}</MenuItem>
-          <MenuItem onSelect={() => void runExport(() => exportJson(selected, exportContext))}>{t('common.exportJson')}</MenuItem>
+          {/* A selection may be meant for someone else: whether your notes go along is said before, not found out after. */}
+          {selected.some((b) => b.note.trim()) ? (
+            <>
+              <MenuItem onSelect={() => void runExport(() => exportJson(selected, exportContext))}>{t('export.jsonWithNotes')}</MenuItem>
+              <MenuItem onSelect={() => void runExport(() => exportJson(selected.map((b) => ({ ...b, note: '' })), exportContext))}>{t('export.jsonWithoutNotes')}</MenuItem>
+            </>
+          ) : (
+            <MenuItem onSelect={() => void runExport(() => exportJson(selected, exportContext))}>{t('common.exportJson')}</MenuItem>
+          )}
         </MenuContent>
       </Menu>
       <Tip label={t('bulk.removeFromTwtdash')}>

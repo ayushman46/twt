@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '@/i18n/core';
+import { useOverlayHistory } from '@/lib/menu-history';
 import { cn } from './primitives';
 
 /* Focus return */
@@ -56,7 +57,21 @@ export function returnFocus(el?: HTMLElement | null) {
     if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
     target.style.outline = 'none';
   }
-  target.focus();
+  // Where the user just was: the page behind must not move for it, not even clear of the bar it was half under.
+  const { top, bottom } = target.getBoundingClientRect();
+  target.focus({ preventScroll: target === el || (bottom > 0 && top < window.innerHeight) });
+}
+
+/** Open or not, whoever keeps it: the caller (`open`) or nobody. On a small screen Back closes it. */
+function useOpen({ open, defaultOpen = false, onOpenChange }: { open?: boolean; defaultOpen?: boolean; onOpenChange?: (open: boolean) => void }) {
+  const [own, setOwn] = useState(defaultOpen);
+  const isOpen = open ?? own;
+  const change = (o: boolean) => {
+    setOwn(o);
+    onOpenChange?.(o);
+  };
+  useOverlayHistory(isOpen, () => change(false));
+  return { open: isOpen, onOpenChange: change };
 }
 
 /* Tooltip */
@@ -198,7 +213,9 @@ export function LazyTip({ label, children, side = 'top', shortcut }: { label: Re
 
 /* Dropdown menu */
 
-export const Menu = M.Root;
+export function Menu({ open, defaultOpen, onOpenChange, ...props }: ComponentPropsWithoutRef<typeof M.Root>) {
+  return <M.Root {...props} {...useOpen({ open, defaultOpen, onOpenChange })} />;
+}
 export const MenuTrigger = M.Trigger;
 export const MenuSub = M.Sub;
 export const MenuGroup = M.Group;
@@ -206,10 +223,25 @@ export const MenuGroup = M.Group;
 const menuPanel =
   'z-[70] min-w-[200px] overflow-hidden rounded-xl border border-line bg-panel p-1 text-[13px] text-fg shadow-pop data-[state=open]:animate-fade-in max-h-[min(70vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain';
 
-export function MenuContent({ className, align = 'end', ...props }: ComponentPropsWithRef<typeof M.Content>) {
+export function MenuContent({ className, align = 'end', onCloseAutoFocus, ...props }: ComponentPropsWithRef<typeof M.Content>) {
   return (
     <M.Portal>
-      <M.Content align={align} sideOffset={6} collisionPadding={10} className={cn(menuPanel, className)} {...props} />
+      <M.Content
+        align={align}
+        sideOffset={6}
+        collisionPadding={10}
+        className={cn(menuPanel, className)}
+        {...props}
+        onCloseAutoFocus={(e) => {
+          onCloseAutoFocus?.(e);
+          // The button gets focus back right after this, and the browser scrolls to it. A choice that starts a new
+          // list ("More from @maya") has just put the page at its top: it stays there.
+          const y = window.scrollY;
+          queueMicrotask(() => {
+            if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+          });
+        }}
+      />
     </M.Portal>
   );
 }
@@ -305,7 +337,9 @@ export function MenuSeparator() {
 
 /* Popover */
 
-export const Popover = P.Root;
+export function Popover({ open, defaultOpen, onOpenChange, ...props }: ComponentPropsWithoutRef<typeof P.Root>) {
+  return <P.Root {...props} {...useOpen({ open, defaultOpen, onOpenChange })} />;
+}
 export const PopoverTrigger = P.Trigger;
 export const PopoverAnchor = P.Anchor;
 
@@ -360,6 +394,7 @@ export function Dialog({
 }) {
   const origin = useRef<HTMLElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
+  useOverlayHistory(open, () => onOpenChange(false));
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
@@ -389,7 +424,7 @@ export function Dialog({
           <div className={cn('flex shrink-0 items-start gap-3 px-5 pt-4', title ? 'pb-1' : 'absolute top-0 right-0 z-10 pb-0')}>
             {title ? <D.Title className="min-w-0 flex-1 text-section pt-1">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
             {!hideClose ? (
-              <D.Close className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg" aria-label={t('common.close')}>
+              <D.Close className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active" aria-label={t('common.close')}>
                 <X className="size-4" />
               </D.Close>
             ) : null}

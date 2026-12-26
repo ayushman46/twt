@@ -21,7 +21,7 @@ function builtinTerms(id: string): string[] {
 }
 
 const BUILTIN_PREVIEW = 8;
-const ICON_BTN = 'grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4';
+const ICON_BTN = 'grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg active:bg-active disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4';
 
 function CategoryRow({
   c,
@@ -69,7 +69,7 @@ function CategoryRow({
 
   return (
     <div data-cat-row={c.id}>
-      <div className={cn('group grid h-11 grid-cols-[1fr_auto] items-center gap-2 pr-4 transition-colors duration-150', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
+      <div className={cn('group grid h-11 grid-cols-[1fr_auto] items-center gap-2 pr-4 transition-colors duration-150 has-[>button:active]:bg-tile-active has-[>button:active]:duration-0', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
         <button
           type="button"
           onClick={onToggle}

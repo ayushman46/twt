@@ -1,6 +1,7 @@
 import { Check, ExternalLink, Eye, Heart, MessageCircle, Ellipsis, Repeat2, Star, StickyNote } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
+import { parseHash } from '@/hooks/route';
 import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
 import { postDate, type DateBasis } from '@/lib/post-date';
@@ -13,14 +14,14 @@ import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
 import { PostDate } from './PostDate';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
-import { TweetText } from './TweetText';
+import { postLang, postSummary, TweetText } from './TweetText';
 import { LazyTip } from './ui/overlays';
 import { cn } from './ui/primitives';
 
 /** Body text is clamped to this many lines on tiles (keep in sync with `line-clamp-[8]` below). */
 export const CARD_LINES = 8;
 const CLAMP_AT = 360;
-const DISPLAY_MAX = 60;
+const DISPLAY_MAX = 100;
 const LEAD_MAX = 150;
 
 const newlines = (s: string) => s.match(/\n/g)?.length ?? 0;
@@ -49,10 +50,13 @@ export function postScale(b: Bookmark): PostScale {
 /** A short post, set larger than body text. */
 export const isLeadPost = (b: Bookmark) => postScale(b) !== 'body';
 
-/** The tile's type for each scale: 22/29, 18/26, 15/23. Indian scripts take more line height, no tracking, and no medium: their fonts jump to bold. */
+/**
+ * The tile's type for each scale: 22/29 (20/27 where the words have less than 240px), 18/26, 15/23. Indian scripts take
+ * more line height, no tracking, and no medium: their fonts jump to bold.
+ */
 const TILE_TEXT: Record<PostScale, [latin: string, indic: string]> = {
-  display: ['text-pretty text-[22px] leading-[29px] font-medium tracking-[-0.018em]', 'text-pretty text-[21px] leading-[34px]'],
-  lead: ['text-pretty text-[18px] leading-[26px] tracking-[-0.011em]', 'text-pretty text-[18px] leading-[30px]'],
+  display: ['text-pretty text-[22px] leading-[29px] font-medium tracking-[-0.018em] @max-[240px]:text-[20px] @max-[240px]:leading-[27px]', 'text-pretty text-[21px] leading-[34px] @max-[240px]:text-[19px] @max-[240px]:leading-[31px]'],
+  lead: ['text-pretty text-[18px] leading-[26px] font-medium tracking-[-0.011em]', 'text-pretty text-[18px] leading-[30px]'],
   body: ['text-pretty text-body', 'text-pretty text-body leading-[25px]'],
 };
 
@@ -236,17 +240,17 @@ export function StarIcon({ b, className }: { b: Pick<Bookmark, 'id' | 'starred'>
     was.current = { id: b.id, starred: b.starred };
     if (filled && !matchMedia('(prefers-reduced-motion: reduce)').matches) icon.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
   }, [b.id, b.starred]);
-  return <Star ref={icon} className={cn(className, b.starred && 'fill-amber-400 text-amber-400')} />;
+  return <Star ref={icon} className={cn(className, b.starred && 'fill-star text-star')} />;
 }
 
 /**
- * Accessible name of a post: "Maya Chen, saved 2 days ago, unread. 4 replies, 119 likes". The engagement
- * numbers are not drawn on tiles and rows, so this is where a screen reader hears them.
+ * Accessible name of a post: "Maya Chen, saved 2 days ago, unread, starred. 4 replies, 119 likes". The engagement
+ * numbers are not drawn on tiles and rows, so this is where a screen reader hears them. What it says is its description.
  */
 export function postHeading(b: Bookmark, t: ReturnType<typeof useT>, by?: DateBasis): string {
   const { at, basis } = postDate(b, by);
   const base = t(basis === 'saved' ? 'card.headingSaved' : 'card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(at) });
-  const name = b.read ? base : `${base}, ${t('card.unread').toLowerCase()}`;
+  const name = [base, !b.read && t('card.unread').toLowerCase(), b.starred && t('card.starred').toLowerCase()].filter(Boolean).join(', ');
   const numbers = metricsText(b, t);
   return numbers ? `${name}. ${numbers}` : name;
 }
@@ -257,7 +261,7 @@ export function UnreadDot({ className }: { className?: string }) {
   return <span aria-hidden title={t('card.unread')} className={cn('size-1.5 shrink-0 rounded-full bg-accent forced-colors:bg-[CanvasText]', className)} />;
 }
 
-/** The star toggle, 28px (36 on touch). Shared by tiles and rows. */
+/** The star toggle, 28px (36 on touch, where 44px answer). Shared by tiles and rows. */
 export function StarButton({ b, className }: { b: Bookmark; className?: string }) {
   const t = useT();
   return (
@@ -271,7 +275,7 @@ export function StarButton({ b, className }: { b: Bookmark; className?: string }
           e.stopPropagation();
           void starPosts([b], !b.starred);
         }}
-        className={cn(ACTION, 'forced-colors:aria-pressed:outline-1 forced-colors:aria-pressed:outline-solid', b.starred && 'text-amber-500', className)}
+        className={cn(ACTION, 'forced-colors:aria-pressed:outline-1 forced-colors:aria-pressed:outline-solid', b.starred && 'text-star', className)}
       >
         <StarIcon b={b} className={cn('size-4', b.starred && 'forced-colors:fill-[CanvasText]')} />
       </button>
@@ -279,7 +283,23 @@ export function StarButton({ b, className }: { b: Bookmark; className?: string }
   );
 }
 
-const ACTION = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-[color,background-color,opacity] duration-150 ease-out hover:bg-hover hover:text-fg pointer-coarse:size-9';
+const ACTION = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-[color,background-color,opacity] duration-150 ease-out hover:bg-hover hover:text-fg pointer-coarse:size-9 touch-44';
+
+/** A finger, not a mouse. */
+const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+const onHash = (cb: () => void) => {
+  window.addEventListener('hashchange', cb);
+  return () => window.removeEventListener('hashchange', cb);
+};
+/** On a category's own page every post is in it: no need to say so on each tile. */
+function useOnCategoryPage(id: string): boolean {
+  return useSyncExternalStore(onHash, () => {
+    if (!location.hash.startsWith('#/library/category/')) return false;
+    return parseHash(location.hash).scope.value === id;
+  });
+}
+
 /** Shown while the post is hovered or has focus, while its menu is open, and always on touch. The post's element needs the `group` class. */
 export const REVEAL = 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-100';
 
@@ -287,14 +307,26 @@ export const REVEAL = 'opacity-0 group-focus-within:opacity-100 group-hover:opac
  * The right end of a post's footer: its category at rest; Open on X, More and Star while it is hovered,
  * focused or on touch. Both sit in one grid cell, so nothing moves. A starred post keeps its star.
  * `categoryOnTouch`: where the category is already named beside the author, only touch draws its glyph here.
+ * When the footer is short of room the category gives way first, down to about a third of it; then the author's name.
  */
 export function PostActions({ b, category, categoryOnTouch, className }: { b: Bookmark; category?: Category; categoryOnTouch?: boolean; className?: string }) {
   const t = useT();
+  const named = !useOnCategoryPage(b.category) && !!category;
+  // CSS cannot say "35% of the row, or all of its words if that is less", so the words are measured by their number.
+  const least = named && !categoryOnTouch ? { '--least': `max(84px, min(35cqw, ${(b.starred ? 50 : 26) + catName(category).length * 7}px))` } : { '--least': '84px' };
   return (
-    <div className={cn('grid min-w-[84px] shrink-0 items-center justify-items-end -mr-1.5 [&>*]:[grid-area:1/1] pointer-coarse:flex pointer-coarse:min-w-0', className)}>
-      <div className={cn('peer flex items-center transition-opacity duration-150', !b.starred && REVEAL)}>
+    <div
+      style={least as CSSProperties}
+      className={cn(
+        // The icons reach past the edge by their own padding, so the last one is drawn on it.
+        'grid min-w-(--least) shrink-[1000] grid-cols-[minmax(0,1fr)] items-center justify-items-end -mr-1.5 [&>*]:[grid-area:1/1] pointer-coarse:-mr-2.5 pointer-coarse:flex pointer-coarse:min-w-0 pointer-coarse:shrink-0 @max-[228px]:min-w-14',
+        className,
+      )}
+    >
+      <div className={cn('peer flex items-center transition-opacity duration-150 pointer-coarse:gap-2', !b.starred && REVEAL)}>
+        {/* In a narrow tile this place is the author's: Open on X is in the menu too. */}
         <LazyTip label={t('common.openOnX')} shortcut="O">
-          <a href={b.url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className={cn(ACTION, 'pointer-coarse:hidden', b.starred && REVEAL)} aria-label={t('common.openOnX')}>
+          <a href={b.url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className={cn(ACTION, 'pointer-coarse:hidden @max-[228px]:hidden', b.starred && REVEAL)} aria-label={t('common.openOnX')}>
             <ExternalLink className="size-4" />
           </a>
         </LazyTip>
@@ -306,11 +338,12 @@ export function PostActions({ b, category, categoryOnTouch, className }: { b: Bo
         <StarButton b={b} />
       </div>
       <CategoryChip
-        category={category}
+        category={named ? category : undefined}
         className={cn(
-          // In a narrow tile the name matters more than its glyph; on touch the glyph is all there is, so it stays.
-          'pointer-events-none max-w-[160px] transition-opacity @max-[300px]:max-w-[122px] pointer-fine:@max-[300px]:[&>svg]:hidden duration-150 group-focus-within:opacity-0 group-hover:opacity-0 peer-has-[[data-state=open]]:opacity-0 pointer-coarse:order-first pointer-coarse:opacity-100 pointer-coarse:[&>span]:sr-only',
-          b.starred ? 'mr-8 pointer-coarse:mr-1' : 'mr-1.5 pointer-coarse:mr-1',
+          // In a narrow tile the name matters more than its glyph, and in one under 260px (228 inside) the author more than both; on touch the glyph is all there is.
+          'pointer-events-none max-w-full min-w-0 shrink transition-opacity @max-[228px]:hidden pointer-fine:@max-[300px]:[&>svg]:hidden duration-150 group-focus-within:opacity-0 group-hover:opacity-0 peer-has-[[data-state=open]]:opacity-0 pointer-coarse:order-first pointer-coarse:opacity-100 pointer-coarse:[&>span]:sr-only',
+          // Padding, not margin: the chip is as wide as its place at most, and this is part of it.
+          b.starred ? 'pr-8 pointer-coarse:pr-3' : 'pr-1.5 pointer-coarse:pr-3',
           categoryOnTouch && 'hidden pointer-coarse:inline-flex',
         )}
       />
@@ -332,6 +365,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
   const long = isLongPost(b);
   const linkImage = b.media.length ? undefined : b.card?.image;
   const headingId = `post-h-${b.id}`;
+  const wordsId = `post-w-${b.id}`;
   const filed = b.removedFromX || b.collections.some((id) => collections?.has(id));
 
   return (
@@ -339,11 +373,12 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
       data-id={b.id}
       tabIndex={tabStop ? 0 : -1}
       aria-labelledby={headingId}
+      aria-describedby={wordsId}
       aria-current={current || undefined}
       onClick={(e) => cardClick(e, b.id, !!selectMode, onOpen, onToggleSelect)}
       className={cn(
         'group relative cursor-pointer rounded-xl transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
-        selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-tile hover:bg-tile-hover',
+        selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-tile hover:bg-tile-hover [&:active:not(:has(:is(a,button):active))]:bg-tile-active',
         // Open beside the wall: a neutral edge, so the reader can find their place again.
         current && !selected && 'bg-tile-hover after:border-line-strong forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
         focused && !current && !selected && 'after:border-accent/60',
@@ -352,6 +387,10 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
       <h2 id={headingId} className="sr-only">
         {postHeading(b, t, dateBy)}
       </h2>
+      {/* What the post says, read after its name when it takes focus. Hidden, not "sr-only": the words themselves follow below. */}
+      <span id={wordsId} hidden lang={b.text ? postLang(b.lang) : undefined}>
+        {postSummary(b, 240)}
+      </span>
       {b.media.length ? (
         <MediaGrid media={b.media} className={TILE_MEDIA} />
       ) : linkImage ? (
@@ -393,7 +432,11 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
           {!b.media.length && b.card ? <LinkPreview card={b.card} noImage /> : null}
           {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} /> : null}
           {/* What was added here rather than on X: the AI summary, your note, where you filed it. */}
-          {showSummary && b.summary ? <p className="text-[13px] leading-5 text-muted">{b.summary}</p> : null}
+          {showSummary && b.summary ? (
+            <p className="text-[13px] leading-5 text-muted">
+              <span className="font-medium">{t('card.aiSummary')}:</span> {b.summary}
+            </p>
+          ) : null}
           {b.note.trim() ? (
             <div className="flex gap-2 text-[13px] leading-5 text-fg-2">
               <StickyNote aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted" />
@@ -411,22 +454,29 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
 
         <footer className={cn('flex h-7 items-center gap-2 text-[12px] text-muted pointer-coarse:h-9', b.text || !b.media.length ? 'mt-3' : '')}>
           <AvatarSelect b={b} selected={!!selected} selectMode={!!selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="flex min-w-0 grow items-center gap-1.5">
             {b.read ? null : <UnreadDot />}
-            <button
-              type="button"
-              data-author={b.author.handle}
-              title={`@${b.author.handle}`}
-              className="min-w-0 truncate rounded font-medium text-fg-2 hover:text-fg hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSearch?.(fromAuthor(b.author.handle));
-              }}
-            >
-              {b.author.name || `@${b.author.handle}`}
-            </button>
-            {b.author.verified ? <Verified className="size-3.5" /> : null}
-            <PostDate b={b} by={dateBy} className="ml-0.5 shrink-0 whitespace-nowrap" />
+            {COARSE ? (
+              // A finger on the name means the post; more from its author is in the menu.
+              <span data-author={b.author.handle} className="min-w-0 truncate font-medium text-fg-2">
+                {b.author.name || `@${b.author.handle}`}
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-author={b.author.handle}
+                title={`@${b.author.handle}`}
+                className="min-w-0 truncate rounded font-medium text-fg-2 hover:text-fg hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSearch?.(fromAuthor(b.author.handle));
+                }}
+              >
+                {b.author.name || `@${b.author.handle}`}
+              </button>
+            )}
+            {b.author.verified ? <Verified className="size-3.5 @max-[228px]:hidden" /> : null}
+            <PostDate b={b} by={dateBy} className="shrink-0 whitespace-nowrap" />
           </div>
           <PostActions b={b} category={category} />
         </footer>

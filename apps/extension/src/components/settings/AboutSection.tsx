@@ -28,7 +28,7 @@ export function useUpdateState(): UpdateState {
 
 function LinkRow({ label, description, href }: { label: string; description?: string; href: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, '-mx-4 grid-cols-[1fr_auto] px-4 hover:bg-tile-hover focus-visible:rounded-xl focus-visible:-outline-offset-2')}>
+    <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, '-mx-4 grid-cols-[1fr_auto] px-4 hover:bg-tile-hover active:bg-tile-active focus-visible:rounded-xl focus-visible:-outline-offset-2')}>
       <span className="min-w-0">
         <span className="block text-[13px] leading-5 font-medium text-fg">{label}</span>
         {description ? <span className="block text-[13px] leading-5 break-words text-muted">{description}</span> : null}

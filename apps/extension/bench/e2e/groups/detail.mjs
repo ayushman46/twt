@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { launch, newPage } from '../lib/browser.mjs';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, ariaIn, icon, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, ariaIn, clickText, icon, idbAll, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, detailOpen, detailPosition, search } from './shared.mjs';
 
 export const name = 'detail';
@@ -108,6 +108,126 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
     });
 
+    // The post under "Related" that is not in the list: the keys printed on the reader's buttons go where the buttons go.
+    const RELATED = '[data-detail] section[aria-labelledby="detail-related"] button, [data-detail] section[aria-labelledby="detail-more-from"] button';
+    const shows = (id) => page.waitForFunction((i) => document.querySelector('[data-detail]') && document.querySelector('main [data-id][aria-current="true"]')?.dataset.id === i, { timeout: 3000 }, id).catch(async () => { throw new Error(`expected ${id}, the pane shows ${await page.evaluate(() => document.querySelector('main [data-id][aria-current="true"]')?.dataset.id ?? 'a post that is not listed')}`); });
+    const unlisted = async (from) => {
+      await page.$eval(`main [data-id="${from}"]`, (e) => e.click());
+      await shows(from);
+      await page.$eval(RELATED, (e) => e.click());
+      await page.waitForFunction(() => document.querySelector('[data-detail]') && !document.querySelector('main [data-id][aria-current="true"]'), { timeout: 3000 });
+      await settle(page);
+    };
+    const shut = async () => {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+    };
+
+    await suite.check('a post opened from "Related" that is not in the list: J, K, Next, Previous and D go on from the post before it', async () => {
+      const rows = (await idbAll(page, 'bookmarks')).filter((b) => !b.archived);
+      const size = (b) => rows.filter((x) => x.category === b.category).length;
+      const four = [];
+      for (const b of rows) if (four.length < 4 && size(b) > 1 && !four.some((x) => x.category === b.category || x.author.handle === b.author.handle)) four.push(b);
+      assertEq(four.length, 4, 'posts to list');
+      const load = async (list) => {
+        await idbPut(page, 'bookmarks', list);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => performance.getEntriesByName('data:complete').length > 0, { timeout: 60_000 });
+        await settle(page);
+      };
+      await setHash(page, '#/library/tag/qagap');
+      await load(four.map((b) => ({ ...b, tags: [...b.tags, 'qagap'] })));
+      try {
+        const [a, b, c, d] = await page.evaluate(() => [...document.querySelectorAll('main [role="listitem"]')].sort((x, y) => x.ariaPosInSet - y.ariaPosInSet).map((e) => e.querySelector('[data-id]').dataset.id));
+        assert(a && b && c && d, 'four posts are listed');
+        await unlisted(b);
+        await page.click('[data-detail] button[aria-label="Next"]');
+        await shows(c);
+        await unlisted(b);
+        await keys(page, 'j');
+        await shows(c);
+        await unlisted(b);
+        await page.click('[data-detail] button[aria-label="Previous"]');
+        await shows(b);
+        await unlisted(b);
+        await keys(page, 'k');
+        await shows(b);
+        await unlisted(b);
+        const had = new Set((await idbAll(page, 'bookmarks')).map((x) => x.id));
+        await keys(page, 'd');
+        await shows(c);
+        await waitIdb(page, 'bookmarks', (r) => r.length === had.size - 1);
+        await sleep(300);
+        await keys(page, 'z');
+        await waitIdb(page, 'bookmarks', (r) => r.length === had.size);
+        await shut();
+      } finally {
+        await setHash(page, '#/library/all');
+        await load(four);
+      }
+    });
+
+    await suite.check('archived with the button, the post stays open: E brings it back and leaves it open, as the button does', async () => {
+      // The tile says which post is open, and only tiles near the screen exist.
+      await page.evaluate(() => scrollTo(0, 0));
+      await settle(page);
+      const id = (await page.$$eval('main article[data-id]', (l) => l.map((e) => e.dataset.id)))[1];
+      const archived = (n) => waitIdb(page, 'bookmarks', (r) => r.find((x) => x.id === id)?.archived === n);
+      await page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
+      await shows(id);
+      await page.click(`[data-detail] button:has(${icon('archive')})`);
+      await archived(1);
+      await page.waitForFunction((i) => !document.querySelector(`main [data-id="${i}"]`), { timeout: 3000 }, id);
+      await keys(page, 'e');
+      await archived(0);
+      await shows(id);
+      await sleep(300);
+      await shows(id);
+      await shut();
+    });
+
+    await suite.check('Home: a post opened from "Related" takes the letter keys, and J and K go where Next and Previous go', async () => {
+      await setHash(page, '#/home');
+      await page.waitForSelector('main button.fp-item[data-id]', { timeout: 5000 });
+      await settle(page);
+      const listed = () => page.$$eval('main button.fp-item[data-id]', (l) => l.map((e) => e.dataset.id));
+      const ids = await listed();
+      const from = ids.at(-2);
+      // A related post may be on the page as well: open the first one that is not.
+      const away = async () => {
+        await page.$eval(`main [data-id="${from}"]`, (e) => e.click());
+        await shows(from);
+        for (let i = 0; i < (await page.$$(RELATED)).length; i++) {
+          await page.$$eval(RELATED, (l, i) => l[i].click(), i);
+          await sleep(200);
+          if (!(await page.$('main [data-id][aria-current="true"]'))) return;
+          await page.$eval(`main [data-id="${from}"]`, (e) => e.click());
+          await shows(from);
+        }
+        throw new Error('every related post is on the page');
+      };
+      const starred = async () => (await idbAll(page, 'bookmarks')).filter((b) => b.starred).map((b) => b.id).sort().join();
+      await away();
+      await page.click('[data-detail] button[aria-label="Next"]');
+      await shows(ids.at(-1));
+      await away();
+      await keys(page, 'j');
+      await shows(ids.at(-1));
+      await away();
+      await keys(page, 'k');
+      await shows(from);
+      await away();
+      const before = await starred();
+      await keys(page, 's');
+      await sleep(400);
+      assert((await starred()) !== before, 'S did nothing');
+      await keys(page, 's');
+      await sleep(400);
+      assertEq(await starred(), before, 'S again');
+      await shut();
+      await setHash(page, '#/library/all');
+    });
+
     await suite.check('the spoken position ("Post 2 of 64") leaves the page again, also when the reader closes at once', async () => {
       const said = () => page.evaluate(() => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent.trim()).filter((x) => /^Post \d/.test(x)).join('|'));
       await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
@@ -120,13 +240,38 @@ export async function run({ base, suite }) {
       assertEq(await said(), '', 'left behind');
     });
 
+    await suite.check('a screen reader hears the post: its name, then its words; and its words again when j moves on', async () => {
+      const cdp = await page.createCDPSession();
+      const b = await idbGet(page, 'bookmarks', firstId);
+      const { root } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `main article[data-id="${firstId}"]` });
+      const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+      await cdp.detach();
+      const start = b.text.replace(/\s+/g, ' ').slice(0, 40);
+      assert(nodes[0].name.value.startsWith(b.author.name), `name: ${nodes[0].name.value}`);
+      assert(nodes[0].description?.value.startsWith(start), `description: ${nodes[0].description?.value}`);
+      assert(nodes[0].description.value.length <= 241, 'the description is too long');
+      const next = await page.$$eval('main article[data-id]', (l) => l[1].dataset.id);
+      await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
+      await page.waitForSelector('[data-detail]');
+      await keys(page, 'j');
+      await sleep(600);
+      const said = await page.evaluate(() => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent.trim()).find((x) => /^Post \d/.test(x)));
+      const words = (await idbGet(page, 'bookmarks', next)).text.replace(/\s+/g, ' ').slice(0, 30);
+      assert(said?.includes(`: ${words}`), `spoken: ${said}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+    });
+
     await suite.check('the reader’s More menu: Escape closes the menu, the next Escape the reader', async () => {
       await page.$eval(`main article[data-id="${firstId}"]`, (e) => e.click());
       await page.waitForSelector('[data-detail]');
       await page.focus(ariaIn('[data-detail]', 'more', 'button'));
       await page.keyboard.press('Enter');
       await page.waitForSelector('[role="menu"]', { timeout: 3000 });
-      assertEq(await page.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), 'Category,Add to collection,Remove from twtdash', 'the menu');
+      const author = (await idbGet(page, 'bookmarks', firstId)).author.handle;
+      const shareName = (await page.evaluate(() => typeof navigator.share === 'function')) ? 'Share…' : 'Share on WhatsApp';
+      assertEq(await page.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), `${shareName},More from @${author},Category,Add to collection,Remove from twtdash`, 'the menu');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
       await sleep(300);
@@ -336,23 +481,40 @@ export async function run({ base, suite }) {
     await setHash(page, '#/library/all');
     const [one, two] = await page.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.getAttribute('data-id')));
 
-    await suite.check('a typed tag is saved on its own post when you click another one, and the field starts empty there', async () => {
+    await suite.check('leaving the tag field: a tag you have is added, half a word waits in the field of its own post, and nothing opens before you type', async () => {
       const before = await tagsOf(page, two);
+      const mine = await tagsOf(page, one);
+      // A tag of the library that neither post has, and does not contain another word of this test.
+      const have = (await idbAll(page, 'bookmarks')).flatMap((b) => b.tags).find((x) => ![...before, ...mine].includes(x));
       await openPost(page, one);
       await page.click(TAG);
-      await page.keyboard.type('recipe ideas');
+      await sleep(150);
+      assertEq(await page.$eval(TAG, (e) => e.getAttribute('aria-expanded')), 'false', 'the list is open before anything was typed');
+      await page.keyboard.type('recipe id');
       await openPost(page, two);
-      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('recipe ideas'));
+      await sleep(300);
       assertEq(await page.$eval(TAG, (e) => e.value), '', 'text left in the field of the other post');
       assertEq(JSON.stringify(await tagsOf(page, two)), JSON.stringify(before), 'tags of the other post');
-      // Leaving the field for another part of the same post does the same, and the next tag is a tag of its own.
       await openPost(page, one);
+      assertEq(await page.$eval(TAG, (e) => e.value), 'recipe id', 'the half-typed tag on its own post');
+      assertEq(JSON.stringify(await tagsOf(page, one)), JSON.stringify(mine), 'half a word became a tag');
+      assert(await page.$eval(TAG, (e) => /Enter/.test(document.getElementById(e.getAttribute('aria-describedby'))?.textContent)), 'nothing says that Enter adds it');
+      // Enter adds what was typed; Enter again is done.
       await page.click(TAG);
-      await page.keyboard.type('diw');
+      await page.keyboard.type('eas');
+      await page.keyboard.press('Enter');
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('recipe ideas'));
+      await page.keyboard.press('Enter');
+      assert(await page.evaluate(() => document.activeElement?.id === 'detail-title'), 'Enter in the empty field did not go to the author');
+      // The start of a longer tag stays what it is, also with the mouse over the list; leaving with a tag in full adds it.
+      await page.click(TAG);
+      await page.keyboard.type('recipe');
+      await page.hover('[data-detail] [role="option"]');
+      await page.keyboard.press('Enter');
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('recipe'));
+      await page.keyboard.type(have);
       await page.click('[data-detail] h2');
-      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('diw'));
-      assertEq(await page.$eval(TAG, (e) => e.value), '', 'the saved tag is still in the field');
-      assert(!(await tagsOf(page, one)).some((x) => x.startsWith('recipe ideasd')), 'two tags were joined');
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes(have)).catch(async () => { throw new Error(`"${have}" typed in full was not added: ${(await tagsOf(page, one)).join()}`); });
       // Picking a suggestion with the mouse adds that one, not the letters typed so far.
       await page.click(TAG);
       await page.keyboard.type('zq');
@@ -361,17 +523,41 @@ export async function run({ base, suite }) {
       await closePost(page);
     });
 
+    await suite.check('a waiting tag is not added by opening and leaving its post, also when another post has that tag by now', async () => {
+      await openPost(page, one);
+      await page.click(TAG);
+      await page.keyboard.type('qawait');
+      await openPost(page, two);
+      await page.click(TAG);
+      await page.keyboard.type('qawait');
+      await page.keyboard.press('Enter');
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === two)?.tags.includes('qawait'));
+      await openPost(page, one);
+      assertEq(await page.$eval(TAG, (e) => e.value), 'qawait', 'the waiting word');
+      await page.$eval(ariaIn('[data-detail] header', 'close', 'button'), (e) => e.click());
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+      await sleep(400);
+      assert(!(await tagsOf(page, one)).includes('qawait'), 'the post was tagged though nobody was in the field');
+      // Being in the field and leaving is meant, with no blur first as well.
+      await openPost(page, one);
+      await page.click(TAG);
+      await openPost(page, two);
+      await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('qawait'));
+      const rows = await idbAll(page, 'bookmarks');
+      await idbPut(page, 'bookmarks', rows.filter((b) => b.tags.includes('qawait')).map((b) => ({ ...b, tags: b.tags.filter((x) => x !== 'qawait') })));
+      await closePost(page);
+      await reload(page);
+    });
+
     await suite.check('Escape cancels a half-typed tag: it is not saved, not in the pane, not over the page, not from the bulk bar', async () => {
       const before = JSON.stringify(await tagsOf(page, one));
       const cancel = async (p) => {
         await p.click(TAG);
         await p.keyboard.type('nope');
         await p.keyboard.press('Escape');
-        assertEq(await p.$eval(TAG, (e) => e.value), 'nope', 'the first Escape only closes the list');
-        await p.keyboard.press('Escape');
         await sleep(200);
-        assertEq(await p.$eval(TAG, (e) => e.value), '', 'the second Escape clears the field');
-        assert(await p.evaluate(() => document.activeElement?.tagName === 'H2'), 'the second Escape did not leave the field');
+        assertEq(await p.$eval(TAG, (e) => e.value), '', 'one Escape clears the field');
+        assert(await p.evaluate(() => document.activeElement?.tagName === 'H2'), 'one Escape did not leave the field');
       };
       await openPost(page, one);
       await cancel(page);
@@ -393,13 +579,23 @@ export async function run({ base, suite }) {
       await page.waitForFunction((f) => !document.querySelector(f), { timeout: 3000 }, field);
       await sleep(200);
       assertEq(JSON.stringify(await tagsOf(page, one)), before, 'tags after Escape');
-      // Clicking away from the popover keeps the word, as everywhere else.
+      // Clicking away from the popover keeps the word in its field, as everywhere else; Enter adds it, and Enter again closes it.
       await page.focus(`main article[data-id="${one}"]`);
       await keys(page, 't');
       await page.waitForSelector(field);
       await page.type(field, 'bulk kept');
       await page.mouse.click(700, 14);
+      await page.waitForFunction((f) => !document.querySelector(f), { timeout: 3000 }, field);
+      assertEq(JSON.stringify(await tagsOf(page, one)), before, 'tags after clicking away');
+      await page.focus(`main article[data-id="${one}"]`);
+      await keys(page, 't');
+      await page.waitForSelector(field);
+      assertEq(await page.$eval(field, (e) => e.value), 'bulk kept', 'the word that was left');
+      await page.focus(field);
+      await page.keyboard.press('Enter');
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === one)?.tags.includes('bulk kept'));
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((f) => !document.querySelector(f), { timeout: 3000 }, field);
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
@@ -420,6 +616,10 @@ export async function run({ base, suite }) {
       await page.click(TAG);
       await page.keyboard.type('half typed');
       await reload(page);
+      await page.waitForFunction((n) => document.querySelector(n)?.value === 'half typed', { timeout: 5000 }, TAG);
+      assert(!(await tagsOf(page, two)).includes('half typed'), 'a reload made a tag of half a word');
+      await page.click(TAG);
+      await page.keyboard.press('Enter');
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === two)?.tags.includes('half typed'));
       // Another tab, closed at once: its words are there when the dashboard opens again.
       const other = await demoPage(browser, suite, base, { label: 'detail:closed-tab' });
@@ -592,7 +792,7 @@ export async function run({ base, suite }) {
           };
         });
         assert(s.full && s.atBottom && !s.small && s.overflow <= 0, JSON.stringify(s));
-        assertEq(s.header.join(), 'Close,Open on X', 'top bar');
+        assertEq(s.header.join(), `Close,${(await p.evaluate(() => typeof navigator.share === 'function')) ? 'Share…' : 'Share on WhatsApp'},Open on X`, 'top bar');
         assertEq(s.footer.length, 6, `footer actions: ${s.footer.join()}`);
         assertEq(s.twice.join(), '', 'controls rendered twice');
         const was = (await idbGet(p, 'bookmarks', id)).starred;
@@ -611,7 +811,7 @@ export async function run({ base, suite }) {
         // … and nothing in it is on the bars already.
         await p.click(ariaIn('[data-detail] footer', 'more', 'button'));
         await p.waitForSelector('[role="menu"]', { timeout: 3000 });
-        assertEq(await p.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), 'Copy link,Category,Add to collection,Remove from twtdash', 'the menu');
+        assertEq(await p.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), `Copy link,More from @${(await p.$eval('[data-detail] h2', (h) => h.closest('[data-detail]').textContent.match(/@(\w+)/)[1]))},Category,Add to collection,Remove from twtdash`, 'the menu');
         assert(await p.$$eval('[role="menuitem"]', (l) => l.every((e) => e.offsetHeight >= 44)), 'small menu rows');
         await p.keyboard.press('Escape');
         await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
@@ -619,6 +819,118 @@ export async function run({ base, suite }) {
         await p.evaluate(() => history.back());
         await gone(p);
         assertEq(await p.evaluate(() => location.hash), '#/library/all', 'after Back');
+      }));
+
+    await suite.check('390px: Archive and Remove move on first, Undo brings the post back, the last goes to the one before, an only one closes', () =>
+      reader(390, 844, 'phone-archive', async (p) => {
+        const ids = async () => (await idbAll(p, 'bookmarks')).filter((b) => !b.archived).sort((a, b) => b.savedAt - a.savedAt).map((b) => b.id);
+        const at = (text) => p.waitForFunction((x) => document.querySelector('[data-detail] header')?.textContent.replace(/\s/g, '').includes(x), { timeout: 4000 }, text).catch(async () => { throw new Error(`expected ${text}, the bar says ${await p.$eval('[data-detail] header', (h) => h.textContent)}`); });
+        const words = () => p.$eval('[data-detail]', (d) => d.querySelector('.text-read')?.textContent ?? '');
+        const off = () => p.$$eval('[data-detail] footer button', (l) => l.slice(4).map((b) => b.disabled).join());
+        const n = (await ids()).length;
+        await openFirst(p);
+        await p.click('[data-detail] footer button:nth-of-type(6)');
+        await at(`2/${n}`);
+        const second = await words();
+        const third = (await idbGet(p, 'bookmarks', (await ids())[2])).text;
+        await p.click(ariaIn('[data-detail] footer', 'archive', 'button'));
+        await at(`2/${n - 1}`);
+        assert((await words()).slice(0, 20) === third.slice(0, 20), `the post after it is not open: ${await words()}`);
+        assertEq(await off(), 'false,false', 'Previous, Next after archiving');
+        await p.evaluate(() => [...document.querySelectorAll('[data-sonner-toast] button')].find((b) => /undo/i.test(b.textContent)).click());
+        await at(`2/${n}`);
+        assertEq(await words(), second, 'the post after Undo');
+        // Removing does the same, and the reader stays open.
+        const [, removed] = await ids();
+        await p.click(ariaIn('[data-detail] footer', 'more', 'button'));
+        await p.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await p.$eval(`[role="menuitem"]:has(${icon('trash')})`, (e) => e.click());
+        await at(`2/${n - 1}`);
+        assert(!(await idbGet(p, 'bookmarks', removed)), 'not removed');
+        await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+        await p.evaluate(() => [...document.querySelectorAll('[data-sonner-toast] button')].filter((b) => /undo/i.test(b.textContent))[0].click());
+        await at(`2/${n}`);
+        // The last post: back to the one before. One post alone: the reader closes.
+        for (let i = 2; i < n; i++) await p.$eval('[data-detail] footer button:nth-of-type(6)', (b) => b.click());
+        await at(`${n}/${n}`);
+        await p.click(ariaIn('[data-detail] footer', 'archive', 'button'));
+        await at(`${n - 1}/${n - 1}`);
+        await p.click(ariaIn('[data-detail] header', 'close', 'button'));
+        await gone(p);
+        await setHash(p, '#/library/archived');
+        await p.waitForSelector('main [data-id]');
+        for (let left = (await p.$$('main [data-id]')).length; left > 0; left--) {
+          await p.$eval('main [data-id]', (e) => e.click());
+          await p.waitForSelector('[data-detail]');
+          await p.$eval(`[data-detail] footer button:has(${icon('archive-restore')})`, (b) => b.click());
+          if (left === 1) await gone(p);
+          else {
+            await sleep(400);
+            assert(await detailOpen(p), 'closed with posts left');
+            await p.click(ariaIn('[data-detail] header', 'close', 'button'));
+            await gone(p);
+          }
+        }
+      }));
+
+    await suite.check('a long name on a tile gives way before the date and the category do: nothing in its last line overlaps', async () => {
+      for (const width of [1440, 1100, 1024, 390])
+        await reader(width, 900, `long-name-${width}`, async (p) => {
+          const ids = await p.$$eval('main article[data-id]', (l) => l.slice(0, 3).map((e) => e.dataset.id));
+          const rows = (await idbAll(p, 'bookmarks')).filter((b) => ids.includes(b.id));
+          await idbPut(p, 'bookmarks', rows.map((b) => ({ ...b, author: { ...b.author, name: 'Lakshminarayana Venkatasubramaniam-Raghunathan', verified: true }, category: 'startups', starred: 1, updatedAt: Date.now() })));
+          await reload(p);
+          const bad = await p.evaluate((ids) => ids.flatMap((id) => {
+            const f = document.querySelector(`main article[data-id="${id}"] footer`);
+            const seen = [f.querySelector('[data-author]'), f.querySelector('time'), ...f.querySelectorAll('button[aria-pressed]')].map((e) => e.getBoundingClientRect());
+            const chip = [...f.querySelectorAll('span')].find((e) => getComputedStyle(e).pointerEvents === 'none' && e.querySelector('svg, span') && e.getBoundingClientRect().width > 0 && !e.closest('button, a'))?.getBoundingClientRect();
+            const [name, date, star] = seen;
+            return name.width >= 60 && name.right <= date.left && date.right <= star.left && chip && date.right <= chip.left + 0.5 ? [] : [JSON.stringify({ id, name: name.width, date: date.right, chip: chip?.left, star: star.left })];
+          }), ids);
+          assertEq(bad.join('\n'), '', `${width}px`);
+        });
+    });
+
+    await suite.check('390px: Share hands over the words, the author and the link, never a note; the name on a tile opens the post', () =>
+      reader(390, 844, 'phone-share', async (p) => {
+        const id = await p.$eval('main article[data-id]', (e) => e.dataset.id);
+        await idbPut(p, 'bookmarks', [{ ...(await idbGet(p, 'bookmarks', id)), note: 'MY OWN NOTE', tags: ['own-tag'], updatedAt: Date.now() }]);
+        await reload(p);
+        assertEq(await p.$$eval('main article footer button[data-author]', (l) => l.length), 0, 'author buttons on tiles');
+        await p.tap(`main article[data-id="${id}"] [data-author]`);
+        await p.waitForSelector('[data-detail]');
+        // It slides in from the right: its last buttons are off the screen until then.
+        await p.evaluate(() => Promise.all(document.querySelector('[data-detail]').getAnimations().map((x) => x.finished.catch(() => undefined))));
+        await p.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => void (window.__shared = d) }));
+        await p.click(`[data-detail] header button:has(${icon('share-2')})`);
+        const sent = await p.evaluate(() => window.__shared);
+        const b = await idbGet(p, 'bookmarks', id);
+        assertEq(sent.url, b.url, 'link');
+        assert(sent.text.endsWith(`\n${b.author.name}`) && sent.text.length <= 202 + b.author.name.length, sent.text);
+        assert(!/MY OWN NOTE|own-tag/.test(JSON.stringify(sent)), 'the note went along');
+        // The menu of the reader finds everything from the author, and closes the reader.
+        await p.click(ariaIn('[data-detail] footer', 'more', 'button'));
+        await p.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await clickText(p, '[role="menuitem"]', /^More from @/);
+        await gone(p);
+        await p.waitForFunction((h) => decodeURIComponent(location.hash).endsWith(`q=from:"${h}"`), { timeout: 3000 }, b.author.handle);
+        // One Back is the post again, not the closed menu.
+        await p.goBack();
+        await p.waitForFunction(() => location.hash === '#/library/all' && !!document.querySelector('[data-detail]') && !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      }));
+
+    await suite.check('390px: More from @author in the menu of a tile far down starts its list at the top', () =>
+      reader(390, 844, 'phone-more-from', async (p) => {
+        await p.evaluate(() => scrollTo(0, 1500));
+        await sleep(400);
+        const id = await p.evaluate((more) => [...document.querySelectorAll('main article[data-id]')].find((e) => { const r = e.querySelector(more)?.getBoundingClientRect(); return r && r.top > 120 && r.bottom < 740; })?.dataset.id, ariaIn('', 'moreActions', 'button'));
+        assert(id, 'no menu button on screen');
+        await p.click(ariaIn(`main article[data-id="${id}"]`, 'moreActions', 'button'));
+        await p.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await clickText(p, '[role="menuitem"]', /^More from @/);
+        await p.waitForFunction(() => decodeURIComponent(location.hash).includes('q=from:') && !document.querySelector('[role="menu"]'), { timeout: 3000 });
+        await sleep(600);
+        assertEq(await p.evaluate(() => scrollY), 0, 'the new list does not start at its top');
       }));
 
     await suite.check('800px: the post is the page: nothing of the list shows beside it, and its margin does not close it', () =>

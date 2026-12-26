@@ -123,10 +123,11 @@ const entry = (p) => ({
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
-  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, requests: [] };
+  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, empty: false, requests: [] };
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
+    if (state.empty) return out;
     for (let k = state.extra - 1; k >= 0; k--) out.push(makePost(posts + 100 + k, NOW + (k + 1) * 3_600_000));
     for (let i = 0; i < posts; i++) out.push(makePost(i, NOW - i * 7_200_000));
     return out;
@@ -172,7 +173,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     state.requests.push(`${req.method} ${url.pathname}`);
     if (url.pathname === '/__sim/state') {
       for (const k of ['loggedout', 'extra', 'ratelimit', 'delay']) if (url.searchParams.has(k)) state[k] = k === 'loggedout' ? url.searchParams.get(k) === '1' : Number(url.searchParams.get(k));
-      state.rateLimited = false;
+      if ([...url.searchParams].length) state.rateLimited = false;
       return json(res, 200, { ...state, requests: state.requests.length });
     }
     const gql = url.pathname.match(/^\/i\/api\/graphql\/[^/]+\/(\w+)$/);
@@ -189,7 +190,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
         if (state.delay) return void setTimeout(() => json(res, 200, bookmarksPage(vars.cursor)), state.delay);
         return json(res, 200, bookmarksPage(vars.cursor));
       }
-      if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op === 'Likes' ? likes() : folder()));
+      if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op !== 'Likes' ? folder() : state.empty ? [] : likes()));
       if (op === 'BookmarkFoldersSlice') return json(res, 200, { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items: [{ __typename: 'BookmarkCollection', id: '77', name: 'Recipes' }] } } } } } });
       if (op === 'HomeTimeline') return json(res, 200, homeTimeline());
       if (state.refuse && /^(Create|Delete)Bookmark$/.test(op)) return json(res, 200, { errors: [{ message: 'refused', code: 37 }], data: {} });
@@ -199,6 +200,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     }
     if (['/i/bookmarks', '/i/bookmarks/77', '/simuser/likes'].includes(url.pathname)) return html(res, state.loggedout ? LOGGED_OUT : BOOKMARKS_PAGE.replace('__RETRY__', state.retryLabel));
     if (url.pathname === '/home') return html(res, state.loggedout ? LOGGED_OUT : HOME_PAGE);
+    if (url.pathname === '/i/flow/login') return html(res, LOGIN_PAGE);
     if (url.pathname === '/favicon.ico') {
       res.writeHead(204);
       return res.end();
@@ -282,6 +284,18 @@ async function act(op, id) {
 </script></body></html>`;
 
 const LOGGED_OUT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>X</title></head><body><main><h1>Happening now</h1><a data-testid="loginButton" href="/login" role="link">Sign in</a></main></body></html>`;
+
+/** Like X's: once the login is through, the page goes on to where it came from without loading a new one. */
+const LOGIN_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Log in to X</title></head><body><main><h1>Sign in to X</h1><input name="text"></main>
+<script>
+const wait = setInterval(async () => {
+  const s = await (await fetch('/__sim/state')).json();
+  if (s.loggedout) return;
+  clearInterval(wait);
+  document.body.innerHTML = '<nav><a data-testid="AppTabBar_Profile_Link" href="/simuser">Profile</a></nav><main><h1>Home</h1></main>';
+  history.pushState({}, '', new URLSearchParams(location.search).get('redirect_after_login') || '/home');
+}, 300);
+</script></body></html>`;
 
 /** Self-signed certificate for x.com (Chrome runs with --ignore-certificate-errors). */
 export function ensureCert(dir) {

@@ -1,4 +1,4 @@
-import { Check, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Check, Ellipsis, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { catName, useT } from '@/i18n';
@@ -27,8 +27,8 @@ export function SettingsPopover({ prefs, categories, counts, onReset }: { prefs:
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label={t('recall.settings')} side="bottom">
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-8 text-muted hover:text-fg" aria-label={t('recall.settings')}>
-            <SlidersHorizontal />
+          <Button variant="ghost" size="icon" className="touch-44 size-8 text-muted hover:text-fg" aria-label={t('recall.settings')}>
+            <Ellipsis />
           </Button>
         </PopoverTrigger>
       </Tip>
@@ -36,7 +36,7 @@ export function SettingsPopover({ prefs, categories, counts, onReset }: { prefs:
         <div className="px-4 pt-4 pb-3">
           <p className="text-[13px] leading-5 text-muted">{t('recall.subtitle')}</p>
           <div className="mt-4 text-[13px] font-semibold text-fg">{t('recall.cardsPerDay')}</div>
-          <p className="mt-0.5 text-[12px] text-muted">{t('recall.cardsPerDayDesc')}</p>
+          <p className="mt-0.5 text-[12px] text-muted">{t('recall.cardsPerDayMix')}</p>
           <Segmented
             label={t('recall.cardsPerDay')}
             value={String(prefs.cardsPerDay)}

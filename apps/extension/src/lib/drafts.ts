@@ -3,13 +3,16 @@
  *
  * Every key press is copied to localStorage at once, because a write to the database does not
  * reliably finish while a page is being closed or reloaded. The copy goes when the text is stored.
- * What a closed page left behind is stored the next time the dashboard opens (recoverDrafts).
+ * What a closed page left behind comes back the next time the dashboard opens (recoverDrafts): a note is
+ * stored, a half-typed tag waits in its post's field, as only Enter makes it a tag.
  */
 import { t } from '@/i18n';
 import { announce } from '@/store/ui';
-import { addTags, normalizeTag } from './actions';
+import { normalizeTag } from './actions';
+import { db } from './db';
 import { noteStored } from './library-ops';
 import { storeNote, type StoredNote } from './store-note';
+import { onWipe } from './wipe-signal';
 
 /** Covered by DATA_KEY in wipe-signal.ts: "Delete everything" removes them too. */
 const PREFIX = 'twtdash:draft:';
@@ -51,11 +54,27 @@ function drop(kind: Draft['kind'], id: string, page = PAGE) {
 
 export const splitTags = (text: string): string[] => text.split(',').map(normalizeTag).filter(Boolean);
 
+/** Half-typed tags by post, so a field that opens again goes on with them. */
+const tagDrafts = new Map<string, string>();
+onWipe(() => tagDrafts.clear());
+const tagListeners = new Set<() => void>();
+
 /** Remember a half-typed tag (an empty text forgets it). */
 export function draftTag(id: string, text: string) {
-  if (text.trim()) put({ kind: 'tag', page: PAGE, id, text });
-  else drop('tag', id);
+  if (text.trim()) {
+    tagDrafts.set(id, text);
+    put({ kind: 'tag', page: PAGE, id, text });
+  } else {
+    tagDrafts.delete(id);
+    drop('tag', id);
+  }
 }
+export const tagDraft = (id: string | undefined): string => (id && tagDrafts.get(id)) || '';
+/** Called when a closed page's half-typed tags have been taken over. */
+export const onTagDrafts = (fn: () => void) => {
+  tagListeners.add(fn);
+  return () => void tagListeners.delete(fn);
+};
 
 /* ------------------------------------------------------------------ notes */
 
@@ -195,11 +214,14 @@ function leftovers(): Draft[] {
 
 async function storeDraft(d: Draft) {
   if (d.kind === 'note') await storeNote(d.id, d.text, Array.isArray(d.seen) ? d.seen : []);
-  else await addTags([d.id], splitTags(d.text));
+  else if (splitTags(d.text).length && (await db.bookmarks.get(d.id))) {
+    draftTag(d.id, [tagDraft(d.id), d.text].filter(Boolean).join(', '));
+    for (const fn of tagListeners) fn();
+  }
   drop(d.kind, d.id, d.page);
 }
 
-/** Store what closed or reloaded pages left behind. A page that is still open keeps its own: we wait until it is gone. */
+/** Take over what closed or reloaded pages left behind. A page that is still open keeps its own: we wait until it is gone. */
 export async function recoverDrafts(): Promise<void> {
   const pages = new Set(leftovers().map((d) => d.page));
   await Promise.all(

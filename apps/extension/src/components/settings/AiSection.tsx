@@ -32,7 +32,7 @@ function useSetupParam(): 'nvidia' | 'pro' | null {
 function Option({ open, onToggle, title, badge, pitch, children, name }: { open: boolean; onToggle: () => void; title: string; badge?: ReactNode; pitch: string; children: ReactNode; name: string }) {
   const bodyId = useId();
   return (
-    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-4 transition-colors duration-150 data-[found]:bg-accent-soft', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
+    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-4 transition-colors duration-150 data-[found]:bg-accent-soft has-[>button:active]:bg-tile-active has-[>button:active]:duration-0', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
       <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left focus-visible:-outline-offset-2">
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5 font-medium text-fg">
@@ -259,7 +259,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                 </div>
               </div>
               <div>
-                <button type="button" aria-expanded={advanced} aria-controls={advancedId} onClick={() => setAdvanced(!advanced)} className="-ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg">
+                <button type="button" aria-expanded={advanced} aria-controls={advancedId} onClick={() => setAdvanced(!advanced)} className="-ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg active:bg-active">
                   <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200', advanced ? 'rotate-180' : '')} />
                   {t('settings.advanced')}
                 </button>

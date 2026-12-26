@@ -39,6 +39,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
+import { useOverlayHistory } from '@/lib/menu-history';
 import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
 import { foldText, parseQuery } from '@/lib/query';
@@ -168,6 +169,7 @@ export function CommandPalette() {
     setOpen(false);
     setValue('');
   };
+  useOverlayHistory(open, close);
   /** Run a command and close. `stay`: focus goes back to where it was (theme, density, undo …). */
   const act = (fn: () => void, stay = false) => () => {
     handedOff.current = !stay;
@@ -425,7 +427,7 @@ export function CommandPalette() {
           <Command ref={root} label={t('palette.title')} loop shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-3 border-b border-line px-4">
               <Search aria-hidden className="size-4 shrink-0 text-muted" />
-              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t(phone ? 'palette.placeholderShort' : 'palette.placeholder')} className="h-12 min-w-0 text-ellipsis flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-faint" />
+              <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t(phone ? 'palette.placeholderShort' : 'palette.placeholder')} className="h-12 min-w-0 text-ellipsis flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-muted" />
               <span aria-hidden>
                 <Kbd>Esc</Kbd>
               </span>

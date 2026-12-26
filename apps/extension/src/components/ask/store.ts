@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { MessageKey, Vars } from '@/i18n';
 import type { AiErrorCode } from '@/lib/ai-config';
+import type { PeopleAsked } from '@/lib/ask';
 import { onWipe } from '@/lib/wipe-signal';
 
 /** How many matching posts an answer without AI can list: what "Show all" promises is what it shows. */
@@ -25,6 +26,8 @@ export interface Turn {
   weak?: boolean;
   /** The question names no topic, person or time: ask for one. */
   needsTopic?: boolean;
+  /** Only these people's posts were asked for. */
+  people?: PeopleAsked;
   /** What a follow-up goes back to, when this question was itself a follow-up ("tell me more"). */
   topic?: string;
   error?: string;

@@ -2,7 +2,7 @@
 import { launch } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, aria, clickToastAction, dismissToasts, icon, idbAll, keys, readCount, settle, waitIdb } from '../lib/ui.mjs';
+import { L, aria, clickText, clickToastAction, dismissToasts, icon, idbAll, idbPut, keys, readCount, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, stableCount } from './shared.mjs';
 
 export const name = 'bulk';
@@ -13,7 +13,15 @@ async function selectedCount(page) {
   return page.evaluate(() => document.querySelectorAll('main [data-id] button[role="checkbox"][aria-checked="true"]').length);
 }
 
+/** The bar slides in. A click aimed at a button that still moves can miss it, so wait for it to stand. */
+const barStill = (page) =>
+  page.waitForFunction((sel) => {
+    const bar = document.querySelector(sel);
+    return !!bar && ![bar, bar.parentElement].some((e) => e.getAnimations().some((a) => a.playState !== 'finished'));
+  }, { timeout: 5000 }, BAR);
+
 async function barButton(page, iconName) {
+  await barStill(page);
   const h = await page.evaluateHandle((bar, sel) => [...(document.querySelector(bar)?.querySelectorAll('button') ?? [])].find((b) => b.querySelector(sel)), BAR, icon(iconName));
   const el = h.asElement();
   if (!el) throw new Error(`bulk bar button with ${iconName} not found`);
@@ -72,7 +80,11 @@ export async function run({ base, suite }) {
         await (await barButton(page, 'star')).click();
         await toastsAtRest(page);
         await sleep(200);
-        const hidden = await covered(page);
+        // A toast whose time is up slides out over the bar for a moment. Only a button that stays covered counts.
+        const first = await covered(page);
+        if (first.length) await sleep(400);
+        const later = first.length ? await covered(page) : [];
+        const hidden = first.filter((x) => later.includes(x));
         if (hidden.length) problems.push(`${width}px: ${hidden.join(', ')}`);
         await (await barButton(page, 'star')).click();
         await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.starred === 0));
@@ -97,7 +109,8 @@ export async function run({ base, suite }) {
       assertEq(desk.rows.length, 1, 'rows on a desktop');
       assert(desk.ink, 'the floating bar is not ink');
       await page.setViewport({ width: 390, height: 844 });
-      await sleep(500);
+      await page.waitForFunction((sel) => document.querySelector(sel)?.parentElement.getBoundingClientRect().left === 0, { timeout: 5000 }, BAR);
+      await barStill(page);
       const phone = await look();
       assert(phone.left === 0 && phone.right === 0 && Math.abs(phone.bottom) < 0.5, `not docked: ${JSON.stringify(phone)}`);
       assert(!phone.ink, 'the docked bar is ink');
@@ -117,6 +130,19 @@ export async function run({ base, suite }) {
       const gap = await page.$eval(BAR, (b) => b.parentElement.getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('main article[data-id]')].map((e) => e.getBoundingClientRect().bottom)));
       assert(gap >= 12, `the last post ends ${gap}px above the bar`);
       await page.evaluate(() => window.scrollTo(0, 0));
+      // A tag needs no Enter key here: a full-size button adds it.
+      await (await barButton(page, 'tag')).click();
+      const field = '[data-radix-popper-content-wrapper] input';
+      await page.waitForSelector(field, { timeout: 3000 });
+      await page.type(field, 'from-phone');
+      const add = await page.waitForSelector(`${field} + button`, { timeout: 3000 });
+      const size = await add.boundingBox();
+      assert(size.width >= 44 && size.height >= 44, `Add is ${size.width} x ${size.height}`);
+      await add.click();
+      await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.tags.includes('from-phone')));
+      assertEq(await page.$eval(field, (e) => e.value), '', 'the field after adding');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((f) => !document.querySelector(f), { timeout: 3000 }, field);
       await page.setViewport({ width: 1440, height: 900 });
       await sleep(300);
     });
@@ -190,6 +216,51 @@ export async function run({ base, suite }) {
       await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.collections.includes(col.id)));
       // The selection is kept after creating the collection from the bar.
       await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+    });
+
+    await suite.check('JSON export: with notes in the selection it says whether they go along, and the file holds to it; without, one plain row', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'bulk:json' });
+      const p = c.page;
+      try {
+        const [first, second] = await p.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.dataset.id));
+        await idbPut(p, 'bookmarks', (await idbAll(p, 'bookmarks')).filter((b) => b.id === first || b.id === second).map((b) => ({ ...b, note: b.id === first ? 'MY OWN NOTE' : '', updatedAt: Date.now() })));
+        await p.reload({ waitUntil: 'domcontentloaded' });
+        await p.waitForSelector(`main article[data-id="${second}"]`);
+        await settle(p);
+        await p.evaluate(() => {
+          const make = URL.createObjectURL;
+          URL.createObjectURL = (blob) => (void blob.text().then((x) => (window.__file = x)), make.call(URL, blob));
+        });
+        const rows = async () => {
+          await (await barButton(p, 'download')).click();
+          await p.waitForSelector('[role="menu"] [role="menuitem"]', { timeout: 3000 });
+          return p.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).filter((x) => /json/.test(x)).join());
+        };
+        await p.focus(`main article[data-id="${second}"]`);
+        await keys(p, 'x');
+        await p.waitForSelector(BAR);
+        assertEq(await rows(), 'Backup (.json)', 'no notes');
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+        await p.$eval(`main article[data-id="${first}"]`, (e) => e.click());
+        for (const [label, has] of [['Backup with your notes (.json)', true], ['Backup without your notes (.json)', false]]) {
+          assertEq(await rows(), 'Backup with your notes (.json),Backup without your notes (.json)', 'the choice');
+          await p.evaluate(() => void (window.__file = ''));
+          await clickText(p, '[role="menuitem"]', new RegExp(`^${label.replace(/[().]/g, '\\$&')}$`));
+          await p.waitForFunction(() => !!window.__file, { timeout: 5000 });
+          await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+          const file = await p.evaluate(() => window.__file);
+          assertEq(JSON.parse(file).bookmarks.length, 2, 'posts in the file');
+          assertEq(file.includes('MY OWN NOTE'), has, `${label}: the note is in the file`);
+          // "Exported" slides up over the bar on its way to its place.
+          await toastsAtRest(p);
+        }
+        assertEq((await idbAll(p, 'bookmarks')).find((b) => b.id === first).note, 'MY OWN NOTE', 'the note itself');
+      } finally {
+        await p.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      }
     });
 
     await suite.check('select all selects every post in view', async () => {

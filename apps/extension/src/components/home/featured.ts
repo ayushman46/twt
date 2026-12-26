@@ -1,6 +1,6 @@
 /** Which saved post Home puts in front of you today. Pure apart from the small memory at the end. */
 import { dayRandom } from '@/lib/recall';
-import type { Bookmark } from '@/lib/types';
+import type { Bookmark, RecallCard } from '@/lib/types';
 import { savedTimeKnown } from './saved-time';
 
 const DAY = 86_400_000;
@@ -16,6 +16,32 @@ export interface FeaturedInput {
   hidden: ReadonlySet<string>;
   /** Shown elsewhere on the page (the first Recall card). */
   skip?: string;
+  /** What Recall has shown or is about to show: Home is for the others. */
+  recall?: RecallSeen;
+}
+
+export interface RecallSeen {
+  /** Answered "Done with it": they are not meant to come back. */
+  done: ReadonlySet<string>;
+  /** Today's session. */
+  plan: ReadonlySet<string>;
+  /** Gone over in the last seven days. */
+  recent: ReadonlySet<string>;
+}
+
+const RECENT = 7 * DAY;
+/** With fewer than this, there is nothing to look through. */
+const ENOUGH = 3;
+
+/** What Home leaves to Recall, from the Recall cards and today's plan. */
+export function recallSeen(cards: readonly RecallCard[], plan: Iterable<string>, now: number): RecallSeen {
+  const done = new Set<string>();
+  const recent = new Set<string>();
+  for (const c of cards) {
+    if (c.state === 'done') done.add(c.id);
+    if (c.lastReviewedAt !== undefined && c.lastReviewedAt > now - RECENT) recent.add(c.id);
+  }
+  return { done, plan: new Set(plan), recent };
 }
 
 /** The words of a post on one line, without links; the title of what it links to when it has none. */
@@ -24,16 +50,14 @@ export function plainText(b: Pick<Bookmark, 'text' | 'card' | 'article'>): strin
   return words || b.article?.title || b.card?.title || '';
 }
 
-/** Today's order of posts to rediscover, best first. A small or new library falls back to everything in it. */
-export function featuredOrder({ bookmarks, day, now, hidden, skip }: FeaturedInput): Bookmark[] {
-  const all: Bookmark[] = [];
-  const old: Bookmark[] = [];
-  for (const b of bookmarks) {
-    if (b.archived || b.partial || hidden.has(b.id) || b.id === skip || !plainText(b)) continue;
-    all.push(b);
-    if (b.savedAt < now - OLD_AFTER && savedTimeKnown(b)) old.push(b);
-  }
-  return (old.length ? old : all)
+/**
+ * Today's order of posts to rediscover, best first: old ones that Recall leaves alone. Where those are too few,
+ * others follow at the end: newer saves, then what was gone over in Recall this week, then today's session, last
+ * what you were done with.
+ */
+export function featuredOrder({ bookmarks, day, now, hidden, skip, recall }: FeaturedInput): Bookmark[] {
+  const order = bookmarks
+    .filter((b) => !b.archived && !b.partial && !hidden.has(b.id) && b.id !== skip && plainText(b))
     .map((b) => {
       const n = b.text.length;
       // Chance decides, with better odds for something with enough to read. Nothing here may depend on
@@ -43,6 +67,17 @@ export function featuredOrder({ bookmarks, day, now, hidden, skip }: FeaturedInp
     })
     .sort((x, y) => y.s - x.s || (x.b.id < y.b.id ? -1 : 1))
     .map((x) => x.b);
+  const group = (b: Bookmark) => {
+    if (recall?.done.has(b.id)) return 4;
+    if (recall?.plan.has(b.id)) return 3;
+    if (recall?.recent.has(b.id)) return 2;
+    return b.savedAt < now - OLD_AFTER && savedTimeKnown(b) ? 0 : 1;
+  };
+  const groups: Bookmark[][] = [[], [], [], [], []];
+  for (const b of order) groups[group(b)]!.push(b);
+  const out = groups[0]!;
+  for (let i = 1; i < groups.length && out.length < ENOUGH; i++) out.push(...groups[i]!);
+  return out;
 }
 
 /** The next two posts in today's order after the one on show, leaving out what is on the page already. */

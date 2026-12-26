@@ -1,15 +1,15 @@
 import { ArrowUpRight, Inbox, Layers, Pause, RefreshCw, RotateCw, Search, Settings, Square, Star } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { catName, rich, useT } from '@/i18n';
-import { fmtNumber, fmtShortDate } from '@/lib/format';
+import { fmtAgoShort, fmtNumber, fmtShortDate } from '@/lib/format';
 import { send } from '@/lib/messages';
 import { usePaintMark } from '@/lib/perf';
 import type { SyncMode } from '@/lib/storage';
-import { primaryAction } from '@/lib/sync-status';
+import { primaryAction, staleSince } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
 import { useSettings, useThemeClass } from '@/hooks/data';
-import { useSyncView } from '@/hooks/sync';
+import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { Logo, Wordmark } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { postLang } from '@/components/TweetText';
@@ -104,6 +104,7 @@ export function PopupApp() {
   const [q, setQ] = useState('');
   const [startError, setStartError] = useState('');
   const view = useSyncView();
+  const { last } = useSyncSnapshot();
   const run = view.kind === 'syncing' || view.kind === 'paused' ? view : null;
   const paused = view.kind === 'paused';
   const isPro = settings.license?.status === 'active';
@@ -120,9 +121,11 @@ export function PopupApp() {
       setStartError(sendErrorText(err));
     }
   };
-  const showTab = async () => {
+  /** `source` and `mode`: what to start instead when the tab is gone. */
+  const showTab = async (source?: Source, mode?: SyncMode) => {
     const res = await send('sync/focus', {}).catch(() => null);
     if (res?.ok) window.close();
+    else if (source && mode) await start(source, mode);
     else setStartError(t('sync.tabGone'));
   };
 
@@ -137,11 +140,18 @@ export function PopupApp() {
   // While the status is still being read, own posts from the last count say which of the two it will be, so nothing jumps.
   const synced = view.loaded ? view.kind === 'synced' : samples < total;
   // Synced, but the bookmarks themselves were never read to the end (only likes were): importing them is still the one thing to do.
-  const inked = next.action !== 'sync';
+  // Or synced so long ago that posts bookmarked elsewhere are missing.
+  const stale = view.kind === 'synced' && next.action === 'sync' && staleSince(last.bookmark, Date.now()) !== null;
+  const inked = next.action !== 'sync' || stale;
+  /** The sync read the whole list on X, and there was nothing in it. */
+  const emptyOnX = view.kind === 'synced' && stats && !total ? view.none : undefined;
+  /** No likes says nothing about the bookmarks: until those were read too, importing them is what there is to do. */
+  const onlyLikesRead = emptyOnX === 'like' && view.firstImport;
+  const none = onlyLikesRead ? undefined : emptyOnX;
   const recent = (stats?.recent ?? []).slice(0, inked || startError ? 2 : 3);
   const syncButton = (
-    <Button variant="primary" className="w-full" onClick={() => void start(next.source, next.mode)}>
-      {again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(next.action, view)}
+    <Button variant="primary" className="w-full" onClick={() => void (next.action === 'logIn' ? showTab(next.source, next.mode) : start(next.source, next.mode))}>
+      {next.action === 'logIn' ? null : again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(next.action, view)}
     </Button>
   );
   const otherSyncs = (
@@ -181,25 +191,27 @@ export function PopupApp() {
 
       <main className="px-4">
         <h1 className="sr-only">twtdash</h1>
-        <form
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void openDashboard(q.trim() ? `#/library/all?q=${encodeURIComponent(q.trim())}` : '#/library/all');
-          }}
-        >
-          <label className="relative block">
-            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-            <input
-              autoFocus
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t('popup.searchPlaceholder')}
-              aria-label={t('popup.searchPlaceholder')}
-              className="h-9 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-9 text-[13px] text-fg outline-none transition-[border-color,box-shadow] placeholder:text-muted focus:border-accent focus:shadow-[inset_0_0_0_1px_var(--accent)]"
-            />
-          </label>
-        </form>
+        {none ? null : (
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void openDashboard(q.trim() ? `#/library/all?q=${encodeURIComponent(q.trim())}` : '#/library/all');
+            }}
+          >
+            <label className="relative block">
+              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+              <input
+                autoFocus
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t('popup.searchPlaceholder')}
+                aria-label={t('popup.searchPlaceholder')}
+                className="h-9 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-9 text-[13px] text-fg outline-none transition-[border-color,box-shadow] placeholder:text-muted focus:border-accent focus:shadow-[inset_0_0_0_1px_var(--accent)]"
+              />
+            </label>
+          </form>
+        )}
 
         <section className={synced ? 'mt-2' : 'mt-3'}>
           {run ? (
@@ -226,12 +238,32 @@ export function PopupApp() {
                 </Button>
               </div>
             </>
+          ) : none ? (
+            <>
+              <p role="status" data-sync-notice="none" className="pb-3 text-[15px] leading-[22px] font-semibold text-fg">
+                {t(none === 'like' ? 'welcome.noneLikesTitle' : 'welcome.noneTitle')}
+              </p>
+              {none === 'like' ? (
+                <Button variant="primary" className="w-full" onClick={() => window.open('https://x.com/home', '_blank', 'noopener')}>
+                  {t('sync.openX')}
+                </Button>
+              ) : (
+                <Button variant="primary" className="w-full" onClick={() => void start('like', 'full')}>
+                  {t('sync.importLikes')}
+                </Button>
+              )}
+              <div className="mt-2 flex min-h-5">
+                <button type="button" className={QUIET} onClick={() => void start('bookmark', 'full')}>
+                  {t('welcome.checkAgain')}
+                </button>
+              </div>
+            </>
           ) : synced ? (
             <>
               {inked ? syncButton : null}
               <div className="flex h-8 items-center gap-3">
                 <p data-sync-status={view.loaded ? view.kind : undefined} className="min-w-0 flex-1 truncate text-[12px] leading-5 text-muted">
-                  {view.loaded ? syncStatusText(view, total) : ''}
+                  {onlyLikesRead ? t('sync.noneLikes') : stale && last.bookmark ? t('sync.synced', { when: fmtAgoShort(last.bookmark) }) : view.loaded ? syncStatusText(view, total) : ''}
                 </p>
                 {inked ? null : (
                   <Button variant="outline" size="sm" onClick={() => void start(next.source, next.mode)}>
@@ -246,7 +278,7 @@ export function PopupApp() {
               {syncButton}
               <div className="mt-2 min-h-5 text-[12px] leading-5 text-muted">
                 {view.loaded ? (
-                  <p data-sync-status={view.kind} className={view.kind === 'failed' ? 'text-bad' : undefined}>
+                  <p data-sync-status={view.kind} className={view.kind !== 'failed' ? undefined : view.login ? 'font-medium text-fg' : 'text-bad'}>
                     {syncStatusText(view, total)}
                   </p>
                 ) : null}
@@ -269,7 +301,7 @@ export function PopupApp() {
 
       <nav aria-label={t('sidebar.library')} className={synced ? 'mt-2.5 px-2' : 'mt-3 px-2'}>
         {samplesNote}
-        {synced ? (
+        {none ? null : synced ? (
           <>
             {/* Equal but for the words: the longest of the three names takes a little from the others instead of being cut. */}
             <div className="grid grid-cols-[repeat(3,auto)] gap-1.5 px-2">

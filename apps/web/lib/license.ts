@@ -48,7 +48,7 @@ export class LicenseServerError extends Error {
 /** No store or product is set, so we could not tell our own licenses from anybody else's. */
 export class LicenseNotConfiguredError extends Error {
   constructor() {
-    super("twtdash Pro is not available on this server yet.");
+    super("twtdash Pro is not available yet.");
     this.name = "LicenseNotConfiguredError";
   }
 }
@@ -578,9 +578,4 @@ export async function validateLicenseCached(licenseKey: string, instanceId: stri
   } catch (err) {
     return insteadOf(err, last);
   }
-}
-
-/** True when license checks are locked to a store/product or a dev license is configured. */
-export function isLicensingConfigured(): boolean {
-  return hasProductRestrictions() || Boolean(process.env.TWTDASH_DEV_LICENSE);
 }

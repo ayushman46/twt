@@ -7,7 +7,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { readMainEnvelope, type CaptureStamp, type MainMessage } from '@/lib/bridge-protocol';
 import { LIBRARY_NEW_HASH, send, type SyncPong, type SyncTask } from '@/lib/messages';
-import { getSettings } from '@/lib/storage';
+import { getSettings, LOGIN_WAIT_MS } from '@/lib/storage';
 import { belongsToRun, frontierOf, mostlyUnreadable, reachedEnd, reachedFrontier, type SyncPage } from '@/lib/sync-frontier';
 import type { Source, SyncReason } from '@/lib/types';
 import { findRetryButton, findViewerHandle, isLoggedOut, scrapeTweet } from './scrape';
@@ -30,6 +30,8 @@ interface LoadedPage extends SyncPage {
   source: Source;
   op: string;
   folderId?: string;
+  /** Posts left out because the user had removed them from twtdash. */
+  skipped?: number;
 }
 type Failure = Extract<MainMessage, { kind: 'failed' }>;
 
@@ -88,6 +90,7 @@ async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>, stamp:
   try {
     const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId, ...stamp }));
     page.added = res.addedIds ?? [];
+    page.skipped = res.skipped;
   } catch (err) {
     page.failed = true;
     throw err;
@@ -182,7 +185,7 @@ async function start(ctx: ContentScriptContext) {
 
   browser.runtime.onMessage.addListener((msg: unknown, _sender: unknown, sendResponse: (r: SyncPong) => void) => {
     const type = (msg as { type?: string })?.type;
-    if (type === 'sync/abort') runner?.stop('stopped', 'userStopped');
+    if (type === 'sync/abort') runner?.abort();
     if (type === 'sync/ping') sendResponse({ runId: runner?.active ? runner.runId : undefined, loading: !claimed });
     return false;
   });
@@ -215,15 +218,27 @@ async function start(ctx: ContentScriptContext) {
 
   ctx.addEventListener(window, 'wxt:locationchange', () => {
     if (!runner) void refreshPill();
+    // X goes on from its login page without loading a new one.
+    void reportViewer();
   });
 }
 
+let viewerSearch = 0;
+let viewerFound = false;
+
+/** Tell the background who is logged in, once per page and login: when it opens, or after a login in it. */
 async function reportViewer() {
+  // X can log out and in again without loading a page: the next login is news.
+  if (isLoggedOut()) viewerFound = false;
+  if (viewerFound) return;
+  const search = ++viewerSearch;
   const stamp: CaptureStamp = { at: Date.now() };
-  for (let i = 0; i < 20; i++) {
-    const handle = findViewerHandle();
+  for (let i = 0; i < 20 && search === viewerSearch && contextAlive(); i++) {
+    // On its way to the login page, X can still show the navigation bar of the account that was logged out.
+    const handle = isLoggedOut() ? null : findViewerHandle();
     if (handle) {
-      await send('capture/viewer', { handle, ...stamp }).catch(() => undefined);
+      viewerFound = true;
+      await send('capture/viewer', { handle, ...stamp }).catch(() => (viewerFound = false));
       return;
     }
     await sleep(750);
@@ -270,6 +285,8 @@ class SyncRunner {
   private message = '';
   private retries = 0;
   private longWaits = 0;
+  /** Hides the card that says the sync starts by itself after a login, while it is there. */
+  private closeLoginCard?: () => void;
 
   constructor(private task: SyncTask) {}
 
@@ -292,7 +309,7 @@ class SyncRunner {
 
   private get stats() {
     const stored = this.pages.filter((p) => p.added);
-    return { found: stored.reduce((n, p) => n + p.posts.length, 0), added: stored.reduce((n, p) => n + p.added!.length, 0) };
+    return { found: stored.reduce((n, p) => n + p.posts.length, 0), added: stored.reduce((n, p) => n + p.added!.length, 0), skipped: stored.reduce((n, p) => n + (p.skipped ?? 0), 0) };
   }
 
   private onTimeline() {
@@ -333,6 +350,12 @@ class SyncRunner {
     );
   }
 
+  /** Stopped or cancelled from elsewhere. An ended run may still be waiting for a login: its card must not promise that any more. */
+  abort() {
+    if (this.finished) this.closeLoginCard?.();
+    else this.stop('stopped', 'userStopped');
+  }
+
   stop(status: FinishStatus, reason?: SyncReason) {
     if (this.stopped) return;
     this.stopped = true;
@@ -344,6 +367,8 @@ class SyncRunner {
     await settle(15_000);
     if (this.finished) return;
     this.finished = true;
+    // The logged-out notice can appear without a change of address: the next login is news then too.
+    if (reason === 'loggedOut') viewerFound = false;
     document.removeEventListener('visibilitychange', this.onVisibility);
     const run = this.pages;
     // Every page has to be in the library before a run may count as complete: a later quick sync
@@ -359,17 +384,40 @@ class SyncRunner {
 
   private showResult(status: FinishStatus, reason: SyncReason | undefined, ended: boolean) {
     const o = getOverlay();
+    let closed = false;
+    const close = () => {
+      closed = true;
+      o.hideSync();
+    };
+    // After a while nobody waits for the login any more, and the card must not promise a sync that starts by itself.
+    const waiting = reason === 'loggedOut' && !this.task.resumed;
+    this.closeLoginCard = waiting ? close : undefined;
+    if (waiting) {
+      setTimeout(() => {
+        if (closed || runner !== this || !contextAlive()) return;
+        this.task.resumed = true;
+        this.showResult(status, reason, ended);
+      }, LOGIN_WAIT_MS);
+    }
     o.showSync(
       resultCard(
         this.task,
-        { status, reason, ended, stats: this.stats },
+        { status, reason, ended, stats: this.stats, atLogin: /^\/(i\/flow\/)?login/.test(location.pathname) },
         {
           restart: () => void this.restart(),
           logIn: () => this.logIn(),
+          cancel: () => {
+            close();
+            void send('sync/stop', {}).catch(() => undefined);
+          },
+          importLikes: () => {
+            o.hideSync();
+            void send('sync/start', { source: 'like', mode: 'full' }).catch(() => undefined);
+          },
           // The library, search cleared, newest saves first.
           open: () => void send('open/dashboard', { hash: this.likes ? LIBRARY_NEW_HASH.replace('/all', '/likes') : LIBRARY_NEW_HASH }).catch(() => undefined),
           closeTab: () => void send('sync/closeTab', {}).catch(() => undefined),
-          close: () => o.hideSync(),
+          close,
         },
       ),
     );

@@ -41,7 +41,7 @@ export async function run({ base, suite }) {
       await page.keyboard.press('?');
       await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"]')].some((d) => d.querySelectorAll('kbd').length > 10), { timeout: 3000 });
       const d = await page.$eval('[role="dialog"]', (x) => ({ rows: x.querySelectorAll('tr').length, groups: [...x.querySelectorAll('h3')].map((h) => h.textContent).join(), top: new Set([...x.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size }));
-      assertEq(d.rows, 35, 'shortcuts listed');
+      assertEq(d.rows, 36, 'shortcuts listed');
       assertEq(d.groups, 'Posts,General,Select several,Go to', 'groups in reading order');
       assertEq(d.top, 2, 'columns');
       await page.keyboard.press('Escape');

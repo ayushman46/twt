@@ -1,5 +1,5 @@
 import { Dialog as D } from 'radix-ui';
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FolderPlus, Layers, Plus, Trash, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FolderPlus, Layers, Plus, Share2, Trash, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
 import { setRead } from '@/lib/actions';
@@ -8,21 +8,22 @@ import { archivePosts, readPosts, removePosts, removePostsFromCollection, starPo
 import { fmtCompact, fmtLongDate, fmtNumber, isoTime } from '@/lib/format';
 import { pageOf, postHidden, postPopped, postShown } from '@/lib/post-history';
 import { fromAuthor } from '@/lib/query';
+import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { announce, inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Avatar, Verified } from './Brand';
-import { CategoryMenuItems, CollectionMenuItems, copyText } from './BookmarkMenu';
+import { AuthorMenuItem, CategoryMenuItems, CollectionMenuItems, ShareMenuItem, copyText } from './BookmarkMenu';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
-import { PostDate } from './PostDate';
+import { Dot, PostDate } from './PostDate';
 import { savedTimeKnown } from './home/saved-time';
 import { TagCombobox } from './TagCombobox';
 import { Metrics, RemovedFromXChip, StarIcon } from './TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
 import { TranslateButton } from './TranslateButton';
-import { TweetText, postLang } from './TweetText';
+import { TweetText, postLang, postSummary } from './TweetText';
 import { LazyTip, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, Tip, focusOrigin, returnFocus } from './ui/overlays';
 import { Button, Textarea, cn } from './ui/primitives';
 import { ReadingPane, useReaderLayout } from './ui/reading-pane';
@@ -39,11 +40,11 @@ const LABEL = 'text-[13px] font-medium text-muted';
 /** The id of the open post's author name: the docked pane is named after it. */
 const TITLE_ID = 'detail-title';
 
-function TagEditor({ b, phone, inputRef }: { b: Bookmark; phone: boolean; inputRef: RefObject<HTMLInputElement | null> }) {
+function TagEditor({ b, phone, inputRef, onDone }: { b: Bookmark; phone: boolean; inputRef: RefObject<HTMLInputElement | null>; onDone: () => void }) {
   const t = useT();
   return (
     // The suggestions open under the field but line up with the whole row (`relative` here, `static` on the field), so they never leave the pane.
-    <div className={cn('relative flex flex-wrap items-center gap-x-3', !phone && 'gap-y-1')}>
+    <div className={cn('relative flex flex-wrap items-start gap-x-3', !phone && 'gap-y-1')}>
       {b.tags.map((tag) => (
         <span key={tag} className={cn('inline-flex max-w-full items-center text-fg-2', phone ? 'min-h-11 text-[15px]' : 'h-7 text-[13px]')}>
           <span className="min-w-0 truncate">#{tag}</span>
@@ -64,8 +65,10 @@ function TagEditor({ b, phone, inputRef }: { b: Bookmark; phone: boolean; inputR
         placeholder={b.tags.length ? t('detail.addTag') : t('detail.addTags')}
         draftFor={b.id}
         touch={phone}
-        className={cn('static', phone && 'w-full')}
-        onPick={(tag) => tagPosts([b], [tag])}
+        className={cn('static', phone ? 'w-full' : 'min-w-40 flex-1')}
+        onDone={onDone}
+        // On a phone a new tag is named in a toast with Undo: a slip of the finger is easily made there and easily missed.
+        onPick={(tag, created) => tagPosts([b], [tag], { say: phone && created })}
         onBackspaceEmpty={() => b.tags.length && void untagPosts([b], b.tags[b.tags.length - 1]!)}
       />
     </div>
@@ -111,7 +114,9 @@ function MiniRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[12px] text-muted">
-          <span className="font-medium text-fg-2">{b.author.name}</span> · <PostDate b={b} />
+          <span className="font-medium text-fg-2">{b.author.name}</span>
+          <Dot />
+          <PostDate b={b} />
         </div>
         <div lang={b.text ? postLang(b.lang) : undefined} dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
       </div>
@@ -154,22 +159,23 @@ function savedText(b: Bookmark, t: ReturnType<typeof useT>): string {
 /** Menu rows a finger can hit, as in the card's menu. */
 const ROW = 'pointer-coarse:h-11';
 
-/** The reader's More: only what has no button of its own on this screen (`copy`: the phone's bars have no Copy link). */
-function ReaderMenu({ b, copy, children }: { b: Bookmark; copy: boolean; children: ReactNode }) {
+/** The reader's More: only what has no button of its own on this screen (the phone's bars have Share, but no Copy link). */
+function ReaderMenu({ b, phone, onSearch, onRemove, children }: { b: Bookmark; phone: boolean; onSearch: (q: string) => void; onRemove: () => void; children: ReactNode }) {
   const t = useT();
   return (
     <Menu modal={false}>
       {/* None on a phone: focus coming back from the menu would leave it over the post. LazyTip, so the next Escape still closes the reader. */}
-      {copy ? <MenuTrigger asChild>{children}</MenuTrigger> : <LazyTip label={t('common.more')}><MenuTrigger asChild>{children}</MenuTrigger></LazyTip>}
-      <MenuContent align="end" aria-label={t('common.more')} className="w-56">
-        {copy ? (
-          <>
-            <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
-              <Copy /> {t('common.copyLink')}
-            </MenuItem>
-            <MenuSeparator />
-          </>
-        ) : null}
+      {phone ? <MenuTrigger asChild>{children}</MenuTrigger> : <LazyTip label={t('common.more')}><MenuTrigger asChild>{children}</MenuTrigger></LazyTip>}
+      <MenuContent align="end" aria-label={t('common.more')} className="w-max max-w-72 min-w-56">
+        {phone ? (
+          <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
+            <Copy /> {t('common.copyLink')}
+          </MenuItem>
+        ) : (
+          <ShareMenuItem b={b} />
+        )}
+        <AuthorMenuItem b={b} onSearch={onSearch} />
+        <MenuSeparator />
         <MenuSub>
           <MenuSubTrigger className={ROW}>
             <Layers /> {t('common.category')}
@@ -187,7 +193,7 @@ function ReaderMenu({ b, copy, children }: { b: Bookmark; copy: boolean; childre
           </MenuSubContent>
         </MenuSub>
         <MenuSeparator />
-        <MenuItem danger className={ROW} onSelect={() => void removePosts([b.id])}>
+        <MenuItem danger className={ROW} onSelect={onRemove}>
           <Trash /> {t('bulk.removeFromTwtdash')}
         </MenuItem>
       </MenuContent>
@@ -196,7 +202,7 @@ function ReaderMenu({ b, copy, children }: { b: Bookmark; copy: boolean; childre
 }
 
 let forgetting: ReturnType<typeof setTimeout> | undefined;
-/** "Post 5 of 64, Dan Ortiz": spoken, then taken out of the page again, where it would soon be about nothing on screen. */
+/** "Post 5 of 64, Dan Ortiz: …": spoken, then taken out of the page again, where it would soon be about nothing on screen. */
 function announcePosition(text: string) {
   announce(text);
   clearTimeout(forgetting);
@@ -209,6 +215,8 @@ interface Shown {
   b: Bookmark;
   index: number;
   total: number;
+  before?: Bookmark;
+  after?: Bookmark;
   related: { author: Bookmark[]; similar: Bookmark[] };
   highlight?: string[];
 }
@@ -239,6 +247,8 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const session = useRef<{ id: string; index: number } | null>(null);
   const lastShown = useRef<string | null>(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  /** A post whose archiving or removal from the reader was just undone, and where the reader had moved to. */
+  const [undone, setUndone] = useState<{ post: Bookmark; to: string | null; page: string } | null>(null);
   const collectionsMenu = useRef<HTMLDivElement>(null);
   /** The collection menu was opened with `m`: put the keyboard on its first item, as a key press on the button would. */
   const focusCollections = useRef(false);
@@ -290,7 +300,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
         // Within the side padding, so nothing overflows.
         bodyRef.current?.animate([{ opacity: 0.4, transform: `translateX(${back ? -8 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: 120, easing: 'ease-out' });
       }
-      if (index >= 0) announcePosition(t('detail.position', { n: index + 1, total: items.length, name: b.author.name || `@${b.author.handle}` }));
+      if (index >= 0) announcePosition(t('detail.positionText', { n: index + 1, total: items.length, name: b.author.name || `@${b.author.handle}`, text: postSummary(b, 160) }));
     }
     session.current = { id: b.id, index };
     lastShown.current = b.id;
@@ -353,13 +363,50 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     return { author, similar };
   }, [b, lib.bookmarks]);
 
-  const go = (d: number) => {
-    const next = items[index + d];
-    if (next) {
-      openDetail(next.id);
-      useUi.getState().setFocus(next.id);
-    }
+  /**
+   * Where the reader is in the list, also while the open post is not in it (archived a moment ago, no longer unread, or
+   * opened from "Related"): between two posts. The one that moved up is then the next, and the last one seen the previous.
+   */
+  const place = useRef<{ id: string; index: number } | null>(null);
+  if (b && index >= 0) place.current = { id: b.id, index };
+  else if (!b) place.current = null;
+  const gap = () => {
+    const p = place.current;
+    if (!p) return 0;
+    const now = items.findIndex((x) => x.id === p.id);
+    return now >= 0 ? now + 1 : Math.min(p.index, items.length);
   };
+  const before = index >= 0 ? items[index - 1] : b ? items[gap() - 1] : undefined;
+  const after = index >= 0 ? items[index + 1] : b ? items[gap()] : undefined;
+
+  const goTo = (next: Bookmark | undefined) => {
+    if (!next) return;
+    openDetail(next.id);
+    useUi.getState().setFocus(next.id);
+  };
+
+  /**
+   * Archive or remove where that takes the post away from under the reader: on to the next post first (from the last one
+   * to the one before, with no other left the reader closes), then the change. Undo brings the post back, if the reader is
+   * still where this left them.
+   */
+  const leaveWith = (change: (onUndone: () => void) => unknown) => {
+    if (!b) return;
+    const to = after ?? before;
+    const page = location.hash;
+    if (to) goTo(to);
+    else openDetail(null);
+    change(() => setUndone({ post: b, to: to?.id ?? null, page }));
+  };
+  // The library hears of the undone change a moment later: opened before that, a removed post would count as gone.
+  useEffect(() => {
+    if (!undone) return;
+    const { post, to, page } = undone;
+    const back = lib.byId.get(post.id);
+    if (!back || !!back.archived !== !!post.archived) return;
+    setUndone(null);
+    if (location.hash === page && useUi.getState().activeId === to) goTo(back);
+  }, [undone, lib.byId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** On close, focus the card of the post you were last looking at, else whatever opened the panel. */
   const returnToCard = () => {
@@ -421,21 +468,21 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, docked, openDetail]);
 
-  /** Escape in a field of the pane leaves the field first (a combobox closes its list itself). */
+  /** Escape in a field of the pane leaves the field first. */
   const onPaneKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape' || !e.currentTarget.contains(e.target as Node) || !isTypingTarget(e.target)) return;
     e.stopPropagation();
-    if ((e.target as HTMLElement).getAttribute('aria-expanded') !== 'true') headingRef.current?.focus();
+    headingRef.current?.focus();
   };
 
   const last = useRef<Shown | null>(null);
-  if (b) last.current = { b, index, total: items.length, related, highlight };
+  if (b) last.current = { b, index, total: items.length, before, after, related, highlight };
   const shown = last.current;
 
   if (docked && !b) return null;
 
   /** The post itself: the same in the docked pane and in the panel. `title` is the author's name, which holds focus when a post opens (and through j / k) so it is read out. It is a position, not a control: no ring. */
-  const post = ({ b, index, total, related, highlight }: Shown, title: ReactNode) => {
+  const post = ({ b, index, total, before, after, related, highlight }: Shown, title: ReactNode) => {
     const category = lib.categoryMap.get(b.category);
     // Beside or over the list the actions are small; where the post is the page they grow, and on a phone they are 44px.
     const size = phone || layout === 'page' ? 'icon' : 'icon-sm';
@@ -449,14 +496,14 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
       ) : null;
     const previous = (
       <Tip label={t('common.previous')} shortcut="K">
-        <Button size={size} variant="ghost" className={act} disabled={index <= 0} onClick={() => go(-1)} aria-label={t('common.previous')} aria-keyshortcuts="K">
+        <Button size={size} variant="ghost" className={act} disabled={!before} onClick={() => goTo(before)} aria-label={t('common.previous')} aria-keyshortcuts="K">
           <ChevronUp />
         </Button>
       </Tip>
     );
     const next = (
       <Tip label={t('common.next')} shortcut="J">
-        <Button size={size} variant="ghost" className={act} disabled={index < 0 || index >= total - 1} onClick={() => go(1)} aria-label={t('common.next')} aria-keyshortcuts="J">
+        <Button size={size} variant="ghost" className={act} disabled={!after} onClick={() => goTo(after)} aria-label={t('common.next')} aria-keyshortcuts="J">
           <ChevronDown />
         </Button>
       </Tip>
@@ -485,17 +532,22 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     );
     const archive = (
       <Tip label={b.archived ? t('common.unarchive') : t('common.archive')} shortcut="E">
-        <Button size={size} variant="ghost" className={act} onClick={() => void archivePosts([b], !b.archived)} aria-label={b.archived ? t('common.unarchive') : t('common.archive')} aria-keyshortcuts="E">
+        <Button size={size} variant="ghost" className={act} onClick={() => (phone ? leaveWith((onUndone) => archivePosts([b], !b.archived, { onUndone })) : void archivePosts([b], !b.archived))} aria-label={b.archived ? t('common.unarchive') : t('common.archive')} aria-keyshortcuts="E">
           {b.archived ? <ArchiveRestore /> : <Archive />}
         </Button>
       </Tip>
     );
     const more = (
-      <ReaderMenu b={b} copy={phone}>
+      <ReaderMenu b={b} phone={phone} onSearch={onSearch} onRemove={() => leaveWith((onUndone) => removePosts([b.id], { onUndone }))}>
         <Button size={size} variant="ghost" className={act} aria-label={t('common.more')}>
           <Ellipsis />
         </Button>
       </ReaderMenu>
+    );
+    const share = (
+      <Button size={size} variant="ghost" className={act} aria-label={t(shareLabel())} onClick={() => void sharePost(b)}>
+        <Share2 />
+      </Button>
     );
     const openOnX = (
       <Tip label={t('common.openOnX')} shortcut="O">
@@ -522,7 +574,10 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
             <>
               {close}
               {position}
-              <div className="ml-auto">{openOnX}</div>
+              <div className="ml-auto flex items-center">
+                {share}
+                {openOnX}
+              </div>
             </>
           ) : (
             <>
@@ -560,12 +615,22 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                     <button type="button" className={cn('hover:text-fg hover:underline', phone && 'relative after:absolute after:-inset-x-2 after:-inset-y-3')} onClick={() => onSearch(fromAuthor(b.author.handle))}>
                       @{b.author.handle}
                     </button>
-                    {b.author.followers ? ` · ${t('detail.followers', { count: fmtCompact(b.author.followers) })}` : ''}
+                    {b.author.followers ? (
+                      <>
+                        <Dot />
+                        {t('detail.followers', { count: fmtCompact(b.author.followers) })}
+                      </>
+                    ) : null}
                   </div>
                 </div>
               </div>
 
-              {b.summary ? <div className="mt-4 rounded-xl bg-tile px-4 py-3 text-body text-fg-2">{b.summary}</div> : null}
+              {b.summary ? (
+                <div className="mt-4 rounded-xl bg-tile px-4 py-3 text-body text-fg-2">
+                  <div className="mb-0.5 text-[12px] leading-4 text-muted">{t('detail.aiSummary')}</div>
+                  {b.summary}
+                </div>
+              ) : null}
 
               {b.text ? <TweetText text={b.text} lang={b.lang} highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className="mt-4 text-read text-pretty text-fg" /> : null}
               {b.text ? <TranslateButton key={b.id} text={b.text} postId={b.id} className={cn('mt-3', phone && '[&_button]:min-h-11 [&_button]:min-w-11 [&_button]:justify-center')} /> : null}
@@ -657,7 +722,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                 </Field>
 
                 <Field label={t('common.tags')} id="detail-f-tags" phone={phone}>
-                  <TagEditor key={b.id} b={b} phone={phone} inputRef={tagRef} />
+                  <TagEditor key={b.id} b={b} phone={phone} inputRef={tagRef} onDone={() => headingRef.current?.focus()} />
                 </Field>
 
                 <Field label={t('common.note')} id="detail-f-note" htmlFor="detail-note" phone={phone} stacked={phone}>
@@ -755,11 +820,11 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
               if (focusLost()) returnToCard();
             }}
             onEscapeKeyDown={(e) => {
-              // Esc in a text field leaves the field first (a combobox closes its list itself).
+              // Esc in a text field leaves the field first.
               const el = e.target as HTMLElement;
               if (el.closest?.('input, textarea, [contenteditable="true"]')) {
                 e.preventDefault();
-                if (el.getAttribute('aria-expanded') !== 'true') headingRef.current?.focus();
+                headingRef.current?.focus();
               }
             }}
             onInteractOutside={(e) => {

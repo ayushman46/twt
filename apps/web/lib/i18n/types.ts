@@ -14,7 +14,9 @@ export interface HeaderCopy {
   installGuide: NavLink;
   homeAria: string;
   /** Header CTA. Chosen from `installCta` by components/site/site-shell.tsx. */
-  cta: string;
+  cta: ReactNode;
+  /** The same button on the install guide, where it downloads in every browser. */
+  download: ReactNode;
   openMenu: string;
   closeMenu: string;
   mainNav: string;
@@ -30,12 +32,16 @@ export interface DemoCopy {
   placeholder: string;
   clear: string;
   tryLabel: string;
+  /** The first three are also offered when nothing matches. */
   suggestions: string[];
   categories: string;
   all: string;
-  /** {n} and {total} are filled in by the component; so is {words}. */
+  /** {n}, {total} and {words} are filled in by the component. */
   count: string;
   also: string;
+  /** After the count instead of `also`, for the words in `meanings`: {word} and {meaning}. */
+  means: string;
+  meanings: Record<string, string>;
   /** Under the count when no post has every word that was typed. */
   partial: string;
   /** Small screens show three posts until this is tapped. {n} is the number of posts. */
@@ -43,6 +49,8 @@ export interface DemoCopy {
   /** {query} is what was typed. */
   none: string;
   noneHint: string;
+  /** The posts could not be fetched. */
+  failed: string;
   caption: string;
 }
 
@@ -64,14 +72,16 @@ export interface Dictionary {
     install: { title: string; description: string };
   };
   shell: { skipToContent: string };
-  header: Omit<HeaderCopy, "cta">;
+  header: Omit<HeaderCopy, "cta" | "download">;
+  /** For browsers that can't keep twtdash (components/site/browser-notice.tsx). */
+  browser: { firefox: string; safari: string };
   /**
    * Install buttons. Until a store listing is live (lib/site.ts storeLive), every
    * CTA is an honest manual download with a short note, never "Add to Chrome".
    */
   installCta: {
     store: { chrome: string; chromeLong: string; firefox: string };
-    manual: { chrome: string; chromeShort: string; firefox: string; note: string };
+    manual: { chrome: string; chromeShort: string; edge: string; edgeShort: string; guide: string; note: string };
   };
   footer: {
     tagline: string;
@@ -89,10 +99,12 @@ export interface Dictionary {
     /** Text link under the primary button. */
     firefox: string;
     otherBrowsers: string;
+    /** The same, for someone in Edge. */
+    otherBrowsersEdge: string;
   };
   demo: DemoCopy;
   /** Phones can't install the extension: their primary action sends the link to a computer. */
-  send: { text: string; cta: string; subject: string; whatsapp: string; copy: string; copied: string; shareText: string; onComputer: string };
+  send: { text: string; cta: string; subject: string; whatsapp: string; copy: string; copied: string; whatsappLong: string; here: string; shareText: string; onComputer: string };
   /** Launch video (public/media/twtdash-launch.mp4). The block is left out while the file is missing. */
   video: { title: string; description: string; play: string; label: string };
   problem: { title: ReactNode; body: string };

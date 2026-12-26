@@ -59,7 +59,7 @@ function IconPicker({ value, onChange, labelledBy }: { value: string; onChange: 
               onKeyDown={(e) => onKeyDown(e, i)}
               className={cn(
                 'grid size-10 place-items-center rounded-lg border transition-colors',
-                on ? 'border-accent bg-accent-soft text-accent forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-solid' : 'border-transparent text-fg-2 hover:bg-hover hover:text-fg',
+                on ? 'border-accent bg-accent-soft text-accent forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-solid' : 'border-transparent text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
               )}
             >
               <Icon aria-hidden strokeWidth={1.75} className="size-[18px]" />
@@ -270,6 +270,7 @@ const COLUMNS: ShortcutGroup[][] = [
         { keys: [['N']], label: 'shortcuts.note', single: true },
         { keys: [['M']], label: 'shortcuts.collection', single: true },
         { keys: [['D']], label: 'shortcuts.remove', single: true },
+        { keys: [['R']], label: 'shortcuts.sayPost', single: true },
       ],
     },
     {

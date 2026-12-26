@@ -11,6 +11,7 @@ import { Avatar, Verified } from './Brand';
 import { ONE_LINE } from './home/styles';
 import { MediaGrid } from './Media';
 import { TweetText } from './TweetText';
+import { Dot } from './PostDate';
 import { cn } from './ui/primitives';
 
 const BLOCK = 'block overflow-hidden rounded-lg bg-hover transition-colors duration-150 ease-out hover:bg-active';
@@ -47,7 +48,7 @@ export function QuotedPost({ q, highlight, className, compact }: { q: QuotedTwee
           @{q.author.handle}
           {q.createdAt ? (
             <>
-              {' · '}
+              <Dot />
               <time dateTime={isoTime(q.createdAt)} title={fmtLongDate(q.createdAt)}>
                 {fmtShortDate(q.createdAt)}
               </time>

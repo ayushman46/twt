@@ -157,11 +157,21 @@ function leave(scope: Scope, to: Scope) {
 
 type FlagWriter = (ids: string[], on: boolean) => Promise<string[]>;
 
+/** `onUndone`: called once the change was taken back, by the toast or by Ctrl+Z. */
+interface ChangeOptions {
+  onUndone?: () => void;
+}
+const thenCall = (run: () => Promise<number>, done?: () => void) => async () => {
+  const n = await run();
+  if (n) done?.();
+  return n;
+};
+
 /** Star, read, archive: only the posts that really changed count, and only they are changed back. */
-function flagPosts(write: FlagWriter, posts: Bookmark[], value: boolean, label: (count: number) => string, opts: (count: number) => { toast: boolean; description?: string }) {
+function flagPosts(write: FlagWriter, posts: Bookmark[], value: boolean, label: (count: number) => string, opts: (count: number) => { toast: boolean; description?: string }, onUndone?: () => void) {
   return inOrder(async () => {
     const changed = await write(ids(posts), value);
-    if (changed.length) record(label(changed.length), changed, async () => (await write(changed, !value)).length, opts(changed.length));
+    if (changed.length) record(label(changed.length), changed, thenCall(async () => (await write(changed, !value)).length, onUndone), opts(changed.length));
   });
 }
 
@@ -174,24 +184,26 @@ export async function readPosts(posts: Bookmark[], value = !posts.every((p) => p
 }
 
 /** Archive always shows "Archived · Undo" and where to look: the post leaves the view, so the change has to be visible. */
-export async function archivePosts(posts: Bookmark[], value = !posts.every((p) => p.archived)) {
+export async function archivePosts(posts: Bookmark[], value = !posts.every((p) => p.archived), { onUndone }: ChangeOptions = {}) {
   await flagPosts(
     setArchived,
     posts,
     value,
     (count) => t(value ? 'ops.archived' : 'ops.unarchived', { count }),
     () => ({ toast: true, description: value ? t('ops.archivedDesc') : undefined }),
+    onUndone,
   );
 }
 
-export function tagPosts(posts: Bookmark[], raw: string[]) {
+/** `say`: name the tag in a toast with Undo, also for one post. */
+export function tagPosts(posts: Bookmark[], raw: string[], { say = false } = {}) {
   return inOrder(async () => {
     const tags = [...new Set(raw.map(normalizeTag).filter(Boolean))];
     if (!posts.length || !tags.length) return;
     const undo = await addTags(ids(posts), tags);
     if (!undo.length) return;
-    const label = undo.length === 1 ? t('ops.tagAdded') : t('bulk.tagged', { count: undo.length });
-    record(label, ids(undo), () => restoreTags(undo), { toast: undo.length > 1 });
+    const label = undo.length > 1 ? t('bulk.tagged', { count: undo.length }) : say ? t('tags.added', { tag: tags.join(', #') }) : t('ops.tagAdded');
+    record(label, ids(undo), () => restoreTags(undo), { toast: say || undo.length > 1 });
   });
 }
 
@@ -401,7 +413,7 @@ export function saveNote(id: string, note: string) {
 }
 
 /** Remove posts from twtdash (they stay bookmarked on X), with Undo. */
-export function removePosts(postIds: string[]) {
+export function removePosts(postIds: string[], { onUndone }: ChangeOptions = {}) {
   return inOrder(async () => {
     const removed = await deleteBookmarks(postIds);
     if (!removed.length) return;
@@ -409,7 +421,7 @@ export function removePosts(postIds: string[]) {
       await restoreBookmarks(removed);
       return removed.length;
     };
-    record(t('menu.removed', { count: removed.length }), ids(removed), undo, { toast: true, description: t('menu.removedDesc') });
+    record(t('menu.removed', { count: removed.length }), ids(removed), thenCall(undo, onUndone), { toast: true, description: t('menu.removedDesc') });
   });
 }
 

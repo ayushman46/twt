@@ -111,6 +111,21 @@ describe('result of a run', () => {
     });
     expect(syncResult(run({ status: 'running' }))).toBeNull();
   });
+
+  it('also says that the sample posts made way, and what was left out', () => {
+    const v = syncResult(run({ status: 'done', ended: true, found: 86, added: 84, samplesGone: true, skipped: 2 }))!;
+    expect(v).toMatchObject({ kind: 'success', title: '84 bookmarks added' });
+    expect(v.description).toBe('Sample posts removed. 2 posts you removed from twtdash were left out.');
+    expect(syncResult(run({ status: 'done', ended: true, found: 86, added: 86 }))).not.toHaveProperty('description');
+  });
+
+  it('nothing on X is not "up to date": it offers the likes', () => {
+    expect(syncResult(run({ status: 'done', ended: true, found: 0 }))).toEqual({
+      kind: 'info',
+      title: 'No bookmarks found on X',
+      retry: { label: 'Import likes', mode: 'full', source: 'like' },
+    });
+  });
 });
 
 describe('messages that got no answer', () => {
@@ -132,5 +147,6 @@ describe('sync history', () => {
     expect(syncRunText({ status: 'done', mode: 'full', ended: true })).toBeUndefined();
     expect(syncRunText({ status: 'done', mode: 'quick', ended: false })).toBeUndefined();
     expect(syncRunText({ status: 'done', mode: 'full' })).toBeUndefined();
+    expect(syncRunText({ status: 'done', mode: 'quick', skipped: 1 })).toBe('1 post you removed from twtdash was left out.');
   });
 });

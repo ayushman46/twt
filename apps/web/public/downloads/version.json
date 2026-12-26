@@ -1,14 +1,14 @@
 {
-  "version": "1.2.3",
+  "version": "1.2.4",
   "released": "2026-12-26",
-  "notes": "A security release. A backup file from someone else can no longer change your own posts or load outside pictures, twtdash asks before it sends posts you already have to AI, Delete everything stays deleted, and a restore can be undone.",
-  "notesHi": "सुरक्षा से जुड़ा अपडेट। किसी और की बैकअप फ़ाइल अब आपकी अपनी पोस्ट नहीं बदल सकती और बाहर की तस्वीरें लोड नहीं कर सकती, पहले से सेव पोस्ट AI को भेजने से पहले twtdash पूछता है, सब कुछ डिलीट करने के बाद कुछ वापस नहीं आता, और रीस्टोर को वापस लिया जा सकता है।",
+  "notes": "A smoother everyday twtdash. Your place in the Library stays put when you search, change the layout or close a post, Recall mixes new posts with the ones that are due, an import goes on by itself once you log in to X, and the keyboard works on every open post.",
+  "notesHi": "रोज़ का इस्तेमाल अब और आसान। सर्च करने, लेआउट बदलने या पोस्ट बंद करने पर लाइब्रेरी में आपकी जगह बनी रहती है, रिकॉल नई पोस्ट को दोहराने वाली पोस्ट के साथ मिलाकर दिखाता है, X पर लॉग इन करते ही इंपोर्ट अपने आप आगे बढ़ता है, और कीबोर्ड हर खुली पोस्ट पर काम करता है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "ff0618679161d45dba06bbc7b0aa236770d4dab8c05f425d75a000bc4baab1e5",
-    "firefox": "10fb127dd2724ee0c9d82ac6e88e805e980162ba4cfeed671e241e82e8ee4c94"
+    "chrome": "496eceef855a97a40caf7e0c732d77bf61c21a06b29a2d04e62f48996bc4414d",
+    "firefox": "b6c19d7a4804a98e1d58241f1db99d8428ed22d9fc43b667223f98ea2953b09a"
   }
 }

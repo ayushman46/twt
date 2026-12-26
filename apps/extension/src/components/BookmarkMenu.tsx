@@ -1,9 +1,12 @@
-import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, PanelRight, Plus, Star, Trash } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
 import { cloneElement, useRef, useState, type KeyboardEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { toast } from 'sonner';
 import { catName, t, useT } from '@/i18n';
 import { addPostsToCollection, archivePosts, categorizePosts, readPosts, removePosts, removePostsFromCollection, starPosts } from '@/lib/library-ops';
+import { fromAuthor } from '@/lib/query';
+import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
+import { searchLibrary } from '@/hooks/route';
 import { useLibrary } from '@/hooks/library';
 import { useUi } from '@/store/ui';
 import { CategoryGlyph } from './CategoryGlyph';
@@ -41,6 +44,26 @@ export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: s
           </MenuItem>
         ))}
     </>
+  );
+}
+
+/** Send the post to someone. */
+export function ShareMenuItem({ b }: { b: Bookmark }) {
+  useT();
+  return (
+    <MenuItem className={ROW} onSelect={() => void sharePost(b)}>
+      <Share2 /> {t(shareLabel())}
+    </MenuItem>
+  );
+}
+
+/** Everything saved from this post's author. `onSearch`: how the screen it is on opens a search. */
+export function AuthorMenuItem({ b, onSearch = searchLibrary }: { b: Bookmark; onSearch?: (q: string) => void }) {
+  useT();
+  return (
+    <MenuItem className={ROW} onSelect={() => onSearch(fromAuthor(b.author.handle))}>
+      <UserRound /> <span className="truncate">{t('detail.moreFrom', { handle: b.author.handle })}</span>
+    </MenuItem>
   );
 }
 
@@ -116,8 +139,9 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
           e.preventDefault();
           content.current?.focus({ preventScroll: true });
         }}
-        className="w-56"
+        className="w-max max-w-72 min-w-56"
       >
+        <ShareMenuItem b={b} />
         {isOpen ? null : (
           <MenuItem className={ROW} onSelect={() => openDetail(b.id)} shortcut="↵">
             <PanelRight /> {t('menu.openDetails')}
@@ -129,9 +153,10 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
         <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
           <Copy /> {t('common.copyLink')}
         </MenuItem>
+        <AuthorMenuItem b={b} />
         <MenuSeparator />
         <MenuItem className={ROW} onSelect={() => void starPosts([b], !b.starred)} shortcut="S">
-          <Star className={b.starred ? '!fill-amber-400 !text-amber-400' : ''} /> {b.starred ? t('common.unstar') : t('common.star')}
+          <Star className={b.starred ? '!fill-star !text-star' : ''} /> {b.starred ? t('common.unstar') : t('common.star')}
         </MenuItem>
         <MenuItem className={ROW} onSelect={() => void readPosts([b], !b.read)} shortcut="R">
           {b.read ? <CircleDot /> : <CircleCheck />} {b.read ? t('menu.markAsUnread') : t('menu.markAsRead')}

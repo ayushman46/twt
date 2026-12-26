@@ -125,6 +125,61 @@ export async function run({ base, suite }) {
         assert((await isDark(page)) === (system === 'dark'), `html.dark should be ${system === 'dark'}`);
       });
 
+      await suite.check(`switching the theme: everything has its colours in the first frame (${system})`, async () => {
+        const r = await page.evaluate(async () => {
+          const look = () => ['body', 'main', 'main h1', 'main button', 'main [data-id]', 'aside', 'aside [data-nav-item]', 'aside [aria-current=page]'].map((s) => { const e = document.querySelector(s); const c = e && getComputedStyle(e); return c ? `${s} ${c.backgroundColor} ${c.color} ${c.borderTopColor}` : `${s} missing`; });
+          const root = document.documentElement;
+          const was = root.classList.contains('dark');
+          const flip = async () => {
+            const now = root.classList.contains('dark');
+            document.querySelector('aside button:has(svg.lucide-sun, svg.lucide-moon)').click();
+            while (root.classList.contains('dark') === now) await new Promise((r) => requestAnimationFrame(r));
+            await new Promise((r) => requestAnimationFrame(r));
+            const first = look();
+            await new Promise((r) => setTimeout(r, 400));
+            return look().flatMap((l, i) => (l === first[i] ? [] : [`${first[i]} → ${l}`]));
+          };
+          const late = [...(await flip()), ...(await flip())];
+          return { late, same: root.classList.contains('dark') === was, left: root.hasAttribute('data-theme-switching') };
+        });
+        // Back to following the system: the pages after this one share the settings.
+        await page.evaluate(() => {
+          const kept = JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}');
+          if (kept.settings) delete kept.settings.theme;
+          localStorage.setItem('__twtdash_preview_storage', JSON.stringify(kept));
+        });
+        assert(!r.late.length, r.late.slice(0, 3).join('; '));
+        assert(r.same && !r.left, `after two switches: ${JSON.stringify(r)}`);
+      });
+
+      await suite.check(`the focus ring has its colour in the first frame (${system})`, async () => {
+        await setHash(page, '#/library/all');
+        await page.waitForSelector('main article[data-id]');
+        const r = await page.evaluate(async () => {
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--ring)';
+          document.body.append(probe);
+          const ring = getComputedStyle(probe).color;
+          probe.remove();
+          const late = [];
+          let seen = 0;
+          for (const e of document.querySelectorAll('main [data-page-bar] button, main article[data-id], main [role=toolbar] button, aside button')) {
+            if (!e.checkVisibility() || e.disabled) continue;
+            e.focus({ focusVisible: true, preventScroll: true });
+            await new Promise((r) => requestAnimationFrame(r));
+            const s = getComputedStyle(e);
+            if (s.outlineStyle === 'none') continue;
+            seen++;
+            if (s.outlineColor !== ring) late.push(`${e.getAttribute('aria-label') || e.textContent.trim().slice(0, 20)} ${s.outlineColor}`);
+          }
+          document.activeElement.blur();
+          return { seen, late };
+        });
+        assert(r.seen > 20, `only ${r.seen} rings seen`);
+        assert(!r.late.length, r.late.slice(0, 4).join('; '));
+        await setHash(page, '#/home');
+      });
+
       await suite.check(`text contrast meets WCAG AA (${system})`, async () => {
         const r = await contrastReport(page);
         const low = Object.entries(r).filter(([, v]) => v !== null && v < 4.5);
@@ -212,7 +267,7 @@ export async function run({ base, suite }) {
       assert((await isDark(page)) === after, 'theme choice did not persist across reload');
     });
 
-    await suite.check('Hindi has a medium weight: heavier than regular, the same as semibold', async () => {
+    await suite.check('Hindi labels are as light as the English ones: 500 is Regular, 600 is Bold', async () => {
       // Only where the system has the bold cut we name (Windows, macOS); elsewhere the fallback fonts take over.
       const found = await page.evaluate(async () => {
         await Promise.all([400, 500, 600].map((w) => document.fonts.load(`${w} 40px "Indic UI"`, 'संग्रह')));
@@ -224,8 +279,8 @@ export async function run({ base, suite }) {
       assertEq(found.faces, 2, 'Indic faces');
       assert(/Indic UI/.test(found.first), `the Indic face is not right after Geist: ${found.first}`);
       if (!found.loaded) return { data: { ...found, note: 'system font not found' } };
-      assert(found.w[1] > found.w[0], `500 is as wide as 400: ${found.w}`);
-      assertEq(found.w[1], found.w[2], '500 and 600');
+      assertEq(found.w[1], found.w[0], '500 and 400');
+      assert(found.w[2] > found.w[1], `600 is as light as 500: ${found.w}`);
       return { data: found };
     });
 

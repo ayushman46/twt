@@ -9,6 +9,7 @@ import { ctrlK, idbAll, openApp, overflowReport, readCount, screenSanity, setHas
 import { enrichDemo, scopeValues } from './shared.mjs';
 
 export const name = 'routes';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function routeList(v) {
   return [
@@ -72,7 +73,7 @@ export async function run({ base, suite, opts = {} }) {
       const end = await read();
       assert(end.last >= 0, `the last row is cut by ${-end.last}px`);
     });
-    await suite.check('sidebar: More is a row, its screens are rows under it, and it is open while one of them is on', async () => {
+    await suite.check('sidebar: More is a row, its screens are rows under it, and it stays as it was left', async () => {
       const { page } = frame;
       const read = () =>
         page.$eval('aside nav', (nav) => {
@@ -98,9 +99,123 @@ export async function run({ base, suite, opts = {} }) {
       assertEq((await read()).open, 'true', 'the choice after a reload');
       await press();
       await setHash(page, '#/insights');
-      assertEq((await read()).open, 'true', 'open on one of its screens');
+      assertEq((await read()).open, 'false', 'folded stays folded on one of its screens');
+      const current = () => page.$$eval('aside nav [aria-current="page"]', (l) => l.map((b) => b.textContent.trim()).join());
+      assertEq(await current(), 'More', 'and is itself the current row there');
+      await press();
+      assertEq(await current(), 'Insights', 'opened, its screen is');
       await setHash(page, '#/home');
-      assertEq((await read()).open, 'false', 'and folded again as chosen');
+      assertEq((await read()).open, 'true', 'open stays open elsewhere');
+      await press();
+    });
+    await suite.check('sidebar: archiving the first post moves no row, and the current row changes at once', async () => {
+      const { page } = frame;
+      await openApp(page, base, { hash: '#/home' });
+      const store = (archived) =>
+        page.evaluate(
+          (to) =>
+            new Promise((done, fail) => {
+              const open = indexedDB.open('twtdash');
+              open.onsuccess = () => {
+                const tx = open.result.transaction('bookmarks', 'readwrite');
+                const s = tx.objectStore('bookmarks');
+                const all = s.getAll();
+                all.onsuccess = () => {
+                  const was = all.result.filter((b) => (to ? to.includes(b.id) : b.archived));
+                  for (const b of was) s.put({ ...b, archived: to ? 1 : 0 });
+                  tx.oncomplete = () => (open.result.close(), done(was.map((b) => b.id)));
+                };
+              };
+              open.onerror = () => fail(open.error);
+            }),
+          archived,
+        );
+      const rows = () => page.$$eval('aside nav [data-nav-item]', (l) => l.slice(0, 11).map((b) => `${b.querySelector('.truncate')?.textContent} ${Math.round(b.getBoundingClientRect().top)}`));
+      const reload = async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await waitMark(page, 'data:complete');
+        await sleep(400);
+      };
+      const was = await store(null);
+      assert(was.length, 'nothing archived in the seeded library');
+      try {
+        await reload();
+        const empty = await rows();
+        const text = await page.$$eval('aside nav [data-nav-item]', (l) => l.find((b) => b.textContent.includes('Archive'))?.textContent);
+        assertEq(text, 'Archive', 'an empty Archive is listed, without a number');
+        await store(was);
+        await reload();
+        assertEq((await rows()).join(), empty.join(), 'rows');
+      } finally {
+        await store(was);
+        await reload();
+      }
+      const fill = await page.evaluate(async () => {
+        const row = (n) => [...document.querySelectorAll('aside nav [data-nav-item]')].find((b) => b.textContent.startsWith(n));
+        const [home, unread] = [row('Home'), row('Unread')];
+        const on = getComputedStyle(home).backgroundColor;
+        unread.click();
+        while (!unread.hasAttribute('aria-current')) await new Promise((r) => requestAnimationFrame(r));
+        return { on, unread: getComputedStyle(unread).backgroundColor, home: getComputedStyle(home).backgroundColor };
+      });
+      assert(fill.unread === fill.on && /, 0\)$/.test(fill.home), `fills right after the click: ${JSON.stringify(fill)}`);
+    });
+    await suite.check('page bar: a hairline only while something scrolls under it, one per screen', async () => {
+      const { page } = frame;
+      const lines = () => page.$$eval('main :is([data-page-bar], .top-under-bar.sticky)', (l) => l.map((e) => getComputedStyle(e, '::after')).filter((s) => s.content !== 'none').map((s) => s.opacity).join());
+      for (const h of ['home', 'library/all', 'shelf', 'insights', 'settings/general']) {
+        await setHash(page, `#/${h}`);
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.waitForFunction(() => !document.documentElement.hasAttribute('data-scrolled'));
+        await sleep(300);
+        assertEq(await lines(), '0', `${h}, at its top`);
+        if (!(await page.evaluate(() => (scrollTo(0, 40), scrollY)))) continue;
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scrolled'));
+        await sleep(300);
+        assertEq(await lines(), '1', `${h}, scrolled`);
+      }
+    });
+    await suite.check('focus scrolls clear of the page bar, and a control in the bar does not move the page', async () => {
+      const { page } = frame;
+      await setHash(page, '#/settings/general');
+      const r = await page.evaluate(async () => {
+        const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        scrollTo(0, document.documentElement.scrollHeight);
+        await frame();
+        const bar = document.querySelector('[data-page-bar]').getBoundingClientRect().bottom;
+        const under = [];
+        // Shift+Tab, from the end to the start.
+        for (const e of [...document.querySelectorAll('main section :is(button, input, select, a[href]), main .max-w-\\[680px\\] :is(button, input, select, a[href])')].reverse()) {
+          if (!e.checkVisibility() || e.disabled || e.tabIndex < 0) continue;
+          e.focus();
+          await frame();
+          if (e.getBoundingClientRect().top < bar) under.push(`${e.getAttribute('aria-label') || e.textContent.trim() || e.tagName} at ${Math.round(e.getBoundingClientRect().top)}, bar ends at ${bar}`);
+        }
+        return under;
+      });
+      assert(!r.length, r.slice(0, 3).join('; '));
+      for (const h of ['#/library/all', '#/shelf']) {
+        await setHash(page, h);
+        const moved = await page.evaluate(async () => {
+          scrollTo(0, 500);
+          await new Promise((r) => setTimeout(r, 200));
+          const y = scrollY;
+          for (const e of document.querySelectorAll('[data-page-bar] button, .top-under-bar :is(a, button)')) if (e.checkVisibility()) e.focus();
+          return scrollY - y;
+        });
+        assertEq(moved, 0, `${h}: focus in the bar scrolled the page`);
+        // The search field by Tab, as people get there: Chrome scrolls to its cursor on its own.
+        const field = await page.evaluate(async () => {
+          const stops = [...document.querySelectorAll('a[href], button, input')].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !e.disabled);
+          stops[stops.findIndex((e) => e.type === 'search' && e.closest('[data-page-bar], .top-under-bar')) + 1].focus({ preventScroll: true });
+          return scrollY;
+        });
+        await page.keyboard.down('Shift');
+        await page.keyboard.press('Tab');
+        await page.keyboard.up('Shift');
+        await page.waitForFunction(() => document.activeElement?.type === 'search', { timeout: 3000 });
+        assertEq(await page.evaluate(() => scrollY), field, `${h}: Tab to the search field scrolled the page`);
+      }
     });
     await suite.check('page bar: the same title line and search field on every screen (D8)', async () => {
       const { page } = frame;
@@ -177,7 +292,8 @@ export async function run({ base, suite, opts = {} }) {
       }, KEY);
       try {
         await openApp(page, base, { query: 'sync=synced', hash: '#/home' });
-        await page.waitForFunction(() => document.documentElement.lang === 'hi');
+        const inLanguage = (l) => page.waitForFunction((l) => document.documentElement.lang === l, { polling: 50, timeout: 10_000 }, l).catch(async () => { throw new Error(`the page is not in ${l}: ${await page.evaluate((k) => `${document.documentElement.lang}, saved ${JSON.parse(localStorage.getItem(k) ?? '{}').settings?.language}, ${location.href}`, KEY)}`); });
+        await inLanguage('hi');
         const s = await page.$eval('aside [data-sync-status]', (e) => ({ text: e.textContent, cut: e.scrollWidth > e.clientWidth }));
         assertEq(s.text, '2 घंटे पहले', 'sidebar status');
         assert(!s.cut, 'the status is cut off');
@@ -192,7 +308,7 @@ export async function run({ base, suite, opts = {} }) {
             localStorage.setItem(k, JSON.stringify({ ...v, settings: { ...v.settings, language: l } }));
           }, KEY, lang);
           await openApp(page, base, { query: `sync=synced&${lang}`, hash: '#/home' });
-          await page.waitForFunction((l) => document.documentElement.lang === l, {}, lang);
+          await inLanguage(lang);
           const w = await page.waitForSelector('aside [data-sync-status=synced]').then((h) => h.evaluate((e) => ({ text: e.textContent, w: e.scrollWidth - e.clientWidth, h: e.scrollHeight - e.clientHeight })));
           assert(w.w <= 0 && w.h <= 1, `${lang}: the status is cut off: ${JSON.stringify(w)}`);
         }

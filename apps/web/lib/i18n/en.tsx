@@ -69,12 +69,18 @@ export const en: Dictionary = {
     mobileNav: "Mobile",
     language: "Language",
   },
+  browser: {
+    firefox: "You’re in Firefox, which removes twtdash at every restart. For daily use, open this page in Chrome or Edge.",
+    safari: "twtdash doesn’t run in Safari. Open this page in Chrome or Edge.",
+  },
   installCta: {
     store: { chrome: "Add to Chrome", chromeLong: "Add to Chrome — it’s free", firefox: "Add to Firefox" },
     manual: {
       chrome: "Download for Chrome",
       chromeShort: "Download for Chrome",
-      firefox: "Download for Firefox",
+      edge: "Download for Edge",
+      edgeShort: "Download for Edge",
+      guide: "Install on Chrome",
       note: "Manual install · 2 minutes",
     },
   },
@@ -117,23 +123,27 @@ export const en: Dictionary = {
     description: "twtdash turns your X bookmarks into a library that sorts itself, searches instantly and stays in your browser. It’s free, with no account.",
     firefox: "Firefox: temporary add-on",
     otherBrowsers: "Also for Edge, Brave, Arc and Opera.",
+    otherBrowsersEdge: "Also for Chrome, Brave, Arc and Opera.",
   },
   demo: {
     initial: "padhai",
     label: "Search the sample posts",
-    placeholder: "Search 24 sample posts",
+    placeholder: "Search {total} sample posts",
     clear: "Clear search",
     tryLabel: "Try",
-    suggestions: ["naukri", "cricket", "sleep", "free course", "upsc"],
+    suggestions: ["padhai", "naukri", "cricket", "sleep", "upsc"],
     categories: "Categories",
     all: "All posts",
     count: "{n} of {total} posts",
     also: "also matching {words}",
+    means: "{word} is Hindi for {meaning}",
+    meanings: { padhai: "study", naukri: "job", neend: "sleep", chai: "tea", kitab: "book", aadat: "habit", gaana: "song" },
     partial: "No post contains all of these words, so these match some of them.",
     showAll: "Show all {n} posts",
     none: "No sample post mentions “{query}”.",
-    noneHint: "These are only 24 made-up posts. In twtdash you search your own.",
-    caption: "“Padhai” is Hindi for study, and twtdash finds the English posts too. This is its own search and sorting, running here on 24 sample posts by made-up people.",
+    noneHint: "These are only {total} made-up posts. In twtdash you search your own. Here, try:",
+    failed: "The sample posts didn’t load. Check your connection, then reload this page.",
+    caption: "twtdash’s own search, running on sample posts by made-up people.",
   },
   send: {
     text: "twtdash installs in a desktop browser, so open it on your laptop or PC.",
@@ -142,12 +152,14 @@ export const en: Dictionary = {
     whatsapp: "WhatsApp",
     copy: "Copy link",
     copied: "Link copied",
+    whatsappLong: "Send it on WhatsApp",
+    here: "Do this on your computer",
     shareText: "twtdash: search and sort everything I saved on X. Install it on the laptop:",
     onComputer: "See the install guide",
   },
   video: {
     title: "See it in action",
-    description: "The 25-second launch film, cut from the real dashboard. It plays without sound until you turn it on.",
+    description: "One saved post, one word you still remember. Half a minute, without sound until you turn it on.",
     play: "Play the film",
     label: "twtdash launch video",
   },
@@ -165,8 +177,8 @@ export const en: Dictionary = {
       },
       {
         title: "Sync your bookmarks",
-        body: "Click Sync bookmarks. twtdash opens your X bookmarks and scrolls through them for you; keep that tab in front until it’s done. It never asks for your X password.",
-        time: "About a minute per 1,000 bookmarks",
+        body: "Click Sync bookmarks. twtdash opens your X bookmarks and scrolls through them for you; keep that tab in front until it’s done. You can stop any time and keep what came in. It never asks for your X password.",
+        time: "Usually a few minutes",
       },
       {
         title: "Search, or just browse",
@@ -369,6 +381,34 @@ export const en: Dictionary = {
               explained in plain words
             </Link>
             .
+          </>
+        ),
+      },
+      {
+        id: "x-account",
+        q: "Can using twtdash affect my X account?",
+        text: "twtdash never posts, likes, follows or deletes anything on X. During a sync it opens your own bookmarks page and scrolls it, and reads what X loads for you. If X asks it to slow down, it waits and presses X’s own Retry button. twtdash is not affiliated with X, X’s rules apply to your account, and we can’t promise how X will treat any tool.",
+        a: (
+          <>
+            twtdash never posts, likes, follows or deletes anything on X. During a sync it opens your own bookmarks page and
+            scrolls it, and reads what X loads for you. If X asks it to slow down, it waits and presses X’s own Retry button.
+            <span className="mt-3 block">
+              twtdash is not affiliated with X, X’s rules apply to your account, and we can’t promise how X will treat any
+              tool.
+            </span>
+          </>
+        ),
+      },
+      {
+        id: "why",
+        q: "X already has bookmarks. Why use this?",
+        text: "X keeps the list; twtdash helps you find things in it and use them. Search matches English, Hindi and Hinglish, and forgives small typos. Posts sort themselves into categories, and you can add your own notes, tags and collections. Recall brings a few old saves back each day, and you can export everything as Markdown, CSV or JSON. You go on bookmarking on X as you do now.",
+        a: (
+          <>
+            X keeps the list; twtdash helps you find things in it and use them. Search matches English, Hindi and Hinglish, and
+            forgives small typos. Posts sort themselves into categories, and you can add your own notes, tags and collections.
+            Recall brings a few old saves back each day, and you can export everything as Markdown, CSV or JSON. You go on
+            bookmarking on X as you do now.
           </>
         ),
       },

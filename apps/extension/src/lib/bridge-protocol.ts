@@ -49,6 +49,10 @@ export interface MainEnvelope extends CaptureStamp {
 }
 
 declare module './messages' {
+  interface SyncTask {
+    /** Started by a login in this tab: if that did not help, it does not wait for another. */
+    resumed?: boolean;
+  }
   interface MessageMap {
     /** "Delete everything" starts: stops the sync and answers once nothing captured before now can still be stored. */
     'wipe/begin': { req: Record<string, never>; res: { ok: boolean } };

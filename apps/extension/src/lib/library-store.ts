@@ -45,6 +45,8 @@ class BookmarkStore {
   private started = false;
   private loaded = false;
   private cursor = 0;
+  /** Rows in the database, as last counted. */
+  private count = 0;
   private subs: Subscription[] = [];
 
   get = (): StoreSnapshot => this.snapshot;
@@ -116,6 +118,7 @@ class BookmarkStore {
       this.emit(false);
     }
     this.loaded = true;
+    this.count = this.map.size;
     // Rows that changed after their page was read, while the rest was still loading.
     this.cursor = Math.min(this.cursor, startedAt);
     perfStat('loadAll', performance.now() - t0);
@@ -143,10 +146,13 @@ class BookmarkStore {
       if (b.updatedAt > this.cursor) this.cursor = b.updatedAt;
     }
     if (changed) this.emit(false);
+    // As many posts deleted as added in one step: the count alone looks unchanged, or came before these rows did.
+    if (this.map.size !== this.count) void this.reconcile(this.count);
   }
 
   /** Row count changed without an `updatedAt` bump (delete, restore, clear). */
   private async reconcile(count: number) {
+    this.count = count;
     if (!this.loaded || count === this.map.size) return;
     const keys = new Set(await db.bookmarks.toCollection().primaryKeys());
     let changed = false;

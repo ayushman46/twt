@@ -306,7 +306,7 @@ export function aiRetryHint(err: unknown): RetryHint {
   if (!(err instanceof AiCallError)) return { retry: false };
   if (err.kind === 'network') return { retry: true };
   return {
-    retry: err.kind === 'http' && isRetryableStatus(err.status) && err.code !== 'server_misconfigured',
+    retry: err.kind === 'http' && isRetryableStatus(err.status) && err.code !== 'unavailable',
     afterMs: parseRetryAfter(err.retryAfter),
   };
 }

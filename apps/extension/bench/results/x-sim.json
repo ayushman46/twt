@@ -1,9 +1,9 @@
 {
   "suite": "x-sim",
-  "at": "2026-12-26T00:13:23.281Z",
+  "at": "2026-12-26T07:47:17.791Z",
   "summary": {
-    "total": 29,
-    "pass": 29,
+    "total": 34,
+    "pass": 34,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -13,7 +13,7 @@
       "group": "x-sim",
       "name": "the built extension installs and its service worker starts",
       "status": "pass",
-      "ms": 692,
+      "ms": 513,
       "data": {
         "extId": "ghiabbkkjfajihhcnfchhiboenhkaako"
       }
@@ -22,13 +22,41 @@
       "group": "x-sim",
       "name": "a new install lands on the Welcome screen with an empty library",
       "status": "pass",
-      "ms": 2731
+      "ms": 2246
+    },
+    {
+      "group": "x-sim",
+      "name": "the built pages are set in Geist at 16px, in English and Hindi",
+      "status": "pass",
+      "ms": 679,
+      "data": {
+        "dashboard/en": {
+          "family": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\"",
+          "size": "16px",
+          "h1": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\""
+        },
+        "dashboard/hi": {
+          "family": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\"",
+          "size": "16px",
+          "h1": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\""
+        },
+        "popup/en": {
+          "family": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\"",
+          "size": "16px",
+          "h1": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\""
+        },
+        "popup/hi": {
+          "family": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\"",
+          "size": "16px",
+          "h1": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\""
+        }
+      }
     },
     {
       "group": "x-sim",
       "name": "first import interrupted (X tab closed): shown as interrupted with \"Resume import\", never as synced",
       "status": "pass",
-      "ms": 4360,
+      "ms": 3507,
       "data": {
         "imported": 20,
         "of": 87,
@@ -39,7 +67,7 @@
       "group": "x-sim",
       "name": "Sync during an unfinished import is forced to a full import",
       "status": "pass",
-      "ms": 563,
+      "ms": 529,
       "data": {
         "xTabs": 1
       }
@@ -48,7 +76,7 @@
       "group": "x-sim",
       "name": "Resume import: paused while the X tab is hidden, then finishes with every bookmark and leaves Welcome",
       "status": "pass",
-      "ms": 12728,
+      "ms": 13956,
       "data": {
         "stored": 87,
         "pages": 6,
@@ -62,25 +90,25 @@
       "group": "x-sim",
       "name": "\"See N new bookmarks\" opens the whole library with the search cleared",
       "status": "pass",
-      "ms": 1452
+      "ms": 1166
     },
     {
       "group": "x-sim",
       "name": "opening the same \"new bookmarks\" link again clears what was typed and sorted since",
       "status": "pass",
-      "ms": 4852
+      "ms": 3398
     },
     {
       "group": "x-sim",
       "name": "synced posts keep their content, media, quotes, cards and bookmark order",
       "status": "pass",
-      "ms": 162
+      "ms": 150
     },
     {
       "group": "x-sim",
       "name": "posts are auto-sorted into the right categories (incl. Hindi and Hinglish)",
       "status": "pass",
-      "ms": 154,
+      "ms": 149,
       "data": {
         "accuracy": "100.0%",
         "misses": []
@@ -90,13 +118,13 @@
       "group": "x-sim",
       "name": "the dashboard library shows the synced posts",
       "status": "pass",
-      "ms": 146
+      "ms": 134
     },
     {
       "group": "x-sim",
       "name": "quick sync adds only the new posts and stops early",
       "status": "pass",
-      "ms": 1551,
+      "ms": 1517,
       "data": {
         "added": 5,
         "pages": 2,
@@ -109,13 +137,13 @@
       "group": "x-sim",
       "name": "a rate-limited page is retried and the sync still completes",
       "status": "pass",
-      "ms": 11850
+      "ms": 11314
     },
     {
       "group": "x-sim",
       "name": "a quick sync cut short leaves no gap: the next one gets the rest before it says \"synced\"",
       "status": "pass",
-      "ms": 9633,
+      "ms": 8003,
       "data": {
         "left": 60,
         "stored": 192,
@@ -126,7 +154,7 @@
       "group": "x-sim",
       "name": "scrolling the bookmarks page by hand first leaves no gap either",
       "status": "pass",
-      "ms": 5831,
+      "ms": 5477,
       "data": {
         "byHand": 40,
         "stored": 272,
@@ -137,10 +165,10 @@
       "group": "x-sim",
       "name": "X in Hindi limits requests: the sync waits as long as X asks, then finishes",
       "status": "pass",
-      "ms": 16181,
+      "ms": 15516,
       "data": {
         "stored": 352,
-        "seconds": 16,
+        "seconds": 15,
         "pages": 6
       }
     },
@@ -148,7 +176,7 @@
       "group": "x-sim",
       "name": "a post removed from twtdash stays removed on sync, and comes back with Full resync",
       "status": "pass",
-      "ms": 19542,
+      "ms": 19662,
       "data": {
         "stored": 352,
         "quickPages": 2
@@ -158,7 +186,7 @@
       "group": "x-sim",
       "name": "bookmarking a post on X saves it to twtdash instantly",
       "status": "pass",
-      "ms": 1765,
+      "ms": 1516,
       "data": {
         "category": "design"
       }
@@ -167,13 +195,13 @@
       "group": "x-sim",
       "name": "removing the bookmark on X removes it from twtdash",
       "status": "pass",
-      "ms": 782
+      "ms": 649
     },
     {
       "group": "x-sim",
       "name": "un-bookmarking on X keeps posts the user tagged, noted, starred or put in a collection",
       "status": "pass",
-      "ms": 3762,
+      "ms": 2770,
       "data": {
         "kept": [
           "a tag",
@@ -184,32 +212,32 @@
     },
     {
       "group": "x-sim",
-      "name": "logged out of X: the run is shown as failed with the reason and a fix, never as synced",
+      "name": "logged out of X: every screen asks for the login, never says synced",
       "status": "pass",
-      "ms": 1951,
+      "ms": 1250,
       "data": {
         "reason": "loggedOut",
-        "dashboard": "failed: Last sync failed — you’re logged out of X",
-        "card": "You’re logged out of X | Log in to X in this tab, then try again. | Log in to X | Try again | ×"
+        "dashboard": "failed: Log in to X first",
+        "card": "Log in to X first | Log in here and the sync starts by itself. | Log in to X | Stop | ×"
       }
     },
     {
       "group": "x-sim",
-      "name": "after logging back in, the retry syncs and the failure is gone",
+      "name": "after logging in on the X tab the sync starts by itself, and the failure is gone",
       "status": "pass",
-      "ms": 1549
+      "ms": 2663
     },
     {
       "group": "x-sim",
       "name": "the toolbar popup shows the synced library",
       "status": "pass",
-      "ms": 525
+      "ms": 272
     },
     {
       "group": "x-sim",
       "name": "looking at one’s likes on X saves nothing; \"Import likes\" does, and keeps bookmark dates",
       "status": "pass",
-      "ms": 4833,
+      "ms": 4071,
       "data": {
         "likes": 30
       }
@@ -218,25 +246,25 @@
       "group": "x-sim",
       "name": "an X bookmark folder becomes one collection with its posts",
       "status": "pass",
-      "ms": 1297
+      "ms": 726
     },
     {
       "group": "x-sim",
       "name": "an un-bookmark or a bookmark that X refuses changes nothing in twtdash",
       "status": "pass",
-      "ms": 4496
+      "ms": 2913
     },
     {
       "group": "x-sim",
       "name": "messages forged by a script on x.com cannot store broken posts or foreign addresses",
       "status": "pass",
-      "ms": 2919
+      "ms": 2399
     },
     {
       "group": "x-sim",
       "name": "\"Delete everything\" during a sync: nothing comes back, however slow X answers",
       "status": "pass",
-      "ms": 38341,
+      "ms": 31170,
       "data": {
         "tries": [
           600,
@@ -250,16 +278,50 @@
       "group": "x-sim",
       "name": "nor from a bookmarks page that is open without a sync; and a new sync brings every post",
       "status": "pass",
-      "ms": 25238,
+      "ms": 23596,
       "data": {
         "stored": 352
       }
     },
     {
       "group": "x-sim",
+      "name": "an X account without bookmarks: Welcome, the card and the popup say so and offer the likes",
+      "status": "pass",
+      "ms": 3633,
+      "data": {
+        "card": "No bookmarks found on X | Bookmark something on X and it will appear in twtdash. | Import likes instead | Close tab | ×"
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "no likes on X either, before any bookmarks were read: a message says so, and the first import stays the button",
+      "status": "pass",
+      "ms": 2433
+    },
+    {
+      "group": "x-sim",
+      "name": "logged out before the first import: nothing starts after 16 minutes, after Stop, or for a login in another tab",
+      "status": "pass",
+      "ms": 6134,
+      "data": {
+        "samples": 64
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "Welcome, \"Log in to X\", log in: the posts arrive with no other click, and the sample posts make way",
+      "status": "pass",
+      "ms": 23197,
+      "data": {
+        "stored": 353,
+        "samplesLeft": 1
+      }
+    },
+    {
+      "group": "x-sim",
       "name": "no errors in the service worker, dashboard, popup or on x.com",
       "status": "pass",
-      "ms": 328
+      "ms": 177
     }
   ],
   "errors": []

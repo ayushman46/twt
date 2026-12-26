@@ -14,6 +14,44 @@ export async function run({ base, suite, opts = {} }) {
   const themes = opts.themes ?? ['dark', 'light'];
   const { browser, close } = await launch('popup');
   try {
+    const empty = suite.track(await newPage(browser, { viewport: { width: 520, height: 760 }, label: 'popup:empty' }));
+    await suite.check('nothing found on X: bookmarks can still be synced, or checked again, from the popup', async () => {
+      const { page } = empty;
+      const at = Date.now() - 60_000;
+      const done = { startedAt: at - 5000, completedAt: at };
+      const open = async (source, last, backfill) => {
+        await page.evaluate((s) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify(s)), {
+          syncState: { status: 'done', ended: true, source, mode: 'full', runId: 'run_e2e', found: 0, added: 0, startedAt: at - 5000, finishedAt: at },
+          lastSync: { bookmark: null, like: null, ...last },
+          backfill,
+        });
+        await page.goto(`${base}?popup&state=${source}${Object.keys(last).length}`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.querySelectorAll('#root main button').length > 1, { timeout: 30_000 });
+        await sleep(600);
+        return page.evaluate(() => ({
+          text: document.querySelector('#root main').innerText,
+          search: !!document.querySelector('#root input'),
+          inked: [...document.querySelectorAll('#root .btn-brand')].map((b) => b.innerText.trim()).join(),
+          buttons: [...document.querySelectorAll('#root main button')].map((b) => b.innerText.trim()).join(),
+        }));
+      };
+      await page.goto(`${base}?popup`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#root nav');
+      // Only the likes were read.
+      const likes = await open('like', { like: at }, { like: done });
+      assertEq(likes.inked, 'Sync bookmarks', 'filled buttons after an import of no likes');
+      assert(likes.search && /No likes found on X/.test(likes.text), likes.text);
+      // The bookmarks were read: another look is one press away.
+      const bookmarks = await open('bookmark', { bookmark: at }, { bookmark: done });
+      assert(/No bookmarks on X yet/.test(bookmarks.text), bookmarks.text);
+      assertEq(bookmarks.buttons, 'Import likes,Check again', 'buttons without bookmarks');
+      const both = await open('like', { bookmark: at, like: at }, { bookmark: done, like: done });
+      assertEq(both.buttons, 'Open X,Check again', 'buttons without bookmarks and likes');
+      await page.evaluate(() => localStorage.clear());
+    });
+    await empty.page.close();
+    suite.untrack(empty);
+
     // Seed the demo library once in this profile.
     const seed = suite.track(await newPage(browser, { label: 'popup:seed' }));
     await seed.page.goto(`${base}?demo#/home`, { waitUntil: 'domcontentloaded' });
@@ -138,6 +176,21 @@ export async function run({ base, suite, opts = {} }) {
         });
         assertEq(sideways, '', 'elements sticking out');
         return { data: { height: h } };
+      });
+      await suite.check(`five days after the last sync, Sync is the button to press (${theme})`, async () => {
+        const at = Date.now() - 5.2 * 86_400_000;
+        await s.page.evaluate((x) => {
+          const kept = JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}');
+          localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...kept, lastSync: { bookmark: x, like: null }, backfill: { bookmark: { startedAt: x - 1000, completedAt: x } }, syncState: { ...kept.syncState, finishedAt: x } }));
+        }, at);
+        await openPopup('stale');
+        const p = await s.page.evaluate(() => ({ status: document.querySelector('[data-sync-status="synced"]')?.textContent, inked: [...document.querySelectorAll('#root .btn-brand')].map((b) => b.textContent.trim()), recent: document.querySelectorAll('[data-recent] li').length }));
+        assert(/5 दिन/.test(p.status ?? ''), `status "${p.status}"`);
+        assertEq(p.inked.length, 1, 'filled buttons');
+        assertEq(p.recent, 2, 'recent posts');
+        const h = await height();
+        assert(h <= 600, `popup is ${h}px high`);
+        return { data: { height: h, ...p } };
       });
       // The next theme shares this browser's storage: back to English, whatever happened above.
       await s.page.goto(`${base}#/settings/general`, { waitUntil: 'domcontentloaded' });

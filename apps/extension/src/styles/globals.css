@@ -2,19 +2,20 @@
 @import '@fontsource-variable/geist';
 
 /*
- * Indian scripts from the system's own fonts, with the weights we use mapped by hand: Nirmala UI has no
- * medium cut, so 500 and up is its Bold, where the browser would fall back to Regular. No size-adjust: even
- * 103% adds lines on phones. Where no name matches, --font-indic takes over.
+ * Indian scripts from the system's own fonts, with the weights we use mapped by hand: they have no medium
+ * cut, so 500 (every label) is Regular, as light as Geist's 500 beside it, and 600 is Bold. No size-adjust:
+ * even 103% adds lines on phones. No ascent-override: lines take their height from Geist, so it moves nothing, and the
+ * two scripts share a baseline already. Where no name matches, --font-indic takes over.
  */
 @font-face {
   font-family: 'Indic UI';
-  font-weight: 100 499;
+  font-weight: 100 549;
   unicode-range: U+0900-0DFF, U+1CD0-1CFF, U+A8E0-A8FF;
   src: local('Nirmala UI'), local('NirmalaUI'), local('KohinoorDevanagari-Regular'), local('NotoSansDevanagari-Regular'), local('Noto Sans Devanagari');
 }
 @font-face {
   font-family: 'Indic UI';
-  font-weight: 500 900;
+  font-weight: 550 900;
   unicode-range: U+0900-0DFF, U+1CD0-1CFF, U+A8E0-A8FF;
   src: local('Nirmala UI Bold'), local('NirmalaUI-Bold'), local('KohinoorDevanagari-Semibold');
 }
@@ -37,6 +38,8 @@
   --bg-2: #f8f7f5;
   --tile: #f4f3f1;
   --tile-hover: #edecea;
+  /* A post under a finger or a pressed button. */
+  --tile-active: #e4e3e0;
   --panel: #ffffff;
   --panel-2: #f2f1ef;
   --panel-3: #e6e5e2;
@@ -44,6 +47,7 @@
   /* Primary actions. */
   --ink: #18181a;
   --ink-hover: #343437;
+  --ink-active: #000000;
   --ink-fg: #ffffff;
   --line: rgb(17 17 17 / 0.09);
   --line-strong: rgb(17 17 17 / 0.16);
@@ -51,7 +55,7 @@
   --fg-2: #3b3a38;
   /* muted is the quiet text colour (≥4.5:1 on ground, bg, tile, panel, panel-2, and on the hover/active fills over them; dark panel-3 under --active is 4.4:1, use fg-2 there). */
   --muted: #5d5c59;
-  /* faint is NOT a text colour: placeholders, disabled states and decorative icons only (≥3:1). */
+  /* faint is NOT a text colour, and a placeholder is text (use muted): disabled states and decorative icons only (≥3:1). */
   --faint: #7f7e7a;
   /* Interaction fills: translucent, so they read on ground, bg, tile and panel alike. */
   --hover: rgb(17 17 17 / 0.045);
@@ -71,6 +75,8 @@
   --ring: var(--accent);
   --selection: rgb(61 91 217 / 0.2);
   --mark: rgb(250 204 21 / 0.35);
+  /* A starred post's star, 3:1 or more on bg, tile, tile-hover and ink. */
+  --star: #b86e00;
   --good: #146c33;
   --bad: #b42318;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.035);
@@ -86,12 +92,14 @@
   --bg-2: #161618;
   --tile: #1c1c1f;
   --tile-hover: #232327;
+  --tile-active: #2a2a2f;
   --panel: #1d1d20;
   --panel-2: #222226;
   --panel-3: #2a2a2f;
   --sidebar: var(--ground);
   --ink: #f2f2f0;
   --ink-hover: #d9d9d5;
+  --ink-active: #c4c4c0;
   --ink-fg: #111113;
   --line: rgb(255 255 255 / 0.09);
   --line-strong: rgb(255 255 255 / 0.15);
@@ -114,6 +122,7 @@
   --ring: var(--accent);
   --selection: rgb(139 153 255 / 0.3);
   --mark: rgb(250 204 21 / 0.26);
+  --star: #ffb900;
   --good: #4ade80;
   --bad: #ff7a70;
   --shadow-card: none;
@@ -137,6 +146,7 @@
   --accent: #8b99ff;
   --ring: #8b99ff;
   --bad: #ff7a70;
+  --star: #ffb900;
 }
 .dark .on-ink {
   --fg: #111113;
@@ -148,6 +158,7 @@
   --accent: #3d5bd9;
   --ring: #3d5bd9;
   --bad: #b42318;
+  --star: #b86e00;
 }
 
 /*
@@ -157,6 +168,9 @@
  *   top-under-bar   a view's own sticky toolbar, right beneath the page bar
  *   bottom-page     something docked to the sheet's bottom edge (above the phone's tab bar)
  *   min-h-page / h-page   the visible height of the sheet
+ *   touch-44        a small control with a 44px hit area for a finger
+ * --sticky-extra is the height of a view's own toolbar while it sticks under the page bar: the view sets it on
+ * <html> (0 without), and what gets focus scrolls clear of that too.
  * --tab-bar-h is the phone's tab bar with its safe area, 0 from 768px. --toast-bottom is where toasts
  * sit; whatever docks at the bottom (the bulk bar, Recall's answers, Ask's field) raises it on <html>.
  */
@@ -183,8 +197,10 @@
   --color-ground: var(--ground);
   --color-tile: var(--tile);
   --color-tile-hover: var(--tile-hover);
+  --color-tile-active: var(--tile-active);
   --color-ink: var(--ink);
   --color-ink-hover: var(--ink-hover);
+  --color-ink-active: var(--ink-active);
   --color-ink-fg: var(--ink-fg);
   --color-bg: var(--bg);
   --color-bg-2: var(--bg-2);
@@ -247,6 +263,7 @@
   --text-page--letter-spacing: -0.02em;
   --color-good: var(--good);
   --color-bad: var(--bad);
+  --color-star: var(--star);
   --color-glass: var(--glass);
   --font-sans: 'Geist Variable', 'Indic UI', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, var(--font-indic), sans-serif, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
   --font-serif: var(--font-sans);
@@ -385,8 +402,9 @@
   #root {
     height: 100%;
   }
-  /* What gets focus at the bottom of a phone screen scrolls clear of the tab bar. */
+  /* What gets focus scrolls clear of the bars: the page bar at the top, the phone's tab bar at the bottom. */
   html {
+    scroll-padding-top: calc(var(--spacing-under-bar) + 12px + var(--sticky-extra, 0px));
     scroll-padding-bottom: var(--tab-bar-h);
   }
   body {
@@ -424,8 +442,10 @@
   mark {
     background: var(--mark);
     color: inherit;
-    border-radius: 4px;
-    padding: 0 2px;
+    border-radius: 3px;
+    /* The word keeps its place in the line: the edge is drawn around it, not padded into it. */
+    box-shadow: 0 0 0 1.5px var(--mark);
+    box-decoration-break: clone;
   }
   * {
     scrollbar-width: thin;
@@ -441,6 +461,20 @@
 }
 @utility min-h-page {
   min-height: calc(100dvh - 2 * var(--sheet-gap) - var(--tab-bar-h));
+}
+/* A small control a finger can hit: the area grows to 44px around its middle, the box stays. Not over a neighbour's box. */
+@utility touch-44 {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      translate: -50% -50%;
+    }
+  }
 }
 @utility h-page {
   height: calc(100dvh - 2 * var(--sheet-gap) - var(--tab-bar-h));
@@ -479,10 +513,13 @@
   .btn-brand {
     background-color: var(--ink);
     color: var(--ink-fg);
-    transition: background-color 150ms ease-out;
+    transition: background-color 120ms ease-out;
   }
   .btn-brand:hover {
     background-color: var(--ink-hover);
+  }
+  .btn-brand:active {
+    background-color: var(--ink-active);
   }
   /*
    * The sheet's edge. It covers nothing inside; the wide ground-coloured shadow hides whatever scrolls
@@ -538,6 +575,92 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/*
+ * A colour fade is for fills, words and hairlines. Tailwind's own list has the outline in it: the focus ring
+ * then starts in the text colour and turns blue on the way.
+ */
+.transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+}
+/* A press shows at once; letting go fades. */
+:is(button, a, summary, article, [role='button'], [role='option'], [role^='menuitem']):active {
+  transition-duration: 0s;
+}
+/* Light to dark in one frame (hooks/data): with their fades, tiles and links would follow the page a moment later. */
+[data-theme-switching],
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+/*
+ * Set on <html> (lib/scroll-room) and read only there. Not inherited: as an ordinary variable every change restyled
+ * the whole page.
+ */
+@property --sticky-extra {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/*
+ * Chrome gives every extension page `body { font-family: 'Segoe UI'; font-size: 75% }`, outside any layer, so
+ * what `@layer base` says loses to it. Not visible in the preview: that is an ordinary web page.
+ */
+body {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+}
+
+/*
+ * The line between a bar and what scrolls under it, only while something does ([data-scrolled] on <html>, set by
+ * the shell). Where a view's own toolbar sticks beneath the page bar, the line is that toolbar's.
+ */
+[data-page-bar]::after,
+.top-under-bar.sticky::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+/* As wide as the page bar's: from edge to edge of the sheet. */
+.top-under-bar.sticky::after {
+  inset-inline: -20px;
+}
+@media (min-width: 640px) {
+  .top-under-bar.sticky::after {
+    inset-inline: -32px;
+  }
+}
+[data-scrolled] :is([data-page-bar], .top-under-bar.sticky)::after {
+  opacity: 1;
+}
+[data-page-bar]:has(~ .top-under-bar.sticky, ~ * > .top-under-bar.sticky)::after {
+  content: none;
+}
+/* Recall in a short window: its head scrolls away, so the line is the page bar's. */
+@media (max-height: 599px) {
+  [data-recall-head]::after {
+    content: none !important;
+  }
+  [data-page-bar]:has(~ * > [data-recall-head])::after {
+    content: '';
+  }
+}
+
+/*
+ * What sits in a bar is in the padding that scroll-padding-top keeps clear, so focus there would scroll the page to its
+ * top looking for room. Counted as standing 200px lower, below that padding, it is in view and the page stays where it is.
+ */
+:is([data-page-bar], .top-under-bar.sticky) * {
+  scroll-margin-block: -200px 200px;
 }
 
 /*

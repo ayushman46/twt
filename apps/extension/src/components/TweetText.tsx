@@ -1,4 +1,6 @@
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
+import { t } from '@/i18n';
+import type { Bookmark } from '@/lib/types';
 import { cn } from './ui/primitives';
 
 const TOKEN_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'"])|(@\w{1,15})|(#(?=[\p{N}_]*\p{L})[\p{L}\p{N}_]+)|(\$[A-Za-z]{1,6}\b)/gu;
@@ -7,10 +9,18 @@ function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const LETTER = '[\\p{L}\\p{N}_]';
+
+/**
+ * What to mark for these search words. A Latin word or a number is marked where a word begins ("fund" in "funding"
+ * and "#fund", not in "refund"), and one of up to three characters only as a whole word: "ai" is not in "train".
+ * Other scripts join words and endings in their own ways, so there every match counts.
+ */
 export function highlightRegex(terms: string[] | undefined): RegExp | null {
-  const t = (terms ?? []).map((x) => x.trim()).filter((x) => x.length > 1);
-  if (!t.length) return null;
-  return new RegExp(`(${t.map(escapeRe).sort((a, b) => b.length - a.length).join('|')})`, 'giu');
+  const words = (terms ?? []).map((x) => x.trim()).filter((x) => x.length > 1);
+  if (!words.length) return null;
+  const parts = words.sort((a, b) => b.length - a.length).map((w) => (/^[\p{Script=Latin}0-9]/u.test(w) ? `(?<!${LETTER})${escapeRe(w)}${w.length <= 3 ? `(?!${LETTER})` : ''}` : escapeRe(w)));
+  return new RegExp(`(${parts.join('|')})`, 'giu');
 }
 
 export function Highlight({ text, re }: { text: string; re: RegExp | null }) {
@@ -41,6 +51,23 @@ export function excerpt(text: string, re: RegExp | null, max = 280): string {
 function displayUrl(url: string): string {
   const s = url.replace(/^https?:\/\/(www\.)?/, '');
   return s.length > 34 ? s.slice(0, 32) + '…' : s;
+}
+
+/** `text`, no longer than `max` characters, ending with a whole word. */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max);
+  const space = /\s/.test(text[max]!) ? max : head.search(/\s\S*$/);
+  // An address, or a script without spaces: cut between characters, never inside one.
+  const at = space > 0 && max - space <= 30 ? space : /[\ud800-\udbff]$/.test(head) ? max - 1 : max;
+  return `${head.slice(0, at).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
+/** What a post says, for a screen reader: one line of at most `max` characters, each address as its site's name. */
+export function postSummary(b: Pick<Bookmark, 'text' | 'card' | 'article' | 'quoted'>, max: number): string {
+  const words = b.text || b.card?.title || b.article?.title || b.quoted?.text || t('common.mediaPost');
+  const line = words.replace(/https?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*/gi, '$1').replace(/\s+/g, ' ').trim();
+  return cutAtWord(line, max);
 }
 
 interface TweetTextProps {

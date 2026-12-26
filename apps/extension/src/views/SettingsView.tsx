@@ -16,6 +16,7 @@ import { PlanSection } from '@/components/settings/PlanSection';
 import { SECTION_IDS, SECTION_LABEL, searchSettings, type SectionId, type SettingEntry } from '@/components/settings/search';
 import { SyncSection } from '@/components/settings/SyncSection';
 import { Input, Page, PageHeader, cn } from '@/components/ui/primitives';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 
 const NO_POSTS: never[] = [];
 
@@ -79,7 +80,6 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
   const t = useT();
   const section = SECTION_IDS.find((s) => s === route.section) ?? 'general';
   usePaintMark('route:settings:painted', true);
-  const nav = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const resultsId = useId();
   const [query, setQuery] = useState('');
@@ -95,21 +95,13 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
     if (settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
   }, [settings.updateCheck]);
 
-  // Below 1280px the sections scroll sideways: keep the current one in view.
-  useEffect(() => {
-    const el = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    const strip = el?.parentElement;
-    if (!el || !strip || strip.scrollWidth <= strip.clientWidth) return;
-    strip.scrollTo({ left: el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2 });
-  }, [section, results]);
-
   return (
     <Page>
       <PageHeader title={t('nav.settings')} />
       {/* By the room there is, not by the window: a post open beside Settings takes a third of it. */}
       <div className="@container mt-3 xl:mt-4">
         <div className="xl:@min-[900px]:grid xl:@min-[900px]:grid-cols-[200px_minmax(0,680px)] xl:@min-[900px]:gap-x-16">
-          <nav ref={nav} aria-label={t('settings.sections')} className="mb-7 xl:@min-[900px]:sticky xl:@min-[900px]:top-[calc(var(--spacing-under-bar)+16px)] xl:@min-[900px]:h-fit">
+          <nav aria-label={t('settings.sections')} className="mb-7 xl:@min-[900px]:sticky xl:@min-[900px]:top-[calc(var(--spacing-under-bar)+16px)] xl:@min-[900px]:h-fit">
             <div className="relative">
               <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
               <Input
@@ -160,7 +152,8 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
                 ))}
               </ul>
             ) : (
-              <div className="relative -mx-5 mt-3 flex gap-1 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:px-8 xl:@min-[900px]:mx-0 xl:@min-[900px]:flex-col xl:@min-[900px]:gap-px xl:@min-[900px]:overflow-visible xl:@min-[900px]:px-0">
+              // Below 1280px the sections are a row that scrolls sideways.
+              <ScrollStrip className="-mx-5 mt-3 px-5 sm:-mx-8 sm:px-8 xl:@min-[900px]:items-stretch xl:@min-[900px]:mx-0 xl:@min-[900px]:flex-col xl:@min-[900px]:gap-px xl:@min-[900px]:overflow-visible xl:@min-[900px]:px-0">
                 {SECTION_IDS.map((id) => {
                   const current = section === id;
                   return (
@@ -170,7 +163,7 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
                       aria-current={current ? 'page' : undefined}
                       className={cn(
                         'inline-flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13px] whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2',
-                        current ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg',
+                        current ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
                       )}
                     >
                       <span className="min-w-0 truncate">{t(SECTION_LABEL[id])}</span>
@@ -178,7 +171,7 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
                     </a>
                   );
                 })}
-              </div>
+              </ScrollStrip>
             )}
           </nav>
           <div className="@container min-w-0 max-w-[680px]">

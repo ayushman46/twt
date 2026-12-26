@@ -1,8 +1,8 @@
 /** Layouts 1–4, full-text search, every documented operator (checked against the data), quick filters and sorting. */
-import { launch } from '../lib/browser.mjs';
+import { launch, newPage } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq, expectCount, haystack, phraseText } from '../lib/oracle.mjs';
-import { clickText, currentLayout, icon, idbAll, keys, readCount, renderedIds, setHash, settle } from '../lib/ui.mjs';
+import { clickText, currentLayout, icon, idbAll, keys, openApp, readCount, renderedIds, setHash, settle, waitCount } from '../lib/ui.mjs';
 import { demoPage, search, stableCount } from './shared.mjs';
 
 export const name = 'library';
@@ -831,13 +831,16 @@ export async function run({ base, suite }) {
       await page.evaluate(() => window.scrollTo(0, 0));
     });
 
-    await suite.check('category names are whole at 1440 and 1920, and the author keeps room', async () => {
+    await suite.check('category names are whole at 1440; in the narrower tiles of 1920 one is cut only where the row is full, and the author keeps room', async () => {
       const before = page.viewport();
       for (const width of [1440, 1920]) {
         await page.setViewport({ width, height: 900 });
         await sleep(400);
-        const cut = await page.$$eval('main article footer span.truncate', (l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
-        const bad = cut.filter((name) => width === 1440 || name !== 'Culture & Entertainment');
+        const cut = await page.$$eval('main article footer span.truncate', (l) =>
+          l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => ({ name: e.textContent, room: e.getBoundingClientRect().left - e.closest('footer').querySelector('time').getBoundingClientRect().right })),
+        );
+        // The author goes first (their name and the date take what they need); 24px is the gaps between.
+        const bad = cut.filter((c) => width === 1440 || c.room > 24).map((c) => `${c.name} (${Math.round(c.room)}px free)`);
         assertEq(bad.join(', '), '', `cut at ${width}`);
         const names = await page.$$eval('main article footer button[data-author]', (l) => l.map((e) => e.clientWidth));
         assert(Math.min(...names) >= 40, `author squeezed to ${Math.min(...names)}px at ${width}`);
@@ -898,7 +901,396 @@ export async function run({ base, suite }) {
       const label = await page.$eval(`main button:has(${icon('arrow-up-down')})`, (b) => b.querySelector('span > span:not([aria-hidden])')?.textContent.trim());
       assertEq(label, 'Most liked', 'sort order after reload');
     });
+    await page.close();
+
+    await place(suite, browser, base);
+    await phoneAuthor(suite, browser, base);
+    await tenThousand(suite, browser, base);
   } finally {
     await close();
   }
+}
+
+/** The post drawn highest under the bars, and how far from the top of the window it is. */
+const topPost = (page) =>
+  page.evaluate(() => {
+    const th = document.querySelector('main [data-table-box] thead th');
+    const bar = Math.max(document.querySelector('[data-library-toolbar]').getBoundingClientRect().bottom, th?.getBoundingClientRect().bottom ?? 0);
+    const all = [...document.querySelectorAll('main [data-id]')].map((e) => ({ id: e.dataset.id, y: e.getBoundingClientRect().top })).filter((p) => p.y >= bar - 1 && p.y < innerHeight);
+    return all.sort((a, b) => a.y - b.y)[0] ?? null;
+  });
+const yOf = (page, id) => page.evaluate((id) => document.querySelector(`main [data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top ?? null, id);
+const scrollTo = async (page, y) => {
+  await page.evaluate((y) => (document.activeElement?.blur?.(), window.scrollTo(0, y)), y);
+  // Longer than a layout change holds its post.
+  await sleep(700);
+};
+
+/** New results start at the top; clearing goes back. A layout change keeps the post in view. What is read in Unread stays there. */
+async function place(suite, browser, base) {
+  const { page } = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'library:place' });
+
+  await suite.check('a search, a filter and another order start at the top; clearing the search goes back to the same post', async () => {
+    await scrollTo(page, 1800);
+    const at = await topPost(page);
+    // Focus alone (here on every button of the bar) does not move the page.
+    const moved = await page.evaluate(async () => {
+      const from = scrollY;
+      const out = [];
+      for (const el of document.querySelectorAll('[data-library-toolbar] button')) {
+        el.focus();
+        await new Promise((r) => requestAnimationFrame(r));
+        if (Math.abs(scrollY - from) > 1) out.push(`${el.getAttribute('aria-label')}: ${scrollY - from}`);
+        window.scrollTo(0, from);
+      }
+      document.activeElement.blur();
+      return out;
+    });
+    assertEq(moved.join(), '', 'the page moved when the bar got focus');
+    // The search field by Tab, as people get there: Chrome scrolls to its cursor on its own.
+    const field = await page.evaluate(async () => {
+      const stops = [...document.querySelectorAll('a[href], button, input')].filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !e.disabled);
+      stops[stops.findIndex((e) => e.type === 'search' && e.closest('[data-page-bar], .top-under-bar')) + 1].focus({ preventScroll: true });
+      return scrollY;
+    });
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    await page.waitForFunction(() => document.activeElement?.type === 'search', { timeout: 3000 });
+    assertEq(await page.evaluate(() => scrollY), field, 'the page moved when Tab reached the search field');
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('/');
+    await page.keyboard.type('a', { delay: 8 });
+    await stableCount(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'scroll after a search');
+    assertEq(await page.$eval('main [aria-posinset="1"]', (e) => e.getBoundingClientRect().top > 0), true, 'first result on screen');
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.keyboard.press('Escape');
+    await stableCount(page);
+    let y = await yOf(page, at.id);
+    assert(y !== null && Math.abs(y - at.y) <= 40, `after Escape ${at.id} is at ${y}, was at ${at.y}`);
+    // A quick filter on and off again.
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.$eval('main button[data-op="has:image"]', (b) => b.click());
+    await stableCount(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'scroll after a filter');
+    await page.$eval('main button[data-op="has:image"]', (b) => b.click());
+    await stableCount(page);
+    y = await yOf(page, at.id);
+    assert(y !== null && Math.abs(y - at.y) <= 40, `after the filter ${at.id} is at ${y}, was at ${at.y}`);
+    // Another order is another list: nothing to go back to.
+    await page.click(`main button:has(${icon('arrow-up-down')})`);
+    await clickText(page, '[role="menuitemradio"]', /most liked/i);
+    await settle(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'scroll after sorting');
+    await page.click(`main button:has(${icon('arrow-up-down')})`);
+    await clickText(page, '[role="menuitemradio"]', /recently saved/i);
+    await settle(page);
+  });
+
+  await suite.check('an edit in a filtered list does not move it', async () => {
+    await search(page, 'a');
+    await scrollTo(page, 700);
+    const at = await topPost(page);
+    await page.evaluate((id) => document.querySelector(`main [data-id="${id}"] button[aria-label="Star"]`).click(), at.id);
+    await sleep(400);
+    assert(Math.abs((await yOf(page, at.id)) - at.y) <= 2, 'the list moved');
+    await page.evaluate((id) => document.querySelector(`main [data-id="${id}"] button[aria-label="Star"]`).click(), at.id);
+    await search(page, '');
+  });
+
+  await suite.check('grid → list → table → gallery → grid: the post you were at stays where it was', async () => {
+    await scrollTo(page, 1400);
+    const at = await topPost(page);
+    const seen = {};
+    for (const [key, layout] of [['2', 'list'], ['3', 'table'], ['4', 'gallery'], ['1', 'grid']]) {
+      await keys(page, key);
+      await page.waitForFunction((n) => document.querySelectorAll('main [role="radio"]')[n]?.getAttribute('aria-checked') === 'true', { timeout: 3000 }, Number(key) - 1);
+      await settle(page);
+      const y = await yOf(page, at.id);
+      seen[layout] = y;
+      if (layout === 'gallery') assert(await topPost(page), 'the gallery shows nothing here');
+      // The table's own header takes a row's height, and a list row may stand under a date.
+      else assert(y !== null && Math.abs(y - at.y) <= 48, `${layout}: ${at.id} at ${y}, was at ${at.y}`);
+    }
+    assert(Math.abs(seen.grid - at.y) <= 2, `back in the grid it is ${seen.grid - at.y}px off`);
+    // Scrolling straight after a switch is the reader's own, also without a wheel: the page is not pulled back.
+    await keys(page, '2');
+    await page.waitForFunction(() => document.querySelectorAll('main [role="radio"]')[1]?.getAttribute('aria-checked') === 'true', { timeout: 3000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sleep(700);
+    assertEq(await page.evaluate(() => scrollY), 0, 'scroll right after a layout change');
+    // Also when the key comes before the browser has told of the scroll.
+    await scrollTo(page, 1400);
+    await keys(page, '1');
+    await settle(page);
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
+    });
+    await settle(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'a layout key right after a scroll');
+    // … and the next layout starts from where they went, not from the post before.
+    await keys(page, '1');
+    await settle(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'the next layout went back to the old post');
+    // From the switch itself, focus stays on it.
+    await page.focus('main [role="radiogroup"] [role="radio"][aria-checked="true"]');
+    await page.keyboard.press('ArrowRight');
+    await settle(page);
+    assertEq(await page.evaluate(() => document.activeElement.getAttribute('role')), 'radio', 'focus');
+    await page.evaluate(() => document.activeElement.blur());
+    await keys(page, '1');
+    // From a post, the keyboard stays on that post.
+    await scrollTo(page, 1400);
+    await keys(page, 'j');
+    const id = await page.evaluate(() => document.activeElement.dataset.id);
+    await keys(page, '3');
+    await settle(page);
+    assertEq(await page.evaluate(() => document.activeElement.dataset.id), id, 'the post with the keyboard');
+    await keys(page, '1');
+    await scrollTo(page, 0);
+  });
+
+  await suite.check('a post opened right after a layout change or a cleared search stays where it was clicked, and when it is closed', async () => {
+    const bad = [];
+    for (const how of ['layout', 'search']) {
+      if (how === 'layout') await keys(page, '2');
+      await scrollTo(page, 1400);
+      if (how === 'layout') await keys(page, '1');
+      else {
+        await search(page, 'a');
+        await page.keyboard.press('Escape');
+        await stableCount(page);
+      }
+      await sleep(500);
+      const at = await page.evaluate(() => {
+        const all = [...document.querySelectorAll('main article[data-id]')].map((e) => ({ id: e.dataset.id, r: e.getBoundingClientRect() }));
+        const low = all.filter(({ r }) => r.top > 380 && r.top < innerHeight - 120).sort((a, b) => b.r.left - a.r.left || a.r.top - b.r.top)[0];
+        return { id: low.id, y: low.r.top };
+      });
+      await page.$eval(`main [data-id="${at.id}"]`, (e) => e.click());
+      await page.waitForSelector('aside[data-reading-pane]', { timeout: 3000 });
+      await sleep(700);
+      const opened = await yOf(page, at.id);
+      if (opened === null || Math.abs(opened - at.y) > 2) bad.push(`${how}: opened at ${at.y}, now ${opened}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+      await sleep(700);
+      const closed = await yOf(page, at.id);
+      if (closed === null || Math.abs(closed - at.y) > 2) bad.push(`${how}: closed, was at ${at.y}, now ${closed}`);
+    }
+    await scrollTo(page, 0);
+    assert(!bad.length, bad.join(' | '));
+  });
+
+  await suite.check('ticking the first post with the mouse does not move the page: at the table’s header, under the bulk bar, on a cut tile', async () => {
+    const bad = [];
+    const tick = async (what, id) => {
+      await page.hover(`main [data-id="${id}"]`).catch(() => undefined);
+      const from = await page.evaluate(() => scrollY);
+      const p = await page.$eval(`main [data-id="${id}"] [role="checkbox"]`, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await page.mouse.click(p.x, p.y);
+      await page.waitForSelector('[data-bulk]', { timeout: 3000 });
+      await sleep(500);
+      const by = (await page.evaluate(() => scrollY)) - from;
+      if (by) bad.push(`${what}: ${by}px`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
+    };
+    await keys(page, '3');
+    await settle(page);
+    await scrollTo(page, 600);
+    // A row 4px under the pinned header.
+    const top = await page.evaluate(() => {
+      const bar = document.querySelector('main [data-table-box] thead th').getBoundingClientRect().bottom;
+      const row = [...document.querySelectorAll('main tr[data-id]')].find((e) => e.getBoundingClientRect().top > bar + 60);
+      window.scrollBy(0, row.getBoundingClientRect().top - bar - 4);
+      return row.dataset.id;
+    });
+    await sleep(300);
+    await tick('table, at the header', top);
+    const low = await page.evaluate(() => [...document.querySelectorAll('main tr[data-id]')].filter((e) => e.getBoundingClientRect().bottom < innerHeight - 4).at(-1).dataset.id);
+    await tick('table, at the bottom', low);
+    await keys(page, '1');
+    await scrollTo(page, 1400);
+    await page.keyboard.press('Escape');
+    const cut = await page.evaluate(() => {
+      const bar = document.querySelector('[data-library-toolbar]').getBoundingClientRect().bottom;
+      const card = [...document.querySelectorAll('main article[data-id]')].find((e) => e.getBoundingClientRect().top > bar + 60);
+      const box = card.querySelector('[role="checkbox"]').getBoundingClientRect();
+      window.scrollBy(0, box.top - bar - 2);
+      return card.dataset.id;
+    });
+    await sleep(300);
+    await tick('grid, a cut tile', cut);
+    await scrollTo(page, 0);
+    assert(!bad.length, bad.join(' | '));
+  });
+
+  await suite.check('a post read in Unread keeps its place in the list, its position and Next, until you leave', async () => {
+    await setHash(page, '#/library/unread');
+    const before = await readCount(page);
+    const ids = await page.evaluate(() => [...document.querySelectorAll('main [role="listitem"]')].sort((a, b) => a.ariaPosInSet - b.ariaPosInSet).map((e) => e.querySelector('[data-id]').dataset.id));
+    const position = () => page.$eval('[data-detail] header', (h) => h.textContent.replace(/\s/g, ''));
+    await page.click(`main [data-id="${ids[2]}"] footer time`);
+    await page.waitForFunction(() => document.querySelector('[data-detail]'), { timeout: 3000 });
+    await page.waitForFunction((n) => Number(document.querySelector('main h1 + span').dataset.count) === n, { timeout: 5000 }, before - 1);
+    await settle(page);
+    assert((await position()).includes(`3/${before}`), `position is ${await position()}`);
+    assert(await page.$('[data-detail] button[aria-label="Next"]:not([disabled])'), 'Next is off');
+    assert(await page.$(`main [data-id="${ids[2]}"]`), 'the post left the list');
+    await keys(page, 'j', 'k');
+    await page.waitForFunction((p) => document.querySelector('[data-detail] header').textContent.replace(/\s/g, '').includes(p), { timeout: 3000 }, `3/${before}`);
+    // Archived, it goes, and the reader goes on; Undo puts it back in its place.
+    await keys(page, 'e');
+    await page.waitForFunction((id) => !document.querySelector(`main [data-id="${id}"]`), { timeout: 3000 }, ids[2]);
+    assert((await position()).includes(`3/${before - 1}`), `after E: ${await position()}`);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Control');
+    await page.waitForFunction((id) => document.querySelector(`main [data-id="${id}"]`), { timeout: 3000 }, ids[2]);
+    await page.waitForFunction((p) => document.querySelector('[data-detail] header').textContent.replace(/\s/g, '').includes(p), { timeout: 3000 }, `3/${before}`);
+    await page.keyboard.press('Escape');
+    // Another view and back: now it is read.
+    await setHash(page, '#/library/all');
+    await setHash(page, '#/library/unread');
+    assert(!(await page.$(`main [data-id="${ids[2]}"]`)), 'still in Unread after coming back');
+  });
+
+  await suite.check('R in Unread takes the post out at once, and the keys go on from there', async () => {
+    const before = await stableCount(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await keys(page, 'j', 'r');
+    await waitCount(page, (n) => n === before - 1);
+    assert(await page.evaluate(() => document.activeElement.dataset.id), 'the keyboard is not on a post');
+    await setHash(page, '#/library/all');
+  });
+
+  await suite.check('is:unread keeps a post you open as well, and its count is still out of the whole library', async () => {
+    const all = await readCount(page);
+    await setHash(page, '#/library/all?q=is%3Aunread');
+    const before = await stableCount(page);
+    const id = (await renderedIds(page))[0];
+    await page.click(`main [data-id="${id}"] footer time`);
+    await waitCount(page, (n) => n === before - 1);
+    assert(await page.$(`main [data-id="${id}"]`), 'the post left the list');
+    assertEq(await page.$eval('main h1 + span', (e) => e.textContent), `${before - 1} of ${all}`, 'the count');
+    await page.keyboard.press('Escape');
+    await setHash(page, '#/library/all');
+  });
+
+  await suite.check('the post the keyboard is on is never under a bar (320×256, 390×844, 1440×900, also with the bulk bar)', async () => {
+    const bad = [];
+    for (const [width, height] of [[320, 256], [390, 844], [1440, 900]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      // The list and the gallery scroll as the grid does: the smallest window is enough for them.
+      for (const layout of height < 300 ? ['1', '2', '3', '4'] : ['1', '3']) {
+        await keys(page, layout);
+        for (const bulk of [false, true]) {
+          await scrollTo(page, 600);
+          await keys(page, 'j');
+          if (bulk) await keys(page, 'x');
+          for (let i = 0; i < 7; i++) {
+            await keys(page, i < 5 ? 'j' : 'k');
+            await sleep(120);
+            const s = await page.evaluate(() => {
+              const el = document.activeElement.closest('main [data-id]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              const th = document.querySelector('main [data-table-box] thead th');
+              const bar = Math.max(document.querySelector('[data-library-toolbar]').getBoundingClientRect().bottom, th?.getBoundingClientRect().bottom ?? 0);
+              const floor = Math.min(innerHeight, ...[...document.querySelectorAll('[data-tab-bar], [data-bulk]')].map((e) => e.getBoundingClientRect()).filter((b) => b.height).map((b) => b.top));
+              return { top: r.top, bottom: r.bottom, bar, floor };
+            });
+            const fits = s && s.bottom - s.top <= s.floor - s.bar;
+            if (!s || s.top < s.bar - 1 || s.top > s.floor - 8 || (fits && s.bottom > s.floor + 1)) bad.push(`${width}x${height} layout ${layout}${bulk ? ' bulk' : ''} step ${i}: ${JSON.stringify(s)}`);
+          }
+          if (bulk) await page.keyboard.press('Escape');
+        }
+      }
+    }
+    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+    await keys(page, '1');
+    assert(!bad.length, bad.slice(0, 4).join(' | '));
+  }, { timeout: 120_000 });
+
+  await suite.check('every heading of the table has one weight', async () => {
+    await keys(page, '3');
+    await page.waitForSelector('main thead th');
+    const weights = await page.$$eval('main thead th, main thead th button', (l) => [...new Set(l.map((e) => getComputedStyle(e).fontWeight))]);
+    assertEq(weights.join(), '500', 'weights');
+    await keys(page, '1');
+  });
+  await page.close();
+}
+
+/** On a phone, "posts by this person" is a chip under the field, and nothing brings up the keyboard. */
+async function phoneAuthor(suite, browser, base) {
+  const { page } = await demoPage(browser, suite, base, { viewport: 'mobile', hash: '#/library/all', label: 'library:phone' });
+  await suite.check('phone: following a person shows a chip with their name, not a filter in the search field, and no keyboard', async () => {
+    const all = await stableCount(page);
+    const post = (await idbAll(page, 'bookmarks')).find((b) => b.author.handle === 'mayabuilds' && !b.archived);
+    await page.evaluate((id) => document.querySelector(`main [data-id="${id}"]`)?.click(), (await renderedIds(page))[0]);
+    await page.waitForSelector('[data-detail]');
+    await page.evaluate(() => [...document.querySelectorAll('[data-detail] button')].find((b) => /^@/.test(b.textContent.trim())).click());
+    await page.waitForFunction(() => /from%3A/.test(location.hash) && !document.querySelector('[data-detail]'), { timeout: 5000 });
+    await settle(page);
+    const s = await page.evaluate(() => {
+      const chip = document.querySelector('main button[data-op="from"]');
+      return { tag: document.activeElement.tagName, value: document.querySelector('main input[type=search]').value, chip: chip?.textContent, label: chip?.getAttribute('aria-label'), h: chip?.getBoundingClientRect().height, pill: chip?.firstElementChild.getBoundingClientRect().height };
+    });
+    assert(s.tag !== 'INPUT', 'the search field has focus');
+    assertEq(s.value, '', 'the field');
+    assert(s.chip && !s.chip.includes('@') && s.label === `Remove filter: ${s.chip}` && s.h >= 44 && s.pill === 32, JSON.stringify(s));
+    // Words typed now search within that person's posts.
+    const theirs = await stableCount(page);
+    await setHash(page, '#/library/all?q=from%3A%22mayabuilds%22');
+    await page.tap('main input[type=search]');
+    await page.keyboard.type('the ', { delay: 8 });
+    assertEq(await page.$eval('main input[type=search]', (i) => i.value), 'the ', 'typed text');
+    await stableCount(page);
+    assert(/from%3A%22mayabuilds%22/.test(await page.evaluate(() => location.hash)), 'the person was lost');
+    await page.tap('main button[data-op="from"]');
+    await stableCount(page);
+    assert(!(await page.$('main button[data-op="from"]')), 'the chip stayed');
+    assertEq(await page.$eval('main input[type=search]', (i) => i.value.trim()), 'the', 'the words stay');
+    await setHash(page, '#/library/all');
+    assert(theirs < all && !!post, 'nothing was filtered');
+  });
+  await page.close();
+}
+
+/** The same places in a big library, where nothing far away is mounted or measured. */
+async function tenThousand(suite, browser, base) {
+  const { page } = suite.track(await newPage(browser, { label: 'library:10k' }));
+  await suite.check('10,000 posts: a search from far down starts at the top and clearing goes back; layouts keep the post', async () => {
+    await openApp(page, base, { query: 'bench=10000', hash: '#/library/all', timeout: 240_000 });
+    await page.waitForFunction(() => window.__benchReady === true, { timeout: 240_000 });
+    await settle(page);
+    await scrollTo(page, 40_000);
+    const at = await topPost(page);
+    await page.keyboard.press('/');
+    await page.keyboard.type('football', { delay: 20 });
+    await stableCount(page);
+    assertEq(await page.evaluate(() => scrollY), 0, 'scroll after a search');
+    assert(await page.$('main [aria-posinset="1"]'), 'the first result is not drawn');
+    await page.keyboard.press('Escape');
+    await stableCount(page);
+    let y = await yOf(page, at.id);
+    assert(y !== null && Math.abs(y - at.y) <= 40, `after clearing ${at.id} is at ${y}, was at ${at.y}`);
+    await page.evaluate(() => document.activeElement.blur());
+    await sleep(700);
+    const from = await topPost(page);
+    // Also on a slow computer, where the real heights come long after the layout.
+    await page.emulateCPUThrottling(4);
+    for (const key of ['2', '3', '1']) {
+      await keys(page, key);
+      await settle(page, { quiet: 1500, timeout: 30_000 });
+      y = await yOf(page, from.id);
+      assert(y !== null && Math.abs(y - from.y) <= 48, `layout ${key}: ${from.id} at ${y}, was at ${from.y}`);
+    }
+    await page.emulateCPUThrottling(null);
+  }, { timeout: 300_000 });
+  await page.close();
 }

@@ -3,12 +3,14 @@ import { launch } from '../lib/browser.mjs';
 import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clickText, clippedText, idbAll, idbClear, openApp, overflowReport, settle } from '../lib/ui.mjs';
+import { axeViolations, clickText, clippedText, idbAll, idbClear, idbPut, openApp, overflowReport, settle } from '../lib/ui.mjs';
 import { demoPage, detailOpen } from './shared.mjs';
 
 export const name = 'recall';
 
 const post = (page) => page.evaluate(() => document.querySelector('main article[aria-roledescription]')?.getAttribute('aria-label') ?? null);
+/** What a screen reader was last told. */
+const said = (page) => page.$eval('[data-recall-said]', (p) => p.textContent);
 const progress = (page) => page.evaluate(() => Number(document.querySelector('main [role="progressbar"]')?.getAttribute('aria-valuenow') ?? -1));
 const waitProgress = (page, n) => page.waitForFunction((v) => Number(document.querySelector('main [role="progressbar"]')?.getAttribute('aria-valuenow')) === v, { timeout: 8000 }, n);
 /** The next post is on screen and its answers take input. */
@@ -44,6 +46,42 @@ export async function run({ base, suite }) {
       await page.setViewport({ width: 1440, height: 900 });
     });
 
+    await suite.check('each post is read out with its place, author and words; R says it again; the answers are described by it', async () => {
+      const card = () => page.evaluate(() => ({ name: document.querySelector('main article h2')?.textContent, words: document.querySelector('main article .text-pretty.text-fg')?.textContent ?? '' }));
+      const check = async (n) => {
+        const { name, words } = await card();
+        assert(name, 'the author is not a heading');
+        const heard = await said(page);
+        assert(new RegExp(`Card ${n} of \\d+, `).test(heard) && heard.includes(`${name}: `), heard);
+        assert(!/https?:/.test(heard) && heard.length < 420, heard);
+        if (words) assert(heard.includes(words.replace(/\s+/g, ' ').slice(0, 30)), `${heard} | ${words.slice(0, 60)}`);
+        const described = await page.$eval('main [role="group"]', (g) => document.getElementById(g.getAttribute('aria-describedby'))?.textContent);
+        assert(described && heard.includes(described), `described by ${described}`);
+        return heard;
+      };
+      const heard = await check(1);
+      await answerable(page);
+      await page.keyboard.press('r');
+      await page.waitForFunction((h) => document.querySelector('[data-recall-said]').textContent !== h, { timeout: 3000 }, heard);
+      assertEq((await said(page)).trim(), heard.trim(), 'said again');
+      await page.keyboard.press('2');
+      await waitProgress(page, 1);
+      await answerable(page);
+      await check(2);
+      await page.keyboard.press('z');
+      await waitProgress(page, 0);
+      await answerable(page);
+    });
+
+    await suite.check('the options button is "Recall options" with an ellipsis, and says how a day is made up', async () => {
+      const button = await page.waitForSelector('main [data-page-bar] button[aria-label="Recall options"]:has(svg.lucide-ellipsis)', { timeout: 3000 });
+      await button.click();
+      await page.waitForFunction(() => /A mix of posts that are due and ones you haven’t gone over yet/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''), { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      await page.evaluate(() => document.activeElement?.blur());
+    });
+
     let first;
     await suite.check('2 answers the post and moves on; Z brings it back', async () => {
       first = await post(page);
@@ -53,6 +91,21 @@ export async function run({ base, suite }) {
       await page.keyboard.press('z');
       await waitProgress(page, 0);
       await page.waitForFunction((f) => document.querySelector('main article[aria-roledescription]')?.getAttribute('aria-label') === f, { timeout: 5000 }, first);
+    });
+
+    await suite.check('Z and Ctrl+Z right after an answer, while it is still being saved, take that answer back', async () => {
+      for (const ctrl of [false, true]) {
+        await answerable(page);
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.evaluate((c) => {
+          const key = (k, ctrlKey = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey, bubbles: true, cancelable: true }));
+          key('2');
+          key('z', c);
+        }, ctrl);
+        await sleep(1500);
+        await waitProgress(page, 0);
+        assertEq(await post(page), first, ctrl ? 'post after Ctrl+Z' : 'post after Z');
+      }
     });
 
     await suite.check('the answer given keeps an ink ring while its post leaves; a focused answer keeps the accent ring', async () => {
@@ -356,9 +409,9 @@ export async function run({ base, suite }) {
       suite.untrack(c);
     });
 
-    for (const language of ['ta', 'hi', 'bn', 'en']) {
-      await suite.check(`${language}/360: no answer overflows its button, and nothing overflows the page`, async () => {
-        const c = await phone(language, { width: 360, height: 740 }, `recall:${language}`);
+    for (const [language, width] of [['ta', 360], ['hi', 360], ['bn', 360], ['en', 360], ['hi', 320], ['en', 320]]) {
+      await suite.check(`${language}/${width}: no answer overflows its button, and nothing overflows the page`, async () => {
+        const c = await phone(language, { width, height: 740 }, `recall:${language}${width}`);
         const over = await c.page.$$eval('main [role="group"] button', (l) => l.flatMap((b) => [...b.querySelectorAll('span')].filter((s) => s.offsetWidth > 1 && (s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom)).map((s) => s.textContent)));
         assertEq(over.join(' | '), '', 'words outside their button');
         // Four in a row only where every hint keeps to one line; labels of a row stand at one height.
@@ -378,7 +431,7 @@ export async function run({ base, suite }) {
       });
     }
 
-    await suite.check('1280x800: a single picture is shown whole, above the answers', async () => {
+    await suite.check('1280x800: a single picture is shown whole, in a frame of its own shape at the left edge, above the answers', async () => {
       const c = await phone('en', { width: 1280, height: 800 }, 'recall:picture');
       const { page: p } = c;
       let seen = null;
@@ -388,12 +441,9 @@ export async function run({ base, suite }) {
         seen = await p.evaluate(() => {
           const img = document.querySelector('main [data-recall-picture] button img.object-contain, main [data-recall-picture] a > img');
           if (!img) return null;
-          const box = img.getBoundingClientRect();
-          const at = getComputedStyle(img).objectFit === 'scale-down' ? Math.min(1, box.width / img.naturalWidth, box.height / img.naturalHeight) : 0;
-          const r = at ? { bottom: box.bottom, left: box.left + (box.width - img.naturalWidth * at) / 2, right: box.right - (box.width - img.naturalWidth * at) / 2, width: img.naturalWidth * at, height: img.naturalHeight * at } : box;
-          const tile = (at ? img : img.closest('[data-recall-picture]')).getBoundingClientRect();
-          const answers = document.querySelector('main [role="group"]').getBoundingClientRect();
-          return { bottom: r.bottom, dock: document.querySelector('[data-recall-dock]').getBoundingClientRect().top, shown: r.width / r.height, real: img.naturalWidth / img.naturalHeight, tile: [tile.left - answers.left, tile.right - answers.right], centred: r.left - tile.left - (tile.right - r.right) };
+          const r = img.getBoundingClientRect();
+          const frame = (img.closest('a') ? img : img.closest('button').parentElement).getBoundingClientRect();
+          return { bottom: r.bottom, dock: document.querySelector('[data-recall-dock]').getBoundingClientRect().top, shown: r.width / r.height, real: img.naturalWidth / img.naturalHeight, height: r.height, left: frame.left - document.querySelector('main [role="group"]').getBoundingClientRect().left, mat: [frame.width - r.width, frame.height - r.height] };
         });
         if (seen) break;
         await p.keyboard.press('s');
@@ -402,10 +452,96 @@ export async function run({ base, suite }) {
       assert(seen, 'no post with a picture in ten');
       assert(seen.bottom <= seen.dock, `the picture ends at ${seen.bottom}, the answers begin at ${seen.dock}`);
       assert(Math.abs(seen.shown / seen.real - 1) < 0.02, `shape ${seen.shown}, the file is ${seen.real}`);
-      assert(seen.tile.every((d) => Math.abs(d) <= 1) && Math.abs(seen.centred) <= 1, `not centred in a tile as wide as the answers: ${JSON.stringify(seen)}`);
+      assert(Math.abs(seen.left) <= 1 && seen.mat.every((d) => Math.abs(d) <= 1) && seen.height <= 433, `a mat, or not at the left edge, or too tall: ${JSON.stringify(seen)}`);
       await p.screenshot({ path: join(SHOTS_DIR, 'recall-picture.png') });
       await p.close();
       suite.untrack(c);
+    });
+
+    await suite.check('pictures of any shape, known or not, keep their place: nothing moves as posts come and go', async () => {
+      const c = await phone('en', { width: 1280, height: 800 }, 'recall:shapes');
+      const { page: p } = c;
+      const planned = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('__twtdash_preview_storage'))).find((v) => Array.isArray(v?.ids) && Array.isArray(v?.reviewed)).ids);
+      const rows = await idbAll(p, 'bookmarks');
+      const photo = 'https://pbs.example/media/x';
+      const SHAPES = [
+        { media: [{ type: 'photo', url: `${photo}1.png`, width: 900, height: 1600 }] },
+        { media: [{ type: 'photo', url: `${photo}2.png`, width: 2400, height: 800 }] },
+        { media: [{ type: 'photo', url: `${photo}3.png` }] },
+        { media: [{ type: 'video', url: `${photo}4.png`, width: 1280, height: 720, videoUrl: 'https://video.example/x.mp4', durationMs: 42_000 }] },
+        { media: [], card: { url: 'https://example.com/a', title: 'A field report', domain: 'example.com', image: `${photo}5.png` } },
+        { media: [{ type: 'photo', url: `${photo}6.png`, width: 120, height: 90 }] },
+      ];
+      const small = { poll: undefined, quoted: undefined, article: undefined, card: undefined, text: 'A few words above a picture, and nothing else.' };
+      await idbPut(p, 'bookmarks', SHAPES.map((s, i) => ({ ...rows.find((b) => b.id === planned[i]), ...small, ...s })));
+      await p.evaluateOnNewDocument(() => {
+        // Every frame: where the post, its picture and what is under it stand. (Chrome's own layout-shift also counts the change from one post to the next.)
+        window.__moved = [];
+        let last = {};
+        const look = () => {
+          const post = document.querySelector('main article[aria-roledescription]');
+          if (post && !/recall-out/.test(post.className)) {
+            const top = post.getBoundingClientRect().top;
+            const at = (el) => (el ? Math.round(el.getBoundingClientRect().top - top) : null);
+            const picture = post.querySelector('[data-recall-picture]');
+            const now = [post.parentElement.offsetTop, post.offsetHeight, at(picture), picture?.offsetHeight, at(picture?.querySelector('a > span')), at([...(picture?.parentElement.children ?? [])].find((x) => x.offsetHeight && picture.compareDocumentPosition(x) & 4))].join();
+            if (last.post === post && last.now !== now) window.__moved.push(`${last.now} > ${now}`);
+            last = { post, now };
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      // Each shape also comes first once, so that its picture is not loaded beforehand.
+      for (const start of [0, 2, 4]) {
+        await p.evaluate((ids, at) => {
+          const KEY = '__twtdash_preview_storage';
+          const all = JSON.parse(localStorage.getItem(KEY));
+          const key = Object.keys(all).find((k) => Array.isArray(all[k]?.ids) && Array.isArray(all[k]?.reviewed));
+          all[key].ids = [...ids.slice(at), ...ids.slice(0, at)];
+          localStorage.setItem(KEY, JSON.stringify(all));
+        }, planned, start);
+        await reopen(p, base);
+        for (let i = start; i < SHAPES.length; i++) {
+          await answerable(p);
+          await p.waitForFunction(() => [...document.querySelectorAll('main article img')].every((x) => x.complete && x.naturalWidth), { timeout: 8000 });
+          await sleep(300);
+          const got = await p.evaluate(() => {
+            const img = document.querySelector('main [data-recall-picture] img');
+            const frame = (img.closest('a') ? img : img.closest('button').parentElement).getBoundingClientRect();
+            return { w: frame.width, h: frame.height, left: frame.left - document.querySelector('main [role="group"]').getBoundingClientRect().left };
+          });
+          const m = SHAPES[i].media[0];
+          const shape = m?.width ? m.width / m.height : 32 / 20;
+          assert(Math.abs(got.w / got.h / shape - 1) < 0.03, `post ${i}, first ${start}: ${JSON.stringify(got)}, its shape is ${shape}`);
+          assert(Math.abs(got.left) <= 1 && got.h <= 433, `post ${i}: ${JSON.stringify(got)}`);
+          if (m?.width === 120) assert(got.w <= 121, `a small picture is blown up: ${got.w}`);
+          if (start === 0) await p.screenshot({ path: join(SHOTS_DIR, `recall-shape-${i}.png`) });
+          await p.keyboard.press('s');
+          await sleep(200);
+        }
+        assertEq((await p.evaluate(() => window.__moved)).join(' | '), '', `moved, with post ${start} first`);
+      }
+      // The measure itself works: something put above a post is noticed.
+      await p.evaluate(() => document.querySelector('main article').prepend(Object.assign(document.createElement('div'), { style: 'height:60px' })));
+      await p.waitForFunction(() => window.__moved.length > 0, { timeout: 3000 });
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('axe finds nothing on Recall, wide and on a phone, light and dark', async () => {
+      const bad = [];
+      for (const [theme, viewport] of [['light', 'desktop'], ['dark', 'desktop'], ['light', 'mobile'], ['dark', 'mobile']]) {
+        const c = await demoPage(browser, suite, base, { hash: '#/home', theme, viewport, label: `recall:axe-${theme}-${viewport}` });
+        await c.page.evaluate(() => localStorage.clear());
+        await reopen(c.page, base);
+        await answerable(c.page);
+        await sleep(250);
+        bad.push(...(await axeViolations(c.page, 'main')).map((v) => `${theme} ${viewport} ${v}`));
+        await c.page.close();
+        suite.untrack(c);
+      }
+      assert(!bad.length, bad.slice(0, 6).join('; '));
     });
 
     for (const [width, height] of [[720, 450], [640, 360]]) {

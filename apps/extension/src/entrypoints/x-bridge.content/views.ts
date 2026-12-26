@@ -10,14 +10,19 @@ import { ot, type OverlayAction, type SyncCardView } from './overlay';
 export interface CardStats {
   found: number;
   added: number;
+  /** Left out because the user had removed them from twtdash. */
+  skipped?: number;
 }
 
-export type CardTask = Pick<SyncTask, 'source' | 'mode' | 'backfillComplete' | 'ownTab'>;
+export type CardTask = Pick<SyncTask, 'source' | 'mode' | 'backfillComplete' | 'ownTab' | 'resumed'>;
 
 export interface ResultHandlers {
   /** Start the same sync again in this tab. */
   restart: () => void;
   logIn: () => void;
+  /** Don't start by itself after the login. */
+  cancel?: () => void;
+  importLikes?: () => void;
   /** Open the dashboard's library. */
   open: () => void;
   closeTab: () => void;
@@ -39,7 +44,7 @@ export function progressCard(task: CardTask, o: { paused: boolean; stats: CardSt
 
 export function resultCard(
   task: CardTask,
-  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats },
+  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean },
   h: ResultHandlers,
 ): SyncCardView {
   const likes = task.source === 'like';
@@ -51,6 +56,20 @@ export function resultCard(
     label: added ? ot(likes ? 'overlay.seeNewLikes' : 'overlay.seeNewBookmarks', { count: added }) : ot('overlay.openDashboard'),
     onClick: h.open,
   });
+
+  // The background starts the run again after a login in this tab, once (see awaitingLogin in lib/storage).
+  if (r.status === 'error' && r.reason === 'loggedOut' && !task.resumed) {
+    const stop: OverlayAction = { label: ot('overlay.stop'), kind: 'ghost', onClick: h.cancel ?? h.close };
+    return {
+      state: 'stopped',
+      title: ot('overlay.logInFirst'),
+      subtitle: ot(task.backfillComplete ? 'overlay.logInSync' : 'overlay.logInImport'),
+      stats: stats.found ? stats : undefined,
+      actions: r.atLogin ? [stop] : [{ label: ot('overlay.logIn'), onClick: h.logIn }, stop],
+      // Closed is no: a login much later, perhaps with another account, must not start it.
+      onClose: h.cancel ?? h.close,
+    };
+  }
 
   if (r.status === 'error') {
     const needsLogin = r.reason === 'loggedOut' || r.reason === 'noProfile';
@@ -102,13 +121,18 @@ export function resultCard(
       onClose: h.close,
     };
   }
-  const actions: OverlayAction[] = [open(stats.added)];
+  const none = r.ended && !stats.found;
+  const actions: OverlayAction[] = [none && !likes ? { label: ot('overlay.importLikesInstead'), onClick: h.importLikes ?? h.open } : open(stats.added)];
   if (task.ownTab) actions.push({ label: ot('overlay.closeTab'), kind: 'ghost', onClick: h.closeTab });
+  if (none) {
+    return { state: 'done', title: ot(likes ? 'overlay.noneLikes' : 'overlay.noneBookmarks'), subtitle: ot(likes ? 'overlay.noneLikesSub' : 'overlay.noneBookmarksSub'), actions, onClose: h.close };
+  }
   return {
     state: 'done',
     title: ot(likes ? 'overlay.allLikesSynced' : 'overlay.allBookmarksSynced'),
     subtitle: stats.added ? ot(likes ? 'overlay.addedLikes' : 'overlay.addedBookmarks', { count: stats.added }) : ot('overlay.upToDate'),
     stats,
+    hint: stats.skipped ? ot('overlay.skipped', { count: stats.skipped }) : undefined,
     actions,
     onClose: h.close,
   };

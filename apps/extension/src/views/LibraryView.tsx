@@ -39,6 +39,7 @@ import { followSearch, restoreScroll, saveLibraryScroll, takePendingScroll, writ
 import { updateSettings, type Settings, type ViewMode } from '@/lib/storage';
 import type { Bookmark as Post } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
+import { gapAt, type Place } from '@/hooks/post-keys';
 import { navigate, type Route } from '@/hooks/route';
 import { announce, inOverlay, isControlTarget, isTypingTarget, rangeIds, useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
@@ -50,7 +51,11 @@ import { runExport } from '@/components/run-export';
 import { usePhone } from '@/components/TabBar';
 import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
-import { stickyBottom, virtualRegistry, type Direction } from '@/components/VirtualMasonry';
+import { joinAuthor, splitAuthor } from '@/components/library/author-filter';
+import { HeldPosts } from '@/components/library/held';
+import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
+import { firstOnScreen, focusCard, useKeepPlace } from '@/components/library/use-place';
+import { barsBottom, stickyBottom, virtualRegistry, type Direction } from '@/components/VirtualMasonry';
 import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
 import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, Select, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
@@ -94,14 +99,14 @@ const SAVED_OPTIONS: Array<{ value: SavedWithin; label: MessageKey }> = [
 const chipCls = (on: boolean) =>
   cn(
     'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 [&_svg]:size-3.5',
-    on ? 'border-transparent bg-accent-soft text-accent forced-colors:border-[Highlight]' : 'border-line-strong text-fg-2 hover:bg-hover hover:text-fg',
+    on ? 'border-transparent bg-accent-soft text-accent forced-colors:border-[Highlight]' : 'border-line-strong text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
   );
 
 /** A quick filter under the page bar: only a word until it is pointed at or on. */
 const pillCls = (on: boolean) =>
   cn(
     'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 pointer-coarse:h-9 [&_svg]:size-3.5',
-    on ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-hover hover:text-fg',
+    on ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
   );
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -135,22 +140,7 @@ export function withoutFilters(pq: ParsedQuery): string {
   return [pq.text, ...pq.phrases.map((p) => `"${p}"`), ...groups, ...exclude].join(' ').trim();
 }
 
-/** Of the posts drawn right now, the topmost one that starts below the sticky bars (else the one running under them). */
-function firstOnScreen(items: Post[]): string | undefined {
-  const ids = new Set(items.map((b) => b.id));
-  const bar = Math.max(stickyBottom(), document.querySelector('main [data-table-box] thead')?.getBoundingClientRect().bottom ?? 0);
-  let best: { id: string; top: number } | undefined;
-  let cut: string | undefined;
-  for (const el of document.querySelectorAll<HTMLElement>('main [data-id]')) {
-    const id = el.dataset.id!;
-    if (!ids.has(id)) continue;
-    const { top, bottom } = el.getBoundingClientRect();
-    if (bottom <= bar || top >= window.innerHeight) continue;
-    if (top < bar - 1) cut ??= id;
-    else if (!best || top < best.top - 1) best = { id, top };
-  }
-  return best?.id ?? cut;
-}
+const focusTitle = () => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
 /** The scope's plain name: the page title, the export file name and the browser tab title. */
 export function scopeTitle(route: Route, lib: ReturnType<typeof useLibrary>, t: ReturnType<typeof useT>): string {
@@ -551,11 +541,22 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   // Typing stays instant on big libraries: results follow the latest query at lower priority.
   const deferredQuery = useDeferredValue(query);
   const pq = useMemo(() => parseQuery(deferredQuery), [deferredQuery]);
-  const scoped = useMemo(() => lib.bookmarks.filter((b) => matchesScope(b, route.scope)), [lib.bookmarks, route.scope]);
-  const filtered = useMemo(
-    () => applyOperators(scoped, pq, { categories: lib.categories, collections: lib.collections, matchText: (text) => searchIndex.search(text) }),
-    [scoped, pq, lib.categories, lib.collections],
+  const routeKey = `${route.scope.kind}:${route.scope.value ?? ''}`;
+  // What you read in Unread stays listed until you go: see components/library/held.
+  const [holder] = useState(() => new HeldPosts());
+  const onlyUnread = route.scope.kind === 'unread' || pq.is.includes('unread');
+  const held = holder.settle(lib.byId, onlyUnread ? `${routeKey}|${deferredQuery}` : null, activeId);
+  const scoped = useMemo(
+    () => lib.bookmarks.filter((b) => matchesScope(b, route.scope) || (route.scope.kind === 'unread' && !b.archived && held.has(b.id))),
+    [lib.bookmarks, route.scope, held],
   );
+  const filtered = useMemo(() => {
+    const ctx = { categories: lib.categories, collections: lib.collections, matchText: (text: string) => searchIndex.search(text) };
+    if (!held.size || !pq.is.includes('unread')) return applyOperators(scoped, pq, ctx);
+    // `is:unread` lists the held ones too: for the filter they are still what they were.
+    const asOpened = scoped.map((b): Post => (held.has(b.id) ? { ...b, read: 0 } : b));
+    return applyOperators(asOpened, pq, ctx).map((b) => (held.has(b.id) ? lib.byId.get(b.id)! : b));
+  }, [scoped, pq, held, lib.byId, lib.categories, lib.collections]);
   // The "Saved" picker writes the typed saved: operator; its presets get a friendly name wherever they are shown.
   const savedRaw = savedOperator(query);
   const savedName = savedRaw ? (SAVED_OPTIONS.some((o) => o.value === savedRaw) ? t(`library.saved.${savedRaw as Exclude<SavedWithin, 'any'>}`) : t('library.saved.custom', { when: savedRaw })) : '';
@@ -578,7 +579,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
   // With a corrected spelling, what is marked in the posts is the word they really contain.
   const highlight = useMemo(() => (scores?.corrections.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used)] : pq.highlight), [pq.highlight, scores]);
-  const routeKey = `${route.scope.kind}:${route.scope.value ?? ''}`;
   const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}`;
   const filtering = !!query.trim();
   const activeFilters = operatorCount(pq);
@@ -587,6 +587,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
   // The gallery only shows posts with media, so the keyboard and the post panel walk just those.
   const shown = useMemo(() => (view === 'gallery' ? items.filter((b) => b.media.length) : items), [items, view]);
+
+  // The counts in the title are of what is left to read, without what is listed only because it is held.
+  const [count, total] = useMemo(() => {
+    const own = (list: Post[]) => (held.size ? list.filter((b) => !b.read || !held.has(b.id)).length : list.length);
+    return [own(shown), route.scope.kind === 'unread' ? own(scoped) : scoped.length];
+  }, [shown, scoped, held, route.scope.kind]);
+
+  useKeepPlace({ items, shown, listQuery: deferredQuery, sort, layout: `${view}|${density}`, routeKey });
 
   // Latest values for the stable callbacks and the key handler.
   const live = useRef({ items: shown, selection, activeId, focusId, query, selectMode, docked, lib });
@@ -636,6 +644,19 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     writeLibraryAddress({ q: query, sort });
   }, [query, sort, routeKey]);
 
+  // The bar is taller than other pages' (two rows on a phone, and the table pins its header under it): what gets focus scrolls clear of all of it.
+  useLayoutEffect(() => {
+    const bar = document.querySelector<HTMLElement>('[data-library-toolbar]');
+    const row = bar?.querySelector<HTMLElement>('.h-page-bar');
+    if (!bar || !row) return;
+    const measure = () => setStickyExtra(live, bar.offsetHeight - row.offsetHeight + Math.max(0, barsBottom() - stickyBottom()));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [view, !shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => dropStickyExtra(live), []);
+
   // … and each library entry remembers how far it was scrolled.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -663,6 +684,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   // On a phone the bulk bar takes the tab bar's place: Back leaves the selection first, then the library (lib/select-history).
   const phone = usePhone();
   const selecting = selectMode || selection.size > 0;
+  // There, "posts by this person" is a chip under the search field, and the field holds only the words.
+  const author = useMemo(() => (phone ? splitAuthor(query) : null), [phone, query]);
+  const typed = author ? author.rest : query;
+  const setTyped = (text: string) => setQuery(author ? joinAuthor(author.who, text) : text);
+  const authorName = useMemo(() => {
+    if (!author) return '';
+    const who = author.who.toLowerCase();
+    const known = lib.authors.find((a) => a.handle.toLowerCase() === who) ?? lib.bookmarks.find((b) => b.author.handle.toLowerCase() === who)?.author;
+    return known?.name || (lib.authors.some((a) => a.name.toLowerCase() === who) ? author.who : `@${author.who}`);
+  }, [author, lib.authors, lib.bookmarks]);
   useEffect(() => selectingChanged(selecting, phone), [selecting, phone]);
   useEffect(() => {
     const onPop = () => {
@@ -672,6 +703,19 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [phone, setSelectMode]);
+
+  // The bulk bar comes up over the bottom of the page: the post that has the keyboard moves out from under it.
+  // Not under a mouse or a finger: the next tick would land on another post.
+  const byKey = useRef(false);
+  const barUp = selection.size > 0;
+  useEffect(() => {
+    if (!barUp || !byKey.current) return;
+    const raf = requestAnimationFrame(() => {
+      const id = document.activeElement?.closest('main [data-id]')?.getAttribute('data-id');
+      if (id) virtualRegistry.scrollToKey?.(id);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [barUp]);
 
   // Tell screen-reader users what a search or filter did (not on first load: the count is in the heading).
   const announcedFor = useRef<string | null>(null);
@@ -684,7 +728,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     }
     if (announcedFor.current === key) return;
     announcedFor.current = key;
-    announce(t('library.resultsAnnounce', { count: shown.length }), 700);
+    const found = t('library.resultsAnnounce', { count: shown.length });
+    announce(authorName ? `${t('library.postsBy', { name: authorName })}. ${found}` : found, 700);
   }, [shown.length, deferredQuery, routeKey, lib.loading, lib.partial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // … and how many posts are selected.
@@ -713,6 +758,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       lastIndex.current = 0;
       return;
     }
+    // As it is now: new results may just have let go of the old list's post (useKeepPlace).
+    const { focusId } = useUi.getState();
     if (!focusId) return;
     const i = shown.findIndex((b) => b.id === focusId);
     if (i >= 0) {
@@ -726,6 +773,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     if (next) focusPost([next.id]);
     else document.querySelector<HTMLElement>('main h1')?.focus();
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Where the open post is in the list, or was: when it leaves, the post that moved up is there. */
+  const openAt = useRef<Place & { list: string }>({ list: '', id: '', index: 0 });
+  useEffect(() => {
+    const i = activeId ? shown.findIndex((b) => b.id === activeId) : -1;
+    const list = `${routeKey}|${deferredQuery}`;
+    if (activeId && i >= 0) openAt.current = { list, id: activeId, index: i };
+    else if (!activeId) openAt.current = { list, id: '', index: 0 };
+    else if (openAt.current.list !== list) openAt.current = { list, id: openAt.current.id, index: 0 };
+  }, [activeId, shown, routeKey, deferredQuery]);
 
   /** Posts archived or removed from the open post, which then moved on to the next one (`to`; null: it was the last, and closed). */
   const left = useRef<Array<{ id: string; to: string | null; archived: boolean; gone: boolean }>>([]);
@@ -752,7 +809,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       setFocus(id);
       // Virtualized layouts may not have the item mounted yet.
       if (!virtualRegistry.scrollToKey?.(id)) requestAnimationFrame(() => document.querySelector(`main [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }));
-      if (!live.current.activeId) focusPost([id], 30);
+      if (!live.current.activeId) focusCard(id);
     },
     [setFocus],
   );
@@ -797,7 +854,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       // Beside an open post the list stays live: a post that has focus comes before the one being read.
       const currentId = onPost ?? activeId ?? (nothingFocused ? focusId : null);
       const idx = currentId ? items.findIndex((b) => b.id === currentId) : -1;
-      const current = idx >= 0 ? items[idx] : undefined;
+      /** The open post is not listed (archived or read by hand, in another tab, opened from "Related" …): the keys go on from where the reader was. */
+      const gone = idx < 0 && !!activeId && currentId === activeId;
+      const gap = gapAt(items, openAt.current);
+      const current = idx >= 0 ? items[idx] : gone ? lib.byId.get(activeId) : undefined;
       const selected = (!activeId || onPost) && selection.size ? [...selection].map((id) => lib.byId.get(id)).filter((b): b is Post => !!b) : [];
       const acting = selected.length ? selected : current ? [current] : [];
 
@@ -806,14 +866,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         const beside = typeof d === 'string' && current ? virtualRegistry.neighbour?.(current.id, d)?.replace(/:0$/, '') : undefined;
         const step = typeof d === 'number' ? d : 0;
         // With no current post (after Back, a reload or a new view) the first key goes to the post under the reader's eyes.
-        const start = idx < 0 ? firstOnScreen(items) : undefined;
-        const next = idx < 0 ? (items.find((b) => b.id === start) ?? items[0]) : typeof d === 'string' ? items.find((b) => b.id === beside) : items[Math.max(0, Math.min(items.length - 1, idx + step))];
+        const start = idx < 0 && !gone ? firstOnScreen(items) : undefined;
+        const next = gone ? items[step > 0 ? gap : gap - 1] : idx < 0 ? (items.find((b) => b.id === start) ?? items[0]) : typeof d === 'string' ? items.find((b) => b.id === beside) : items[Math.max(0, Math.min(items.length - 1, idx + step))];
         if (!next) return;
         if (activeId) {
           openDetail(next.id);
           setFocus(next.id);
           virtualRegistry.scrollToKey?.(next.id);
-          if (onPost) focusPost([next.id], 30);
+          if (onPost) focusCard(next.id);
           return;
         }
         if (extend && current) {
@@ -827,7 +887,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       /** On from a post that is about to go, and remember where to: Undo comes back here. */
       const leave = (post: Post) => {
         if (activeId) {
-          const to = idx < items.length - 1 ? items[idx + 1]!.id : null;
+          const to = items[gone ? gap : idx + 1]?.id ?? null;
           left.current = [...left.current.filter((l) => l.id !== post.id), { id: post.id, to, archived: !!post.archived, gone: false }].slice(-30);
           if (!to) return openDetail(null);
         }
@@ -877,6 +937,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           void starPosts(acting);
           break;
         case 'r':
+          holder.byHand(acting.map((b) => b.id));
           void readPosts(acting);
           break;
         case 'e':
@@ -884,7 +945,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             void archivePosts(selected);
             clearSelection();
           } else if (current) {
-            leave(current);
+            // Not in this list, it has nothing to leave: it stays open, as with the button.
+            if (!gone) leave(current);
             void archivePosts([current], !current.archived);
           }
           break;
@@ -930,7 +992,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || inOverlay(e.target)) return;
       e.preventDefault();
-      searchRef.current?.focus();
+      searchRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -948,9 +1010,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       tabbing.current = e.key === 'Tab';
+      byKey.current = true;
     };
     const onPointer = () => {
-      tabbing.current = false;
+      tabbing.current = byKey.current = false;
     };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointerdown', onPointer, true);
@@ -983,8 +1046,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     (q: string) => {
       followSearch({ q, sort: useUi.getState().sort });
       openDetail(null);
-      // After the panel has handed focus back, put it in the search box.
-      setTimeout(() => searchRef.current?.focus(), 0);
+      // After the panel has handed focus back, put it in the search box; on touch on the title, where no keyboard comes up over the posts.
+      const touch = window.matchMedia('(pointer: coarse)').matches;
+      setTimeout(() => (touch ? focusTitle() : searchRef.current?.focus({ preventScroll: true })), 0);
     },
     [openDetail],
   );
@@ -999,6 +1063,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const layoutProps: LayoutProps = {
     resetKey,
     items,
+    held,
     categoryMap: lib.categoryMap,
     collectionMap: lib.collectionMap,
     highlight,
@@ -1020,6 +1085,11 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   usePaintMark('search:painted', !lib.loading && !!query, query);
 
   const unread = items.filter((b) => !b.read);
+  const markAllRead = () => {
+    holder.byHand(unread.map((b) => b.id));
+    holder.clear();
+    void readPosts(unread, true);
+  };
   const pendingAi = items.filter((b) => !b.aiAt && !b.partial).length;
   const sortLabel = tOr(`sort.${effectiveSort}`, SORT_LABELS[effectiveSort]);
   // Why a search found nothing, in the user's terms: an operator is never quoted back as a word the posts "don't contain".
@@ -1042,7 +1112,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     <Page width="full" className="relative pb-28">
       <LibraryBar>
         {(fit) => {
-          const title = <ScopeTitle route={route} count={shown.length} of={filtering || view === 'gallery' ? scoped.length : undefined} fit={fit} />;
+          const title = <ScopeTitle route={route} count={count} of={filtering || view === 'gallery' ? total : undefined} fit={fit} />;
           // A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward.
           if (emptyLibrary) return { title };
           const stack = fit === 'stack';
@@ -1053,14 +1123,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                 <Input
                   ref={searchRef}
                   type="search"
-                  value={query}
+                  value={typed}
                   aria-label={t('library.searchLabel')}
                   aria-keyshortcuts={singleKeys ? '/' : undefined}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => setTyped(e.target.value)}
                   onBlur={dropHidden}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
-                      if (query) setQuery('');
+                      if (typed) setTyped('');
                       else (e.target as HTMLInputElement).blur();
                     }
                     if (e.key === 'Enter' || e.key === 'ArrowDown') {
@@ -1072,14 +1142,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     }
                   }}
                   placeholder={t(fit === 'wide' ? 'library.searchPlaceholder' : 'library.searchShort')}
-                  className={cn('h-9 border-transparent text-ellipsis bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', query ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
+                  className={cn('h-9 border-transparent text-ellipsis bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', typed ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
                   spellCheck={false}
                   autoComplete="off"
                 />
                 <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
-                  {query ? (
+                  {typed ? (
                     <Tip label={t('library.clearSearch')} shortcut="Esc">
-                      <button type="button" onClick={() => (setQuery(''), searchRef.current?.focus())} className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
+                      <button type="button" onClick={() => (setTyped(''), searchRef.current?.focus({ preventScroll: true }))} className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
                         <X className="size-3.5" />
                       </button>
                     </Tip>
@@ -1093,7 +1163,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                       <button
                         type="button"
                         aria-label={activeFilters ? t('library.filtersOn', { count: activeFilters }) : t('library.filters')}
-                        className={cn('inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] font-medium hover:bg-hover hover:text-fg', activeFilters ? 'text-accent' : 'text-fg-2')}
+                        className={cn('inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] font-medium hover:bg-hover hover:text-fg active:bg-active', activeFilters ? 'text-accent' : 'text-fg-2')}
                       >
                         <SlidersHorizontal aria-hidden className="size-4" />
                         <span className="@max-[559px]:hidden @min-[680px]:@max-[859px]:hidden">{t('library.filters')}</span>
@@ -1106,13 +1176,13 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                       setQuery={setQuery}
                       onPickOperator={(example) => {
                         setQuery(`${query.trim()} ${example}`.trim());
-                        searchRef.current?.focus();
+                        searchRef.current?.focus({ preventScroll: true });
                       }}
                     />
                   </Popover>
                 </div>
               </div>
-              <VoiceSearchButton className={cn('shrink-0', stack ? '-mr-1.5 [&>button]:size-9' : fit === 'tight' && 'gap-0')} purpose={t('library.voiceSearch')} onResult={(text) => text && setQuery(text)} />
+              <VoiceSearchButton className={cn('shrink-0', stack ? '-mr-1.5 [&>button]:size-9' : fit === 'tight' && 'gap-0')} purpose={t('library.voiceSearch')} onResult={(text) => text && setTyped(text)} />
             </div>
           );
           const icon = stack ? 'h-11 w-10 rounded-lg max-sm:h-11 max-sm:w-10 [&_svg]:size-[18px]' : '';
@@ -1201,7 +1271,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                         <MenuSeparator />
                       </>
                     ) : null}
-                    <MenuItem disabled={!unread.length} onSelect={() => void readPosts(unread, true)}>
+                    <MenuItem disabled={!unread.length} onSelect={markAllRead}>
                       <CheckCheck /> {t('library.markAllRead')}
                     </MenuItem>
                     {aiAvailable ? (
@@ -1241,7 +1311,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       {/* Nothing here to filter: an empty Archive is its title and how to use it. */}
       {emptyLibrary || (!lib.loading && !scoped.length && !filtering) ? null : (
         <>
-          <FilterRow label={t('library.quickFilters')}>
+          <FilterRow label={t('library.quickFilters')} start={author?.who}>
+            {author ? (
+              // 32px to see, 44 to hit.
+              <Toolbar.Button data-op="from" onClick={() => (setQuery(author.rest.trim()), focusTitle())} className="group/author inline-flex h-11 shrink-0 items-center rounded-full pr-1 focus-visible:outline-none" aria-label={t('library.removeFilter', { name: authorName })}>
+                <span className="inline-flex h-8 max-w-[220px] items-center gap-1.5 rounded-full bg-accent-soft pr-2.5 pl-3 text-[13px] font-medium text-accent group-focus-visible/author:outline-2 group-focus-visible/author:-outline-offset-2 group-focus-visible/author:outline-ring group-focus-visible/author:outline-solid [&_svg]:size-3.5 [&_svg]:shrink-0">
+                  <span className="truncate">{authorName}</span>
+                  <X aria-hidden />
+                </span>
+              </Toolbar.Button>
+            ) : null}
             {savedName ? (
               <Toolbar.Button data-op="saved" onClick={() => setQuery(setOperator(query, ['saved', 'saved_after'], null))} className={pillCls(true)} aria-label={t('library.removeFilter', { name: savedName })}>
                 {savedName}
@@ -1332,7 +1411,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   variant="secondary"
                   onClick={() => {
                     setQuery('');
-                    searchRef.current?.focus();
+                    searchRef.current?.focus({ preventScroll: true });
                   }}
                 >
                   {pq.text || pq.phrases.length ? t('library.clearSearch') : t('library.clearFilters')}
@@ -1383,8 +1462,10 @@ const FADE = 32;
  * The quick filters: one Tab stop, ←/→ move between them. Their words line up with the title. The row
  * scrolls sideways, also with a plain mouse wheel, and fades at an edge that hides more, never cutting a word.
  */
-function FilterRow({ label, children }: { label: string; children: ReactNode }) {
+function FilterRow({ label, start, children }: { label: string; start?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Something new stands first: the row shows its beginning.
+  useLayoutEffect(() => void (start && ref.current?.scrollTo({ left: 0 })), [start]);
   const [more, setMore] = useState({ left: false, right: false });
   useEffect(() => {
     const el = ref.current;

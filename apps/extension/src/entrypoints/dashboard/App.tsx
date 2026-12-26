@@ -8,9 +8,10 @@ import { AiError, aiReady, hasAiAccess, pendingAiCount, requestAiAccess } from '
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
 import { recoverDrafts } from '@/lib/drafts';
-import { menuHidden, menuShown, onMenuStep } from '@/lib/menu-history';
+import { useOverlayHistory } from '@/lib/menu-history';
 import { postEntry } from '@/lib/post-history';
 import { takePlace, watchPlaces } from '@/lib/tab-places';
+import { holdPageForBarFields } from '@/lib/scroll-room';
 import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
@@ -71,7 +72,7 @@ function ScreenFallback() {
 const TOAST =
   'on-ink !pointer-events-auto !rounded-xl !border-transparent !bg-ink !font-sans !text-ink-fg !shadow-pop focus-visible:!outline-2 focus-visible:!-outline-offset-4 focus-visible:!outline-ink-fg focus-visible:!outline-solid [&_.sonner-loading-bar]:!bg-ink-fg';
 const TOAST_BUTTON =
-  '!h-7 !rounded-lg !border !border-solid !border-transparent !bg-ink-fg/16 !px-2.5 !text-[13px] !font-medium !text-ink-fg !shadow-none !transition-colors !duration-150 hover:!bg-ink-fg/24 focus-visible:!outline-2 focus-visible:!outline-offset-1 focus-visible:!outline-ink-fg focus-visible:!outline-solid';
+  '!h-7 !rounded-lg !border !border-solid !border-transparent !bg-ink-fg/16 !px-2.5 !text-[13px] !font-medium !text-ink-fg !shadow-none ![transition-property:background-color] !duration-150 hover:!bg-ink-fg/24 focus-visible:!outline-2 focus-visible:!outline-offset-1 focus-visible:!outline-ink-fg focus-visible:!outline-solid';
 
 const VIEW_KEYS: Record<string, ViewMode> = { '1': 'grid', '2': 'list', '3': 'table', '4': 'gallery' };
 
@@ -307,17 +308,8 @@ function Shell() {
     setDrawer(true);
   };
 
-  // The open menu is a history step: Back closes it, and only it.
-  useEffect(() => {
-    if (!drawer) return;
-    menuShown();
-    const onPop = () => !onMenuStep() && setDrawer(false);
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('popstate', onPop);
-      menuHidden();
-    };
-  }, [drawer]);
+  // Back closes the open menu, and only it.
+  useOverlayHistory(drawer, () => setDrawer(false));
 
   // The drawer only exists below the lg breakpoint; widening the window closes it.
   useEffect(() => {
@@ -383,6 +375,18 @@ function Shell() {
     return () => setBars((n) => n - 1);
   }, []);
   const chrome = useMemo(() => ({ register, below: <DemoBanner />, menu: true }), [register]);
+
+  // Once the page has scrolled, the bars get their hairline (globals.css). A marker at the very top tells: no scroll listener.
+  const pageTop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = pageTop.current;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => document.documentElement.toggleAttribute('data-scrolled', !entries.at(-1)!.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(holdPageForBarFields, []);
 
   // The page bar spans the sheet whatever column its page has: it needs the sheet's width (see BAR_SPAN).
   const sheet = useRef<HTMLElement>(null);
@@ -481,6 +485,7 @@ function Shell() {
           put and masks what scrolls past the rounded edge. Full-bleed below 768px (--sheet-gap is 0).
         */}
         <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'pb-(--tab-bar-h) md:py-2 md:pr-2 max-lg:md:pl-2')}>
+          <div ref={pageTop} aria-hidden className="pointer-events-none absolute top-0 h-px w-px" />
           {!fullBleedWelcome ? <div aria-hidden className="sheet-frame sticky top-page z-[35] mb-[calc(2*var(--sheet-gap)-100dvh)] h-page max-md:hidden" /> : null}
           <div className={cn('flex', fullBleedWelcome ? 'min-h-screen' : 'min-h-page bg-bg md:rounded-xl')}>
             <main ref={sheet} id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">

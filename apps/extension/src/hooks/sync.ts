@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { backfillItem, IDLE_SYNC, lastSyncItem, syncStateItem, type Backfill, type SyncState } from '@/lib/storage';
+import { backfillItem, IDLE_SYNC, lastSyncItem, LOGIN_WAIT_MS, syncStateItem, viewerItem, waitsForLogin, type Backfill, type SyncState } from '@/lib/storage';
 import { needsFirstImport, syncView, type LastSync, type SyncView } from '@/lib/sync-status';
 
 /**
@@ -11,16 +11,22 @@ export interface SyncSnapshot {
   state: SyncState;
   last: LastSync;
   backfill: Backfill;
+  /** When X last showed a page of somebody logged in. */
+  viewer: { seenAt: number } | null;
   /** False until storage has been read: say nothing about syncing before that. */
   loaded: boolean;
 }
 
-let snap: SyncSnapshot = { state: IDLE_SYNC, last: { bookmark: null, like: null }, backfill: {}, loaded: false };
+let snap: SyncSnapshot = { state: IDLE_SYNC, last: { bookmark: null, like: null }, backfill: {}, viewer: null, loaded: false };
 const listeners = new Set<() => void>();
 let started = false;
+let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function set(patch: Partial<SyncSnapshot>) {
   snap = { ...snap, ...patch };
+  // A login is waited for only so long: after that the screens must stop promising a sync that starts by itself.
+  clearTimeout(expiry);
+  if (waitsForLogin(snap.state)) expiry = setTimeout(() => set({}), snap.state.finishedAt! + LOGIN_WAIT_MS - Date.now() + 50);
   for (const l of listeners) l();
 }
 
@@ -30,8 +36,9 @@ function start() {
   syncStateItem.watch((state) => set({ state }));
   lastSyncItem.watch((last) => set({ last }));
   backfillItem.watch((backfill) => set({ backfill }));
-  void Promise.all([syncStateItem.getValue(), lastSyncItem.getValue(), backfillItem.getValue()]).then(
-    ([state, last, backfill]) => set({ state, last, backfill, loaded: true }),
+  viewerItem.watch((viewer) => set({ viewer }));
+  void Promise.all([syncStateItem.getValue(), lastSyncItem.getValue(), backfillItem.getValue(), viewerItem.getValue()]).then(
+    ([state, last, backfill, viewer]) => set({ state, last, backfill, viewer, loaded: true }),
     () => set({ loaded: true }),
   );
 }
@@ -49,5 +56,5 @@ export function useSyncSnapshot(): SyncSnapshot {
 /** The sync status to show, whether it is known yet, and whether the next bookmark sync is the first import. */
 export function useSyncView(): SyncView & { loaded: boolean; firstImport: boolean } {
   const s = useSyncSnapshot();
-  return useMemo(() => ({ ...syncView(s.state, s.last, s.backfill), loaded: s.loaded, firstImport: s.loaded && needsFirstImport(s.last, s.backfill) }), [s]);
+  return useMemo(() => ({ ...syncView(s.state, s.last, s.backfill, s.viewer), loaded: s.loaded, firstImport: s.loaded && needsFirstImport(s.last, s.backfill) }), [s]);
 }

@@ -8,6 +8,7 @@ import {
   EMPTY_STATS,
   AGAIN_DELAY_MS,
   NEVER,
+  NEW_SHARE,
   STREAK_MIN_REVIEWS,
   addDays,
   buildQueue,
@@ -21,6 +22,8 @@ import {
   fmtCountdown,
   fmtInterval,
   getRecallSummary,
+  goodInterval,
+  intervalParts,
   isPlayable,
   markDayComplete,
   markRestDay,
@@ -127,27 +130,41 @@ describe('local-day maths', () => {
 });
 
 describe('schedule', () => {
-  it('climbs 3 → 7 → 14 → 31 → 68 → 150 days on repeated "Good"', () => {
-    let c: RecallCard | undefined;
-    const seen: number[] = [];
-    let t = NOW;
-    for (let i = 0; i < 6; i++) {
-      c = schedule(c, 'a', 'good', t, IST);
-      seen.push(c.interval);
-      t = c.due + 10 * 3_600_000;
+  it('climbs about 3 → 7 → 14 → 31 → 68 → 150 days on repeated "Good", a little differently for each post', () => {
+    const steps: Set<number>[] = Array.from({ length: 6 }, () => new Set());
+    for (const b of library(300)) {
+      let c: RecallCard | undefined;
+      let t = NOW;
+      for (let i = 0; i < 6; i++) {
+        const before = c?.interval ?? 0;
+        // The button says exactly what will happen.
+        const hint = ratingHint(b.id, c, 'good', t, IST);
+        c = schedule(c, b.id, 'good', t, IST);
+        expect(hint).toEqual(intervalParts(c.interval));
+        expect(diffDays(dayKey(t, IST), dayKey(c.due, IST))).toBe(c.interval);
+        expect(c.interval).toBeGreaterThan(before);
+        if (i > 2) expect(Math.abs(c.interval - before * 2.2)).toBeLessThanOrEqual(before * 0.22 + 1);
+        // Whatever its own days are, a post is learned at the same step as every other.
+        expect(c.state).toBe(i ? 'review' : 'learning');
+        steps[i]!.add(c.interval);
+        t = c.due + 10 * 3_600_000;
+      }
+      expect(c!.reviews).toBe(6);
     }
-    expect(seen).toEqual([3, 7, 14, 31, 68, 150]);
-    expect(c!.state).toBe('review');
-    expect(c!.reviews).toBe(6);
+    const sorted = steps.map((s) => [...s].sort((a, b) => a - b));
+    expect(sorted.slice(0, 3)).toEqual([[3, 4], [6, 7, 8], [12, 13, 14, 15, 16]]);
+    // Later steps have more days to spread over.
+    expect(sorted.slice(3).every((s, i) => s.length > sorted[i + 2]!.length)).toBe(true);
   });
 
   it('schedules at local midnight, N days later', () => {
     const c = schedule(undefined, 'a', 'good', NOW, IST);
-    expect(c.due).toBe(dayStart('2026-10-27', IST));
+    expect([3, 4]).toContain(c.interval);
+    expect(c.due).toBe(dayStart(addDays('2026-10-24', c.interval), IST));
     expect(c.state).toBe('learning');
     expect(c.firstReviewedAt).toBe(NOW);
     const c2 = schedule(c, 'a', 'good', c.due + 3_600_000, IST);
-    expect(dayKey(c2.due, IST)).toBe('2026-11-03');
+    expect(dayKey(c2.due, IST)).toBe(addDays(dayKey(c.due, IST), c2.interval));
     expect(c2.state).toBe('review');
   });
 
@@ -168,18 +185,18 @@ describe('schedule', () => {
     const lapsed = schedule(learned, 'a', 'again', NOW, IST);
     expect(lapsed).toMatchObject({ state: 'learning', interval: 0, lapses: 1, reps: 0, ease: 2 });
     // The ladder restarts after a lapse.
-    expect(schedule(lapsed, 'a', 'good', NOW + DAY_MS, IST).interval).toBe(3);
+    expect([3, 4]).toContain(schedule(lapsed, 'a', 'good', NOW + DAY_MS, IST).interval);
   });
 
   it('tells each button exactly what it will do', () => {
-    expect(ratingHint(undefined, 'again', NOW, IST)).toEqual({ unit: 'later', count: 0 });
-    expect(ratingHint(undefined, 'again', NOW, IST, true)).toEqual({ unit: 'tomorrow', count: 1 });
-    expect(ratingHint(schedule(undefined, 'a', 'again', NOW, IST), 'again', NOW + 60_000, IST)).toEqual({ unit: 'tomorrow', count: 1 });
-    expect(ratingHint(undefined, 'good', NOW, IST)).toEqual({ unit: 'days', count: 3 });
-    expect(ratingHint(card('a', { reps: 1, interval: 3 }), 'good', NOW, IST)).toEqual({ unit: 'days', count: 7 });
-    expect(ratingHint(card('a', { reps: 2, interval: 7 }), 'good', NOW, IST)).toEqual({ unit: 'weeks', count: 2 });
-    expect(ratingHint(undefined, 'mastered', NOW, IST)).toEqual({ unit: 'never', count: 0 });
-    expect(ratingHint(undefined, 'notUseful', NOW, IST)).toEqual({ unit: 'archive', count: 0 });
+    expect(ratingHint('a', undefined, 'again', NOW, IST)).toEqual({ unit: 'later', count: 0 });
+    expect(ratingHint('a', undefined, 'again', NOW, IST, true)).toEqual({ unit: 'tomorrow', count: 1 });
+    expect(ratingHint('a', schedule(undefined, 'a', 'again', NOW, IST), 'again', NOW + 60_000, IST)).toEqual({ unit: 'tomorrow', count: 1 });
+    expect(ratingHint('a', undefined, 'good', NOW, IST)).toEqual({ unit: 'days', count: schedule(undefined, 'a', 'good', NOW, IST).interval });
+    expect(ratingHint('a', card('a', { reps: 1, interval: 3 }), 'good', NOW, IST)).toEqual({ unit: 'days', count: goodInterval('a', card('a', { reps: 1, interval: 3 })) });
+    expect(ratingHint('a', card('a', { reps: 4, interval: 31 }), 'good', NOW, IST).unit).toBe('months');
+    expect(ratingHint('a', undefined, 'mastered', NOW, IST)).toEqual({ unit: 'never', count: 0 });
+    expect(ratingHint('a', undefined, 'notUseful', NOW, IST)).toEqual({ unit: 'archive', count: 0 });
   });
 
   it('never lets ease fall below the floor or intervals exceed a year', () => {
@@ -199,18 +216,64 @@ describe('schedule', () => {
 describe('buildQueue', () => {
   const lib = library(500);
 
-  it('puts due reviews first, oldest due first, then fills with new picks', () => {
+  it('begins with the most overdue review and spreads the reviews among new picks', () => {
     const due = [card(lib[3]!.id, { due: NOW - 2 * DAY_MS }), card(lib[9]!.id, { due: NOW - 5 * DAY_MS }), card(lib[12]!.id, { due: NOW + DAY_MS })];
     const q = buildQueue(input(lib, { dueCards: due, knownIds: new Set(due.map((c) => c.id)) }));
     expect(q).toHaveLength(10);
-    expect(q.slice(0, 2)).toEqual([lib[9]!.id, lib[3]!.id]);
+    expect(q[0]).toBe(lib[9]!.id);
+    expect(q.indexOf(lib[3]!.id)).toBeGreaterThan(1);
     expect(q).not.toContain(lib[12]!.id); // not due yet
   });
 
-  it('caps the queue at the daily limit even when many reviews are due', () => {
+  it('keeps places for new posts however many reviews are due, and mixes the two', () => {
     const due = lib.slice(0, 40).map((b, i) => card(b.id, { due: NOW - i * 1000 }));
-    const q = buildQueue(input(lib, { dueCards: due, knownIds: new Set(due.map((c) => c.id)), limit: 5 }));
-    expect(q).toEqual(due.slice(-5).reverse().map((c) => c.id));
+    const known = new Set(due.map((c) => c.id));
+    for (const [limit, fresh] of [[5, 2], [10, 4], [20, 8], [30, 12]] as const) {
+      const q = buildQueue(input(lib, { dueCards: due, knownIds: known, limit }));
+      expect(q).toHaveLength(limit);
+      expect(q.filter((id) => !known.has(id))).toHaveLength(fresh);
+      expect(fresh).toBe(Math.ceil(limit * NEW_SHARE));
+      expect(q.filter((id) => known.has(id))).toEqual(due.slice(-(limit - fresh)).reverse().map((c) => c.id));
+      const kinds = q.map((id) => (known.has(id) ? 'd' : 'n')).join('');
+      expect(kinds).toMatch(/^d/);
+      expect(kinds).not.toMatch(/ddd|nn/);
+    }
+  });
+
+  it('gives a place one kind cannot fill to the other', () => {
+    const small = library(12);
+    const due = small.slice(0, 10).map((b) => card(b.id));
+    const q = buildQueue(input(small, { dueCards: due, knownIds: new Set(due.map((c) => c.id)) }));
+    expect(q).toHaveLength(10);
+    expect(q.filter((id) => id === small[10]!.id || id === small[11]!.id)).toHaveLength(2);
+    expect(buildQueue(input(small.slice(0, 10), { dueCards: due, knownIds: new Set(due.map((c) => c.id)) }))).toHaveLength(10);
+    expect(buildQueue(input(small, { dueCards: due.slice(0, 1), knownIds: new Set([due[0]!.id]) }))).toHaveLength(10);
+  });
+
+  it('measures lateness against the interval: 3 days late after 3 days comes before 5 days late after 60', () => {
+    const due = [card(lib[1]!.id, { interval: 60, due: NOW - 5 * DAY_MS }), card(lib[2]!.id, { interval: 3, due: NOW - 3 * DAY_MS })];
+    const q = buildQueue(input(lib, { dueCards: due, knownIds: new Set(due.map((c) => c.id)) }));
+    expect(q[0]).toBe(lib[2]!.id);
+  });
+
+  it('60 days, 500 posts, 10 a day: something new every day, and reviews never come in a heap', () => {
+    const cards = new Map<string, RecallCard>();
+    const falling: number[] = [];
+    for (let d = 0; d < 60; d++) {
+      const now = NOW + d * DAY_MS;
+      const day = dayKey(now, IST);
+      const all = [...cards.values()];
+      falling.push(all.filter((c) => dayKey(c.due, IST) === day).length);
+      const q = buildQueue(input(lib, { dueCards: all.filter((c) => c.due <= now), knownIds: new Set(cards.keys()), day, now }));
+      expect(q).toHaveLength(10);
+      const fresh = q.filter((id) => !cards.has(id)).length;
+      expect(fresh).toBeGreaterThanOrEqual(4);
+      for (const id of q) cards.set(id, schedule(cards.get(id), id, 'good', now, IST));
+    }
+    // The first days only have new posts in them.
+    const settled = falling.slice(10);
+    const average = settled.reduce((a, b) => a + b, 0) / settled.length;
+    expect(Math.max(...settled)).toBeLessThanOrEqual(average * 2);
   });
 
   it('is deterministic for a day, whatever the input order', () => {

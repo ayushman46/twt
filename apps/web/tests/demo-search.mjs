@@ -3,7 +3,7 @@
  * The home page's live search must behave like the extension it stands for.
  *
  *   node tests/demo-search.mjs            check
- *   node tests/demo-search.mjs --write    first regenerate components/landing/demo/aliases.ts
+ *   node tests/demo-search.mjs --write    first regenerate posts.ts and aliases.ts in components/landing/demo
  *
  * Bundles the extension's real search, classifier and sample posts, and the
  * site's port of them (components/landing/demo), then compares:
@@ -11,11 +11,12 @@
  *   - the results, and their order, for every word in the posts, the starts of
  *     those words, every word in the extension's Hindi/Hinglish dictionary, and
  *     phrases with words like "in" and "ki" between the ones that matter.
- * Also checks that every search the page suggests has results.
+ * Also checks that every search the page suggests has results, and that
+ * everyday searches put a post on the subject first (EVERYDAY).
  * No build or server needed. Exit code 1 on any difference.
  */
 import { createRequire } from "node:module";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,6 +27,28 @@ const slash = (p) => p.replaceAll("\\", "/");
 const esbuild = createRequire(join(ext, "package.json"))("esbuild");
 const work = mkdtempSync(join(tmpdir(), "twtdash-demo-search-"));
 const aliasFile = join(web, "components/landing/demo/aliases.ts");
+
+const postFile = join(web, "components/landing/demo/posts.ts");
+
+/**
+ * What people type first, and the posts that would be a sensible first hit. The site shows what the extension's search
+ * gives, so a miss here is a miss there: "study" and "movie" find nothing, because its dictionary goes from Hindi to
+ * English and not from one English word to the next. Raise EVERYDAY_LEAST when it learns more.
+ */
+const EVERYDAY_LEAST = 37;
+const EVERYDAY = {
+  padhai: ["in-03", "048", "034", "043"], study: ["in-03", "048", "034", "035"], upsc: ["in-03"], exam: ["in-03", "048"], course: ["048", "034"], "free course": ["048", "034"],
+  naukri: ["051", "038"], job: ["051", "038"], hiring: ["051", "038"], interview: ["007"], remote: ["038"], bangalore: ["051", "in-11"],
+  cricket: ["in-01"], ipl: ["in-01"], chai: ["in-10", "in-08"], recipe: ["in-10"], food: ["in-10"], monsoon: ["in-10"], music: ["in-12", "in-07"], song: ["in-12", "in-07"], movie: ["in-05"], film: ["in-05"],
+  sleep: ["028"], neend: ["028"], walk: ["031", "in-09"], gym: ["027", "029"], health: ["027", "028", "029", "031"], protein: ["029"], habit: ["024", "in-06", "in-07", "031"], focus: ["025"],
+  paisa: ["019", "in-02", "021"], sip: ["in-02"], invest: ["019", "in-02"], stocks: ["020", "in-02"], bitcoin: ["023", "022"], startup: ["in-04", "012", "013", "014", "015"], kitab: ["033", "in-07"], books: ["033", "in-07"],
+  react: ["005"], python: ["048", "044"], figma: ["009"], ai: ["001", "002", "003", "040", "049"], podcast: ["050"], coding: ["044", "007", "037"],
+};
+
+/** The order of “All posts”: a mix of subjects and languages first, then the rest as the extension has them. */
+const FIRST = ["in-01", "051", "019", "in-10", "028", "009", "048", "in-02", "012", "005", "024", "in-03", "038", "033", "016", "034", "in-05", "031", "025", "032", "041", "002", "006", "in-09"];
+/** X calls these English; they are Hindi in Latin letters. */
+const HINGLISH = ["in-02", "in-05", "in-08", "in-11"];
 
 /** demo.ts keeps its seeds private: this exposes them to the test only. */
 const demoSource = readFileSync(join(ext, "src/lib/demo.ts"), "utf8");
@@ -77,15 +100,11 @@ try {
      export { demoPicture } from "./src/lib/demo-images";
      export { buildIndiaDemoPosts } from "./src/lib/demo-india";`,
   );
-  const { DEMO_POSTS, categoryNames } = await load(
-    "posts",
-    `export { DEMO_POSTS } from "${slash(web)}/components/landing/demo/posts"; export { categoryNames } from "${slash(web)}/lib/i18n/categories";`,
-  );
-
   const categories = app.defaultCategories();
   const compiled = app.compileCategories(categories);
   const labels = Object.fromEntries(categories.map((c) => [c.id, c.name]));
-  const library = app.SEEDS.map((s, i) => {
+  const library = app.SEEDS.map((seed, i) => {
+    const s = seed;
     const p = app.PEOPLE[s.who];
     const urls = [...(s.extra ?? []), ...(s.link ? [s.link.url] : [])];
     const tweet = {
@@ -101,14 +120,45 @@ try {
   });
   for (const b of app.buildIndiaDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", ""), picture: b.media[0]?.url });
 
+  // The site's copy of the posts, written from the app's.
+  const sample = [...FIRST.map((id) => library.find((b) => b.id === id)), ...library.filter((b) => !FIRST.includes(b.id))].map((b) => ({
+    id: b.id,
+    name: b.author.name,
+    handle: b.author.handle,
+    lang: HINGLISH.includes(b.id) ? "hi-Latn" : (b.lang ?? "en"),
+    category: b.category,
+    text: b.text,
+    tags: b.tags,
+    title: b.card?.title,
+    more: [b.card?.description, ...b.links.map((l) => l.display)].filter(Boolean).join(" ") || undefined,
+    image: b.picture?.match(/^\/demo\/([\w-]+)\.webp$/)[1],
+  }));
+  const postSource = `/**
+ * Generated by \`node tests/demo-search.mjs --write\`: the fictional sample
+ * posts the extension ships (apps/extension/src/lib/demo.ts and demo-india.ts),
+ * each in the category the extension's own classifier gives it.
+ */
+import type { DemoPost } from "./mark";
+
+export const DEMO_POSTS: DemoPost[] = ${JSON.stringify(sample, null, 2)};
+`;
+  const unix = (file) => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  if (process.argv.includes("--write")) {
+    writeFileSync(postFile, postSource);
+    for (const { image } of sample) if (image) copyFileSync(join(ext, `public/demo/${image}.webp`), join(web, `public/media/demo/${image}.webp`));
+  }
+  same("posts.ts is the app's sample library (run with --write)", unix(postFile) === postSource, true);
+  // The same first picture, and the same file: the site has its own copy.
+  for (const image of new Set(sample.flatMap((p) => p.image ?? []))) {
+    const copy = join(web, `public/media/demo/${image}.webp`);
+    same(`${image}.webp is the app's file`, existsSync(copy) && readFileSync(copy).equals(readFileSync(join(ext, `public/demo/${image}.webp`))), true);
+  }
+
+  const { DEMO_POSTS, categoryNames } = await load(
+    "posts",
+    `export { DEMO_POSTS } from "${slash(web)}/components/landing/demo/posts"; export { categoryNames } from "${slash(web)}/lib/i18n/categories";`,
+  );
   const mine = DEMO_POSTS.map((p) => library.find((b) => b.id === p.id));
-  DEMO_POSTS.forEach((p, i) => {
-    const b = mine[i];
-    same(`post ${p.id}`, [p.text, p.name, p.handle, p.tags, p.category, p.title], b && [b.text, b.author.name, b.author.handle, b.tags, b.category, b.card?.title]);
-    // The same first picture, and the same file: the site has its own copy.
-    same(`picture of ${p.id}`, p.image && `/demo/${p.image}.webp`, b?.picture);
-    if (p.image) same(`${p.image}.webp is the app's file`, readFileSync(join(web, `public/media/demo/${p.image}.webp`)).equals(readFileSync(join(ext, `public/demo/${p.image}.webp`))), true);
-  });
 
   const labelsHi = categoryNames("hi");
 
@@ -158,10 +208,12 @@ export const SOUNDS: Array<[word: string, consonants: string, vowels: string[]]>
 ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}];
 `;
   if (process.argv.includes("--write")) writeFileSync(aliasFile, source);
-  same("aliases.ts is up to date (run with --write)", readFileSync(aliasFile, "utf8").replaceAll("\r\n", "\n") === source, true);
+  same("aliases.ts is up to date (run with --write)", unix(aliasFile) === source, true);
 
   const site = await load("site", `export * from "${slash(web)}/components/landing/demo/search";`);
-  const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_sipnotes", "#sip", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम"]);
+  const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_sipnotes", "#sip", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम",
+    // Names every object has: not words of the dictionary.
+    "constructor", "constructors", "class constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]);
   const phrases = ["jobs in bangalore", "how to sleep better", "hiring in bangalore", "UPSC ki taiyari", "ipl ka toss", "sip ke fayde", "नींद की आदत", "what is the best way to learn", "sleep and habits in the morning", "naukri bangalore mein", "kitaben", "gaane", "nind"];
   for (const q of [...phrases, "in", "how to", "ki", "in and"]) queries.add(q);
   for (const w of words) for (const n of [2, 3, 4, 5, w.length]) queries.add(w.slice(0, n));
@@ -183,6 +235,18 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
       same(`"${q}" (${lang}) marks no filler`, marked.filter((w) => app.FILLERS.has(w)), []);
     }
     same(`"bangalore" (${lang}) finds the Bengaluru post`, site.search(DEMO_POSTS, siteIndex, "bangalore").posts.length > 0, true);
+  }
+
+  // Everyday searches: is the first post about what was typed?
+  {
+    const index = site.indexPosts(DEMO_POSTS, labels);
+    const asked = Object.entries(EVERYDAY);
+    const off = asked.flatMap(([q, good]) => {
+      const first = site.search(DEMO_POSTS, index, q).posts[0]?.id;
+      return good.includes(first) ? [] : [`${q} → ${first ?? "nothing"}`];
+    });
+    console.log(`everyday searches with a sensible first post: ${asked.length - off.length} of ${asked.length}${off.length ? ` (not: ${off.join(", ")})` : ""}`);
+    same(`at least ${EVERYDAY_LEAST} everyday searches start with a post on the subject`, asked.length - off.length >= EVERYDAY_LEAST, true);
   }
 
   // Every search the page itself suggests finds something, and every example shows its post with a word marked.

@@ -2,13 +2,13 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { db } from '../db';
-import { draftTag, editNote, recoverDrafts, type NoteEditing } from '../drafts';
+import { draftTag, tagDraft, onTagDrafts, editNote, recoverDrafts, type NoteEditing } from '../drafts';
 import { ingestTweets } from '../ingest';
 import { undoLast } from '../library-ops';
 import { normalizeTweet } from '../parse';
 import { storeNote } from '../store-note';
 import { clearUndo } from '../undo';
-import { DATA_KEY } from '../wipe-signal';
+import { announceWipe, DATA_KEY } from '../wipe-signal';
 import { cardTweet } from './fixtures';
 
 /** A minimal Storage for node. */
@@ -53,6 +53,13 @@ afterEach(() => {
 });
 
 describe('the note of an open post', () => {
+  it('"Delete everything" forgets half-typed tags too', () => {
+    draftTag(id, 'private wo');
+    expect(tagDraft(id)).toBe('private wo');
+    announceWipe();
+    expect(tagDraft(id)).toBe('');
+  });
+
   it('is stored, and its draft goes', async () => {
     const e = await open();
     e.change('call the CA');
@@ -169,11 +176,29 @@ describe('words a closed page left behind', () => {
     expect(await note()).toBe('newer note\n\ndraft');
   });
 
-  it('half-typed tags are added to the post they were typed on', async () => {
-    draftTag(id, 'Recipe ideas, diwa');
-    closePage();
+  /** As another page would have left it: nothing of it in this page's memory. */
+  const leftTag = (post: string, text: string, page = 'gone') => store.setItem(`twtdash:draft:tag:${post}:${page}`, JSON.stringify({ kind: 'tag', page, id: post, text }));
+
+  it('a half-typed tag waits in the field of its post: it is not made a tag, and still there after another reload', async () => {
+    const before = (await row()).tags;
+    leftTag(id, 'Recipe ideas, diwa');
+    const told = vi.fn();
+    const off = onTagDrafts(told);
     await recoverDrafts();
-    expect((await row()).tags).toEqual(expect.arrayContaining(['recipe ideas', 'diwa']));
+    off();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect((await row()).tags).toEqual(before);
+    expect(tagDraft(id)).toBe('Recipe ideas, diwa');
+    expect([...store.m.keys()].some((k) => k.endsWith(':gone'))).toBe(false);
+    expect(store.length).toBe(1);
+    draftTag(id, '');
+    expect([store.length, tagDraft(id)]).toEqual([0, '']);
+  });
+
+  it('a half-typed tag of a post that is gone, or of a selection, is forgotten', async () => {
+    leftTag('123', 'x1');
+    leftTag('selection', 'x2');
+    await recoverDrafts();
     expect(store.length).toBe(0);
   });
 
@@ -182,8 +207,9 @@ describe('words a closed page left behind', () => {
     vi.stubGlobal('navigator', { locks: { request: (_: string, run: () => Promise<void>) => (waiting.push(run), Promise.resolve()) } });
     store.setItem('twtdash:draft:tag:x:other', JSON.stringify({ kind: 'tag', page: 'other', id, text: 'half' }));
     await recoverDrafts();
-    expect((await row()).tags).not.toContain('half');
+    expect(tagDraft(id)).toBe('');
     await waiting[0]!();
-    expect((await row()).tags).toContain('half');
+    expect(tagDraft(id)).toBe('half');
+    draftTag(id, '');
   });
 });

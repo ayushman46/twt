@@ -47,6 +47,32 @@ export async function run({ base, suite }) {
       assertEq(list.join(), rows.slice(0, 12).map((b) => b.id).join(), 'newest first');
     });
 
+    await suite.check('Home and Recall do not show the same posts: none of today’s session is offered', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/recall', label: 'home:recall' });
+      try {
+        await c.page.waitForSelector('main article[aria-roledescription]');
+        const plan = await c.page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('__twtdash_preview_storage'))).find((v) => Array.isArray(v?.ids) && Array.isArray(v?.reviewed)).ids);
+        assert(plan.length >= 10, `plan of ${plan.length}`);
+        await setHash(c.page, '#/home');
+        await c.page.waitForSelector(OPEN);
+        const count = await c.page.$eval('[data-home-shuffle]', (e) => Number(e.title.match(/\d+/)?.[0]));
+        const seen = new Set();
+        for (let i = 0; i < count; i++) {
+          const id = await featured(c.page);
+          seen.add(id);
+          for (const x of [id, ...(await ids(c.page, NEXT))]) assert(!plan.includes(x), `${x} is in today’s Recall`);
+          await c.page.click('[data-home-shuffle]');
+          await featuredIs(c.page, id, true);
+        }
+        assert(seen.size > 3, `only ${seen.size} posts to look through`);
+      } finally {
+        await c.page.evaluate(() => localStorage.removeItem('twtdash:home'));
+        await c.page.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      }
+    });
+
     await suite.check('featured post and list rows open from the keyboard; Esc gives focus back', async () => {
       await openAndClose(page, OPEN);
       await openAndClose(page, 'main li:nth-child(2) button[data-id]');

@@ -6,9 +6,9 @@ import type { Bookmark } from '@/lib/types';
 const post = (text: string, over: Partial<Bookmark> = {}) => ({ text, media: [], lang: 'en', ...over }) as unknown as Bookmark;
 
 describe('postScale: how large a post is set', () => {
-  it('shorter posts are larger, at 60 and 150 characters', () => {
-    expect(postScale(post('a'.repeat(60)))).toBe('display');
-    expect(postScale(post('a'.repeat(61)))).toBe('lead');
+  it('shorter posts are larger, at 100 and 150 characters', () => {
+    expect(postScale(post('a'.repeat(100)))).toBe('display');
+    expect(postScale(post('a'.repeat(101)))).toBe('lead');
     expect(postScale(post('a'.repeat(150)))).toBe('lead');
     expect(postScale(post('a'.repeat(151)))).toBe('body');
     expect(postScale(post(''))).toBe('body');

@@ -3,7 +3,7 @@
  * Keyboard journeys: what a keyboard-only or screen-reader user actually does, asserted on
  * real focus (document.activeElement), not on handlers having run.
  *
- *   node bench/qa/keyboard.mjs [--build] [--shots]
+ *   node bench/qa/keyboard.mjs [--build] [--shots] [--port=5380] [--out=file.json]
  *
  * Covers the skip link, the roving Tab stop and j/k, opening a post (focus in, trap, Escape back
  * to the card), buttons keeping Enter, select 5 → toolbar → archive → Ctrl+Z, the palette handing
@@ -14,7 +14,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, newPage } from '../e2e/lib/browser.mjs';
-import { PREVIEW_DIST, RESULTS_DIR, SCRATCH, sleep } from '../e2e/lib/env.mjs';
+import { PREVIEW_DIST, RESULTS_DIR, SCRATCH, arg, sleep } from '../e2e/lib/env.mjs';
 import { Suite, printTable, summarize } from '../e2e/lib/harness.mjs';
 import { buildPreview, serveStatic } from '../e2e/lib/server.mjs';
 import { ctrlK, openApp, readCount, setHash, settle } from '../e2e/lib/ui.mjs';
@@ -105,7 +105,7 @@ async function focusFirstPost(page) {
 }
 
 buildPreview({ skip: !process.argv.includes('--build') });
-const server = await serveStatic(PREVIEW_DIST, 5380);
+const server = await serveStatic(PREVIEW_DIST, Number(arg('port', 5380)));
 const { browser, close } = await launch('keyboard');
 const suite = new Suite('keyboard');
 
@@ -794,6 +794,51 @@ try {
     }
   });
 
+  await suite.check('the focused post is never under a bar: 320×256, 390×844 and 1440×900, with and without the bulk bar', async () => {
+    const hidden = [];
+    for (const [w, h] of [[320, 256], [390, 844], [1440, 900]]) {
+      await zp.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+      await sleep(300);
+      for (const bulk of [false, true]) {
+        await focusFirstPost(zp);
+        if (bulk) {
+          await press(zp, 'x');
+          await zp.waitForSelector('[data-bulk]');
+          await sleep(200);
+        }
+        for (const key of ['j', 'j', 'j', 'j', 'j', 'j', 'k', 'k', 'k']) {
+          await press(zp, key, { gap: 120 });
+          const r = await zp.evaluate(() => {
+            const box = (e) => e?.checkVisibility() && e.getBoundingClientRect();
+            const post = document.activeElement.closest?.('main [data-id]')?.getBoundingClientRect();
+            const top = box(document.querySelector('[data-page-bar]'))?.bottom ?? 0;
+            const foot = Math.min(...['[data-tab-bar]', '[data-bulk]'].map((s) => box(document.querySelector(s))?.top ?? innerHeight).filter((y) => y > top), innerHeight);
+            return post ? { top: Math.round(post.top), bottom: Math.round(post.bottom), from: Math.round(top), to: Math.round(foot) } : null;
+          });
+          // Whole, or, when it is taller than the room, from its first line.
+          const fits = r && r.top >= r.from - 1 && (r.bottom <= r.to + 1 || (r.bottom - r.top > r.to - r.from - 24 && r.top <= r.from + 24));
+          if (!fits) hidden.push(`${w}×${h}${bulk ? ' bulk' : ''} ${key}: ${show(r)}`);
+        }
+        await press(zp, 'Escape');
+        await press(zp, 'Escape');
+        await sleep(200);
+      }
+    }
+    assert(!hidden.length, `${hidden.length}: ${hidden.slice(0, 4).join(' | ')}`);
+    await zp.setViewport({ width: 720, height: 450, deviceScaleFactor: 1 });
+  });
+
+  // Last: it empties the library.
+  await suite.check('removing the sample data leaves focus on the page heading, not on nothing', async () => {
+    await setHash(zp, '#/library/all');
+    await zp.focus('[data-action="remove-demo"]');
+    await press(zp, 'Enter');
+    await waitFor(zp, () => !document.querySelector('[data-demo-banner]'), undefined, 10_000);
+    await waitFor(zp, () => document.activeElement?.tagName === 'H1').catch(async () => {
+      throw new Error(`focus is on ${show(await active(zp))}`);
+    });
+  });
+
   await suite.finalStrayErrors();
 } finally {
   await close();
@@ -802,5 +847,5 @@ try {
 
 const summary = summarize(suite.results);
 printTable(suite.results, 'Keyboard journeys');
-writeFileSync(join(RESULTS_DIR, 'keyboard.json'), JSON.stringify({ at: new Date().toISOString(), summary, results: suite.results }, null, 2));
+writeFileSync(arg('out') ? String(arg('out')) : join(RESULTS_DIR, 'keyboard.json'), JSON.stringify({ at: new Date().toISOString(), summary, results: suite.results }, null, 2));
 process.exit(summary.fail ? 1 : 0);

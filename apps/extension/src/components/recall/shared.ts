@@ -47,6 +47,22 @@ export function savedAgo(savedAt: number, now: number): string {
   return t('recall.savedYearsAgo', { count: Math.max(1, Math.floor(days / 365)) });
 }
 
+const SAID_MAX = 240;
+
+/** A post as it is read out: its words, a link as the site it leads to. Without words, what it links to or what its picture shows; the site alone says little. */
+export function spokenText(b: Pick<Bookmark, 'text' | 'article' | 'card' | 'media'>, max = SAID_MAX): string {
+  const words = b.text
+    .replace(/https?:\/\/(?:www\.)?([^\s/?#]+)\S*/gi, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const title = b.article?.title || b.card?.title || b.media.find((m) => m.alt?.trim())?.alt;
+  const said = (!b.text.replace(/https?:\/\/\S+/gi, '').trim() && title) || words || t('common.mediaPost');
+  if (said.length <= max) return said;
+  // Never half a word, or half a character where there are no spaces.
+  const space = said.lastIndexOf(' ', max);
+  return `${space > max / 2 ? said.slice(0, space) : [...said.slice(0, max)].slice(0, -1).join('')}…`;
+}
+
 /** What to call a post in one line: its words without links, else its headline. */
 export function postLine(b: Bookmark): string {
   const words = b.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();

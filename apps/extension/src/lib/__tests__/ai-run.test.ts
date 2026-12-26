@@ -143,7 +143,7 @@ describe('a busy server', () => {
   it('one worker failing for good does not throw away the other one’s finished batch', async () => {
     await db.bookmarks.bulkAdd(Array.from({ length: 40 }, (_, i) => post(i)));
     const s = server(async (c, n) => {
-      if (n === 1) return fail(500, 'server_misconfigured');
+      if (n === 1) return fail(500, 'unavailable');
       await new Promise((r) => setTimeout(r, 5_000));
       return ok(c, n);
     });

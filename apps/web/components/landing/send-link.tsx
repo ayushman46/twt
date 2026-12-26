@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { Check, Link2, MessageCircle } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button-link";
 import type { Dictionary } from "@/lib/i18n/types";
+import { whatsappHref } from "@/lib/whatsapp";
 
 /**
  * Phones can't run the extension, so the primary action there is to send the
  * install link to a computer: the phone's own share sheet, or an email when
- * there is none (or no JavaScript). Hidden from md up, where installing works.
+ * there is none (or no JavaScript). Hidden on computers, where installing works.
  */
 export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
   const [copied, setCopied] = useState(false);
@@ -21,7 +22,7 @@ export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
   }, [copied]);
 
   return (
-    <div className="md:hidden">
+    <div className="phone-only max-w-xl">
       <a
         href={`mailto:?subject=${encodeURIComponent(t.subject)}&body=${encodeURIComponent(message)}`}
         onClick={(e) => {
@@ -35,7 +36,7 @@ export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
         {t.cta}
       </a>
       <div className="mt-2 grid grid-cols-2 gap-2">
-        <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary" })}>
+        <a href={whatsappHref(t.shareText, url)} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary" })}>
           <MessageCircle aria-hidden="true" className="text-muted" />
           {t.whatsapp}
         </a>

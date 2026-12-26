@@ -3,8 +3,8 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
 import { send } from '@/lib/messages';
-import { backfillItem, isSyncActive, syncStateItem, type SyncMode } from '@/lib/storage';
-import { backfillComplete, primaryAction } from '@/lib/sync-status';
+import { backfillItem, isSyncActive, syncStateItem, waitsForLogin, type SyncMode } from '@/lib/storage';
+import { backfillComplete, foundNone, primaryAction, type SyncAction } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncActionShort, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
@@ -28,7 +28,10 @@ export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'q
       toast.error(t('sync.couldNotStart'), { id: SYNC_TOAST, description: t('sync.couldNotStartDesc') });
       return false;
     }
-    toast(source === 'like' ? t('sync.openingLikes') : t('sync.openingBookmarks'), { id: SYNC_TOAST, description: t('sync.openingDesc'), duration: 8000 });
+    // X can be open, or the run over, before this answer is here: then "Opening X…" would cover what came of it.
+    if ((await syncStateItem.getValue()).status !== 'starting') return true;
+    // No action: a button left from the message before would stay on this one.
+    toast(source === 'like' ? t('sync.openingLikes') : t('sync.openingBookmarks'), { id: SYNC_TOAST, description: t('sync.openingDesc'), duration: 8000, action: undefined });
     return true;
   } catch (err) {
     // Never a raw exception: say what to do instead.
@@ -43,8 +46,33 @@ export async function focusSyncTab() {
   if (!res?.ok) toast.error(t('sync.tabGone'), { id: SYNC_TOAST });
 }
 
+/** X's login page, in the tab where the sync is waiting for it. If that tab is gone, start over. */
+export async function logInToX(source: Source, mode: SyncMode) {
+  const res = await send('sync/focus', {}).catch(() => null);
+  if (!res?.ok) await startSync(source, mode);
+}
+
+/** Do what a Sync button says (see primaryAction). */
+export function runSyncAction({ action, source, mode }: { action: SyncAction; source: Source; mode: SyncMode }): void {
+  void (action === 'focus' ? focusSyncTab() : action === 'logIn' ? logInToX(source, mode) : startSync(source, mode));
+}
+
 export async function stopSync() {
   await send('sync/stop', {}).catch((err: unknown) => toast.error(t('sync.couldNotStop'), { id: SYNC_TOAST, description: sendErrorText(err) }));
+}
+
+/** Screens that say themselves that a login is needed: no message on top of them. */
+let telling = 0;
+export function tellsSyncResult(): () => void {
+  telling++;
+  return () => void telling--;
+}
+
+/** The same for a sync of `source` that found nothing on X: only while the screen would really say so. */
+const tellingNone: Record<Source, number> = { bookmark: 0, like: 0 };
+export function tellsNoneFound(source: Source): () => void {
+  tellingNone[source]++;
+  return () => void tellingNone[source]--;
 }
 
 let watching = false;
@@ -60,6 +88,18 @@ export function watchSyncResults() {
       return;
     }
     if (s.runId !== prev.runId) return;
+    const login = waitsForLogin(s) && s.reason === 'loggedOut';
+    if ((telling && login) || (tellingNone[s.source] && foundNone(s))) return void toast.dismiss(SYNC_TOAST);
+    if (login) {
+      const first = !backfillComplete(await backfillItem.getValue().catch(() => null), s.source);
+      toast(t('sync.logInFirst'), {
+        id: SYNC_TOAST,
+        description: t(first ? 'sync.fix.logInImport' : 'sync.fix.logInSync'),
+        duration: 10_000,
+        action: { label: t('sync.logIn'), onClick: () => void logInToX(s.source, s.mode) },
+      });
+      return;
+    }
     const r = syncResult(s, backfillComplete(await backfillItem.getValue().catch(() => null), s.source));
     if (!r) return;
     const show = r.kind === 'success' ? toast.success : r.kind === 'error' ? toast.error : toast;
@@ -68,7 +108,7 @@ export function watchSyncResults() {
       id: SYNC_TOAST,
       description: r.description,
       duration: 10_000,
-      action: retry ? { label: retry.label, onClick: () => void startSync(s.source, retry.mode) } : undefined,
+      action: retry ? { label: retry.label, onClick: () => void startSync(retry.source ?? s.source, retry.mode) } : undefined,
     });
   });
 }
@@ -120,13 +160,13 @@ export function SyncStatusMenu({ className }: { className?: string }) {
   useEffect(watchSyncResults, []);
   const view = useSyncView();
   const total = useLibrary().counts.total;
-  const { action, source, mode } = primaryAction(view);
-  const label = syncActionLabel(action, view);
+  const next = primaryAction(view);
+  const label = syncActionLabel(next.action, view);
   const btn = 'h-7 rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active';
   return (
     <div data-sync={view.kind} className={cn('flex items-center', className)}>
       <Tip label={label}>
-        <button type="button" aria-label={label} onClick={() => void startSync(source, mode)} className={cn(btn, 'grid w-8 shrink-0 place-items-center')}>
+        <button type="button" aria-label={label} onClick={() => runSyncAction(next)} className={cn(btn, 'grid w-8 shrink-0 place-items-center')}>
           <RefreshCw aria-hidden className="size-4" />
         </button>
       </Tip>
@@ -169,7 +209,8 @@ export function SyncButton({
   useT();
   useEffect(watchSyncResults, []);
   const view = useSyncView();
-  const { action, source, mode } = primaryAction(view);
+  const next = primaryAction(view);
+  const { action } = next;
   const side = cn('w-8 rounded-l-none px-0', HEIGHT[size]);
   const main = 'min-w-0 flex-1 rounded-r-none';
 
@@ -192,8 +233,8 @@ export function SyncButton({
   const variant = calm ? 'outline' : 'primary';
   return (
     <div className={cn('flex items-stretch', className)} data-sync={view.kind}>
-      <Button size={size} variant={variant} className={main} onClick={() => void startSync(source, mode)}>
-        {action === 'retry' || action === 'resume' || action === 'resumeImport' ? <RotateCw /> : <RefreshCw />}
+      <Button size={size} variant={variant} className={main} onClick={() => runSyncAction(next)}>
+        {action === 'logIn' ? null : action === 'retry' || action === 'resume' || action === 'resumeImport' ? <RotateCw /> : <RefreshCw />}
         {/* `quiet` is the page bar's: on a phone the title and the menu arrow need the room more than the longer wording. */}
         {quiet ? <span className="truncate sm:hidden">{syncActionShort(action, view)}</span> : null}
         <span className={cn('truncate', quiet && 'max-sm:hidden')}>{syncActionLabel(action, view)}</span>
@@ -229,7 +270,7 @@ export function LastSynced({ className, short }: { className?: string; short?: b
     <span
       data-sync-status={view.kind}
       title={text}
-      className={cn('text-[12px]', view.kind === 'failed' ? 'text-bad' : syncNeedsAttention(view) ? 'text-fg-2' : 'text-muted', className)}
+      className={cn('text-[12px]', view.kind === 'failed' && !view.login ? 'text-bad' : syncNeedsAttention(view) ? 'text-fg-2' : 'text-muted', className)}
     >
       {short ? syncStatusShort(view, total) : text}
     </span>

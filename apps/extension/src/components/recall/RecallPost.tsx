@@ -1,5 +1,5 @@
 import { ExternalLink, Pencil, StickyNote } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@/i18n';
 import { editNote } from '@/lib/drafts';
 import { starPosts } from '@/lib/library-ops';
@@ -7,14 +7,13 @@ import { fmtLongDate, isoTime } from '@/lib/format';
 import { recallReasons } from '@/lib/recall';
 import type { Bookmark, Category, RecallCard } from '@/lib/types';
 import { Avatar, Verified } from '../Brand';
-import { MediaGrid } from '../Media';
 import { CategoryChip, StarIcon } from '../TweetCard';
-import { ArticleCard, LinkPreview, PollView, QuotedPost } from '../TweetParts';
+import { ArticleCard, PollView, QuotedPost } from '../TweetParts';
 import { TweetText } from '../TweetText';
 import { Tip } from '../ui/overlays';
 import { Button, Kbd, Textarea, cn } from '../ui/primitives';
 import { savedTimeKnown } from '../home/saved-time';
-import { usePictureRoom } from './room';
+import { LinkPicture, PostPictures } from './Picture';
 import { savedAgo } from './shared';
 
 /** The open note field. It shares the reading pane's editor, so words survive a closed tab and never overwrite another tab's. */
@@ -39,7 +38,7 @@ function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => voi
     };
   }, [note]);
   return (
-    <div className="mt-6 scroll-mt-24 scroll-mb-40 max-sm:scroll-mb-60 [@media(max-height:599px)]:scroll-mb-20" ref={box}>
+    <div className="mt-6 scroll-mt-6 scroll-mb-40 max-sm:scroll-mb-60 [@media(max-height:599px)]:scroll-mb-20" ref={box}>
       <Textarea
         autoFocus
         rows={3}
@@ -102,7 +101,7 @@ function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean;
             ref={button}
             type="button"
             onClick={() => setEditing(true)}
-            className="-my-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+            className="touch-44 -my-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
             aria-label={t('recall.editNote')}
             aria-keyshortcuts={keys ? 'N' : undefined}
           >
@@ -125,11 +124,6 @@ export function AddNote({ onClick, keys, className }: { onClick: () => void; key
     </Button>
   );
 }
-
-/** A picture stands whole in the middle of a tile as wide as the text and the answers, so the frame never moves from post to post. */
-const FRAME = 'mt-6 flex justify-center overflow-hidden rounded-xl bg-tile';
-/** The same for a link's picture, whose name stays under it: the picture itself is the tile, never enlarged. */
-const LINK_FRAME = 'mt-6 [&_a>img]:max-h-(--room) [&_a>img]:w-full! [&_a>img]:rounded-xl [&_a>img]:bg-tile [&_a>img]:object-scale-down';
 
 /** The words set the size: a line or two is a statement, a paragraph is a page to read. Indian scripts take more line height, no tracking, and no medium: their fonts jump to bold. */
 function textClass(b: Bookmark): string {
@@ -168,10 +162,6 @@ export function RecallPost({
   const iconBtn = 'grid size-9 place-items-center rounded-lg max-md:size-11 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active';
   const name = b.author.name || b.author.handle;
   const posted = t('card.postedOn', { date: fmtLongDate(b.createdAt) });
-  const picture = useRef<HTMLDivElement>(null);
-  const room = usePictureRoom(picture);
-  /** The link picture's own height: the tile is no taller than that. */
-  const [linkHeight, setLinkHeight] = useState(Infinity);
 
   return (
     <>
@@ -180,7 +170,7 @@ export function RecallPost({
         <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={32} />
         <div className="min-w-0 flex-1 text-[13px] leading-[18px]">
           <div className="flex min-w-0 items-center gap-1" title={`@${b.author.handle} · ${posted}`}>
-            <span className="truncate font-medium text-fg">{name}</span>
+            <h2 className="truncate font-medium text-fg">{name}</h2>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
             <span className="sr-only">
               , @{b.author.handle}, <time dateTime={isoTime(b.createdAt)}>{posted}</time>
@@ -212,27 +202,13 @@ export function RecallPost({
           <ArticleCard article={b.article} url={b.url} />
         </div>
       ) : null}
-      {b.media.length ? (
-        <div ref={picture} data-recall-picture className={b.media.length === 1 ? FRAME : 'mt-6'}>
-          <MediaGrid media={b.media} className={cn('border-0', b.media.length === 1 && 'rounded-none')} fit={room} />
-        </div>
-      ) : null}
+      {b.media.length ? <PostPictures media={b.media} /> : null}
       {b.poll ? (
         <div className="mt-6">
           <PollView poll={b.poll} />
         </div>
       ) : null}
-      {!b.media.length && b.card ? (
-        <div
-          ref={picture}
-          data-recall-picture
-          className={LINK_FRAME}
-          style={{ '--room': `${Math.min(room, linkHeight)}px` } as CSSProperties}
-          onLoadCapture={(e) => e.target instanceof HTMLImageElement && setLinkHeight(e.target.naturalHeight || Infinity)}
-        >
-          <LinkPreview card={b.card} noImage={!!b.article} fit={room} />
-        </div>
-      ) : null}
+      {!b.media.length && b.card ? <LinkPicture card={b.card} noImage={!!b.article} /> : null}
       {b.quoted ? <QuotedPost q={b.quoted} className="mt-6" /> : null}
 
       <Note key={b.id} b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />

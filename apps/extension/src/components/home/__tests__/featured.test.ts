@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Bookmark } from '@/lib/types';
-import { columnStarts, featuredOrder, leadParts, plainText, readMemory, runnersUp, writeMemory } from '../featured';
+import type { Bookmark, RecallCard } from '@/lib/types';
+import { columnStarts, featuredOrder, leadParts, plainText, readMemory, recallSeen, runnersUp, writeMemory } from '../featured';
 import { savedTimeKnown } from '../saved-time';
 
 const DAY = 86_400_000;
@@ -38,6 +38,44 @@ describe('featuredOrder', () => {
   it('uses everything in a young library, and leaves out what has no words or is archived', () => {
     expect(order([bm('a', 1), bm('b', 3)]).sort()).toEqual(['a', 'b']);
     expect(order([bm('a', 40, { archived: 1 }), bm('b', 40, { text: 'https://t.co/abc' })])).toEqual([]);
+  });
+});
+
+describe('featuredOrder beside Recall', () => {
+  const old = Array.from({ length: 12 }, (_, i) => bm(`o${i}`, 20 + i));
+  const card = (id: string, patch: Partial<RecallCard> = {}) => ({ id, due: NOW, interval: 3, ease: 2.2, reps: 1, lapses: 0, state: 'learning', ...patch }) as RecallCard;
+  const beside = (bookmarks: Bookmark[], cards: RecallCard[], plan: string[], hidden: string[] = []) =>
+    featuredOrder({ bookmarks, day: '2026-12-25', now: NOW, hidden: new Set(hidden), recall: recallSeen(cards, plan, NOW) }).map((b) => b.id);
+
+  it('leaves out what you were done with, today’s session, and the last seven days', () => {
+    const cards = [card('o0', { state: 'done', lastReviewedAt: NOW - 90 * DAY }), card('o1', { lastReviewedAt: NOW - 6 * DAY }), card('o2', { lastReviewedAt: NOW - 8 * DAY }), card('o3')];
+    const got = beside(old, cards, ['o4', 'o5']);
+    expect(got).toEqual(order(old).filter((id) => !['o0', 'o1', 'o4', 'o5'].includes(id)));
+    expect(got).toContain('o2');
+  });
+
+  it('with too few left, adds this week’s, then the session, then what you were done with, always at the end', () => {
+    const few = old.slice(0, 5);
+    const done = card('o0', { state: 'done', lastReviewedAt: NOW - DAY });
+    const week = card('o1', { lastReviewedAt: NOW - DAY });
+    // o3 and o4 are free: this week's one makes three.
+    expect(beside(few, [done, week], ['o2'])).toEqual([...order([old[3]!, old[4]!]), 'o1']);
+    // Hiding one of them brings in the session; hiding two more, the rest.
+    expect(beside(few, [done, week], ['o2'], ['o3'])).toEqual(['o4', 'o1', 'o2']);
+    expect(beside(few, [done, week], ['o2'], ['o3', 'o4'])).toEqual(['o1', 'o2', 'o0']);
+    expect(beside(few, [done], few.map((b) => b.id))).toHaveLength(4);
+  });
+
+  it('newer saves come before anything from Recall when few old ones are free', () => {
+    const few = [...old.slice(0, 3), bm('n0', 2), bm('n1', 3)];
+    const got = beside(few, [], ['o0', 'o1']);
+    expect(got[0]).toBe('o2');
+    expect(got.slice(1).sort()).toEqual(['n0', 'n1']);
+  });
+
+  it('dismissing the first one still brings up the second', () => {
+    const [first, second] = beside(old, [card('o1', { lastReviewedAt: NOW - DAY })], ['o2']);
+    expect(beside(old, [card('o1', { lastReviewedAt: NOW - DAY })], ['o2'], [first!])[0]).toBe(second);
   });
 });
 

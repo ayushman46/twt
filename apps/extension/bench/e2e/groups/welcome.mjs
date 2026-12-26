@@ -1,7 +1,8 @@
 /** Empty library → welcome screen, empty states on every route, demo load/remove, ?demo / ?reset. */
 import { launch, newPage } from '../lib/browser.mjs';
+import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, clickText, icon, idbAll, openApp, overflowReport, readCount, screenSanity, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, clickText, icon, idbAll, idbPut, openApp, overflowReport, readCount, screenSanity, setHash, settle, waitIdb } from '../lib/ui.mjs';
 
 export const name = 'welcome';
 
@@ -24,6 +25,29 @@ const EMPTY_ROUTES = [
   '#/ask',
   '#/wrapped',
 ];
+
+/** Reload into a state the background would have written: what is given replaces what is stored. */
+async function withState(page, base, state, hash) {
+  await page.evaluate((s) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}'), viewer: null, ...s })), state);
+  // A new address each time: the same one would only change the hash, not load the page.
+  await openApp(page, base, { query: `state=${Date.now()}`, hash });
+}
+const DAY = 86_400_000;
+/** A first import that ended `ago` ms ago because nobody was logged in. */
+const loggedOut = (ago) => ({
+  syncState: { status: 'error', reason: 'loggedOut', source: 'bookmark', mode: 'full', runId: 'run_e2e', tabId: 1, found: 0, added: 0, startedAt: Date.now() - ago - 5000, finishedAt: Date.now() - ago, awaitingLogin: true },
+  lastSync: { bookmark: null, like: null },
+  backfill: { bookmark: { startedAt: Date.now() - ago - 5000 } },
+});
+/** A finished sync that found `found` posts, `ago` ms ago. */
+const synced = (ago, found, source = 'bookmark') => ({
+  syncState: { status: 'done', ended: true, source, mode: 'full', runId: 'run_e2e', found, added: found, startedAt: Date.now() - ago - 5000, finishedAt: Date.now() - ago },
+  lastSync: { bookmark: null, like: null, [source]: Date.now() - ago },
+  backfill: { [source]: { startedAt: Date.now() - ago - 5000, completedAt: Date.now() - ago } },
+});
+const mainText = (page) => page.$eval('main', (m) => m.innerText);
+const buttons = (page) => page.$$eval('main button', (l) => l.filter((b) => b.offsetParent).map((b) => b.innerText.trim()));
+const inked = (page) => page.$$eval('main button', (l) => l.filter((b) => b.offsetParent && b.classList.contains('btn-brand')).map((b) => b.innerText.trim()));
 
 const isWelcome = (page) =>
   page.evaluate(() => ({
@@ -119,6 +143,9 @@ export async function run({ base, suite }) {
           await waitIdb(page, 'bookmarks', (r) => r.length === 0, { timeout: 8000 });
           await page.waitForFunction(() => location.hash === '#/home', { timeout: 5000 });
           await page.waitForFunction(() => !!document.querySelector('main input[type="file"]'), { timeout: 8000 });
+          // Focus goes to the page that is left, and the message says what is left.
+          await page.waitForFunction(() => document.activeElement?.matches('main h1'), { timeout: 5000 });
+          await page.waitForFunction(() => /Sample data removed\. Your library is empty\./.test(document.querySelector('[data-sonner-toast]')?.textContent ?? ''), { timeout: 5000 });
         });
       }
 
@@ -175,11 +202,90 @@ export async function run({ base, suite }) {
       const text = () => sync.page.$eval('main', (m) => m.innerText);
       assert(/58\s*found/.test(await text()), 'no progress');
       assert(!/sample data/i.test(await text()), 'samples offered during an import');
+      // Sample posts did not arrive from X; the user's own posts did.
       await openApp(sync.page, base, { query: 'demo&sync=syncing', hash: '#/welcome' });
+      assertEq(await sync.page.$$eval('main section[aria-labelledby="arrivals"] li', (l) => l.length), 0, 'sample posts shown as arrivals');
+      const samples = await idbAll(sync.page, 'bookmarks');
+      await idbPut(sync.page, 'bookmarks', samples.slice(0, 20).map((b, i) => ({ ...b, id: String(1_900_000_000_000 + i) })));
+      await openApp(sync.page, base, { query: 'sync=syncing', hash: '#/welcome' });
       await sync.page.waitForFunction(() => document.querySelectorAll('main section[aria-labelledby="arrivals"] li').length === 6, { timeout: 8000 });
       await sync.page.goto(`${base}?reset#/home`, { waitUntil: 'domcontentloaded' });
       await sync.page.waitForFunction(() => !location.search.includes('reset'), { timeout: 15000 });
       await waitIdb(sync.page, 'bookmarks', (r) => r.length === 0, { timeout: 15000 });
+    });
+    await suite.check('logged out of X: asks for the login, says the import starts by itself, and offers to cancel', async () => {
+      const { page } = sync;
+      await withState(page, base, loggedOut(60_000), '#/welcome');
+      const text = await mainText(page);
+      assert(/Log in to X first/.test(text) && /Log in on the X tab\. The import starts by itself\./.test(text), text.slice(-700));
+      assertEq((await inked(page)).join(), 'Log in to X', 'filled buttons');
+      assertEq(await page.$$eval('main .btn-brand svg', (l) => l.length), 0, 'icons on the button');
+      assert((await buttons(page)).includes('Cancel'), 'no Cancel');
+      assertEq(await page.$$eval('main ol li', (l) => l.length), 0, 'steps of another button');
+      assertEq(await page.$$eval('[data-sonner-toast]', (l) => l.length), 0, 'messages on top');
+      assertEq(await page.$eval('main h1', (h) => h.innerText), 'Log in to X first', 'heading');
+      // Logged in in another tab: nothing starts by itself, and the button says what it does.
+      await withState(page, base, { ...loggedOut(60_000), viewer: { handle: 'me', seenAt: Date.now() } }, '#/welcome');
+      assert(/You’re logged in\. Ready to import\./.test(await mainText(page)), 'does not say the login is there');
+      assertEq((await inked(page)).join(), 'Sync bookmarks', 'filled buttons once logged in');
+      // Too late: no promise any more.
+      await withState(page, base, loggedOut(16 * 60_000), '#/welcome');
+      assert(!/starts by itself/.test(await mainText(page)), 'still promises that it starts by itself after 16 minutes');
+    });
+    await suite.check('no bookmarks on X: says so and offers the likes, a new check and the samples; no steps', async () => {
+      const { page } = sync;
+      await withState(page, base, synced(60_000, 0), '#/home');
+      const text = await mainText(page);
+      assert(/No bookmarks on X yet/.test(text) && /We checked your X account and found none\./.test(text), text.slice(-700));
+      assertEq((await inked(page)).join(), 'Import likes', 'filled buttons');
+      const all = await buttons(page);
+      for (const b of ['Open X', 'Check again', 'Explore sample data']) assert(all.includes(b), `no "${b}" in ${all.join(', ')}`);
+      assertEq(await page.$$eval('main ol li', (l) => l.length), 0, 'steps');
+      // No likes either, after the bookmarks were read.
+      const none = synced(120_000, 0);
+      const likes = synced(60_000, 0, 'like');
+      await withState(page, base, { ...likes, lastSync: { ...likes.lastSync, bookmark: none.lastSync.bookmark }, backfill: { ...none.backfill, ...likes.backfill } }, '#/home');
+      assert(/No likes on X yet/.test(await mainText(page)), 'says nothing about likes');
+      assertEq((await inked(page)).join(), 'Open X', 'filled buttons without likes');
+    });
+    await suite.check('no likes on X, bookmarks never read: the first import stays the button to press', async () => {
+      const { page } = sync;
+      await withState(page, base, synced(60_000, 0, 'like'), '#/home');
+      const text = await mainText(page);
+      assert(!/No likes on X yet|found none/.test(text), text.slice(0, 500));
+      assertEq((await inked(page)).join(), 'Sync bookmarks', 'filled buttons');
+      const all = await buttons(page);
+      for (const b of ['Open X', 'Check again']) assert(!all.includes(b), `"${b}" is offered before the bookmarks were read`);
+    });
+    await suite.check('Home says when the last sync is days old, until it is hidden for the day', async () => {
+      const { page } = sync;
+      await openApp(page, base, { query: 'demo', hash: '#/home' });
+      const line = () => page.evaluate(() => document.querySelector('main [data-sync-notice="stale"]')?.innerText ?? null);
+      await withState(page, base, synced(0.9 * DAY, 58), '#/home');
+      assertEq(await line(), null, 'line after 22 hours');
+      await withState(page, base, synced(5.2 * DAY, 58), '#/home');
+      assertEq(await line(), null, 'line with nothing but sample posts, whose banner has the Sync link');
+      await idbPut(page, 'bookmarks', (await idbAll(page, 'bookmarks')).slice(0, 1).map((b) => ({ ...b, id: '1900000000000' })));
+      await withState(page, base, {}, '#/home');
+      const text = await line();
+      assert(/Last synced 5 days ago\. Posts you bookmarked on your phone since then aren’t here yet\.\s*Sync now/.test(text ?? ''), `line: ${text}`);
+      await page.click('main [data-sync-notice="stale"] button[aria-label]');
+      await page.waitForFunction(() => !document.querySelector('main [data-sync-notice="stale"]'), { timeout: 5000 });
+      await withState(page, base, {}, '#/home');
+      assertEq(await line(), null, 'line on the same day');
+      await page.evaluate(() => localStorage.setItem('twtdash:stale-hidden', '2020-01-01'));
+      await withState(page, base, {}, '#/home');
+      assert(await line(), 'gone on the next day too');
+      // Taking the samples out by hand says so once: they did not make way for a new post.
+      await page.click('main [data-demo-banner] [data-action="remove-demo"]');
+      await waitIdb(page, 'bookmarks', (r) => r.length === 1, { timeout: 8000 });
+      await page.waitForFunction(() => !document.querySelector('[data-demo-banner]'), { timeout: 8000 });
+      await sleep(600);
+      const said = await page.$$eval('[data-sonner-toast]', (l) => l.map((e) => e.textContent));
+      assertEq(said.length, 1, `messages (${said.join(' / ')})`);
+      await page.goto(`${base}?reset#/home`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !location.search.includes('reset'), { timeout: 15000 });
+      await waitIdb(page, 'bookmarks', (r) => r.length === 0, { timeout: 15000 });
     });
     await sync.page.close();
     suite.untrack(sync);

@@ -19,6 +19,13 @@ declare module './types' {
   }
 }
 
+declare module './messages' {
+  interface IngestSummary {
+    /** Posts left out because the user had removed them from twtdash. */
+    skipped?: number;
+  }
+}
+
 /**
  * The time for `updatedAt` in this transaction. Open dashboards only look at rows newer than the newest
  * they have seen, so it never runs behind one, even when the computer's clock was set back.
@@ -143,6 +150,11 @@ interface IngestOptions {
   savedNow?: boolean;
   /** Also bring back posts the user had removed from twtdash (a Full resync they asked for). */
   restoreRemoved?: boolean;
+  /**
+   * Runs just before posts the library didn't have are stored, in the same transaction, so that no screen ever
+   * shows the one change without the other. May only use the bookmarks table, and returns Dexie's own promise.
+   */
+  beforeAdding?: () => PromiseLike<unknown>;
 }
 
 export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions): Promise<IngestSummary & { addedIds: string[] }> {
@@ -267,6 +279,8 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
     addedIds.push(tweet.id);
   });
 
+  // Never `await undefined` in here: that alone ends the transaction.
+  if (addedIds.length && opts.beforeAdding) await opts.beforeAdding();
   await db.bookmarks.bulkPut(toPut);
 
   // Author affinity pass for anything still uncategorized.
@@ -290,7 +304,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
     if (changes.length) await db.bookmarks.bulkPut(changes);
   }
 
-  return { count: batch.length, added: addedIds.length, updated, addedIds };
+  return { count: batch.length, added: addedIds.length, updated, addedIds, skipped: keep.filter((k, i) => !k && !rows[i]).length };
 }
 
 /**

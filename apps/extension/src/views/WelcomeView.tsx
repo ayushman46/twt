@@ -14,7 +14,7 @@ import { useLibrary } from '@/hooks/library';
 import { useSyncView } from '@/hooks/sync';
 import { announce } from '@/store/ui';
 import { Logo, Wordmark } from '@/components/Brand';
-import { focusSyncTab, startSync, stopSync } from '@/components/SyncControl';
+import { focusSyncTab, runSyncAction, startSync, stopSync, tellsNoneFound, tellsSyncResult } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
 import { undoButton } from '@/lib/library-ops';
 import { toastRestoreError } from '@/components/settings/restore-error';
@@ -49,7 +49,19 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
   const active = !!run;
   const next = primaryAction(view);
   const fix = syncFixText(view);
+  /** Nobody is logged in to X: that is the one thing to do now, and the import goes on by itself after it. */
+  const waiting = view.kind === 'failed' && view.login === 'waiting';
+  const back = view.kind === 'failed' && view.login === 'back';
+  // No likes says nothing about the bookmarks: until those were read too, importing them stays the one thing to do.
+  const { firstImport } = view;
+  /** The sync read the whole list on X, and there was nothing in it to bring in. */
+  const none = view.kind === 'synced' && !total && !(view.none === 'like' && firstImport) ? view.none : undefined;
   const again = next.action === 'retry' || next.action === 'resume' || next.action === 'resumeImport';
+
+  useEffect(tellsSyncResult, []);
+  // What `none` will say, and nothing more: with posts in the library, or no likes before the first import, the message says it.
+  useEffect(() => (total ? undefined : tellsNoneFound('bookmark')), [total]);
+  useEffect(() => (total || firstImport ? undefined : tellsNoneFound('like')), [total, firstImport]);
 
   // The first import finished while this screen was open: go to the library it filled.
   const wasActive = useRef(false);
@@ -96,7 +108,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
       >
         <div className={cn('min-w-0', !run && 'self-center')}>
           <h1 tabIndex={-1} className="text-page max-w-[18ch] text-balance text-fg outline-none sm:text-[32px] sm:leading-[1.2]">
-            {run ? t('welcome.importing') : t('welcome.title')}
+            {run ? t(run.source === 'like' ? 'welcome.importingLikes' : 'welcome.importing') : none ? t(none === 'like' ? 'welcome.noneLikesTitle' : 'welcome.noneTitle') : waiting ? syncStatusText(view, total) : t('welcome.title')}
           </h1>
 
           {run ? (
@@ -113,12 +125,20 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
                 {fix ?? t('welcome.importingBody')}
               </p>
             </div>
+          ) : none ? (
+            <p role="status" data-sync-notice="none" className="mt-3 max-w-[46ch] text-[15px] leading-6 text-pretty text-fg-2">
+              {t(none === 'like' ? 'welcome.noneLikesBody' : 'welcome.noneBody')}
+            </p>
+          ) : waiting ? (
+            <p role="status" data-sync-notice={view.kind} className="mt-3 max-w-[46ch] text-[15px] leading-6 text-pretty text-fg-2">
+              {fix}
+            </p>
           ) : (
             <>
               <p className="mt-3 max-w-[46ch] text-[15px] leading-6 text-fg-2">{t('welcome.lead')}</p>
-              {fix ? (
+              {fix || back ? (
                 <p className="mt-5 max-w-[52ch] text-[13px] leading-5 text-muted" role="status" data-sync-notice={view.kind}>
-                  <span className={cn('block font-medium', view.kind === 'failed' ? 'text-bad' : 'text-fg')}>{syncStatusText(view, total)}</span>
+                  <span className={cn('block font-medium', view.kind === 'failed' && !back ? 'text-bad' : 'text-fg')}>{syncStatusText(view, total)}</span>
                   {fix}
                 </p>
               ) : null}
@@ -136,16 +156,39 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
                   {t('sync.stop')}
                 </Button>
               </>
+            ) : none ? (
+              <>
+                {none === 'bookmark' ? (
+                  <Button size="lg" variant="primary" className="max-sm:w-full sm:px-6" onClick={() => void startSync('like', 'full')}>
+                    {t('sync.importLikes')}
+                  </Button>
+                ) : null}
+                <Button size="lg" variant={none === 'bookmark' ? 'outline' : 'primary'} className="max-sm:w-full sm:px-6" onClick={() => window.open('https://x.com/home', '_blank', 'noopener')}>
+                  {t('sync.openX')}
+                </Button>
+              </>
             ) : (
-              <Button size="lg" variant="primary" className="max-sm:w-full sm:px-6" onClick={() => void startSync(next.source, next.mode)}>
-                {again ? <RotateCw /> : null}
-                {next.action === 'sync' ? t('welcome.sync') : syncActionLabel(next.action, view)}
-              </Button>
+              <>
+                <Button size="lg" variant="primary" className="max-sm:w-full sm:px-6" onClick={() => runSyncAction(next)}>
+                  {again ? <RotateCw /> : null}
+                  {next.action === 'sync' ? t('welcome.sync') : syncActionLabel(next.action, view)}
+                </Button>
+                {waiting ? (
+                  <Button size="lg" variant="ghost" className="max-sm:w-full" onClick={() => void stopSync()}>
+                    {t('common.cancel')}
+                  </Button>
+                ) : null}
+              </>
             )}
           </div>
-          {!run ? <p className="mt-3 text-[13px] leading-5 text-muted">{t('welcome.noPassword')}</p> : null}
+          {!run && !none ? <p className="mt-3 text-[13px] leading-5 text-muted">{t('welcome.noPassword')}</p> : null}
 
           <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            {none ? (
+              <button type="button" className={LINK} onClick={() => void startSync('bookmark', 'full')}>
+                {t('welcome.checkAgain')}
+              </button>
+            ) : null}
             {/* Sample posts are for an empty library only: never mixed into real bookmarks. */}
             {!total && !active ? (
               <button type="button" className={LINK} disabled={loadingDemo} aria-busy={loadingDemo} onClick={() => void exploreSamples()}>
@@ -193,25 +236,28 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
         ) : (
           <>
             <SamplePreview className="hidden lg:@min-[960px]:block" />
-            <section aria-labelledby="what-happens" className="col-span-full">
-              <h2 id="what-happens" className="text-section text-fg">
-                {t('welcome.whatHappens')}
-              </h2>
-              <ol className="mt-3.5 grid gap-5 lg:@min-[960px]:grid-cols-3 lg:@min-[960px]:gap-10">
-                {STEPS.map((s, i) => (
-                  <li key={s.title} className="grid grid-cols-[20px_minmax(0,1fr)] text-[13px] leading-5">
-                    <span aria-hidden className="text-muted tabular-nums">
-                      {i + 1}
-                    </span>
-                    <div>
-                      <p className="font-medium text-fg">{t(s.title)}</p>
-                      <p className="text-pretty text-muted">{t(s.body)}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-6 text-[13px] leading-5 text-muted">{t('welcome.privateBody')}</p>
-            </section>
+            {/* Not about the button that is there now. */}
+            {none || waiting ? null : (
+              <section aria-labelledby="what-happens" className="col-span-full">
+                <h2 id="what-happens" className="text-section text-fg">
+                  {t('welcome.whatHappens')}
+                </h2>
+                <ol className="mt-3.5 grid gap-5 lg:@min-[960px]:grid-cols-3 lg:@min-[960px]:gap-10">
+                  {STEPS.map((s, i) => (
+                    <li key={s.title} className="grid grid-cols-[20px_minmax(0,1fr)] text-[13px] leading-5">
+                      <span aria-hidden className="text-muted tabular-nums">
+                        {i + 1}
+                      </span>
+                      <div>
+                        <p className="font-medium text-fg">{t(s.title)}</p>
+                        <p className="text-pretty text-muted">{t(s.body)}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-6 text-[13px] leading-5 text-muted">{t('welcome.privateBody')}</p>
+              </section>
+            )}
           </>
         )}
       </div>

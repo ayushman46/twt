@@ -91,6 +91,8 @@ const VIEWPORTS = {
   desktop: { width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   phone: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
+/** The page asks the browser what it is (lib/head-script.ts): a small window alone is not a phone. */
+const PHONE_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36";
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 /* -------------------------------------------------------------------------- */
@@ -145,6 +147,7 @@ async function pool(items, limit, worker) {
 async function newPage(context, { viewport = "desktop", scheme = "dark", timezone = "America/New_York" } = {}) {
   const page = await context.newPage();
   await page.setViewport(VIEWPORTS[viewport]);
+  if (viewport === "phone") await page.setUserAgent(PHONE_AGENT);
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
   await page.emulateTimezone(timezone);
   await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
@@ -805,6 +808,145 @@ async function checkMobileMenu(browser) {
   }
 }
 
+/** The zips this page starts to download, without saving any of them. */
+async function countDownloads(page) {
+  const zips = [];
+  const client = await page.createCDPSession();
+  await client.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId: page.browserContext().id, eventsEnabled: true });
+  client.on("Browser.downloadWillBegin", (e) => zips.push(e.url));
+  return zips;
+}
+
+const AGENTS = {
+  chrome: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+  edge: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0",
+  firefox: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0",
+  safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+  phone: "Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
+};
+
+/** Each browser gets its own words, right from the first paint, and only Chrome and Edge start a download. */
+async function checkBrowsers(browser) {
+  const group = "browsers";
+  for (const [device, agent] of Object.entries(AGENTS)) {
+    for (const home of ["/", "/hi"]) {
+      const ctx = { page: home, device };
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await newPage(context);
+        await page.setUserAgent(agent);
+        const zips = await countDownloads(page);
+        const seen = () =>
+          page.evaluate(() => ({
+            device: document.documentElement.dataset.device,
+            text: document.querySelector("main").innerText,
+            header: [...document.querySelectorAll("header:not(main header) a")].filter((a) => a.getClientRects().length).at(-1)?.innerText ?? "",
+            cta: [...document.querySelectorAll('main a[href*="/install?start=chrome"], main a[download].bg-ink')].filter((a) => a.getClientRects().length).map((a) => a.innerText.trim()),
+            send: [...document.querySelectorAll('main a[href^="mailto:"]')].filter((a) => a.getClientRects().length).length,
+          }));
+        await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
+        const landing = await seen();
+        await page.goto(`${BASE}${home === "/" ? "" : home}/install`, { waitUntil: "networkidle0" });
+        const guide = await seen();
+        const want = { chrome: /Chrome के लिए डाउनलोड|Download for Chrome/, edge: /Edge के लिए डाउनलोड|Download for Edge/, firefox: /Install on Chrome|Chrome में इंस्टॉल/, safari: /Install on Chrome|Chrome में इंस्टॉल/ }[device];
+        check(group, "the page knows the browser", landing.device === device, landing.device, ctx);
+        if (want) check(group, "the button has this browser's words", landing.cta.length > 0 && landing.cta.every((c) => want.test(c)), landing.cta, ctx);
+        else check(group, "tablet: sends the link to a computer, at any width", landing.cta.length === 0 && landing.send > 0 && guide.cta.length === 0 && guide.send > 0, { landing: landing.cta, guide: guide.cta }, ctx);
+        for (const [name, words] of [["firefox", /You’re in Firefox|आप Firefox में हैं/], ["safari", /run in Safari|Safari में नहीं चलता/]])
+          check(group, `the ${name} notice shows in ${name} only`, words.test(landing.text) === (device === name) && words.test(guide.text) === (device === name), "", ctx);
+        // Asked for from the site itself: only Chrome and Edge get the file.
+        if (want) {
+          await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
+          await page.click('main a[href$="/install?start=chrome#chrome"]');
+          await page.waitForFunction(() => location.hash === "#chrome" && !location.search, { timeout: 10_000 });
+          await new Promise((r) => setTimeout(r, 600));
+          check(group, "the download starts by itself in Chrome and Edge only", zips.length === (device === "chrome" || device === "edge" ? 1 : 0), zips, ctx);
+        }
+      } catch (err) {
+        check(group, "browser run", false, String(err?.stack ?? err), ctx);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  // Without JavaScript nothing can start by itself, so no button says so.
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await newPage(context);
+    await page.setJavaScriptEnabled(false);
+    await page.goto(`${BASE}/`, { waitUntil: "load" });
+    const label = await page.$eval('main a[href$="/install?start=chrome#chrome"]', (a) => a.innerText);
+    check(group, "without JavaScript the button is “Install on Chrome”", label.trim() === "Install on Chrome", label);
+  } finally {
+    await context.close();
+  }
+  // Half a laptop's screen, next to File Explorer, or 200% zoom: still a computer, so the downloads and the steps are there.
+  for (const path of ["/install", "/hi/install", "/", "/hi"]) {
+    const ctx = { page: path, device: "chrome", width: 683 };
+    const narrow = await browser.createBrowserContext();
+    try {
+      const page = await newPage(narrow);
+      await page.setUserAgent(AGENTS.chrome);
+      await page.setViewport({ width: 683, height: 700 });
+      await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+      const got = await page.evaluate(() => {
+        const seen = (sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length).length;
+        return {
+          chrome: seen('#chrome a[href$=".zip"]'),
+          update: seen('#update a[href$=".zip"]'),
+          cta: seen('main a[href*="/install?start=chrome"]'),
+          steps: [...document.querySelectorAll("details.fold")].filter((d) => d.querySelector("li")?.checkVisibility({ contentVisibilityAuto: true })).length,
+          summaries: seen("details.fold > summary"),
+          send: seen('main a[href^="mailto:"], main a[href^="https://wa.me/"]'),
+          header: seen('header:not(main header) a[href*="start=chrome"], header:not(main header) a[download]'),
+          over: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      const guide = path.endsWith("/install");
+      const right = guide ? got.chrome > 0 && got.update === 2 && got.steps === 4 && got.summaries === 0 : got.cta > 0;
+      check(group, "a narrow window on a computer: the downloads and the open steps, not the phone's page", right && got.send === 0 && got.header === 0 && got.over <= 0, got, ctx);
+    } catch (err) {
+      check(group, "narrow window run", false, String(err?.stack ?? err), ctx);
+    } finally {
+      await narrow.close();
+    }
+  }
+  // The guide on a phone: the steps are folded, a link into them opens them, and WhatsApp is offered again at the end.
+  for (const path of ["/install", "/hi/install"]) {
+    const ctx = { page: path, viewport: "phone" };
+    const phone = await browser.createBrowserContext();
+    try {
+      const page = await newPage(phone, { viewport: "phone" });
+      await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+      const state = () =>
+        page.evaluate(() => {
+          const folds = [...document.querySelectorAll("details.fold")];
+          return {
+            folds: folds.length,
+            open: folds.filter((d) => d.open).length,
+            zips: [...document.querySelectorAll('a[href$=".zip"]')].filter((a) => a.getClientRects().length).length,
+            whatsapp: [...document.querySelectorAll('a[href^="https://wa.me/"]')].filter((a) => a.getClientRects().length).length,
+          };
+        });
+      const closed = await state();
+      check(group, "phone: the steps are folded, no download is offered, WhatsApp is there at both ends", closed.folds === 4 && closed.open === 0 && closed.zips === 0 && closed.whatsapp === 2, closed, ctx);
+      await page.click("#chrome details.fold > summary");
+      const open = await state();
+      const steps = await page.$eval("#chrome", (s) => s.innerText);
+      check(group, "phone: one tap shows the steps, for the computer", open.open === 1 && open.zips === 0 && /Do this on your computer|यह अपने कंप्यूटर पर करें/.test(steps) && /Load unpacked/.test(steps), open, ctx);
+      const severe = (await runAxe(page)).filter((violation) => ["critical", "serious"].includes(violation.impact));
+      check(group, "phone: axe with the steps open", severe.length === 0, severe, ctx);
+      const direct = await newPage(phone, { viewport: "phone" });
+      await direct.goto(`${BASE}${path}#verify`, { waitUntil: "networkidle0" });
+      check(group, "phone: a link to the checksum opens the steps around it", await direct.$eval("#verify code", (c) => c.getClientRects().length > 0), "", ctx);
+    } catch (err) {
+      check(group, "phone guide run", false, String(err?.stack ?? err), ctx);
+    } finally {
+      await phone.close();
+    }
+  }
+}
+
 async function checkDownloads(browser) {
   const group = "functional";
   const expected = ["/downloads/twtdash-chrome.zip", "/downloads/twtdash-firefox.zip"];
@@ -827,11 +969,12 @@ async function checkDownloads(browser) {
     const context = await browser.createBrowserContext();
     try {
       const page = await newPage(context);
+      const zips = await countDownloads(page);
       await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
-      const cta = 'main a[href$="/install#chrome"], main a[href^="https://chromewebstore"]';
+      const cta = 'main a[href$="/install?start=chrome#chrome"], main a[href^="https://chromewebstore"]';
       if (!(await page.$eval(cta, (a) => a.getAttribute("href"))).startsWith("https:")) {
         await page.click(cta);
-        await page.waitForFunction(() => location.hash === "#chrome" && document.querySelector("#chrome a[download]"), { timeout: 10_000 });
+        await page.waitForFunction(() => location.hash === "#chrome" && !location.search && document.querySelector("#chrome [role=status] a[download]"), { timeout: 10_000 });
         // The page scrolls there smoothly, and the site header's button goes quiet once this one is in view: judge the end state.
         await page
           .waitForFunction(
@@ -848,16 +991,35 @@ async function checkDownloads(browser) {
         const landed = await page.evaluate(() => {
           const button = document.querySelector("#chrome a[download]");
           const r = button.getBoundingClientRect();
-          const ground = getComputedStyle(button).backgroundColor;
-          const header = [...document.querySelectorAll("header:not(main header) a")].find((a) => /\.zip$|\/install#chrome$/.test(a.getAttribute("href") ?? ""));
+          const header = [...document.querySelectorAll("header:not(main header) a")].find((a) => /\.zip$|\/install\?start=chrome#chrome$/.test(a.getAttribute("href") ?? ""));
           return {
             inView: r.top > 56 && r.bottom < innerHeight,
-            filled: ground === getComputedStyle(document.querySelector("main .bg-ink")).backgroundColor,
-            header: header && { href: header.getAttribute("href"), download: header.hasAttribute("download"), filled: getComputedStyle(header).backgroundColor === ground },
+            says: document.querySelector("#chrome [role=status]").textContent,
+            url: location.href,
+            header: header && { href: header.getAttribute("href"), download: header.hasAttribute("download"), filled: header.className.split(" ").includes("bg-ink") },
             checksum: document.querySelector("#verify details")?.open,
           };
         });
-        check(group, "“Download for Chrome” lands on a filled download button", landed.inView && landed.filled && landed.checksum === false, landed, ctx);
+        check(group, "“Download for Chrome” lands on the steps, says that the download has started and offers it again", landed.inView && /Didn’t start\?|नहीं हुआ\?/.test(landed.says) && landed.checksum === false && !/start=/.test(landed.url), landed, ctx);
+        await new Promise((r) => setTimeout(r, 800));
+        check(group, "one click starts exactly one download", zips.length === 1 && zips[0].endsWith(expected[0]), zips, ctx);
+        await page.reload({ waitUntil: "networkidle0" });
+        await page.goBack({ waitUntil: "networkidle0" });
+        await page.goForward({ waitUntil: "networkidle0" });
+        check(group, "reloading, or going back and forward, downloads nothing more", zips.length === 1, zips, ctx);
+        // The same address from outside the site: the button, and no file.
+        await page.goto("about:blank");
+        await page.goto(`${BASE}${home === "/" ? "" : home}/install?start=chrome#chrome`, { waitUntil: "networkidle0" });
+        const outside = await page.evaluate(() => ({ button: document.querySelector("#chrome a[download].bg-ink")?.getClientRects().length, search: location.search }));
+        check(group, "a link from elsewhere shows the filled button and downloads nothing", zips.length === 1 && outside.button === 1 && outside.search === "", { zips, outside }, ctx);
+        // From there, the button on the home page is this site's own again.
+        await page.click(`header a[href="${home}"]`);
+        await page.waitForFunction((path) => location.pathname === path, { timeout: 10_000 }, home);
+        await page.waitForSelector(cta, { visible: true });
+        await page.click(cta);
+        await page.waitForSelector("#chrome [role=status] a[download]", { timeout: 10_000 });
+        await new Promise((r) => setTimeout(r, 800));
+        check(group, "after opening such a link, the button on the home page still downloads", zips.length === 2, zips, ctx);
         check(group, "the header's button on the guide downloads the zip, and stays quiet", landed.header?.href === expected[0] && landed.header.download && !landed.header.filled, landed, ctx);
       }
     } catch (err) {
@@ -956,8 +1118,8 @@ async function checkApi() {
   const health = await api("/api/health");
   check(
     group,
-    "GET /api/health → {ok:true, ai:boolean, licensing:boolean}",
-    health.status === 200 && /application\/json/.test(health.type) && health.json?.ok === true && typeof health.json?.ai === "boolean" && typeof health.json?.licensing === "boolean",
+    "GET /api/health → {ok:true} and nothing about the setup",
+    health.status === 200 && /application\/json/.test(health.type) && JSON.stringify(health.json) === '{"ok":true}',
     short(health),
   );
   check(group, "GET /api/health is not cached", /no-store/.test(health.headers.get("cache-control") || ""), health.headers.get("cache-control"));
@@ -965,12 +1127,12 @@ async function checkApi() {
 
   // Without LEMONSQUEEZY_STORE_ID the server can't tell our licenses from other stores', so it must refuse every
   // one with this exact error. Which of the two servers this is, is asked once; all four routes must then agree.
-  const misconfigured = (r) => r.status === 500 && r.json?.error?.code === "server_misconfigured";
+  const misconfigured = (r) => r.status === 500 && r.json?.error?.code === "unavailable";
   const probe = await api("/api/license/validate", { method: "POST", headers: json, body: JSON.stringify({ licenseKey: "JUNK-0000-0000-0000" }) });
   const noStore = misconfigured(probe);
   if (noStore) record(group, "license checks against a configured store", "warn", "this server has no LEMONSQUEEZY_STORE_ID: checked that it refuses every license instead");
   const checkLicenseAnswer = (name, r, allowStatuses) =>
-    noStore ? check(group, `${name} (no store: 500 server_misconfigured)`, misconfigured(r) && !STACK_RE.test(r.text), short(r)) : checkClean(group, name, r, { allowStatuses });
+    noStore ? check(group, `${name} (no store: 500 unavailable)`, misconfigured(r) && !STACK_RE.test(r.text), short(r)) : checkClean(group, name, r, { allowStatuses });
 
   // CORS preflight on every route.
   for (const route of API_ROUTES) {
@@ -1226,11 +1388,15 @@ async function checkLanding(browser) {
           check(group, "first screen: exactly one filled button", first.filled.length === 1, first.filled, ctx);
           const variant = `-${viewport === "phone" ? "narrow" : "wide"}-${scheme}-`;
           if (viewport === "phone") check(group, "phone: the primary action sends the install link to a computer", /^mailto:\?.*install/.test(first.filledHref), first, ctx);
-          else check(group, "desktop: the primary action installs", /\/install#chrome$|^https:\/\//.test(first.filledHref), first, ctx);
+          else check(group, "desktop: the primary action installs", /\/install\?start=chrome#chrome$|^https:\/\//.test(first.filledHref), first, ctx);
           check(group, "hero: a live search with a query, results and highlights", first.query.length > 0 && first.results >= 3 && first.marks > 0, first, ctx);
           if (viewport === "desktop") check(group, "hero: the search is visible without scrolling", first.searchBottom > 0 && first.searchBottom < first.vh - 120, first, ctx);
-          const early = requests.filter((u) => /\.(mp4|webm)(\?|$)/.test(u) || /launch-poster/.test(u));
-          check(group, "nothing from the video is fetched on load", early.length === 0, early, ctx);
+          // The film is the next thing down: its still may come once the page has loaded, the film itself only when it is in view.
+          const early = await page.evaluate(() => {
+            const loaded = performance.getEntriesByType("navigation")[0].loadEventStart;
+            return performance.getEntriesByType("resource").filter((r) => /\.(mp4|webm)(\?|$)/.test(r.name) || (/launch-poster/.test(r.name) && r.startTime < loaded)).map((r) => r.name);
+          });
+          check(group, "nothing from the video is fetched before the page has loaded", early.length === 0, early, ctx);
           // The library picture is just below the first screen, and is fetched once the page has loaded (components/ui/after-load.tsx). Nothing further down may be.
           const shots = requests.filter((u) => /\/media\/product\//.test(u) && !/\/library-/.test(u));
           const eager = await page.$$eval('main img[src^="/media/product/"]', (imgs) => imgs.filter((img) => img.loading !== "lazy" || img.getBoundingClientRect().top < window.innerHeight).map((img) => img.getAttribute("src")));
@@ -1248,7 +1414,7 @@ async function checkLanding(browser) {
             await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
             await new Promise((r) => setTimeout(r, 80));
           }
-          await page.waitForFunction(() => [...document.images].every((img) => img.complete), { timeout: 15_000 }).catch(() => undefined);
+          await page.waitForFunction(() => [...document.images].every((img) => !img.getClientRects().length || (img.complete && img.currentSrc)), { timeout: 15_000 }).catch(() => undefined);
           const after = await page.evaluate((order) => {
             const ids = order.map((id) => ({ id, top: document.getElementById(id)?.getBoundingClientRect().top ?? null }));
             const shots = [...document.querySelectorAll('main img[src^="/media/product/"]')].map((img) => ({
@@ -1400,6 +1566,7 @@ async function checkLiveSearch(browser) {
             cards: document.querySelectorAll(".demo li").length,
             marks: [...document.querySelectorAll(".demo mark")].map((m) => m.textContent.toLowerCase()),
             text: document.querySelector(".demo").textContent,
+            status: document.querySelector(".demo [role=status]").textContent,
             pressed: [...document.querySelectorAll(".demo [aria-pressed=true]")].map((b) => b.textContent),
             height: document.documentElement.scrollHeight,
             focused: document.activeElement === document.querySelector(sel),
@@ -1410,9 +1577,11 @@ async function checkLiveSearch(browser) {
           await new Promise((r) => setTimeout(r, 150));
         };
         const first = await state();
+        check(group, "the first results are over the whole sample library", / 64 |^64 /.test(first.status), first.status, ctx);
+        if (spec.lang === "en") check(group, "says what the Hindi word means", first.status.includes("padhai is Hindi for study"), first.status, ctx);
         await replace("naukri");
         const cross = await state();
-        check(group, "“naukri” finds the hiring posts and marks the word", cross.cards === 2 && cross.marks.includes("hiring"), cross, ctx);
+        check(group, "“naukri” finds the hiring posts and marks the word", cross.cards === 3 && cross.marks.includes("hiring"), cross, ctx);
         await replace("jobs in bangalore");
         const loose = await state();
         check(group, "a phrase: marks no “in”, and says when no post has every word", loose.cards > 0 && !loose.marks.includes("in") && /No post contains all|ये सारे शब्द नहीं/.test(loose.text), loose, ctx);
@@ -1437,20 +1606,42 @@ async function checkLiveSearch(browser) {
         await replace("zzzz");
         const none = await state();
         check(group, "no match: says so, with no posts left behind", none.cards === 0 && none.text.includes("zzzz"), none, ctx);
+        const offers = await page.$$(".demo .sheet button.border-line-strong");
+        await offers[1]?.click();
+        await new Promise((r) => setTimeout(r, 150));
+        const offered = await state();
+        const at = await page.evaluate(() => document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName);
+        check(group, "no match: after choosing one of them the focus is on the posts", at === "region", at, ctx);
+        check(group, "no match: three searches that work, one click away", offers.length === 3 && offered.cards > 0 && offered.value.length > 0, { offers: offers.length, offered }, ctx);
+        for (const word of ["constructor", "constructors"]) {
+          await replace(word);
+          const odd = await state();
+          check(group, `“${word}” is searched for like any other word`, odd.value === word && log.pageErrors.length === 0, { odd, errors: log.pageErrors }, ctx);
+        }
+        await replace("zzzz");
+        await page.$eval(box, (input) => input.select());
+        await page.evaluate(() => document.execCommand("insertText", false, "zq".repeat(1500)));
+        await new Promise((r) => setTimeout(r, 150));
+        const fits = await page.evaluate(() => {
+          const sheet = document.querySelector(".demo .sheet");
+          return { over: sheet.scrollHeight - sheet.clientHeight, height: document.documentElement.scrollHeight };
+        });
+        check(group, "a very long search leaves the buttons in view and the page as it was", fits.over <= 0 && fits.height === none.height, { fits, height: none.height }, ctx);
+        await replace("zzzz");
         check(group, "results never change the page height", new Set([first.height, cross.height, none.height]).size === 1, [first.height, cross.height, none.height], ctx);
         await page.focus(box);
         await page.keyboard.press("Tab");
         await page.keyboard.press("Enter");
         await new Promise((r) => setTimeout(r, 150));
         const cleared = await state();
-        check(group, "keyboard: Tab reaches Clear, Enter empties the box and returns focus to it", cleared.value === "" && cleared.cards === 24 && cleared.focused, cleared, ctx);
+        check(group, "keyboard: Tab reaches Clear, Enter empties the box and returns focus to it", cleared.value === "" && cleared.cards === 64 && cleared.focused, cleared, ctx);
         if (viewport === "desktop") {
           const buttons = await page.$$(".demo [aria-pressed]");
           await buttons[1].focus();
           await page.keyboard.press("Enter");
           await new Promise((r) => setTimeout(r, 150));
           const filtered = await state();
-          check(group, "categories: Enter narrows to one category", filtered.cards > 0 && filtered.cards < 24 && filtered.pressed.length === 1, filtered, ctx);
+          check(group, "categories: Enter narrows to one category", filtered.cards > 0 && filtered.cards < 64 && filtered.pressed.length === 1, filtered, ctx);
         }
         await axeInBothSchemes(page, group, "after searching", ctx);
         check(group, "live search: no errors", log.console.length === 0 && log.pageErrors.length === 0, log, ctx);
@@ -1469,6 +1660,33 @@ async function checkLiveSearch(browser) {
         await context.close();
       }
     }
+  }
+  // The sample posts come after the page. If they can't, the box says so, and searching again tries again.
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await newPage(context, { viewport: "phone" });
+    await page.setCacheEnabled(false);
+    await page.setRequestInterception(true);
+    let offline = false;
+    page.on("request", (r) => (offline && r.resourceType() === "script" ? r.abort() : r.continue()));
+    await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+    offline = true;
+    await waitForHydration(page, box);
+    const search = (nth) => page.evaluate((n) => document.querySelectorAll(".demo .sheet button.underline")[n].click(), nth);
+    await search(2);
+    const says = await page.waitForFunction(() => /didn’t load/.test(document.querySelector(".demo").textContent), { timeout: 10_000 }).then(() => true, () => false);
+    const left = await page.evaluate(() => ({ cards: document.querySelectorAll(".demo li").length, showAll: /Show all/.test(document.querySelector(".demo").textContent) }));
+    check(group, "sample posts that don't load: says so, with no other search's posts left behind", says && left.cards === 0 && !left.showAll, { says, left });
+    const heard = await page.$$eval(".demo [role=status]", (all) => all.map((s) => s.textContent).join(" "));
+    check(group, "sample posts that don't load: a screen reader hears it", /didn’t load/.test(heard), heard);
+    offline = false;
+    await search(2);
+    const works = await page.waitForFunction(() => document.querySelector(".demo mark")?.textContent.toLowerCase() === "cricket", { timeout: 10_000 }).then(() => true, () => false);
+    check(group, "sample posts that didn't load: the next search tries again", works);
+  } catch (err) {
+    check(group, "offline run", false, String(err?.stack ?? err));
+  } finally {
+    await context.close();
   }
 }
 
@@ -1501,6 +1719,7 @@ async function checkVideo(browser) {
             label: video?.getAttribute("aria-label") ?? "",
             button: section?.querySelector("button")?.textContent.trim() ?? "",
             posterLazy: poster ? poster.loading === "lazy" : null,
+            afterHero: section ? section.previousElementSibling?.getAttribute("aria-labelledby") === "hero-title" : null,
             beforeSteps: section ? Boolean(section.compareDocumentPosition(document.getElementById("how-title")) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
           };
         });
@@ -1508,7 +1727,7 @@ async function checkVideo(browser) {
           check(group, "no video file: the block is left out", !info.section && !info.video, info, ctx);
           continue;
         }
-        check(group, "video block sits before the three steps", info.section && info.video && info.beforeSteps === true, info, ctx);
+        check(group, "video block sits right after the first screen", info.section && info.video && info.afterHero === true, info, ctx);
         check(
           group,
           "video: preload=none, muted, inline, labelled, with a named play button",
@@ -1533,6 +1752,43 @@ async function checkVideo(browser) {
           return { playing: Boolean(v && !v.paused && v.currentTime > 0), muted: v?.muted, controls: v?.controls, button: Boolean(document.querySelector("[data-launch-video] button")) };
         });
         check(group, "video: the play button starts it muted, with the browser's controls", playing.playing && playing.muted === true && playing.controls === true && !playing.button, playing, ctx);
+        // Scrolling away pauses it and coming back goes on; a pause by the visitor stays.
+        const paused = () => page.$eval("main video", (v) => v.paused);
+        const go = async (where) => {
+          await page.evaluate((id) => document.querySelector(id).scrollIntoView({ block: "center", behavior: "instant" }), where);
+          await new Promise((r) => setTimeout(r, 700));
+        };
+        await go("main video");
+        await go("#faq-title");
+        const awayPaused = await paused();
+        await go("main video");
+        const back = await paused();
+        await page.$eval("main video", (v) => v.pause());
+        await go("#faq-title");
+        await go("main video");
+        const kept = await paused();
+        check(group, "video: scrolling away pauses it, coming back goes on, and the visitor's own pause stays", awayPaused && !back && kept, { awayPaused, playsAgain: !back, ownPauseStays: kept }, ctx);
+        // Paused by scrolling, then played and paused by hand while it is only partly in view: that pause is the visitor's.
+        await page.$eval("main video", (v) => v.play());
+        await page.evaluate(() => {
+          const r = document.querySelector("main video").getBoundingClientRect();
+          window.scrollBy({ top: r.top + r.height * 0.7, behavior: "instant" });
+        });
+        const partly = await page.waitForFunction(() => document.querySelector("main video").paused, { timeout: 10_000 }).then(() => true, () => false);
+        await page.$eval("main video", (v) => v.play());
+        await new Promise((r) => setTimeout(r, 300));
+        await page.$eval("main video", (v) => v.pause());
+        await go("main video");
+        const byHand = await paused();
+        check(group, "video: a pause by hand while partly in view stays too", partly && byHand, { pausedByScrolling: partly, ownPauseStays: byHand }, ctx);
+        const still = await newPage(context, { viewport });
+        await still.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+        await still.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+        await still.evaluate(() => document.querySelector("main video").scrollIntoView({ block: "center", behavior: "instant" }));
+        await new Promise((r) => setTimeout(r, 1200));
+        const calm = await still.evaluate(() => ({ paused: document.querySelector("main video").paused, still: Boolean(document.querySelector("[data-launch-video] img")), button: Boolean(document.querySelector("[data-launch-video] button")) }));
+        check(group, "video: with reduced motion it never starts by itself, and its still and button are there", calm.paused && calm.still && calm.button, calm, ctx);
+        await still.close();
         const severe = (await runAxe(page)).filter((violation) => ["critical", "serious"].includes(violation.impact));
         check(group, "video playing: axe WCAG 2.1 AA (critical/serious)", severe.length === 0, severe, ctx);
         check(group, "video: no errors", log.console.length === 0 && log.pageErrors.length === 0 && log.failed.length === 0, log, ctx);
@@ -1543,12 +1799,13 @@ async function checkVideo(browser) {
       }
     }
   }
-  const still = VIDEO_FILE.replace(/\.mp4$/, "-poster.webp");
-  if (present && existsSync(still)) {
+  for (const film of ["", "-hi"]) {
+    const still = VIDEO_FILE.replace(/\.mp4$/, `${film}-poster.webp`);
+    if (!existsSync(still)) continue;
     // With reduced motion or data saver this picture is all of the film that is seen.
     const { data, info } = await sharp(still).resize({ width: 1280 }).removeAlpha().greyscale().raw().toBuffer({ resolveWithObject: true });
     const share = sharpShare(data, info.width, info.height);
-    record(group, "the film's still shows the product, not a blur", share >= MIN_DETAIL ? "pass" : "warn", `only ${Math.round(share * 100)}% of it is sharp: export another second (video/launch/render.mjs)`);
+    record(group, "the film's still shows the product, not a blur" + (film && " (Hindi)"), share >= MIN_DETAIL ? "pass" : "warn", `only ${Math.round(share * 100)}% of it is sharp: export another second (video/films/render.mjs)`);
   }
   if (!present) record(group, "launch video checks", "warn", "public/media/twtdash-launch.mp4 is not there yet: only its absence was checked");
 }
@@ -1587,7 +1844,7 @@ async function checkTrust(browser) {
         const links = [...document.querySelectorAll("a")].map((a) => ({ href: a.getAttribute("href") ?? "", text: a.textContent.trim() }));
         const pricing = document.getElementById("pricing");
         return {
-          install: links.filter((l) => /\/install#(chrome|firefox)$/.test(l.href)),
+          install: links.filter((l) => /\/install(\?start=chrome)?#(chrome|firefox)$/.test(l.href)),
           selfLinks: [...pricing.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").filter((h) => /#pricing$/.test(h) || h === "#" || h === ""),
           pro: [...pricing.querySelectorAll("[data-pro-checkout]")].map((el) => ({ kind: el.getAttribute("data-pro-checkout"), tag: el.tagName, href: el.getAttribute("href") })),
           // textContent: innerText leaves out sections that content-visibility has not rendered yet.
@@ -1666,6 +1923,7 @@ async function main() {
       faq: () => checkFaq(browser),
       menu: () => checkMobileMenu(browser),
       downloads: () => checkDownloads(browser),
+      browsers: () => checkBrowsers(browser),
       landing: () => checkLanding(browser),
       search: () => checkLiveSearch(browser),
       video: () => checkVideo(browser),
@@ -1682,7 +1940,10 @@ async function main() {
 
     const durationMs = Date.now() - started;
     summary = printReport(durationMs);
-    if (ONLY.length) return;
+    if (ONLY.length) {
+      process.exitCode = summary.fail ? 1 : 0;
+      return;
+    }
     mkdirSync(RESULTS_DIR, { recursive: true });
     writeFileSync(
       join(RESULTS_DIR, "site-check.json"),

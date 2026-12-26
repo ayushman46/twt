@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { AutoDownload } from "@/components/install/auto-download";
 import { ChecksumDetails } from "@/components/install/checksum-details";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
 import {
@@ -10,12 +11,16 @@ import {
   PinFigure,
   WelcomeFigure,
 } from "@/components/install/illustrations";
+import { PhoneFold } from "@/components/install/phone-fold";
 import { GuideSection, Kbd, Note, Step, Steps } from "@/components/install/steps";
 import { PermissionsList } from "@/components/legal/permissions";
 import { SendLink } from "@/components/landing/send-link";
-import { ButtonLink } from "@/components/ui/button-link";
+import { BrowserNotice } from "@/components/site/browser-notice";
+import { ButtonLink, buttonClasses } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
+import { DownloadLabel } from "@/lib/install-cta";
+import { whatsappHref } from "@/lib/whatsapp";
 import { BRAND } from "@twtdash/shared";
 import { formatReleaseDate, RELEASE, releaseNotes } from "@/lib/release";
 import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, ISSUES_ARE_PUBLIC, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
@@ -30,17 +35,40 @@ import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, ISSUES_ARE_PUB
 
 type Locale = "en" | "hi";
 type Browser = "chrome" | "firefox";
-type StepCopy = { title: string; body: ReactNode; figure?: ReactNode };
+type StepCopy = { title: string; body: ReactNode; figure?: ReactNode; trouble?: { title: string; items: ReactNode[] } };
 
 const code = "font-mono text-[0.9em] text-fg-2";
+
+/** Chrome's extensions page, at the address it has in the visitor's browser. */
+const ExtensionsAddress = () => (
+  <>
+    <code className={`${code} off-edge`}>chrome://extensions</code>
+    <code className={`${code} on-edge`}>edge://extensions</code>
+  </>
+);
 
 /** The same checksums in the public repository: a copy that doesn't come from this site. */
 const CHECKSUMS_ON_GITHUB = `${BRAND.repoUrl}/blob/main/apps/web/public/downloads/version.json`;
 
+const ExtensionsAddressFigure = () => (
+  <>
+    <div className="off-edge">
+      <AddressBarFigure url="chrome://extensions" />
+    </div>
+    <div className="on-edge">
+      <AddressBarFigure url="edge://extensions" />
+    </div>
+  </>
+);
+
 interface Copy {
   h1: string;
   lead: string;
-  download: { chrome: string; firefox: string };
+  download: { chrome: string; edge: string; firefox: string };
+  /** Said once the download that started by itself is under way (components/install/auto-download.tsx). */
+  auto: { started: string; missed: string; again: string };
+  /** Opens the steps on a phone, where they are folded. */
+  fold: (n: number) => string;
   store: { chrome: string; firefox: string; note: string };
   manualNote: (version: string, date: string) => ReactNode;
   seeAccess: string;
@@ -52,7 +80,7 @@ interface Copy {
   copyLabels: CopyLabels;
   chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
   firefox: { title: string; lead: ReactNode; steps: StepCopy[]; note: ReactNode };
-  firstSync: { title: string; lead: string; steps: StepCopy[] };
+  firstSync: { title: string; lead: string; beta: ReactNode; steps: StepCopy[] };
   update: { title: string; lead: string; latest: (version: string, date: string) => string; steps: StepCopy[]; empty: ReactNode; firefox: ReactNode; backup: ReactNode };
   permissions: { title: string; lead: string };
   help: { title: string; body: ReactNode; cta: { href: string; label: string } };
@@ -61,7 +89,9 @@ interface Copy {
 const EN: Copy = {
   h1: "Install twtdash in two minutes",
   lead: "twtdash works in Chrome, Edge, Brave, Arc, Opera and Firefox. No account, no API keys: install it, then run your first sync.",
-  download: { chrome: "Download for Chrome", firefox: "Download for Firefox" },
+  download: { chrome: "Download for Chrome", edge: "Download for Edge", firefox: "Download for Firefox" },
+  auto: { started: "Your download has started.", missed: "Didn’t start?", again: "Download again." },
+  fold: (n) => `Show the ${n} steps`,
   store: { chrome: "Add from Chrome Web Store", firefox: "Add from Firefox Add-ons", note: "Prefer to install by hand? Manual steps are below." },
   manualNote: (version, date) => (
     <>
@@ -112,6 +142,9 @@ const EN: Copy = {
               <code className={code}>Documents\twtdash</code>, then click <Kbd>Extract</Kbd>.
             </p>
             <p>
+              If you see <Kbd>Extract all</Kbd> at the top of the window, the zip is not unzipped yet.
+            </p>
+            <p>
               <Kbd>Mac:</Kbd> double-click the zip. Rename the new folder to <code className={code}>twtdash</code> and move it
               to Documents.
             </p>
@@ -126,15 +159,20 @@ const EN: Copy = {
           <>
             <p>Paste this into the address bar:</p>
             <p>
-              <CopyCode value="chrome://extensions" />
+              <span className="off-edge">
+                <CopyCode value="chrome://extensions" />
+              </span>
+              <span className="on-edge">
+                <CopyCode value="edge://extensions" />
+              </span>
             </p>
-            <p className="text-[14px]">
+            <p className="off-edge text-[14px]">
               Edge, Brave and Opera have their own address: <code className={code}>edge://extensions</code>,{" "}
               <code className={code}>brave://extensions</code>, <code className={code}>opera://extensions</code>.
             </p>
           </>
         ),
-        figure: <AddressBarFigure url="chrome://extensions" />,
+        figure: <ExtensionsAddressFigure />,
       },
       {
         title: "Turn on Developer mode",
@@ -155,15 +193,18 @@ const EN: Copy = {
           </p>
         ),
         figure: <ExtensionsPageFigure focus="load-unpacked" />,
-      },
-      {
-        title: "Pin twtdash",
-        body: (
-          <p>
-            Click the puzzle-piece icon in your toolbar and pin <Kbd>twtdash</Kbd> so it’s always one click away.
-          </p>
-        ),
-        figure: <PinFigure />,
+        trouble: {
+          title: "Did Chrome show an error?",
+          items: [
+            <>
+              <Kbd>“Manifest file is missing or unreadable”</Kbd>: you picked the folder above or below. Choose the one named{" "}
+              <code className={code}>twtdash</code> that has <code className={code}>manifest.json</code> directly inside.
+            </>,
+            <>
+              <Kbd>The folder looks empty in the picker</Kbd>: that’s normal, files are hidden. Press <Kbd>Select Folder</Kbd>.
+            </>,
+          ],
+        },
       },
     ],
     updateNote: (
@@ -219,6 +260,15 @@ const EN: Copy = {
   firstSync: {
     title: "Your first sync",
     lead: "twtdash reads X’s own page data, so there’s no API key or paid X plan involved.",
+    beta: (
+      <>
+        Sync is new. If it stops early or misses posts, tell us on{" "}
+        <a className="link-inline" href={SUPPORT_URL}>
+          GitHub Issues
+        </a>
+        .
+      </>
+    ),
     steps: [
       {
         title: "A welcome tab opens",
@@ -243,8 +293,8 @@ const EN: Copy = {
         title: "Keep the X tab open and in front until it finishes",
         body: (
           <p>
-            Browsers slow down tabs you aren’t looking at, so stay on the X tab while it scrolls (other windows are fine). It
-            takes about a minute per 1,000 bookmarks, and the twtdash panel on the page tells you when it’s done.
+            Browsers slow down tabs you aren’t looking at, so stay on the X tab while it scrolls (other windows are fine). Usually
+            a few minutes. You can stop any time and keep what came in. The twtdash panel on the page tells you when it’s done.
           </p>
         ),
         figure: (
@@ -255,6 +305,15 @@ const EN: Copy = {
             hint="Keep this tab open and in front. You can use other windows."
           />
         ),
+      },
+      {
+        title: "Pin twtdash",
+        body: (
+          <p>
+            Click the puzzle-piece icon in your toolbar and pin <Kbd>twtdash</Kbd> so it’s always one click away.
+          </p>
+        ),
+        figure: <PinFigure />,
       },
       {
         title: "Explore your library",
@@ -294,7 +353,7 @@ const EN: Copy = {
         title: "Reload twtdash",
         body: (
           <p>
-            Open <code className={code}>chrome://extensions</code> and click the reload icon on the twtdash card. Your library
+            Open <ExtensionsAddress /> and click the reload icon on the twtdash card. Your library
             and settings stay as they were.
           </p>
         ),
@@ -349,10 +408,14 @@ const EN: Copy = {
   },
 };
 
+const HI_COPY: CopyLabels = { lang: "hi", copy: "कॉपी करें", copied: "कॉपी हो गया", announce: "क्लिपबोर्ड पर कॉपी हो गया" };
+
 const HI: Copy = {
   h1: "twtdash, बस दो मिनट में",
   lead: "twtdash Chrome, Edge, Brave, Arc, Opera और Firefox में चलता है। न अकाउंट, न API key — इंस्टॉल करें और पहला सिंक चलाएं।",
-  download: { chrome: "Chrome के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
+  download: { chrome: "Chrome के लिए डाउनलोड करें", edge: "Edge के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
+  auto: { started: "डाउनलोड शुरू हो गया है।", missed: "नहीं हुआ?", again: "फिर से डाउनलोड करें।" },
+  fold: (n) => `${n} स्टेप देखें`,
   store: { chrome: "Chrome Web Store से जोड़ें", firefox: "Firefox Add-ons से जोड़ें", note: "ख़ुद इंस्टॉल करना चाहें तो नीचे स्टेप दिए हैं।" },
   manualNote: (version, date) => (
     <>
@@ -386,7 +449,7 @@ const HI: Copy = {
       </>
     ),
   },
-  copyLabels: { lang: "hi", copy: "कॉपी करें", copied: "कॉपी हो गया", announce: "क्लिपबोर्ड पर कॉपी हो गया" },
+  copyLabels: HI_COPY,
   chrome: {
     title: "Chrome, Edge, Brave, Arc और Opera",
     lead: "twtdash को अपने कंप्यूटर के एक फ़ोल्डर से लोड करें — लगभग दो मिनट लगते हैं।",
@@ -400,6 +463,9 @@ const HI: Copy = {
             <p>
               <Kbd>Windows:</Kbd> ज़िप पर राइट-क्लिक करके <Kbd lang="en">Extract All</Kbd> चुनें। खुलने वाले बॉक्स में पाथ के आख़िर में{" "}
               <code className={code}>Downloads\twtdash-chrome</code> की जगह <code className={code}>Documents\twtdash</code> लिखें, फिर <Kbd lang="en">Extract</Kbd> दबाएं।
+            </p>
+            <p>
+              अगर विंडो में ऊपर <Kbd lang="en">Extract all</Kbd> दिखे, तो ज़िप अभी खुली नहीं है।
             </p>
             <p>
               <Kbd>Mac:</Kbd> ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर का नाम <code className={code}>twtdash</code> रखें और उसे Documents में
@@ -416,15 +482,20 @@ const HI: Copy = {
           <>
             <p>यह एड्रेस बार में पेस्ट करें:</p>
             <p>
-              <CopyCode value="chrome://extensions" labels={{ lang: "hi", copy: "कॉपी करें", copied: "कॉपी हो गया", announce: "क्लिपबोर्ड पर कॉपी हो गया" }} />
+              <span className="off-edge">
+                <CopyCode value="chrome://extensions" labels={HI_COPY} />
+              </span>
+              <span className="on-edge">
+                <CopyCode value="edge://extensions" labels={HI_COPY} />
+              </span>
             </p>
-            <p className="text-[14px]">
+            <p className="off-edge text-[14px]">
               Edge, Brave और Opera में: <code className={code}>edge://extensions</code>, <code className={code}>brave://extensions</code>,{" "}
               <code className={code}>opera://extensions</code>।
             </p>
           </>
         ),
-        figure: <AddressBarFigure url="chrome://extensions" />,
+        figure: <ExtensionsAddressFigure />,
       },
       {
         title: "Developer mode चालू करें",
@@ -445,15 +516,18 @@ const HI: Copy = {
           </p>
         ),
         figure: <ExtensionsPageFigure focus="load-unpacked" />,
-      },
-      {
-        title: "twtdash को पिन करें",
-        body: (
-          <p>
-            टूलबार में पज़ल वाले आइकन पर क्लिक करें और <Kbd>twtdash</Kbd> को पिन कर दें, ताकि यह हमेशा एक क्लिक दूर रहे।
-          </p>
-        ),
-        figure: <PinFigure />,
+        trouble: {
+          title: "क्या Chrome ने कोई गड़बड़ी दिखाई?",
+          items: [
+            <>
+              <Kbd lang="en">“Manifest file is missing or unreadable”</Kbd>: आपने ऊपर या अंदर का कोई और फ़ोल्डर चुना है।{" "}
+              <code className={code}>twtdash</code> नाम का वह फ़ोल्डर चुनें जिसमें <code className={code}>manifest.json</code> सीधे दिखे।
+            </>,
+            <>
+              <Kbd>फ़ोल्डर ख़ाली दिख रहा है</Kbd>: यह सामान्य है, फ़ाइलें छिपी रहती हैं। <Kbd lang="en">Select Folder</Kbd> दबाएं।
+            </>,
+          ],
+        },
       },
     ],
     updateNote: (
@@ -489,7 +563,7 @@ const HI: Copy = {
             <p>
               <CopyCode
                 value="about:debugging#/runtime/this-firefox"
-                labels={{ lang: "hi", copy: "कॉपी करें", copied: "कॉपी हो गया", announce: "क्लिपबोर्ड पर कॉपी हो गया" }}
+                labels={HI_COPY}
               />
             </p>
           </>
@@ -512,6 +586,15 @@ const HI: Copy = {
   firstSync: {
     title: "आपका पहला सिंक",
     lead: "twtdash X का अपना पेज डेटा पढ़ता है — न API key चाहिए, न पेड X प्लान।",
+    beta: (
+      <>
+        सिंक अभी नया है। अगर यह बीच में रुक जाए या पोस्ट छूट जाएं, तो{" "}
+        <a className="link-inline" href={SUPPORT_URL}>
+          GitHub Issues
+        </a>{" "}
+        पर बताएं।
+      </>
+    ),
     steps: [
       {
         title: "वेलकम टैब अपने-आप खुलता है",
@@ -537,8 +620,8 @@ const HI: Copy = {
         body: (
           <p>
             जो टैब आप नहीं देख रहे, ब्राउज़र उसे धीमा कर देता है, इसलिए स्क्रॉल होते समय X वाले टैब पर ही रहें (दूसरी विंडो
-            इस्तेमाल कर सकते हैं)। हर 1,000 बुकमार्क में लगभग एक मिनट लगता है, और पेज पर twtdash का पैनल बता देता है कि सिंक पूरा
-            हो गया।
+            इस्तेमाल कर सकते हैं)। आम तौर पर कुछ मिनट लगते हैं। कभी भी रोक सकते हैं, जो आ चुका वह रहेगा। पेज पर twtdash का पैनल बता
+            देता है कि सिंक पूरा हो गया।
           </p>
         ),
         figure: (
@@ -549,6 +632,15 @@ const HI: Copy = {
             hint="यह टैब खुला और सामने रखें।"
           />
         ),
+      },
+      {
+        title: "twtdash को पिन करें",
+        body: (
+          <p>
+            टूलबार में पज़ल वाले आइकन पर क्लिक करें और <Kbd>twtdash</Kbd> को पिन कर दें, ताकि यह हमेशा एक क्लिक दूर रहे।
+          </p>
+        ),
+        figure: <PinFigure />,
       },
       {
         title: "अपनी लाइब्रेरी देखें, हिन्दी में भी",
@@ -593,7 +685,7 @@ const HI: Copy = {
         title: "twtdash रीलोड करें",
         body: (
           <p>
-            <code className={code}>chrome://extensions</code> खोलें और twtdash कार्ड पर रीलोड वाला आइकन दबाएं। आपकी लाइब्रेरी और
+            <ExtensionsAddress /> खोलें और twtdash कार्ड पर रीलोड वाला आइकन दबाएं। आपकी लाइब्रेरी और
             सेटिंग्स जैसी थीं वैसी ही रहती हैं।
           </p>
         ),
@@ -648,19 +740,48 @@ const HI: Copy = {
 
 const COPY: Record<Locale, Copy> = { en: EN, hi: HI };
 
-/** The download button for one browser, with its version and SHA-256 checksum. */
-function DownloadWithChecksum({ browser, t, date }: { browser: Browser; t: Copy; date: string }) {
+/** What can go wrong at a step, in the words that Chrome uses. */
+function Trouble({ title, items }: { title: string; items: ReactNode[] }) {
+  return (
+    <Note>
+      <p className="font-medium text-fg">{title}</p>
+      <ul className="mt-1.5 space-y-1.5">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    </Note>
+  );
+}
+
+const Label = ({ browser, t }: { browser: Browser; t: Copy }) =>
+  browser === "chrome" ? <DownloadLabel chrome={t.download.chrome} edge={t.download.edge} /> : t.download.firefox;
+
+/** The download button for one browser, with its version and SHA-256 checksum. A phone has no use for the file. */
+function DownloadWithChecksum({ browser, t, here, date }: { browser: Browser; t: Copy; here: string; date: string }) {
   const file = DOWNLOADS[browser];
   const name = file.split("/").pop()!;
+  const button = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <ButtonLink href={file} download>
+        <Download aria-hidden="true" />
+        <Label browser={browser} t={t} />
+      </ButtonLink>
+      <span className="text-[13.5px] text-muted">{t.release(RELEASE.version, date)}</span>
+    </div>
+  );
   return (
     <div className="space-y-3">
-      {/* Where “Download for Chrome” on the other pages lands: this is the button they came for. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-primary-cta="">
-        <ButtonLink href={file} download>
-          <Download aria-hidden="true" />
-          {t.download[browser]}
-        </ButtonLink>
-        <span className="text-[13.5px] text-muted">{t.release(RELEASE.version, date)}</span>
+      <p className="phone-only font-medium text-fg">{here}</p>
+      {/* Where “Download for Chrome” on the other pages lands, with the download on its way: this is the button they came for. */}
+      <div className="desk-only">
+        {browser === "chrome" ? (
+          <AutoDownload file={file} t={t.auto}>
+            {button}
+          </AutoDownload>
+        ) : (
+          <div data-primary-cta="">{button}</div>
+        )}
       </div>
       {/* Linked from the home page’s trust section (/install#verify), which opens it. */}
       <ChecksumDetails
@@ -688,6 +809,8 @@ export function InstallGuide({ locale }: { locale: Locale }) {
   const t = COPY[locale];
   const date = formatReleaseDate(locale);
   const notes = releaseNotes(locale);
+  const dict = locale === "hi" ? hi : en;
+  const url = `${SITE_URL}${locale === "hi" ? "/hi" : ""}/install`;
   const storesLive = Boolean(CHROME_STORE_URL || FIREFOX_ADDON_URL);
 
   return (
@@ -697,10 +820,11 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           <h1 className="text-balance text-[2.75rem] font-semibold leading-[0.98] tracking-[-0.05em] text-fg sm:text-[3.75rem]">{t.h1}</h1>
           <p className="mt-4 max-w-xl text-pretty text-[17px] leading-relaxed text-muted">{t.lead}</p>
           {/* Installing on a phone is impossible: there, the useful thing is to get this page onto a computer. */}
+          <BrowserNotice t={dict.browser} className="mt-8" />
           <div className="mt-8" data-primary-cta="">
-            <SendLink t={(locale === "hi" ? hi : en).send} url={`${SITE_URL}${locale === "hi" ? "/hi" : ""}/install`} />
+            <SendLink t={dict.send} url={url} />
           </div>
-          <div className="hidden gap-3 md:flex" data-primary-cta="">
+          <div className="desk-only flex gap-3" data-primary-cta="">
             {CHROME_STORE_URL ? (
               <ButtonLink href={CHROME_STORE_URL} size="lg">
                 {t.store.chrome}
@@ -708,7 +832,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             ) : (
               <ButtonLink href={DOWNLOADS.chrome} download size="lg">
                 <Download aria-hidden="true" />
-                {t.download.chrome}
+                <Label browser="chrome" t={t} />
               </ButtonLink>
             )}
             {FIREFOX_ADDON_URL ? (
@@ -723,7 +847,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             )}
           </div>
           {FIREFOX_ADDON_URL ? null : (
-            <p className="mt-3 hidden max-w-xl text-[14px] leading-relaxed text-fg-2 md:block" data-firefox-limit="">
+            <p className="desk-only off-firefox mt-3 max-w-xl text-[14px] leading-relaxed text-fg-2" data-firefox-limit="">
               {t.firefoxLimit}
             </p>
           )}
@@ -748,45 +872,55 @@ export function InstallGuide({ locale }: { locale: Locale }) {
         </header>
 
         <GuideSection id="chrome" title={t.chrome.title} lead={t.chrome.lead} className="mt-16 lg:mt-12">
-          <Steps>
-            {t.chrome.steps.map((step, i) => (
-              <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>
-                {i === 0 ? <DownloadWithChecksum browser="chrome" t={t} date={date} /> : step.body}
-                {i === 3 ? (
-                  <Note icon={ShieldCheck}>
-                    <span className="text-fg-2">{t.chrome.devModeSafe}</span>
-                  </Note>
-                ) : null}
-              </Step>
-            ))}
-          </Steps>
-          <div className="mt-3">
-            <Note icon={RefreshCw}>{t.chrome.updateNote}</Note>
-          </div>
+          <PhoneFold label={t.fold(t.chrome.steps.length)}>
+            <Steps>
+              {t.chrome.steps.map((step, i) => (
+                <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>
+                  {i === 0 ? <DownloadWithChecksum browser="chrome" t={t} here={dict.send.here} date={date} /> : step.body}
+                  {step.trouble ? <Trouble {...step.trouble} /> : null}
+                  {i === 3 ? (
+                    <Note icon={ShieldCheck}>
+                      <span className="text-fg-2">{t.chrome.devModeSafe}</span>
+                    </Note>
+                  ) : null}
+                </Step>
+              ))}
+            </Steps>
+            <div className="mt-3">
+              <Note icon={RefreshCw}>{t.chrome.updateNote}</Note>
+            </div>
+          </PhoneFold>
         </GuideSection>
 
         <GuideSection id="firefox" title={t.firefox.title} lead={t.firefox.lead}>
-          <Steps>
-            {t.firefox.steps.map((step, i) => (
-              <Step key={step.title} n={i + 1} title={step.title}>
-                {i === 0 ? <DownloadWithChecksum browser="firefox" t={t} date={date} /> : null}
-                {step.body}
-              </Step>
-            ))}
-          </Steps>
-          <div className="mt-3">
-            <Note>{t.firefox.note}</Note>
-          </div>
+          <PhoneFold label={t.fold(t.firefox.steps.length)}>
+            <Steps>
+              {t.firefox.steps.map((step, i) => (
+                <Step key={step.title} n={i + 1} title={step.title}>
+                  {i === 0 ? <DownloadWithChecksum browser="firefox" t={t} here={dict.send.here} date={date} /> : null}
+                  {step.body}
+                </Step>
+              ))}
+            </Steps>
+            <div className="mt-3">
+              <Note>{t.firefox.note}</Note>
+            </div>
+          </PhoneFold>
         </GuideSection>
 
         <GuideSection id="first-sync" title={t.firstSync.title} lead={t.firstSync.lead}>
-          <Steps>
-            {t.firstSync.steps.map((step, i) => (
-              <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>
-                {step.body}
-              </Step>
-            ))}
-          </Steps>
+          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2" data-sync-is-new="">
+            {t.firstSync.beta}
+          </p>
+          <PhoneFold label={t.fold(t.firstSync.steps.length)}>
+            <Steps>
+              {t.firstSync.steps.map((step, i) => (
+                <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>
+                  {step.body}
+                </Step>
+              ))}
+            </Steps>
+          </PhoneFold>
         </GuideSection>
 
         <GuideSection id="update" title={t.update.title} lead={t.update.lead}>
@@ -794,31 +928,36 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             {t.update.latest(RELEASE.version, date)}
             {notes ? <span className="text-muted"> {notes}</span> : null}
           </p>
-          <div className="mt-6 -mb-4">
+          <div className="mt-6">
             <Note icon={ShieldCheck}>{t.update.backup}</Note>
           </div>
-          <Steps>
-            {t.update.steps.map((step, i) => (
-              <Step key={step.title} n={i + 1} title={step.title}>
-                {i === 0 ? (
-                  <p className="flex flex-wrap gap-2">
-                    {(["chrome", "firefox"] as const).map((browser) => (
-                      <ButtonLink key={browser} href={DOWNLOADS[browser]} download variant="secondary" size="sm">
-                        <Download aria-hidden="true" />
-                        {t.download[browser]}
-                      </ButtonLink>
-                    ))}
-                  </p>
-                ) : (
-                  step.body
-                )}
-              </Step>
-            ))}
-          </Steps>
-          <div className="mt-3 space-y-3">
-            <Note>{t.update.empty}</Note>
-            <Note>{t.update.firefox}</Note>
-          </div>
+          <PhoneFold label={t.fold(t.update.steps.length)}>
+            <Steps>
+              {t.update.steps.map((step, i) => (
+                <Step key={step.title} n={i + 1} title={step.title}>
+                  {i === 0 ? (
+                    <>
+                      <p className="phone-only font-medium text-fg">{dict.send.here}</p>
+                      <p className="desk-only flex flex-wrap gap-2">
+                        {(["chrome", "firefox"] as const).map((browser) => (
+                          <ButtonLink key={browser} href={DOWNLOADS[browser]} download variant="secondary" size="sm">
+                            <Download aria-hidden="true" />
+                            <Label browser={browser} t={t} />
+                          </ButtonLink>
+                        ))}
+                      </p>
+                    </>
+                  ) : (
+                    step.body
+                  )}
+                </Step>
+              ))}
+            </Steps>
+            <div className="mt-3 space-y-3">
+              <Note>{t.update.empty}</Note>
+              <Note>{t.update.firefox}</Note>
+            </div>
+          </PhoneFold>
         </GuideSection>
 
         <GuideSection id="permissions" title={t.permissions.title} lead={t.permissions.lead}>
@@ -826,6 +965,16 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             <PermissionsList locale={locale} />
           </div>
         </GuideSection>
+
+        {/* At the end of a page a phone can only read: the way to the computer again. */}
+        <div className="phone-only mt-14">
+          <h2 className="text-[17px] font-semibold text-fg">{dict.send.here}</h2>
+          <p className="mt-1 text-pretty text-[15px] leading-relaxed text-muted">{dict.send.text}</p>
+          <a href={whatsappHref(dict.send.shareText, url)} target="_blank" rel="noopener noreferrer" data-send-again="" className={buttonClasses({ variant: "secondary", className: "mt-4 w-full max-w-xl" })}>
+            <MessageCircle aria-hidden="true" className="text-muted" />
+            {dict.send.whatsappLong}
+          </a>
+        </div>
 
         <section aria-labelledby="help-title" className="mt-14">
           <div className="sheet flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">

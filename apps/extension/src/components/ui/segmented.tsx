@@ -122,7 +122,7 @@ export function Segmented<T extends string>({
             className={cn(
               'inline-flex h-full shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
               iconOnly ? 'aspect-square px-0' : 'px-2.5',
-              on ? 'bg-panel text-fg shadow-[0_0_0_1px_var(--line-strong)] dark:bg-panel-3' : 'text-muted hover:bg-hover hover:text-fg',
+              on ? 'bg-panel text-fg shadow-[0_0_0_1px_var(--line-strong)] dark:bg-panel-3' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
             )}
           >
             {o.icon}

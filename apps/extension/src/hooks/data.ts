@@ -57,11 +57,24 @@ export function useThemeClass(theme: Settings['theme']) {
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
+      const root = document.documentElement;
       const dark = theme === 'dark' || (theme === 'system' && mq.matches);
-      document.documentElement.classList.toggle('dark', dark);
+      if (root.classList.contains('dark') === dark) return;
+      // Everything changes in the same frame: no colour fades on the way (globals.css).
+      root.dataset.themeSwitching = '';
+      root.classList.toggle('dark', dark);
+      // Reading a style makes the browser take in the new colours while the fades are off.
+      void getComputedStyle(root).color;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => delete root.dataset.themeSwitching)));
     };
+    let frame = 0;
     apply();
     mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
+    return () => {
+      mq.removeEventListener('change', apply);
+      cancelAnimationFrame(frame);
+      delete document.documentElement.dataset.themeSwitching;
+    };
   }, [theme]);
 }

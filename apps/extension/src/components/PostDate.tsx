@@ -4,6 +4,13 @@ import { postDate, type DateBasis } from '@/lib/post-date';
 import { savedTimeKnown } from './home/saved-time';
 import type { Bookmark } from '@/lib/types';
 
+/** The dot between two facts on one line, 6px from each, silent. */
+export const Dot = () => (
+  <span aria-hidden className="mx-1.5">
+    ·
+  </span>
+);
+
 /** "Saved 24 Dec 2026, 5:35 PM, posted 23 Dec 2026, 9:10 AM": which date is which, for tooltips and screen readers. */
 export function postDateTitle(b: Bookmark, t: ReturnType<typeof useT>): string {
   const posted = fmtLongDate(b.createdAt);

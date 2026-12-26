@@ -6,6 +6,8 @@
 import { useEffect, useRef } from 'react';
 import { archivePosts, focusPost, readPosts, removePosts, starPosts } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
+import { firstOnScreen, focusCard } from '@/components/library/use-place';
+import { scrollToSee, stickyBottom } from '@/components/VirtualMasonry';
 import { inOverlay, isControlTarget, isTypingTarget, useUi } from '@/store/ui';
 
 /** Runs a letter on `post`; false when the letter means nothing for a post. `leave`: go on to the next one, as this one is about to go. */
@@ -40,34 +42,47 @@ export function runPostKey(key: string, post: Bookmark, leave: () => void): bool
   return false;
 }
 
-const cardOf = (id: string) => document.querySelector<HTMLElement>(`main [data-id="${CSS.escape(id)}"]`);
-const barBottom = () => document.querySelector('[data-page-bar]')?.getBoundingClientRect().bottom ?? 0;
-
-/** The topmost post that starts below the page bar. */
-function firstOnScreen(items: Bookmark[]): Bookmark | undefined {
-  const bar = barBottom();
-  let best: { b: Bookmark; top: number } | undefined;
-  for (const b of items) {
-    const top = cardOf(b.id)?.getBoundingClientRect().top;
-    if (top !== undefined && top >= bar && top < window.innerHeight && (!best || top < best.top - 1)) best = { b, top };
-  }
-  return best?.b;
+/** The last listed post the reader was on, and its index then. */
+export interface Place {
+  id: string;
+  index: number;
 }
 
-/** Scroll no further than it takes to see the whole post. */
+/**
+ * Where a reader stands whose post is not in the list: between two posts. The next is at the returned index, the
+ * previous one before it. Right after the last listed post (a post opened from "Related"), or where that post was if
+ * it has left the list. Previous and Next in DetailPanel go by the same rule.
+ */
+export function gapAt(items: ReadonlyArray<{ id: string }>, last: Place | null): number {
+  if (!last) return 0;
+  const now = items.findIndex((b) => b.id === last.id);
+  return now >= 0 ? now + 1 : Math.min(last.index, items.length);
+}
+
+const cardOf = (id: string) => document.querySelector<HTMLElement>(`main [data-id="${CSS.escape(id)}"]`);
+
+/** Scroll no further than it takes to see the whole post, clear of the bars; the beginning of one that is taller than the room. */
 function reveal(id: string) {
   const r = cardOf(id)?.getBoundingClientRect();
   if (!r) return;
-  const top = barBottom() + 12;
-  const bottom = window.innerHeight - 40;
-  if (r.top < top) window.scrollBy({ top: r.top - top, behavior: 'instant' });
-  else if (r.bottom > bottom) window.scrollBy({ top: Math.min(r.bottom - bottom, r.top - top), behavior: 'instant' });
+  const by = scrollToSee(r.top, r.bottom, stickyBottom());
+  if (by) window.scrollBy({ top: by, behavior: 'instant' });
 }
 
-/** Shortcuts for the open post, or for the one that has focus. `items`: the posts of the page in reading order. */
-export function usePostKeys(items: Bookmark[], singleKeys: boolean) {
-  const live = useRef(items);
-  live.current = items;
+/**
+ * Shortcuts for the open post, or for the one that has focus. `items`: the posts of the page in reading order.
+ * `byId`: the library, for an open post that is not one of them.
+ */
+export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmark>, singleKeys: boolean) {
+  const live = useRef({ items, byId });
+  live.current = { items, byId };
+  const open = useUi((s) => s.activeId);
+  const place = useRef<Place | null>(null);
+  useEffect(() => {
+    const index = open ? items.findIndex((b) => b.id === open) : -1;
+    if (!open) place.current = null;
+    else if (index >= 0) place.current = { id: open, index };
+  }, [open, items]);
   /** Where the keyboard went by one of these keys, and when. */
   const went = useRef({ id: '', at: 0 });
 
@@ -76,7 +91,7 @@ export function usePostKeys(items: Bookmark[], singleKeys: boolean) {
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (isTypingTarget(target) || inOverlay(target)) return;
-      const items = live.current;
+      const { items, byId } = live.current;
       const { activeId, openDetail, setFocus } = useUi.getState();
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const arrow = key === 'ArrowDown' || key === 'ArrowUp';
@@ -84,17 +99,22 @@ export function usePostKeys(items: Bookmark[], singleKeys: boolean) {
 
       // A post that has focus comes before the one being read.
       const onPost = target?.closest?.('main [data-id]')?.getAttribute('data-id') ?? null;
-      const index = items.findIndex((b) => b.id === (onPost ?? activeId));
-      const current = items[index];
+      const currentId = onPost ?? activeId;
+      const index = items.findIndex((b) => b.id === currentId);
+      /** The open post is not on the page (it came from "Related"): the keys go on from where the reader was. */
+      const gone = index < 0 && !!activeId && currentId === activeId;
+      const gap = gapAt(items, place.current);
+      const current = gone ? byId.get(activeId) : items[index];
 
       const move = (d: number) => {
-        const next = index < 0 ? (firstOnScreen(items) ?? items[0]) : items[Math.max(0, Math.min(items.length - 1, index + d))];
+        const seen = index < 0 && !gone ? firstOnScreen(items) : undefined;
+        const next = gone ? items[d > 0 ? gap : gap - 1] : index < 0 ? (items.find((b) => b.id === seen) ?? items[0]) : items[Math.max(0, Math.min(items.length - 1, index + d))];
         if (!next) return;
         went.current = { id: next.id, at: Date.now() };
         if (activeId) openDetail(next.id);
         setFocus(next.id);
         reveal(next.id);
-        if (!activeId || onPost) focusPost([next.id]);
+        if (!activeId || onPost) focusCard(next.id);
       };
 
       if (arrow || key === 'j' || key === 'k') {
@@ -106,7 +126,9 @@ export function usePostKeys(items: Bookmark[], singleKeys: boolean) {
       }
       if (!current) return;
       const leave = () => {
-        if (activeId && index >= items.length - 1) {
+        // Archiving a post that is not on the page takes nothing away: it stays open, as with the button.
+        if (gone && key === 'e') return;
+        if (activeId && (gone ? gap : index + 1) >= items.length) {
           went.current = { id: current.id, at: Date.now() };
           openDetail(null);
         } else move(1);

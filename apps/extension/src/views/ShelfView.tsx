@@ -1,10 +1,11 @@
 import { format } from 'date-fns';
-import { Library, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
+import { Ellipsis, Library, Search, SearchX, X } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type ShelfSort } from '@/lib/resources';
+import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
 import type { Bookmark } from '@/lib/types';
 import { rich, t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
@@ -62,6 +63,17 @@ const subscribeNarrow = (cb: () => void) => {
   return () => mq.removeEventListener('change', cb);
 };
 const useNarrow = () => useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches);
+
+/** What gets the focus scrolls clear of the page's own sticky block too (html's scroll padding adds `--sticky-extra`). */
+function tellSticky(el: HTMLElement | null) {
+  if (!el) return;
+  const size = new ResizeObserver(() => setStickyExtra(el, el.offsetHeight));
+  size.observe(el);
+  return () => {
+    size.disconnect();
+    dropStickyExtra(el);
+  };
+}
 
 const filterHash = (f: Filter) => (f === 'all' ? '#/shelf' : kindHref(f));
 const sortLabel = (sort: ShelfSort) => t(`shelf.sort.${sort}`);
@@ -287,7 +299,7 @@ export function ShelfView({ route }: { route: Route }) {
                 <Tip label={t('shelf.view')} side="bottom">
                   <MenuTrigger asChild>
                     <Button size="icon" variant="ghost" className="size-8 text-muted" aria-label={t('shelf.view')}>
-                      <SlidersHorizontal />
+                      <Ellipsis />
                     </Button>
                   </MenuTrigger>
                 </Tip>
@@ -324,7 +336,7 @@ export function ShelfView({ route }: { route: Route }) {
         />
 
         {/* One block that stays put: the search field when the bar has no room for it, then the kinds. */}
-        <div className="sticky top-under-bar z-10 bg-bg">
+        <div ref={tellSticky} className="sticky top-under-bar z-10 bg-bg">
           {stacked ? <div className="pb-1.5">{field}</div> : null}
           <KindStrip active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: filterHash(f) }))} />
         </div>

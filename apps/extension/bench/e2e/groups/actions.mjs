@@ -25,7 +25,7 @@ export async function run({ base, suite }) {
       const before = (await idbGet(page, 'bookmarks', id)).starred;
       await page.$eval(`main article[data-id="${id}"] footer button:has(${icon('star')})`, (b) => b.click());
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === (before ? 0 : 1));
-      await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-amber-400`) === s, { timeout: 3000 }, id, !before);
+      await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-star`) === s, { timeout: 3000 }, id, !before);
       await page.$eval(`main article[data-id="${id}"] footer button:has(${icon('star')})`, (b) => b.click());
       await waitIdb(page, 'bookmarks', (r) => r.find((b) => b.id === id)?.starred === before);
     });
@@ -99,7 +99,7 @@ export async function run({ base, suite }) {
       const press = async (to) => {
         await page.evaluate(() => (window.__moves = []));
         await keys(page, 's');
-        await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-amber-400`) === s, { timeout: 3000 }, id, to);
+        await page.waitForFunction((i, s) => !!document.querySelector(`main article[data-id="${i}"] .fill-star`) === s, { timeout: 3000 }, id, to);
         return page.evaluate(() => window.__moves.filter((m) => m.icon).length);
       };
       if (was) await press(false);

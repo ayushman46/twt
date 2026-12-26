@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useT } from '@/i18n';
+import { DEMO_PREFIX } from '@/lib/demo';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { Avatar } from '@/components/Brand';
@@ -8,11 +9,11 @@ import { postLang } from '@/components/TweetText';
 
 const SHOWN = 6;
 
-/** The posts that came in last, newest arrival first. */
+/** The user's posts that came in last, newest arrival first. Sample posts did not arrive from X. */
 export function latestArrivals(bookmarks: readonly Bookmark[], n = SHOWN): Bookmark[] {
   const top: Bookmark[] = [];
   for (const b of bookmarks) {
-    if (b.partial || (top.length === n && b.capturedAt <= top[n - 1]!.capturedAt)) continue;
+    if (b.partial || b.id.startsWith(DEMO_PREFIX) || (top.length === n && b.capturedAt <= top[n - 1]!.capturedAt)) continue;
     const at = top.findIndex((x) => x.capturedAt < b.capturedAt);
     top.splice(at < 0 ? top.length : at, 0, b);
     if (top.length > n) top.pop();

@@ -17,11 +17,13 @@ describe('tag box: what Enter takes', () => {
     return o ? `${o.create ? '+' : ''}${o.tag}` : null;
   };
 
-  it('an existing tag when the text is that tag or its beginning', () => {
-    expect(enter('ag')).toBe('agents');
+  it('exactly what was typed: an existing tag only when the text is that tag', () => {
     expect(enter('agents')).toBe('agents');
-    expect(enter('#AG')).toBe('agents');
-    expect(enter('des')).toBe('design');
+    expect(enter('#Design')).toBe('design');
+    // #agents and #design are offered, one arrow key away, never assumed.
+    expect(tagOptions(TAGS, 'ag', []).map((o) => o.tag)).toEqual(['agents', 'rag', 'ag']);
+    expect(enter('ag')).toBe('+ag');
+    expect(enter('des')).toBe('+des');
   });
 
   it('creates the typed tag when existing tags only contain it somewhere inside', () => {

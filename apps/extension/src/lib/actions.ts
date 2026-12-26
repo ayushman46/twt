@@ -39,7 +39,7 @@ const setFlag = (field: 'starred' | 'archived' | 'read') => (ids: string[], on: 
 
 export const setStarred = setFlag('starred');
 const flagArchived = setFlag('archived');
-/** A post taken out of the archive is new to Recall again if "Not useful" there is what archived it. "Got it" stays. */
+/** A post taken out of the archive is new to Recall again if "Not useful" there is what archived it. "Done with it" stays. */
 export async function setArchived(ids: string[], on: boolean): Promise<string[]> {
   const changed = await flagArchived(ids, on);
   if (!on && changed.length) await db.recall.where('id').anyOf(changed).filter((c) => c.state === 'done' && c.lastRating === 'notUseful').delete();

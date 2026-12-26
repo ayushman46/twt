@@ -11,7 +11,8 @@
  *      to apps/web/public/downloads/twtdash-{chrome,firefox}.zip;
  *   3. writes apps/web/public/downloads/version.json:
  *      { version, released, notes, notesHi?, downloads: { chrome, firefox }, sha256: { chrome, firefox } }
- *      with the version read from apps/extension/package.json.
+ *      with the version read from apps/extension/package.json;
+ *   4. puts the same build in release/: both zips, and the folder that INSTALL.md says to load.
  *
  * The /install page shows the version and SHA-256 checksums from that file,
  * and GET /api/version serves it to the extension's daily update check.
@@ -26,7 +27,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { notices } from "../../extension/scripts/third-party-licenses.mjs";
@@ -68,7 +69,18 @@ for (const browser of BROWSERS) {
 }
 
 mkdirSync(downloadsDir, { recursive: true });
-if (!hashOnly) for (const browser of BROWSERS) copyFileSync(built(browser), published(browser));
+if (!hashOnly) {
+  const releaseDir = join(repo, "release");
+  const unpacked = join(extensionDir, ".output/chrome-mv3");
+  const inFolder = JSON.parse(readFileSync(join(unpacked, "manifest.json"), "utf8")).version;
+  if (inFolder !== version) throw new Error(`${unpacked} is ${inFolder}, not ${version}. Run \`npm run ext:zip\` first.`);
+  for (const browser of BROWSERS) {
+    copyFileSync(built(browser), published(browser));
+    copyFileSync(built(browser), join(releaseDir, `twtdash-${browser}.zip`));
+  }
+  rmSync(join(releaseDir, "twtdash-extension"), { recursive: true, force: true });
+  cpSync(unpacked, join(releaseDir, "twtdash-extension"), { recursive: true });
+}
 
 let previous = null;
 try {

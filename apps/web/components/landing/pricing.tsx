@@ -124,10 +124,10 @@ export function Pricing({ dict }: { dict: Dictionary }) {
               </span>
               <span className="text-sm text-muted">{t.free.forever}</span>
             </p>
-            <ButtonLink href={installHref("chrome", dict.locale)} size="lg" className="mt-7 self-start max-md:hidden">
+            <ButtonLink href={installHref("chrome", dict.locale)} size="lg" className="desk-only mt-7 self-start">
               {cta.chrome}
             </ButtonLink>
-            {cta.note ? <p className="mt-2.5 text-[13px] text-muted max-md:hidden">{cta.note}</p> : null}
+            {cta.note ? <p className="desk-only mt-2.5 text-[13px] text-muted">{cta.note}</p> : null}
             <FeatureList items={t.free.features} columns />
             <p className="mt-auto pt-8 text-[14px] leading-relaxed text-muted">
               <a href={`${dict.locale === "en" ? "" : "/hi"}#nvidia-key`} className="link-inline">

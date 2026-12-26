@@ -24,7 +24,7 @@ function Tab({ icon, label, on, ...props }: { icon: ReactNode; label: string; on
     <button
       type="button"
       className={cn(
-        'flex min-w-0 flex-col items-center justify-center gap-[3px] rounded-lg select-none focus-visible:-outline-offset-2 [&_svg]:size-5',
+        'flex min-w-0 flex-col items-center justify-center gap-[3px] rounded-lg select-none transition-opacity duration-[120ms] active:opacity-60 focus-visible:-outline-offset-2 [&_svg]:size-5',
         on ? 'font-semibold text-fg [&_svg]:!stroke-[2.25px]' : 'font-medium text-muted',
       )}
       {...props}

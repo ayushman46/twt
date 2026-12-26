@@ -1,15 +1,15 @@
 /**
  * Tag entry with suggestions (ARIA combobox + listbox). Typing filters your existing tags, with
- * counts. Enter or Tab takes the highlighted row: an existing tag when what you typed is that tag
- * or the start of it, otherwise "Create #x" (typing "ag" never turns into #rag). ↑/↓ move to any
- * other row; a comma, or leaving the field, adds exactly what you typed. Escape closes the list, then
- * clears the field.
+ * counts. Enter adds exactly what you typed, or the row you moved to with ↑/↓ or picked with the mouse:
+ * never one you did not choose. So does a comma. Enter in the empty field is "done" (`onDone`).
+ * Leaving the field adds the text only if it is a tag you already have; anything else waits there as a
+ * draft. Escape drops it.
  */
 import { Plus } from 'lucide-react';
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/i18n';
 import { normalizeTag } from '@/lib/actions';
-import { draftTag, splitTags } from '@/lib/drafts';
+import { draftTag, onTagDrafts, splitTags, tagDraft } from '@/lib/drafts';
 import { fmtNumber } from '@/lib/format';
 import { useLibrary } from '@/hooks/library';
 import { cn } from './ui/primitives';
@@ -39,25 +39,34 @@ export function tagOptions(all: Array<[string, number]>, typed: string, exclude:
 
 /**
  * The row Enter takes when the arrow keys have not chosen one: the best existing tag if the typed
- * text is that tag or its beginning, else the "Create" row. A tag that only contains the text
- * somewhere inside ("ag" in #rag) is offered, never assumed. -1: nothing to highlight.
+ * text is that tag, else the "Create" row. A longer tag ("agents" for "ag") is offered, never
+ * assumed. -1: nothing to highlight.
  */
 export function defaultOption(options: TagOption[], typed: string): number {
   const v = normalizeTag(typed);
   if (!v) return -1;
-  const first = options[0];
-  if (first && !first.create && first.tag.startsWith(v)) return 0;
-  return options.findIndex((o) => o.create);
+  return options.findIndex((o) => o.tag === v);
 }
+
+/** Set once someone has added a tag with Enter: the line that explains it is not needed again. */
+const LEARNED = 'twtdash:tag-enter';
+const learned = () => {
+  try {
+    return localStorage.getItem(LEARNED) === '1';
+  } catch {
+    return true;
+  }
+};
 
 interface Props {
   /** Tags to leave out (already on the post). */
   exclude: string[];
-  onPick: (tag: string) => unknown;
-  /** The post being tagged: a half-typed tag then survives a closed or reloaded tab. */
+  /** `created`: no post had this tag yet. */
+  onPick: (tag: string, created: boolean) => unknown;
+  /** The post being tagged: a half-typed tag then waits in its field, also after a closed or reloaded tab. */
   draftFor?: string;
-  /** The first Escape already closes whatever this is in: it cancels what was typed. */
-  escapeCancels?: boolean;
+  /** Enter in the empty field. */
+  onDone?: () => void;
   /** Backspace pressed in an empty field (remove the last tag). */
   onBackspaceEmpty?: () => void;
   label: string;
@@ -67,27 +76,34 @@ interface Props {
   autoFocus?: boolean;
   /** Where the suggestions open. */
   side?: 'bottom' | 'top';
-  /** Finger-sized: 44px rows. */
+  /** Finger-sized: 44px rows, and a button that adds. */
   touch?: boolean;
 }
 
-export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, escapeCancels, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch }, ref) {
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, onDone, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch }, ref) {
   const t = useT();
   const { tags } = useLibrary();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!);
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(() => tagDraft(draftFor));
+  const [focused, setFocused] = useState(false);
+  const [teach, setTeach] = useState(() => !learned());
+  const hintId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const options = useMemo(() => tagOptions(tags, value, exclude), [tags, value, exclude]);
   const shown = open && options.length > 0;
   // With text typed, the row Enter will take is highlighted (see defaultOption). An empty field highlights nothing.
+  // `active` is a row someone moved to with the arrow keys; the mouse only points.
   const current = active >= 0 ? active : defaultOption(options, value);
   const optionId = (i: number) => `${listId}-o${i}`;
 
   /** What is in the field right now: leaving it can happen before the next render. */
-  const typed = useRef('');
+  const typed = useRef(value);
+  const entered = useRef(false);
+  /** Someone is in the field. Words that only wait in it are not settled when the post is left. */
+  const editing = useRef(false);
   const type = (text: string) => {
     typed.current = text;
     setValue(text);
@@ -95,7 +111,7 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   };
   const add = (picked: string[]) => {
     type('');
-    void Promise.all(picked.map((tag) => onPick(tag))).then(
+    void Promise.all(picked.map((tag) => onPick(tag, !tags.some(([x]) => x === tag)))).then(
       () => draftFor && !typed.current && draftTag(draftFor, ''),
       () => undefined,
     );
@@ -106,27 +122,44 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   };
   const cancel = () => {
     type('');
+    setOpen(false);
     if (draftFor) draftTag(draftFor, '');
   };
+  /** The field is left: a tag you have is meant as one, half a word is not. */
+  const settle = () => {
+    const words = splitTags(typed.current);
+    if (words.length && words.every((w) => tags.some(([x]) => x === w))) add(words);
+  };
+  const enter = () => {
+    entered.current = true;
+    if (shown && active >= 0) pick(options[active]);
+    else if (typed.current.trim()) commitTyped();
+    else onDone?.();
+  };
 
-  const latest = useRef({ commitTyped, cancel, escapeCancels: escapeCancels || !shown });
-  latest.current = { commitTyped, cancel, escapeCancels: escapeCancels || !shown };
+  const latest = useRef({ settle, cancel });
+  latest.current = { settle, cancel };
   useEffect(() => {
     // Escape cancels, and it has to say so before the panel or popover around the field takes the focus away.
     const onEscape = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && e.target === input.current && latest.current.escapeCancels) latest.current.cancel();
+      if (e.key === 'Escape' && !e.isComposing && e.target === input.current) latest.current.cancel();
     };
     window.addEventListener('keydown', onEscape, true);
+    // The words of a page that was closed or reloaded arrive a moment after this one has started.
+    const off = onTagDrafts(() => !typed.current.trim() && type(tagDraft(draftFor)));
     return () => {
       window.removeEventListener('keydown', onEscape, true);
+      off();
       // Another post, or the panel closed, with no blur first.
-      latest.current.commitTyped();
+      if (editing.current) latest.current.settle();
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Typing here never triggers the library's single-key shortcuts. Escape goes on once the list is closed: the panel then leaves the field.
-    if (e.key !== 'Escape' || shown) e.stopPropagation();
+    // Typing here never triggers the library's single-key shortcuts. Escape goes on: whatever this is in then leaves the field.
+    if (e.key !== 'Escape') e.stopPropagation();
+    // An input method (Hindi typed in Latin letters) takes Enter and the arrows for its own list first.
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setOpen(true);
@@ -135,25 +168,21 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
       setActive((current + d + options.length) % options.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (shown && current >= 0) pick(options[current]);
-      else if (value.trim()) commitTyped();
-    } else if (e.key === 'Tab' && !e.shiftKey && shown && current >= 0 && value.trim()) {
+      if (!e.repeat) enter();
+    } else if (e.key === 'Tab' && !e.shiftKey && shown && active >= 0) {
       e.preventDefault();
-      pick(options[current]);
+      pick(options[active]);
     } else if (e.key === ',') {
       e.preventDefault();
       if (value.trim()) commitTyped();
     } else if (e.key === 'Backspace' && !value && !e.repeat) {
       // A fresh press only: holding the key to clear the field must not go on into the saved tags.
       onBackspaceEmpty?.();
-    } else if (e.key === 'Escape') {
-      if (shown) {
-        e.preventDefault();
-        setOpen(false);
-        setActive(-1);
-      }
     }
   };
+
+  // While it is new, and for words that were left waiting: why they are not a tag yet. On touch the button says so.
+  const hint = !touch && ((teach && focused) || (!focused && !!value.trim()));
 
   return (
     <div className={cn('relative', className)}>
@@ -166,37 +195,66 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
           aria-expanded={shown}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-describedby={hint ? hintId : undefined}
           aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
           autoFocus={autoFocus}
           autoComplete="off"
+          enterKeyHint="done"
           spellCheck={false}
           value={value}
           onChange={(e) => {
+            editing.current = true;
             type(e.target.value);
             if (draftFor) draftTag(draftFor, e.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            editing.current = true;
+            setFocused(true);
+          }}
           onBlur={() => {
             setOpen(false);
-            // The field reads as a finished tag once it is left, so it is one. Not when only the window lost focus.
-            if (document.activeElement !== input.current) commitTyped();
+            setActive(-1);
+            // Not when only the window lost focus.
+            if (document.activeElement === input.current) return;
+            setFocused(false);
+            editing.current = false;
+            settle();
+            if (!entered.current) return;
+            setTeach(false);
+            try {
+              localStorage.setItem(LEARNED, '1');
+            } catch {
+              /* storage blocked: the line shows again next time */
+            }
           }}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           className={cn(
-            'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
+            'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
             touch && 'h-9 w-auto min-w-0 flex-1 text-[15px]',
             inputClassName,
           )}
         />
+        {touch && value.trim() ? (
+          <button
+            type="button"
+            // The field keeps the focus, and the keyboard stays for the next tag.
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={enter}
+            className="h-11 min-w-11 shrink-0 rounded-lg px-3 text-[15px] font-medium text-fg active:bg-active"
+          >
+            {t('common.add')}
+          </button>
+        ) : null}
       </div>
       <div
         id={listId}
         role="listbox"
         aria-label={t('tags.suggestions')}
         hidden={!shown}
-        className={cn('absolute left-0 z-20 rounded-xl border border-line bg-panel p-1 shadow-pop', touch ? 'w-full' : 'w-64', side === 'top' ? 'bottom-8' : 'mt-1')}
+        className={cn('absolute left-0 z-20 rounded-xl border border-line bg-panel p-1 shadow-pop', touch ? 'w-full' : 'w-64', side === 'top' ? (touch ? 'bottom-12' : 'bottom-8') : 'mt-1')}
       >
         {options.map((o, i) => (
           <div
@@ -205,10 +263,9 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
             role="option"
             aria-selected={i === current}
             onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => setActive(i)}
             onClick={() => pick(o)}
             className={cn(
-              'relative flex cursor-default items-center gap-2 rounded-lg px-2.5 text-fg-2',
+              'relative flex cursor-default items-center gap-2 rounded-lg px-2.5 text-fg-2 hover:bg-hover hover:text-fg',
               touch ? 'h-11 text-[15px]' : 'h-8 text-[13px]',
               'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0',
               i === current && 'bg-active text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
@@ -231,6 +288,12 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
           </div>
         ))}
       </div>
+      {/* No width of its own, so it never pushes the field onto another line. The list covers it: it keeps its place, so nothing moves. */}
+      {hint ? (
+        <p id={hintId} className={cn('w-0 min-w-full px-1 pt-1.5 text-[12px] leading-[18px] text-muted', shown && side === 'bottom' && 'invisible')}>
+          {t('tags.enterHint')}
+        </p>
+      ) : null}
     </div>
   );
 });

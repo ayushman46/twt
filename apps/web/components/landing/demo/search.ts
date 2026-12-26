@@ -1,33 +1,19 @@
 import { ALIASES, FILLERS, LISTED, SOUNDS } from "./aliases";
-import type { DemoPost } from "./posts";
+import { fold, WORD, type DemoPost, type Term } from "./mark";
 
 /**
  * The home page demo's search: a compact port of the extension's own matching
- * (apps/extension/src/lib/scan-search.ts and crossscript.ts) for the 24 posts
+ * (apps/extension/src/lib/scan-search.ts and crossscript.ts) for the posts
  * in posts.ts. Same rules: every word must match; a word as typed ranks above
  * the same word in Hindi, Hinglish or English, which ranks above a fragment
  * and a category name; words like "in" and "ki" count only when there are no
- * others; only when nothing matches is a word taken for a typing slip. Left out: operators (from:, OR, quotes). tests/demo-search.mjs runs
- * both side by side and fails when the results or their order differ.
+ * others; only when nothing matches is a word taken for a typing slip. Left
+ * out: operators (from:, OR, quotes). tests/demo-search.mjs runs both side by
+ * side and fails when the results or their order differ.
  */
 
-const WORD = /[\p{L}\p{M}\p{N}]/u;
 const WORDS = /[\p{L}\p{M}\p{N}]+/gu;
 const JOINERS = new Set(["and", "or", "&", "|", "और", "या"]);
-
-/** Lower case, and Hindi spelling variants folded (ज़ = ज, हाँ = हां, हिन्दी = हिंदी). */
-export function fold(s: string): string {
-  return s
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\u200c\u200d\u2060\ufeff\u00ad\u093c]/g, "")
-    .replace(/[\u200b\u0964\u0965]/g, " ")
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/\u0901/g, "\u0902")
-    .replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966))
-    .replace(/[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g, "\u0902");
-}
 
 const HINDI_SUFFIXES = ["ियों", "ियां", "ाओं", "ाएं", "ों", "ें", "ां", "ीं"];
 
@@ -171,22 +157,19 @@ function sameSound(key: string, latin: string[], deva: string[]): boolean {
 
 /* ------------------------------------------------------------------- Terms */
 
-export interface Term {
-  text: string;
-  /** Words in the posts that are the same word in the other language or script. */
-  alts: string[];
-}
+/** Own keys only: every object also has a "constructor". */
+const own = (lists: Record<string, string[]>, key: string) => (Object.hasOwn(lists, key) ? lists[key] : undefined);
 
-const listedForm = (word: string) => dictionaryForms(word).find((f) => ALIASES[f] ?? LISTED[f]) ?? "";
+const listedForm = (word: string) => dictionaryForms(word).find((f) => own(ALIASES, f) ?? own(LISTED, f)) ?? "";
 
 /** `latin`: the English and Hinglish words in the posts. */
 function toTerm(text: string, latin: string[]): Term {
   const form = listedForm(text);
-  const alts = new Set(ALIASES[form]);
+  const alts = new Set(own(ALIASES, form));
   if (/^[a-z]{4,30}$/.test(text)) {
     const { key, vowels } = soundOf(text);
     // The dictionary has this word in Devanagari: others that sound like it are not it.
-    if (!LISTED[form]?.includes(key)) for (const [word, k, v] of SOUNDS) if (k === key && sameSound(key, vowels, v)) alts.add(word);
+    if (!own(LISTED, form)?.includes(key)) for (const [word, k, v] of SOUNDS) if (k === key && sameSound(key, vowels, v)) alts.add(word);
   }
   // A Hindi word the dictionary does not have may be an English one: ट्रैक्टर is "tractor".
   if (!form && /^[\u0900-\u097f]{3,30}$/.test(text)) {
@@ -194,7 +177,7 @@ function toTerm(text: string, latin: string[]): Term {
     if (key.length > 2)
       for (const word of latin) {
         const said = soundOf(word);
-        if (said.key === key && sameSound(key, said.vowels, vowels) && !LISTED[listedForm(word)]?.includes(key)) alts.add(word);
+        if (said.key === key && sameSound(key, said.vowels, vowels) && !own(LISTED, listedForm(word))?.includes(key)) alts.add(word);
       }
   }
   return { text, alts: [...alts] };
@@ -363,22 +346,4 @@ export function search(posts: DemoPost[], index: Map<string, Entry>, query: stri
   return { posts: some, terms, partial: some.length > 0 };
 }
 
-/** Splits text into runs, marking the words that match any of the terms. */
-export function markWords(text: string, terms: Term[]): Array<{ text: string; hit: boolean }> {
-  if (!terms.length) return [{ text, hit: false }];
-  const out: Array<{ text: string; hit: boolean }> = [];
-  for (const run of text.split(/([\p{L}\p{M}\p{N}]+)/u)) {
-    if (!run) continue;
-    const word = fold(run);
-    const hit =
-      WORD.test(run) &&
-      terms.some((t) => {
-        const typed = t.text.replace(/^[#@$]/, "");
-        return (typed.length > 3 ? word.includes(typed) : word.startsWith(typed)) || t.alts.includes(word);
-      });
-    const last = out.at(-1);
-    if (last && last.hit === hit) last.text += run;
-    else out.push({ text: run, hit });
-  }
-  return out;
-}
+export { markWords, type DemoPost, type Term } from "./mark";

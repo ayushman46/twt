@@ -3,7 +3,6 @@ import { RotateCcw, SkipForward, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { db } from '@/lib/db';
-import { mediaUrl } from '@/lib/format';
 import {
   EMPTY_STATS,
   addDays,
@@ -43,13 +42,15 @@ import { useLibrary } from '@/hooks/library';
 import { searchLibrary } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
+import { postLang } from '@/components/TweetText';
 import { Answers } from '@/components/recall/Answers';
 import { CaughtUp, NoLibrary, SessionDone } from '@/components/recall/End';
+import { warmPictures } from '@/components/recall/Picture';
 import { Progress } from '@/components/recall/Progress';
 import { AddNote, RecallPost } from '@/components/recall/RecallPost';
 import { SettingsPopover } from '@/components/recall/SettingsPopover';
 import { WeekLine } from '@/components/recall/Week';
-import { hintText, ratingLabel, type Outlook, type PlayableRow, type RecallRow } from '@/components/recall/shared';
+import { hintText, ratingLabel, spokenText, type Outlook, type PlayableRow, type RecallRow } from '@/components/recall/shared';
 import { Dialog } from '@/components/ui/overlays';
 import { Button, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 
@@ -110,6 +111,13 @@ interface Exiting {
 
 /** `again`: rated "Again" and sent to the back of today's session (still pending). */
 type Op = { kind: 'done' | 'skip' | 'again'; id: string; seq: number };
+
+/** What a screen reader is told: words of the app, then a post in its own language. `n` counts, so that the same words are read again. */
+interface Spoken {
+  text: string;
+  post?: { words: string; lang?: string };
+  n: number;
+}
 
 const NO_IDS: string[] = [];
 
@@ -198,9 +206,16 @@ export function RecallView() {
 
   const [exiting, setExiting] = useState<Exiting | null>(null);
   const [celebrate, setCelebrate] = useState(false);
-  const [lastReview, setLastReview] = useState<ReviewResult | null>(null);
+  const [lastReview, showLastReview] = useState<ReviewResult | null>(null);
+  /** The same, without waiting for the screen to be drawn: a key pressed in between must find it. */
+  const latest = useRef<ReviewResult | null>(null);
+  const setLastReview = useCallback((r: ReviewResult | null) => {
+    latest.current = r;
+    showLastReview(r);
+  }, []);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [announce, setAnnounce] = useState('');
+  const [spoken, setSpoken] = useState<Spoken>({ text: '', n: 0 });
+  const say = useCallback((text: string, post?: Spoken['post']) => setSpoken((s) => ({ text, post, n: s.n + 1 })), []);
   const [resetOpen, setResetOpen] = useState(false);
   const [extending, setExtending] = useState(false);
   const [dx, setDx] = useState(0);
@@ -220,20 +235,19 @@ export function RecallView() {
     shownBefore.current = !!onScreen;
   }, [onScreen]);
 
-  // Screen-reader progress.
-  useEffect(() => {
+  // Each new post is read out: where it stands, who wrote it, and its words. R says it once more.
+  const sayPost = () => {
     if (!current) return;
-    const msg = `${lastAction.current}${t('recall.srCard', { n: reviewedCount + 1, total, name: current.b.author.name || current.b.author.handle })}`;
+    const { b } = current;
+    say(`${lastAction.current}${t('recall.srCardBy', { n: reviewedCount + 1, total, name: b.author.name || b.author.handle })}`, { words: spokenText(b), lang: postLang(b.lang) });
     lastAction.current = '';
-    setAnnounce(msg);
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  useEffect(sayPost, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warm the next card's images so the transition never waits on the network.
   const upcoming = queue[1]?.b;
   useEffect(() => {
-    if (!upcoming) return;
-    const urls = [upcoming.media[0] && mediaUrl(upcoming.media[0].url, upcoming.media.length === 1 ? 'large' : 'medium'), upcoming.card?.image && mediaUrl(upcoming.card.image, 'medium')];
-    for (const u of urls) if (u) new Image().src = u;
+    if (upcoming) warmPictures(upcoming);
   }, [upcoming?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startExit = useCallback(
@@ -250,12 +264,15 @@ export function RecallView() {
   /** Answers are on the same Ctrl+Z stack as everything else, so it always reverses the newest thing done. */
   const undoIds = useRef(new Map<ReviewResult, number>());
   const undoToasts = useRef(new Map<ReviewResult, string | number>());
+  /** The answer still being written, on a slow or busy disk: Undo waits for it instead of missing it. */
+  const saving = useRef<Promise<ReviewResult | undefined> | null>(null);
   const undo = useCallback(
     async (r?: ReviewResult | null) => {
-      const target = r ?? lastReview;
-      if (!target) return;
+      const target = r ?? (saving.current ? await saving.current : latest.current);
+      // Pressed twice while it was being saved: the first press has taken it back.
+      if (!target || (!r && latest.current !== target)) return;
       // An older toast can undo an earlier answer: the bar keeps offering the latest one.
-      setLastReview((l) => (l === target ? null : l));
+      if (latest.current === target) setLastReview(null);
       takeUndo(undoIds.current.get(target) ?? -1);
       // Its message must not stay behind offering an Undo that is already used up.
       const shown = undoToasts.current.get(target);
@@ -268,13 +285,13 @@ export function RecallView() {
         setStats(res.stats);
         const undid = t('recall.srUndid', { rating: ratingLabel(target.rating) });
         lastAction.current = `${undid} `;
-        setAnnounce(undid);
+        say(undid);
       } catch {
         toast.error(t('recall.undoFailed'));
         return 0;
       }
     },
-    [lastReview, acceptSession, setStats],
+    [acceptSession, setStats, say, setLastReview],
   );
 
   const rate = useCallback(
@@ -290,17 +307,28 @@ export function RecallView() {
       if (alone) setCelebrate(true);
       const label = ratingLabel(rating);
       const marked =
-        rating === 'good' || rating === 'again' ? t('recall.srMarkedBack', { rating: label, when: hintText(ratingHint(row.card, rating, Date.now(), undefined, alone)) }) : t('recall.srMarked', { rating: label });
+        rating === 'good' || rating === 'again' ? t('recall.srMarkedBack', { rating: label, when: hintText(ratingHint(row.id, row.card, rating, Date.now(), undefined, alone)) }) : t('recall.srMarked', { rating: label });
       lastAction.current = `${marked} `;
-      if (queue.length === 1) setAnnounce(`${lastAction.current}${t('recall.srComplete')}`);
-      review(row.id, rating)
+      if (alone) {
+        say(`${marked} ${t('recall.srComplete')}`);
+        lastAction.current = '';
+      }
+      // On the stack at once, so that Ctrl+Z right after an answer cannot reach past it.
+      const entry = pushUndo({
+        label,
+        ids: [],
+        run: async () => {
+          const r = await saved;
+          // Not once the card was answered again or Recall was reset.
+          return r && (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt ? undo(r) : 0;
+        },
+      });
+      const saved = review(row.id, rating)
         .then((r) => {
           acceptSession(r.session);
           setStats(r.stats);
           setLastReview(r);
-          // Not once the card was answered again or Recall was reset.
-          const current = async () => (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt;
-          undoIds.current.set(r, pushUndo({ label, ids: [], run: async () => ((await current()) ? undo(r) : 0) }).id);
+          undoIds.current.set(r, entry.id);
           if (rating === 'notUseful')
             undoToasts.current.set(
               r,
@@ -311,15 +339,22 @@ export function RecallView() {
                 position: 'top-center',
               }),
             );
+          return r;
         })
         .catch((err) => {
+          takeUndo(entry.id);
           console.error('[twtdash] recall review failed', err);
           toast.error(t('recall.rateFailed'));
           setCelebrate(false);
+          return undefined;
         })
-        .finally(() => setOps((o) => o.filter((x) => x.seq !== n)));
+        .finally(() => {
+          if (saving.current === saved) saving.current = null;
+          setOps((o) => o.filter((x) => x.seq !== n));
+        });
+      saving.current = saved;
     },
-    [queue, exiting, startExit, acceptSession, setStats, undo],
+    [queue, exiting, startExit, acceptSession, setStats, undo, say, setLastReview],
   );
 
   const skip = useCallback(() => {
@@ -351,9 +386,9 @@ export function RecallView() {
     }
   }, [lib.bookmarks, lib.byId, acceptSession]);
 
-  // Keyboard: 1–4 rate, ←/→, S skip, O open, N note, Z undo.
-  const handlers = useRef({ rate, skip, openOnX, undo, keys, note: () => setNoteOpen(true) });
-  handlers.current = { rate, skip, openOnX, undo, keys, note: () => setNoteOpen(true) };
+  // Keyboard: 1–4 rate, ←/→, S skip, O open, N note, Z undo, R reads the post out again.
+  const handlers = useRef({ rate, skip, openOnX, undo, keys, sayPost, note: () => setNoteOpen(true) });
+  handlers.current = { rate, skip, openOnX, undo, keys, sayPost, note: () => setNoteOpen(true) };
   const active = !!current && !exiting;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -369,6 +404,7 @@ export function RecallView() {
       else if (k === 's') h.skip();
       else if (k === 'o') h.openOnX();
       else if (k === 'n') h.note();
+      else if (k === 'r') h.sayPost();
       else if (k === 'z' || k === 'u') void h.undo();
       else return;
       e.preventDefault();
@@ -423,6 +459,7 @@ export function RecallView() {
 
   // Schedule outlook. Cards still waiting in today's session aren't "tomorrow" yet.
   const pendingKey = order.join('|');
+  const perDay = prefs?.cardsPerDay ?? 0;
   const outlook = useLiveQuery(async (): Promise<Outlook> => {
     const pending = new Set(pendingKey ? pendingKey.split('|') : []);
     const t2 = dayStart(addDays(today, 2));
@@ -435,8 +472,9 @@ export function RecallView() {
       week++;
       if (c.due < t2) tomorrow++;
     }
-    return { tomorrow, week, mastered, inRotation: all - mastered };
-  }, [today, pendingKey]);
+    // More may be waiting than a day has places for: no one is promised, or threatened with, more than the sessions hold.
+    return { tomorrow: Math.min(tomorrow, perDay), week: Math.min(week, perDay * 7), mastered, inRotation: all - mastered };
+  }, [today, pendingKey, perDay]);
 
   /* Render */
 
@@ -533,7 +571,7 @@ export function RecallView() {
             {canSkip ? skipButton('-ml-3 h-11') : <span className="text-[13px] text-muted">{t('recall.lastCard')}</span>}
             {lastReview ? undoButton('-mr-3 h-11 min-w-0 shrink') : firstPost ? <span className="text-right text-[12px] leading-4 text-balance text-muted [@media(hover:hover)]:hidden">{t('recall.swipeHint')}</span> : null}
           </div>
-          <Answers card={row?.card} chosen={exiting?.rating} alone={queue.length < 2} now={now} onRate={(r) => rate(r)} disabled={!current || !!exiting} keys={keys} />
+          <Answers id={row?.id ?? ''} card={row?.card} said={row ? spokenText(row.b) : undefined} chosen={exiting?.rating} alone={queue.length < 2} now={now} onRate={(r) => rate(r)} disabled={!current || !!exiting} keys={keys} />
           <div className="mt-2 flex min-h-8 items-center justify-between gap-2 max-sm:hidden">
             <div className="flex shrink-0 items-center gap-1">
               {canSkip ? skipButton('-ml-3') : <span className="mr-2 text-[13px] text-muted">{t('recall.lastCard')}</span>}
@@ -558,8 +596,11 @@ export function RecallView() {
         <div className={cn('flex w-full flex-1 flex-col', !inSession && chrome && 'justify-center')}>{body}</div>
       </Page>
 
-      <p className="sr-only" aria-live="polite" aria-atomic="true">
-        {announce}
+      <p data-recall-said className="sr-only" aria-live="polite" aria-atomic="true">
+        {spoken.text}
+        {spoken.post ? <span lang={spoken.post.lang}> {spoken.post.words}</span> : null}
+        {/* A changed string is what makes a screen reader speak: the same post said twice differs by a space. */}
+        {spoken.n % 2 ? '\u00a0' : ''}
       </p>
 
       <Dialog

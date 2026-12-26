@@ -244,6 +244,33 @@ export async function run({ base, suite }) {
       suite.untrack(c);
     });
 
+    await suite.check('going back with Shift+Tab, a link never hides under the bar and the strip; the room is given back on leaving', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf' });
+      const { page: p } = c;
+      await p.waitForSelector('main section h2');
+      const extra = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--sticky-extra'));
+      assertEq(await extra(), `${await p.$eval(STRIP, (n) => n.parentElement.offsetHeight)}px`, '--sticky-extra');
+      await p.evaluate(() => [...document.querySelectorAll('main section article a')].at(-1).focus());
+      await p.keyboard.down('Shift');
+      let worst = Infinity;
+      for (let i = 0; i < 60; i++) {
+        await p.keyboard.press('Tab');
+        const room = await p.evaluate((s) => {
+          const e = document.activeElement;
+          return e.closest('main section') ? e.getBoundingClientRect().top - document.querySelector(s).parentElement.getBoundingClientRect().bottom : null;
+        }, STRIP);
+        if (room !== null) worst = Math.min(worst, room);
+      }
+      await p.keyboard.up('Shift');
+      assert(worst >= 0, `focus ${-worst}px under the strip`);
+      await setHash(p, '#/ask');
+      await p.waitForSelector('main textarea');
+      assertEq(await extra(), '', 'left behind');
+      await p.close();
+      suite.untrack(c);
+      return { note: `${Math.round(worst)}px at the closest` };
+    });
+
     await suite.check(
       '10,000 posts: a whole kind is windowed and scrolls to its end',
       async () => {

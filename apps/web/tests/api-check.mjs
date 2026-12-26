@@ -124,7 +124,7 @@ try {
     await call(open2.url, "/api/categorize", batch, pro),
     await call(open2.url, "/api/ask", { question: "x", posts }, pro),
   ];
-  check("no store configured → 500 server_misconfigured everywhere, LemonSqueezy not asked", answers.every((r) => r.status === 500 && r.json.error.code === "server_misconfigured") && lemon.stats.total === asked, answers.map((r) => r.json));
+  check("no store configured → 500 unavailable everywhere, LemonSqueezy not asked", answers.every((r) => r.status === 500 && r.json.error.code === "unavailable") && lemon.stats.total === asked, answers.map((r) => r.json));
 
   /* Headers */
   const version = await call(site.url, "/api/version");

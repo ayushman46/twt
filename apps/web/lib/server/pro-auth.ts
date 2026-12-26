@@ -10,7 +10,7 @@ export function licenseFailure(err: unknown, tag: string, fallback: string): Res
   if (err instanceof AiBusyError) return apiError(...busyResponse(err));
   if (err instanceof LicenseNotConfiguredError) {
     console.error(`[${tag}] LEMONSQUEEZY_STORE_ID is not set: every license is refused`);
-    return apiError(500, "server_misconfigured", err.message);
+    return apiError(500, "unavailable", "This feature is not available right now.");
   }
   if (err instanceof LicenseThrottledError) return apiError(429, "rate_limited", err.message, { "Retry-After": String(err.retryAfterSeconds) });
   if (err instanceof LicenseServerError) return apiError(502, "upstream_error", err.message, { "Retry-After": String(err.retryAfterSeconds) });

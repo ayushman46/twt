@@ -26,7 +26,7 @@ const absolute = (path: string) => `${SITE_URL}${path}`;
 function structuredData(dict: Dictionary) {
   const url = absolute(localePath(dict.locale, "/"));
   const hero = dict.locale === "hi" ? "library-hi" : "library";
-  const video = launchVideo();
+  const video = launchVideo(dict.locale);
   const offers = [
     { "@type": "Offer", name: "Free", price: "0", priceCurrency: "INR" },
     { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
@@ -100,8 +100,8 @@ function structuredData(dict: Dictionary) {
 
 /**
  * The whole landing page, in one language. English (/) and हिन्दी (/hi) share
- * every section: promise and live search → problem, with the library as
- * the answer → what X lacks → India → (video) → three steps → privacy table →
+ * every section: promise and live search → (video) → problem, with the library as
+ * the answer → what X lacks → India → three steps → privacy table →
  * pricing → FAQ → install.
  */
 export function LandingPage({ dict }: { dict: Dictionary }) {
@@ -112,10 +112,10 @@ export function LandingPage({ dict }: { dict: Dictionary }) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData(dict)).replace(/</g, "\\u003c") }}
       />
       <Hero dict={dict} />
+      <LaunchVideo t={dict.video} locale={dict.locale} />
       <Problem t={dict.problem} library={dict.features.library} locale={dict.locale} />
       <Features t={dict.features} />
       <India t={dict.india} numberLocale={dict.numberLocale} />
-      <LaunchVideo t={dict.video} locale={dict.locale} />
       <How t={dict.how} locale={dict.locale} />
       <PrivacySection t={dict.trust} locale={dict.locale} />
       <Pricing dict={dict} />

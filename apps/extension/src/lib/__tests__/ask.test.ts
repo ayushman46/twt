@@ -20,13 +20,16 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCALES, setLocale, t } from '@/i18n/core';
 import { AiError } from '../ai-config';
+import { defaultCategories } from '../db';
 import {
   analyzeQuestion,
   askAi,
   cleanCitations,
   defaultTranslateTarget,
+  isSummaryRequest,
   needTopicMessage,
   normalizeText,
+  notSavedMessage,
   parseCitations,
   parseMarkdownLite,
   rankBookmarks,
@@ -148,11 +151,14 @@ describe('question analysis', () => {
 
   it('understands the time it suggests, in every language', async () => {
     const said = (['en', 'hinglish', 'devanagari'] as const).map(needTopicMessage);
-    for (const id of LOCALES) {
-      await setLocale(id);
-      said.push(t('ask.needTopic'));
+    try {
+      for (const id of LOCALES) {
+        await setLocale(id);
+        said.push(t('ask.needTopic'));
+      }
+    } finally {
+      await setLocale('en');
     }
-    await setLocale('en');
     expect(new Set(said).size).toBeGreaterThan(9);
     for (const text of said) {
       const example = [...text.matchAll(/“([^”]+)”/g)].at(-1)![1]!;
@@ -761,5 +767,213 @@ describe('questions without a topic, and follow-ups', () => {
 
   it('asks the AI for the language the question names', () => {
     expect(JSON.stringify(buildAskRequest({ question: 'translate that to Hindi', posts: [], model: DEFAULT_AI_MODEL }))).toContain('If it asks for another language');
+  });
+});
+
+describe('a question for somebody’s posts', () => {
+  const by = (id: string, name: string, handle: string, text: string, extra: Partial<Bookmark> = {}) => bm(id, text, { handle, ...extra, author: { id: `u-${handle}`, name, handle, avatar: '', verified: false } });
+  const people: Bookmark[] = [
+    by('maya-price', 'Maya Chen | building', 'mayabuilds', 'Pricing pages: show three plans, never five.', { savedAt: NOW - 20 * DAY }),
+    by('maya-agents', 'Maya Chen | building', 'mayabuilds', 'Agents need boring, well-defined tools.', { savedAt: NOW - 2 * DAY }),
+    by('leo-price', 'Leo Fischer', 'leo_ships', 'Founders: your pricing page is a product.', { savedAt: NOW - 30 * DAY }),
+    by('leo-about', 'Leo Fischer', 'leo_ships', 'Great thread on pricing by @mayabuilds, and what Maya Chen gets right.', { savedAt: NOW - 25 * DAY }),
+    by('grace', 'Grace Park', 'gracereads', 'A reading list on aging with grace.'),
+    by('will', 'Will Turner', 'willt', 'Rust ownership in one drawing.'),
+    by('mark', 'Mark', 'markw', 'Bond yields, explained.'),
+    by('india', 'India', 'indiadaily', 'Monsoon reaches Kerala.'),
+    by('trains', 'Train Fan', 'trainfan', 'India by train: ten routes.'),
+    by('virat', 'Virat Kohli', 'vk_demo', 'Training again after the break.'),
+    by('batting', 'Sports Desk', 'sportsdesk', 'Virat Kohli batting masterclass at Eden Gardens.'),
+    by('ml', 'Machine Learning', 'ml_daily', 'Loss curves worth a look.'),
+    by('cricket', 'क्रिकेट समाचार', 'cricket_hi', 'आज का स्कोर।'),
+    by('vikas', 'Vikas Rao', 'vikasr', 'Morning walk notes.'),
+  ];
+  const ask = (q: string, previous?: { question: string; citedIds: string[]; contextIds?: string[]; vagueOnly?: boolean }) => retrieveForQuestion(q, people, { now: NOW, previous });
+  const ids = (q: string) => ask(q).ranked.map((r) => r.b.id);
+
+  it('a name with a very long run of spaces does not hang the question', () => {
+    const odd = [...people, by('odd', `Zed${' '.repeat(20_000)}x`, 'zed_odd', 'Hello.')];
+    const t0 = performance.now();
+    retrieveForQuestion('posts from Maya Chen', odd, { now: NOW });
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it('shows only their posts, newest first, however they are named', () => {
+    for (const q of [
+      'Posts from @mayabuilds', '@mayabuilds', 'What does @MayaBuilds think?', 'What are the main ideas from @mayabuilds?', 'summarize @mayabuilds', '@mayabuilds की पोस्ट', '@mayabuilds की पोस्ट की मुख्य बातें क्या हैं?', '@mayabuilds ne kya kaha',
+      'posts from Maya Chen', 'from maya chen', 'What did Maya Chen say?', 'Maya Chen’s posts', "show me Maya Chen's threads", 'Maya Chen ki posts dikhao', 'माया चेन की पोस्ट', 'माया चेन ने क्या लिखा?', 'posts from Maya', 'posts by maya',
+    ]) {
+      const r = ask(q);
+      expect(r.ranked.map((x) => x.b.id), q).toEqual(['maya-agents', 'maya-price']);
+      expect(r, q).toMatchObject({ needsTopic: false, windowEmpty: false, weak: false, people: { saved: ['mayabuilds'], missing: [], nothing: undefined } });
+    }
+  });
+
+  it('then the topic, among their posts', () => {
+    for (const q of ['what does @mayabuilds think about pricing', 'pricing tips from Maya Chen', 'pricing पर @mayabuilds की पोस्ट', 'pricing par Maya Chen ne kya kaha?']) {
+      const r = ask(q);
+      expect(r.ranked.map((x) => x.b.id), q).toEqual(['maya-price']);
+      expect(r.context.map((b) => b.id), q).toEqual(['maya-price']);
+      expect(r.people?.nothing, q).toBeUndefined();
+    }
+    expect(ask('pricing from @mayabuilds and @leo_ships').ranked.map((r) => r.b.id).sort()).toEqual(['leo-about', 'leo-price', 'maya-price']);
+  });
+
+  it('nothing on the topic, or from that time: says so and shows their other posts', () => {
+    for (const q of ['what does @mayabuilds say about cricket', '@mayabuilds की क्रिकेट वाली पोस्ट', 'posts from @mayabuilds last month about cricket']) {
+      const r = ask(q);
+      expect(r.people?.nothing, q).toBe(q.includes('last month') ? 'time' : 'topic');
+      expect(new Set(r.ranked.map((x) => x.b.id)), q).toEqual(new Set(['maya-agents', 'maya-price']));
+    }
+    expect(ask('what did @gracereads post yesterday')).toMatchObject({ windowEmpty: false, people: { nothing: 'time' } });
+    expect(ask('what did @mayabuilds post this week')).toMatchObject({ people: { nothing: undefined } });
+    expect(ids('what did @mayabuilds post this week')).toEqual(['maya-agents']);
+    // Up to now, not the calendar year before this one.
+    expect(ask('posts from @mayabuilds in the last year').people?.nothing).toBeUndefined();
+    expect(ask('posts from @mayabuilds last year').people?.nothing).toBe('time');
+  });
+
+  it('a letter match inside another word is not "about that"', () => {
+    const r = retrieveForQuestion('@gracereads on gin', people, { now: NOW, substringSearch: () => new Map([['grace', 5]]) });
+    expect(r.people?.nothing).toBe('topic');
+  });
+
+  it('nothing saved from them: no posts by anyone else', () => {
+    expect(ask('posts from @Nobody_Here about pricing')).toMatchObject({ ranked: [], context: [], needsTopic: false, people: { saved: [], missing: ['Nobody_Here'], nothing: undefined } });
+    expect(ask('@mayabuilds or @nobody on pricing')).toMatchObject({ people: { saved: ['mayabuilds'], missing: ['nobody'] } });
+    expect(notSavedMessage('en', 'nobody')).toBe('You haven’t saved anything from @nobody.');
+    expect(notSavedMessage('devanagari', 'nobody')).toContain('@nobody');
+  });
+
+  it('someone who changed their handle is one person', () => {
+    const renamed = [...people, by('old', 'Maya', 'maya_old', 'An early post on hiring.', { savedAt: NOW - 90 * DAY })];
+    renamed.at(-1)!.author.id = 'u-mayabuilds';
+    expect(retrieveForQuestion('@mayabuilds', renamed, { now: NOW }).ranked.map((r) => r.b.id)).toEqual(['maya-agents', 'maya-price', 'old']);
+  });
+
+  it('about someone, or without them, is not from them', () => {
+    for (const q of [
+      'Posts that mention @mayabuilds', 'what did I save about @mayabuilds', 'posts mentioning @leo_ships and @mayabuilds', 'replies to @mayabuilds', '@mayabuilds ke baare mein', '@mayabuilds का ज़िक्र', '@mayabuilds के अलावा pricing', 'pricing but not from @mayabuilds', 'pricing except @mayabuilds',
+      'what did I save about Maya Chen', 'pricing, not by Maya Chen', 'mail me@mayabuilds.example', 'Virat Kohli ki batting', 'विराट कोहली की बैटिंग', 'Virat Kohli ne century mari',
+    ]) expect(ask(q).people, q).toBeUndefined();
+    expect(ids('Posts that mention @mayabuilds')).toContain('leo-about');
+    expect(ids('Virat Kohli ki batting')).toContain('batting');
+    expect(ask('what does @leo_ships say about @mayabuilds').people).toMatchObject({ saved: ['leo_ships'], missing: [] });
+    expect(ids('what does @leo_ships say about @mayabuilds')).toEqual(['leo-about']);
+  });
+
+  it('books and films by someone are searched for everywhere: other people post about them', () => {
+    const books = [...people, by('habits', 'Book Club', 'bookclub', 'Boring Agents by Maya Chen is the best book on tools.')];
+    for (const q of ['Which books by Maya Chen did I save?', 'Summarize the books by Maya Chen', 'books by Maya Chen']) {
+      const r = retrieveForQuestion(q, books, { now: NOW });
+      expect(r.people, q).toBeUndefined();
+      expect(r.ranked[0]?.b.id, q).toBe('habits');
+    }
+    for (const q of ['essays by Maya Chen', 'courses by maya chen', 'films by Maya']) expect(ask(q).people, q).toBeUndefined();
+    for (const q of ['by Maya Chen', 'pricing by Maya Chen', 'posts by Maya Chen']) expect(ask(q).people?.saved, q).toEqual(['mayabuilds']);
+  });
+
+  it('news, advice and updates from someone are whatever they posted', () => {
+    for (const q of ['news from @mayabuilds', 'advice from Maya Chen', 'summarize the updates from @mayabuilds', '@mayabuilds की सलाह']) {
+      expect(ask(q), q).toMatchObject({ analysis: { terms: [] }, people: { saved: ['mayabuilds'], nothing: undefined } });
+    }
+  });
+
+  it('first names that are also words stay words, unless it can only be a person', () => {
+    for (const q of ['tips from Grace', 'what did I learn from Will', 'what did I save from May', 'news from India', 'posts from machine learning', 'क्रिकेट की पोस्ट', 'posts by maya rudolph', 'yields from Mark', 'विकास की पोस्ट', 'Vikas ki posts', 'posts by May', 'learning from maya', 'posts from Maya Rudolph', 'what will I read']) expect(ask(q).people, q).toBeUndefined();
+    // In small letters too, where the sentence can only mean somebody.
+    for (const q of ['tips from maya', 'what did maya say about pricing', 'maya ne pricing par kya kaha', 'posts from mayabuilds this week']) expect(ask(q).people?.saved, q).toEqual(['mayabuilds']);
+    expect(ask('posts from virat kohli').people?.saved).toEqual(['vk_demo']);
+    expect(ask('posts by Grace').people?.saved).toEqual(['gracereads']);
+    expect(ask('from Grace Park').people?.saved).toEqual(['gracereads']);
+    expect(ask('Vikas Rao ki posts').people?.saved).toEqual(['vikasr']);
+    expect(ask('posts by leo_ships').people?.saved).toEqual(['leo_ships']);
+  });
+
+  it('two people of one name are both meant; a name anybody has is not used', () => {
+    const rahuls = (n: number) => Array.from({ length: n }, (_, i) => by(`r${i}`, `Rahul ${'ABCDE'[i]}nand`, `rahul_${i}`, 'Notes on chess.'));
+    expect(retrieveForQuestion('posts from Rahul', rahuls(2), { now: NOW }).people?.saved).toHaveLength(2);
+    expect(retrieveForQuestion('posts from Rahul', rahuls(5), { now: NOW }).people).toBeUndefined();
+  });
+
+  it('"tell me more" stays with them; a new topic may be about anyone', () => {
+    const previous = { question: 'what does @mayabuilds think about pricing', citedIds: ['maya-price'], contextIds: ['maya-price'] };
+    expect(ask('tell me more', { ...previous, vagueOnly: true })).toMatchObject({ topic: previous.question, people: { saved: ['mayabuilds'] } });
+    const next = ask('and the monsoon?', previous);
+    expect(next.people).toBeUndefined();
+    expect(next.ranked.map((r) => r.b.id)).toContain('india');
+  });
+});
+
+describe('with AI', () => {
+  it('every suggested question about a category finds that category, for every category', () => {
+    const builtin = defaultCategories().filter((c) => c.id !== 'other');
+    const byId = new Map(builtin.map((c) => [c.id, c]));
+    builtin.forEach((_, at) => {
+      // Each category comes first, second and third in turn: every place has its own sentence.
+      const [c1, c2, c3] = [0, 1, 2].map((i) => builtin[(at + i) % builtin.length]!.id) as [string, string, string];
+      const categoryCounts = new Map([[c1, 3], [c2, 2], [c3, 1]]);
+      for (const monthly of [false, true]) {
+        // With two posts from this month, the third question is a summary of that month.
+        const posts = [...[c1, c2, c3, 'other'], ...(monthly ? [c1] : [])].map((category, i) => bm(`p${i}`, 'Nothing to see', { category, savedAt: NOW - 1000 * (i + 1) }));
+        for (const locale of ['en', 'hi', 'ta']) {
+          const suggest = (categories: typeof builtin) => suggestQuestions({ bookmarks: posts, categories, categoryCounts, authors: [], now: NOW, locale }).map((s) => s.text);
+          const general = suggest([]);
+          const asked = suggest(builtin).filter((q) => !general.includes(q));
+          const found = asked.map((q) => {
+            const r = retrieveForQuestion(q, posts, { categories: byId, now: NOW });
+            expect(r.needsTopic, q).toBe(false);
+            return [...new Set(r.ranked.map((x) => x.b.category))].join();
+          });
+          expect(found, asked.join(' | ')).toEqual([c1, c2, monthly ? c1 : c3]);
+        }
+      }
+    });
+  });
+
+  it('news, advice and updates are topics when nobody is named', () => {
+    const posts = [bm('news', 'Nothing to see', { category: 'news', savedAt: NOW - 1000 }), bm('other', 'Nothing here', { category: 'other', savedAt: NOW - 1000 })];
+    for (const q of ['What are the key takeaways from my news posts?', 'Summarize my news bookmarks', 'Summarize my news bookmarks from this month']) {
+      const r = retrieveForQuestion(q, posts, { categories: new Map(defaultCategories().map((c) => [c.id, c])), now: NOW });
+      expect(r, q).toMatchObject({ needsTopic: false, analysis: { terms: ['news'] } });
+      expect(r.ranked.map((x) => x.b.id), q).toEqual(['news']);
+    }
+    expect(retrieveForQuestion('summarize my advice bookmarks', posts, { now: NOW }).analysis.words).toEqual(['advice']);
+    // Still no topic: these say what to do, not what about.
+    expect(retrieveForQuestion('main points from my bookmarks', posts, { now: NOW }).needsTopic).toBe(true);
+  });
+});
+
+describe('without AI', () => {
+  it('knows a request for a summary, and searches for its topic', () => {
+    for (const q of ['Summarize my AI bookmarks', 'give me a summary of AI posts', 'key takeaways from my AI posts', 'AI पोस्ट का सारांश', 'AI वाली पोस्ट की समरी दें', 'AI posts ki summary', 'tl;dr of AI']) {
+      expect(isSummaryRequest(q), q).toBe(true);
+      expect(analyzeQuestion(q, NOW).terms, q).toContain('ai');
+      expect(retrieveForQuestion(q, library, { categories, now: NOW }).analysis.terms.filter((t) => t !== 'tl' && t !== 'dr'), q).toEqual(['ai']);
+    }
+    for (const q of ['What did I save about AI?', 'startup ideas', 'AI के बारे में मैंने क्या सेव किया?', 'summer recipes']) expect(isSummaryRequest(q), q).toBe(false);
+    expect(retrieveForQuestion('startup ideas', library, { categories, now: NOW }).analysis.terms).toEqual(['startup', 'idea']);
+  });
+
+  it('suggests only what search can answer, and each suggestion does, for every category', () => {
+    // Built-in categories keep their English names in the library, whatever the language of the screen.
+    const builtin = defaultCategories().filter((c) => c.id !== 'other');
+    const byId = new Map(builtin.map((c) => [c.id, c]));
+    for (const c of builtin) {
+      // Only the category says what these are about.
+      const posts = [bm('mine', 'Nothing to see', { category: c.id, savedAt: NOW - DAY }), bm('theirs', 'Nothing here', { category: 'other', savedAt: NOW - DAY })];
+      for (const locale of ['en', 'hi', 'ta']) {
+        const s = suggestQuestions({ bookmarks: posts, categories: builtin, categoryCounts: new Map([[c.id, 1]]), authors: [{ handle: 'mayabuilds', count: 2 }], now: NOW, locale, ai: false });
+        expect(s).toHaveLength(3);
+        for (const { text } of s) expect(isSummaryRequest(text) || /main ideas|tips|मुख्य/i.test(text), text).toBe(false);
+        const r = retrieveForQuestion(s[0]!.text, posts, { categories: byId, now: NOW });
+        expect(r.ranked.map((x) => x.b.id), s[0]!.text).toEqual(['mine']);
+        expect(r.weak, s[0]!.text).toBe(false);
+      }
+    }
+    const texts = (locale: string) =>
+      suggestQuestions({ bookmarks: library, categories: [...categories.values()], categoryCounts: new Map([['ai', 3], ['startups', 2], ['culture', 2]]), authors: [{ handle: 'mayabuilds', count: 2 }], now: NOW, locale, ai: false }).map((x) => x.text);
+    expect(texts('en')).toEqual(['What did I save about AI?', 'What did I save this week?', 'Posts from @mayabuilds', 'What did I save about startups?', 'What did I save about movies and culture?']);
+    expect(texts('hi').slice(0, 4)).toEqual(['AI के बारे में मैंने क्या सेव किया?', 'इस हफ़्ते मैंने क्या सेव किया?', '@mayabuilds की पोस्ट', 'स्टार्टअप के बारे में मैंने क्या सेव किया?']);
   });
 });

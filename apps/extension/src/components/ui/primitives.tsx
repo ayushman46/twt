@@ -20,12 +20,12 @@ type Size = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
  * an edge in Windows High Contrast.
  */
 const variants: Record<Variant, string> = {
-  /* Ink. One per view. */
+  /* Ink. One per view. Its hover and pressed fills are in .btn-brand (globals.css). */
   primary: 'btn-brand border-transparent',
   /* Hairline edge: the default for everything else. */
   secondary: 'border-line-strong bg-panel text-fg hover:bg-panel-2 active:bg-panel-3',
   /* The accent tint: only for something that is on or selected. */
-  soft: 'border-transparent bg-accent-soft text-accent hover:bg-accent/15',
+  soft: 'border-transparent bg-accent-soft text-accent hover:bg-accent/15 active:bg-accent/20 active:text-accent-hover',
   ghost: 'border-transparent text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
   outline: 'border-line-strong bg-panel text-fg hover:bg-panel-2 active:bg-panel-3',
   /* Destructive: neutral until hovered, then red. */
@@ -56,7 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border font-medium whitespace-nowrap select-none transition-colors duration-150 ease-out disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+        'inline-flex shrink-0 items-center justify-center border font-medium whitespace-nowrap select-none transition-colors duration-[120ms] ease-out disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
         variants[variant],
         sizes[size],
         className,
@@ -70,7 +70,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 const field =
-  'w-full border border-line-strong bg-panel text-fg outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-accent focus:shadow-[inset_0_0_0_1px_var(--accent)]';
+  'w-full border border-line-strong bg-panel text-fg outline-none transition-[border-color,box-shadow] placeholder:text-muted focus:border-accent focus:shadow-[inset_0_0_0_1px_var(--accent)]';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...props }, ref) {
   return <input ref={ref} className={cn(field, 'h-9 rounded-lg px-3 text-[13px]', className)} {...props} />;

@@ -2,6 +2,9 @@
  * Tiny blocking script inlined in <head> of both root layouts. It runs before
  * first paint, so nothing flashes:
  *
+ * 0. Browser — sets `<html data-device="phone|firefox|edge|chrome|safari">`
+ *    (phone includes iPads; Brave, Arc and Opera are "chrome"), so that CSS can
+ *    show the words for it: app/globals.css, "Words for this browser".
  * 1. Currency — Indian visitors (Asia/Kolkata time zone, an `-IN` browser
  *    locale or an Indian UI language) see ₹ prices; a saved ₹/$ choice wins.
  *    Sets `<html data-currency="inr|usd">`; CSS shows the matching prices.
@@ -18,6 +21,8 @@
 import { CURRENCY_EVENT, CURRENCY_STORAGE_KEY, PERIOD_STORAGE_KEY } from "./currency";
 
 const script = `(function(){var d=document.documentElement;
+try{var u=navigator.userAgent,v=/Android|iPhone|iPad|iPod/i.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)?"phone":/Firefox\\//.test(u)?"firefox":/Edg\\//.test(u)?"edge":/Chrome\\//.test(u)?"chrome":/Safari\\//.test(u)?"safari":"";
+if(v)d.setAttribute("data-device",v)}catch(e){}
 try{var K="${CURRENCY_STORAGE_KEY}",c=localStorage.getItem(K);
 if(c!=="inr"&&c!=="usd"){var l=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""],i=d.lang==="hi";
 for(var k=0;k<l.length&&!i;k++){i=/-IN$/i.test(l[k])||/^(hi|bn|mr|te|ta|gu|kn|ml|pa|or|as)(-|$)/i.test(l[k])}

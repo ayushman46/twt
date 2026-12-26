@@ -71,8 +71,43 @@ describe("install guide", () => {
       const button = step.match(/<a [^>]*href="\/downloads\/twtdash-chrome\.zip"[^>]*>[\s\S]*?<\/a>/)[0];
       expect(button).toMatch(/bg-ink/);
       expect(button).toMatch(/download/);
-      expect(text(button)).toBe(locale === "hi" ? "Chrome के लिए डाउनलोड करें" : "Download for Chrome");
+      expect(text(button.match(/<span class="off-edge">[\s\S]*?<\/span>/)[0])).toBe(locale === "hi" ? "Chrome के लिए डाउनलोड करें" : "Download for Chrome");
+      expect(text(button.match(/<span class="on-edge">[\s\S]*?<\/span>/)[0])).toBe(locale === "hi" ? "Edge के लिए डाउनलोड करें" : "Download for Edge");
       expect(step).toMatch(/<div id="verify"><details class="group"><summary/);
+    }
+  });
+
+  it("promises no speed for a sync, and says that sync is new, with a way to report trouble", async () => {
+    for (const locale of LOCALES) {
+      const page = await guide(locale);
+      const sync = page.slice(page.indexOf('id="first-sync"'), page.indexOf('id="update"'));
+      expect(text(sync)).toMatch(locale === "hi" ? /सिंक अभी नया है।.*GitHub Issues पर बताएं/ : /Sync is new\. If it stops early or misses posts, tell us on GitHub Issues\./);
+      expect(sync).toContain("/issues");
+      const { how } = await dictionary(locale);
+      expect(text(page) + JSON.stringify(how.steps)).not.toMatch(/1,000/);
+    }
+  });
+
+  it("helps with the two things that go wrong when the folder is loaded, and leaves pinning for later", async () => {
+    for (const [locale, title, pin] of [
+      ["en", "Did Chrome show an error?", "Pin twtdash"],
+      ["hi", "क्या Chrome ने कोई गड़बड़ी दिखाई?", "twtdash को पिन करें"],
+    ]) {
+      const page = await guide(locale);
+      const [chrome, sync] = [page.slice(page.indexOf('id="chrome"'), page.indexOf('id="firefox"')), page.slice(page.indexOf('id="first-sync"'), page.indexOf('id="update"'))].map(text);
+      expect(chrome).toContain(title);
+      // Chrome's own words, as in its en-US strings.
+      expect(chrome).toContain("“Manifest file is missing or unreadable”");
+      expect(chrome).not.toContain(pin);
+      expect(sync).toContain(pin);
+    }
+  });
+
+  it("tells people in Firefox and Safari what won't work, in the page before any script runs", async () => {
+    for (const locale of LOCALES) {
+      const page = await guide(locale);
+      const { browser } = await dictionary(locale);
+      for (const [name, words] of Object.entries(browser)) expect(page).toMatch(new RegExp(`class="on-${name}[^>]*>[\\s\\S]*?${words.slice(0, 20)}`));
     }
   });
 
@@ -93,14 +128,14 @@ describe("header button", () => {
     nav.path = path;
     const { SiteHeader } = await import("@/components/site/site-header");
     const locale = path.startsWith("/hi") ? "hi" : "en";
-    const t = { ...(await dictionary(locale)).header, cta: "CTA" };
-    return html(SiteHeader, { locale, t, chromeHref: "/install#chrome", chromeZip: zip }).match(/<a [^>]*>CTA<\/a>/)[0];
+    const t = { ...(await dictionary(locale)).header, cta: "CTA", download: "CTA" };
+    return html(SiteHeader, { locale, t, chromeHref: "/install?start=chrome#chrome", chromeZip: zip }).match(/<a [^>]*>CTA<\/a>/)[0];
   };
   it("downloads on the install guide, and leads to the guide everywhere else", async () => {
     for (const path of ["/install", "/hi/install"]) expect(await button(path)).toMatch(/href="\/downloads\/twtdash-chrome\.zip"[^>]*download|download[^>]*href="\/downloads\/twtdash-chrome\.zip"/);
-    for (const path of ["/", "/privacy", "/hi"]) expect(await button(path)).toContain('href="/install#chrome"');
+    for (const path of ["/", "/privacy", "/hi"]) expect(await button(path)).toContain('href="/install?start=chrome#chrome"');
     // With a store listing the button is the listing's, on every page.
-    expect(await button("/install", null)).toContain('href="/install#chrome"');
+    expect(await button("/install", null)).toContain('href="/install?start=chrome#chrome"');
   });
 });
 
@@ -153,10 +188,20 @@ describe("what the pages promise", () => {
     }
   });
 
+  it("X account and “why use this”: asked right after safety, promising nothing about X", async () => {
+    for (const locale of LOCALES) {
+      const { items } = (await dictionary(locale)).faq;
+      expect(items.slice(1, 3).map((i) => i.id)).toEqual(["x-account", "why"]);
+      for (const item of items.slice(1, 3)) expect(answer(item).replace(/\s+/g, "")).toBe(item.text.replace(/\s+/g, ""));
+      expect(items[1].text).toMatch(/can’t promise how X will treat|वादा हम नहीं कर सकते/);
+    }
+  });
+
   it("explains the Hindi word that the English page opens on", async () => {
     const { demo } = await dictionary("en");
     expect(demo.initial).toBe("padhai");
-    expect(demo.caption).toMatch(/^“Padhai” is Hindi for study/);
+    expect(demo.meanings[demo.initial]).toBe("study");
+    expect(demo.means).toBe("{word} is Hindi for {meaning}");
   });
 
   it("image descriptions name nothing that is not in the pictures", async () => {
@@ -270,6 +315,12 @@ describe("privacy policy", () => {
     const install = readFileSync(join(web, "../../release/INSTALL.md"), "utf8");
     expect(install).not.toMatch(/Nothing is sent anywhere/);
     for (const fact of [/load from X/, /once a day for a new version/, /speech service/, /license is checked online/]) expect(install).toMatch(fact);
+  });
+
+  it("INSTALL.md makes no promise about how fast a sync is", () => {
+    const install = readFileSync(join(web, "../../release/INSTALL.md"), "utf8");
+    expect(install).not.toMatch(/per 1,?000/);
+    expect(install).toMatch(/usually takes a few minutes/);
   });
 
   it("sends people who withdraw AI consent to the setting the app really has", async () => {

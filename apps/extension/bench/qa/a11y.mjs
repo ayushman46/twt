@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { launch, newPage } from '../e2e/lib/browser.mjs';
-import { PREVIEW_DIST, RESULTS_DIR } from '../e2e/lib/env.mjs';
+import { PREVIEW_DIST, RESULTS_DIR, arg } from '../e2e/lib/env.mjs';
 import { buildPreview, serveStatic } from '../e2e/lib/server.mjs';
 import { openApp, setHash } from '../e2e/lib/ui.mjs';
 
@@ -19,7 +19,7 @@ const SCREENS = ['#/home', '#/library/all', '#/insights', '#/recall', '#/shelf',
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 buildPreview({ skip: !process.argv.includes('--build') });
-const server = await serveStatic(PREVIEW_DIST, 5360);
+const server = await serveStatic(PREVIEW_DIST, Number(arg('port', 5360)));
 const { browser, close } = await launch('a11y');
 const findings = [];
 try {
@@ -58,5 +58,5 @@ for (const f of findings) {
 }
 console.log(`\naxe: ${findings.length} violations (${blocking.length} critical/serious) across ${SCREENS.length} screens × 2 themes × 2 viewports`);
 for (const [k, v] of Object.entries(byRule).sort()) console.log(`  ${k} — ${v.help} — ${v.nodes} nodes on ${v.where.size} views — e.g. ${v.sample[0] ?? ''}`);
-writeFileSync(join(RESULTS_DIR, 'a11y.json'), JSON.stringify({ at: new Date().toISOString(), total: findings.length, blocking: blocking.length, findings }, null, 2));
+writeFileSync(arg('out') ? String(arg('out')) : join(RESULTS_DIR, 'a11y.json'), JSON.stringify({ at: new Date().toISOString(), total: findings.length, blocking: blocking.length, findings }, null, 2));
 process.exit(blocking.length ? 1 : 0);

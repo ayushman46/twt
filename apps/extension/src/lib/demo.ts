@@ -7,9 +7,11 @@ import { demoPicture } from './demo-images';
 import { buildIndiaDemoPosts } from './demo-india';
 import { ingestTweets } from './ingest';
 import { domainOf } from './parse';
-import type { Media, TweetData } from './types';
+import type { Bookmark, Media, TweetData } from './types';
 
 export const DEMO_PREFIX = 'demo-';
+const demoId = (i: number) => `${DEMO_PREFIX}${String(i + 1).padStart(3, '0')}`;
+const starredAtFirst = (i: number) => (i % 7 === 0 ? 1 : 0);
 
 interface Seed {
   who: number;
@@ -71,7 +73,7 @@ const SEEDS: Seed[] = [
   { who: 8, text: 'Sleep stack that actually works: same wake time daily, morning sunlight, no caffeine after noon, cold dark room.', tags: ['sleep'] },
   { who: 8, text: 'Protein target cheat sheet: 1.6–2.2 g per kg of body weight for muscle growth. Creatine 5 g daily. Done.', tags: ['nutrition'] },
   { who: 9, text: 'The new telescope images of this galaxy cluster are unreal. Light that left 13 billion years ago, captured in a weekend.', media: ['photo'], tags: ['astronomy'] },
-  { who: 9, text: 'New study: a 20-minute walk after meals cuts glucose spikes by ~30%. Small habit, big metabolic effect.', link: { url: 'https://example.com/study-walking-glucose', title: 'Post-meal walking and glucose response' } },
+  { who: 9, text: 'The one habit that stuck this year: a 20-minute walk after dinner, phone left behind. No tracker, no streak, just shoes by the door.', link: { url: 'https://example.com/evening-walks', title: 'A year of evening walks' } },
   { who: 9, text: 'Quantum computing explained without hype: what qubits can and can’t do in the next decade.', link: { url: 'https://example.com/quantum-explained', title: 'Quantum computing, honestly explained', image: true }, tags: ['quantum'] },
   { who: 10, text: 'Books that changed how I think, in no particular order: The Beginning of Infinity, Thinking in Systems, The Mom Test, Working.', extra: ['https://www.amazon.com/Beginning-Infinity-Explanations-Transform-World/dp/0143121359', 'https://www.amazon.com/Thinking-Systems-Donella-H-Meadows/dp/1603580557', 'https://www.amazon.in/dp/1492180742?ref=demo'], tags: ['books'] },
   { who: 10, text: 'Free course: a complete roadmap to learn data engineering in 2026, step by step, with projects. Bookmark this.', link: { url: 'https://www.coursera.org/specializations/machine-learning-introduction?utm_source=twitter', title: 'Machine Learning Specialization | Coursera', description: 'Build ML models with NumPy & scikit-learn, build & train supervised models for prediction & binary classification tasks.', image: true }, tags: ['roadmap'] },
@@ -122,7 +124,7 @@ export async function loadDemoLibrary(): Promise<number> {
     const p = PEOPLE[s.who]!;
     const savedAt = now - Math.floor(Math.pow(rand(), 1.6) * 330 * DAY) - i * 3_600_000;
     const createdAt = savedAt - Math.floor(rand() * 4 * DAY);
-    const id = `${DEMO_PREFIX}${String(i + 1).padStart(3, '0')}`;
+    const id = demoId(i);
     const media: Media[] = (s.media ?? []).map((type, j) => ({
       type,
       url: demoPicture(`${i}-${j}`),
@@ -171,7 +173,7 @@ export async function loadDemoLibrary(): Promise<number> {
         tags: x.s.tags ?? [],
         note: x.s.note ?? '',
         read: i % 3 === 0 ? 0 : 1,
-        starred: i % 7 === 0 ? 1 : 0,
+        starred: starredAtFirst(i),
       });
     }
   });
@@ -196,4 +198,35 @@ export async function hasDemoData(): Promise<boolean> {
 
 export async function removeDemoData(): Promise<number> {
   return db.bookmarks.where('id').startsWith(DEMO_PREFIX).delete();
+}
+
+/** What a sample post is loaded with, by id: a tag, note or star that differs from this is the user's. */
+function loadedWith(): Map<string, Pick<Bookmark, 'tags' | 'note' | 'starred'>> {
+  return new Map([
+    ...SEEDS.map((s, i) => [demoId(i), { tags: s.tags ?? [], note: s.note ?? '', starred: starredAtFirst(i) }] as const),
+    ...buildIndiaDemoPosts().map((b) => [b.id, b] as const),
+  ]);
+}
+
+/** Has the user put any work into this sample post: a note, a tag of their own, a star, a category or a collection? */
+function touched(b: Bookmark, loaded: Pick<Bookmark, 'tags' | 'note' | 'starred'> | undefined): boolean {
+  if (b.collections.length || b.categorySource === 'user') return true;
+  if (b.starred && !loaded?.starred) return true;
+  if (b.note.trim() && b.note.trim() !== loaded?.note.trim()) return true;
+  return b.tags.some((tag) => !loaded?.tags.includes(tag) && !b.aiTags?.includes(tag));
+}
+
+/**
+ * The user's own posts are coming in: the sample posts make way, except those the user has worked on. Joins the
+ * caller's transaction on the bookmarks table.
+ */
+export function clearUntouchedDemo(): PromiseLike<{ removed: number; kept: number }> {
+  return db.transaction('rw', db.bookmarks, async () => {
+    const samples = await db.bookmarks.where('id').startsWith(DEMO_PREFIX).toArray();
+    if (!samples.length) return { removed: 0, kept: 0 };
+    const loaded = loadedWith();
+    const gone = samples.filter((b) => !touched(b, loaded.get(b.id))).map((b) => b.id);
+    await db.bookmarks.bulkDelete(gone);
+    return { removed: gone.length, kept: samples.length - gone.length };
+  });
 }

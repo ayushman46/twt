@@ -51,7 +51,7 @@ import { useUi } from '@/store/ui';
 import { Avatar, Logo, Wordmark } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
-import { LastSynced, SyncButton, SyncStatusMenu, focusSyncTab, startSync } from './SyncControl';
+import { LastSynced, SyncButton, SyncStatusMenu, runSyncAction } from './SyncControl';
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
 import { cn } from './ui/primitives';
 
@@ -59,18 +59,20 @@ import { cn } from './ui/primitives';
  * Geometry: every leading icon (logo, search, nav) and section title starts at
  * x = 18px: 10px nav gutter + 8px item padding. Rows are 30px, text 13px, icons 16px.
  */
-const ROW = 'flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors duration-150 ease-out';
+/** Only the pointer's fill fades. The current row changes at once, the one left as well as the new one: two rows fading into each other read as a delay. */
+const HOVER_FADE = 'transition-none duration-150 ease-out hover:transition-[background-color,color] aria-[current=page]:transition-none';
+const ROW = cn('flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2 text-[13px]', HOVER_FADE);
 /** The drawer of a small window is as often a tablet's: 44px rows for a finger. */
 const ROW_DRAWER = cn(ROW, 'pointer-coarse:h-11');
 /** The phone's sheet: made for a thumb. */
-const ROW_SHEET = 'flex h-11 w-full items-center gap-3.5 rounded-lg px-2.5 text-[15px] transition-colors duration-150 ease-out group-data-tight/grid:gap-1.5 group-data-tight/grid:px-1 group-data-tight/grid:text-[13px]';
+const ROW_SHEET = cn('flex h-11 w-full items-center gap-3.5 rounded-lg px-2.5 text-[15px] group-data-tight/grid:gap-1.5 group-data-tight/grid:px-1 group-data-tight/grid:text-[13px]', HOVER_FADE);
 
 /** Where the list is shown: beside the page, as a drawer (768 to 1023px) or as a phone's sheet. */
 type Variant = 'desktop' | 'drawer' | 'sheet';
 const VariantContext = createContext<Variant>('desktop');
 const useRow = () => ({ desktop: ROW, drawer: ROW_DRAWER, sheet: ROW_SHEET })[useContext(VariantContext)];
 
-const ICON_BTN = 'grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4';
+const ICON_BTN = cn('grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4', HOVER_FADE);
 
 function NavItem({
   icon,
@@ -105,7 +107,7 @@ function NavItem({
       aria-label={rail ? name : undefined}
       className={cn(
         'group',
-        rail ? 'grid size-9 shrink-0 place-items-center rounded-lg transition-colors duration-150 ease-out' : row,
+        rail ? cn('grid size-9 shrink-0 place-items-center rounded-lg', HOVER_FADE) : row,
         active ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
       )}
     >
@@ -348,7 +350,7 @@ function SectionAction({ label, onClick, icon }: { label: string; onClick: () =>
         type="button"
         onClick={onClick}
         className={cn(
-          'grid place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg',
+          'grid place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active',
           variant === 'sheet' ? 'size-11 [&_svg]:size-[18px]' : 'size-6 [&_svg]:size-3.5',
           variant === 'drawer' && 'pointer-coarse:size-9 pointer-coarse:[&_svg]:size-4',
         )}
@@ -367,7 +369,8 @@ const syncNeedsRow = (view: SyncView) => view.kind !== 'synced' && view.kind !==
 function RailSync({ outline }: { outline?: boolean }) {
   const t = useT();
   const view = useSyncView();
-  const { action, source, mode } = primaryAction(view);
+  const next = primaryAction(view);
+  const { action } = next;
   const busy = action === 'focus';
   const label = busy ? `${syncActionLabel(action, view)} · ${t('sync.goToXTab')}` : syncActionLabel(action, view);
   return (
@@ -376,15 +379,15 @@ function RailSync({ outline }: { outline?: boolean }) {
         type="button"
         aria-label={label}
         data-sync={view.kind}
-        onClick={() => void (busy ? focusSyncTab() : startSync(source, mode))}
+        onClick={() => runSyncAction(next)}
         className={cn(
           ICON_BTN,
           'size-9',
           // A run that stopped or failed is worth a filled button (unless the page has it); a routine sync is one more quiet icon.
-          !outline && syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg',
+          !outline && syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg active:bg-ink-active',
         )}
       >
-        {view.kind === 'paused' ? <Pause className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
+        {view.kind === 'paused' ? <Pause className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' || action === 'logIn' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
       </button>
     </Tip>
   );
@@ -456,25 +459,29 @@ function RailAiRun({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * More: the last ordinary row of its group, and its screens as ordinary rows below it. The user's choice is
- * remembered (as the folded sections' are); while one of its screens is on it is open, whatever was chosen.
+ * More: the last ordinary row of its group, and its screens as ordinary rows below it. It stays as the user left
+ * it, over reloads too (as the folded sections do). Folded, it is itself the current row while one of its screens is on.
  */
 function MoreRow({ active, children }: { active: boolean; children: ReactNode }) {
   const t = useT();
   const row = useRow();
-  const [stored, setStored] = useState(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {}).more === false);
-  /** Folded or opened by hand on this side of the change: counts until a screen of the group is entered or left. */
-  const [here, setHere] = useState<{ active: boolean; open: boolean } | null>(null);
-  const open = here?.active === active ? here.open : active || stored;
+  const [open, setOpen] = useState(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {}).more === false);
+  const current = active && !open;
   const toggle = () => {
-    setHere({ active, open: !open });
-    setStored(!open);
+    setOpen(!open);
     writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), more: open });
   };
   return (
     <>
-      <button type="button" data-nav-item aria-expanded={open} onClick={toggle} className={cn(row, 'group text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}>
-        <Ellipsis aria-hidden className="size-4 shrink-0 text-muted group-hover:text-fg-2" />
+      <button
+        type="button"
+        data-nav-item
+        aria-expanded={open}
+        aria-current={current ? 'page' : undefined}
+        onClick={toggle}
+        className={cn(row, 'group', current ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active')}
+      >
+        <Ellipsis aria-hidden className={cn('size-4 shrink-0', current ? 'text-fg' : 'text-muted group-hover:text-fg-2')} />
         <span className="min-w-0 flex-1 truncate text-left">{t('common.more')}</span>
         <ChevronRight aria-hidden className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', open && 'rotate-90')} />
       </button>
@@ -569,7 +576,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
   const shownCats = showEmpty || !withCount.length ? cats : withCount;
   const authors = lib.authors.slice(0, showAllAuthors ? 20 : 6);
 
-  // Once something is archived, Archive is in plain sight: "Archived" must not look like "gone".
+  // Always in plain sight, also while it is empty: "Archived" must not look like "gone", and no row moves when the first post is.
   const archive: NavEntry = { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' };
   const primary: NavEntry[] = [
     { key: 'home', icon: <House />, name: t('nav.home'), active: route.page === 'home', hash: '#/home' },
@@ -577,7 +584,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
     { key: 'unread', icon: <Inbox />, name: t('nav.unread'), count: n(lib.counts.unread), active: isScope({ kind: 'unread' }), hash: '#/library/unread' },
     { key: 'starred', icon: <Star />, name: t('nav.starred'), count: n(lib.counts.starred), active: isScope({ kind: 'starred' }), hash: '#/library/starred' },
     ...(lib.counts.likes ? [{ key: 'likes', icon: <Heart />, name: t('nav.likes'), count: n(lib.counts.likes), active: isScope({ kind: 'likes' }), hash: '#/library/likes' }] : []),
-    ...(lib.counts.archived ? [archive] : []),
+    archive,
   ];
   const discover: NavEntry[] = [
     { key: 'recall', icon: <Brain />, name: t('nav.recall'), active: route.page === 'recall', hash: '#/recall', intent: loadRecall },
@@ -585,7 +592,6 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
     { key: 'ask', icon: <MessagesSquare />, name: t('sidebar.ask'), active: route.page === 'ask', hash: '#/ask', intent: loadAsk },
   ];
   const more: NavEntry[] = [
-    ...(lib.counts.archived ? [] : [archive]),
     { key: 'insights', icon: <ChartColumn />, name: t('nav.insights'), active: route.page === 'insights', hash: '#/insights', intent: loadInsights },
     { key: 'wrapped', icon: <Gift />, name: t('nav.wrapped'), active: route.page === 'wrapped', hash: '#/wrapped', intent: loadWrapped },
   ];
@@ -655,7 +661,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
   }
 
   // On a phone the tab bar has Home, Library, Recall and Ask: the sheet starts with the rest, two to a line.
-  const sheetItems = [...primary.filter((it) => it.key === 'unread' || it.key === 'starred'), ...discover.filter((it) => it.key === 'shelf'), archive, ...more.filter((it) => it.key !== 'archive'), ...primary.filter((it) => it.key === 'likes')];
+  const sheetItems = [...primary.filter((it) => it.key === 'unread' || it.key === 'starred'), ...discover.filter((it) => it.key === 'shelf'), archive, ...more, ...primary.filter((it) => it.key === 'likes')];
 
   return (
     <aside className={cn('flex flex-col', sheet ? 'min-h-0 w-full' : 'h-full shrink-0 bg-sidebar', variant === 'drawer' && 'w-[304px] max-w-full', variant === 'desktop' && 'w-60')}>
@@ -735,7 +741,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
             />
           ))}
           {empty.length && withCount.length ? (
-            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg')}>
+            <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
               <ChevronRight className={cn('size-3.5 transition-transform', showEmpty && 'rotate-90')} />
               {showEmpty ? t('sidebar.hideEmpty') : t('sidebar.nEmpty', { count: empty.length })}
             </button>
@@ -772,7 +778,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
               />
             ))}
             {lib.authors.length > 6 ? (
-              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg')}>
+              <button type="button" data-nav-item onClick={() => setShowAllAuthors((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
                 <ChevronRight className={cn('size-3.5 transition-transform', showAllAuthors && 'rotate-90')} />
                 {showAllAuthors ? t('sidebar.showFewer') : t('sidebar.showMore')}
               </button>

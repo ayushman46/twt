@@ -24,7 +24,7 @@ import { savedTimeKnown } from '@/components/home/saved-time';
 import { HEADING_LINK, TEXT_LINK } from '@/components/home/styles';
 import { SyncNotice } from '@/components/home/SyncNotice';
 import { useHoldPost } from '@/components/home/use-hold-post';
-import { useRecallFirst } from '@/components/home/use-recall-first';
+import { useRecallToday } from '@/components/home/use-recall-today';
 import { SyncButton } from '@/components/SyncControl';
 import { Button, Page, PageHeader } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
@@ -77,16 +77,17 @@ export function HomeView({ settings }: { settings: Settings }) {
     setStored(m);
   };
 
-  const recallFirst = useRecallFirst(lib);
-  const settled = ready && recallFirst !== undefined;
+  const recall = useRecallToday(lib);
+  const recallFirst = recall?.first;
+  const settled = ready && recall !== undefined;
   const hidden = useMemo(() => new Set(memory.hidden), [memory.hidden]);
   const order = useMemo(() => {
     if (!settled) return NO_POSTS;
-    const from = { bookmarks: lib.bookmarks, day, now: Date.now(), hidden };
+    const from = { bookmarks: lib.bookmarks, day, now: Date.now(), hidden, recall: recall?.seen };
     const posts = featuredOrder({ ...from, skip: recallFirst?.id });
     // Recall opens with the only post there is: better twice on the page than no lead.
     return posts.length ? posts : featuredOrder(from);
-  }, [settled, lib.bookmarks, day, hidden, recallFirst?.id]);
+  }, [settled, lib.bookmarks, day, hidden, recallFirst?.id, recall?.seen]);
   const room = useSyncExternalStore(watchRoom, () => window.matchMedia(ROOM).matches);
   const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches);
   const turn = order.length ? memory.turn % order.length : 0;
@@ -118,7 +119,7 @@ export function HomeView({ settings }: { settings: Settings }) {
     return { featured, runners: next.filter(live), newest: newest.filter(live), items: [...(featured ? [featured] : []), ...next, ...newest] };
   }, [front, lib.byId]);
 
-  usePostKeys(items, settings.singleKeyShortcuts);
+  usePostKeys(items, lib.byId, settings.singleKeyShortcuts);
   const end = useRef<HTMLDivElement>(null);
   useHoldPost(useReadingPaneDocked(), end);
 

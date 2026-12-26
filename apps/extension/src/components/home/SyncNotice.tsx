@@ -1,36 +1,86 @@
+import { X } from 'lucide-react';
+import { useState } from 'react';
 import { t, useT } from '@/i18n';
 import { DEMO_PREFIX } from '@/lib/demo';
-import { primaryAction } from '@/lib/sync-status';
+import { dayKey, useClock } from '@/lib/recall';
+import { primaryAction, staleSince } from '@/lib/sync-status';
 import { syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import { useLibrary } from '@/hooks/library';
-import { useSyncView } from '@/hooks/sync';
-import { focusSyncTab, startSync } from '@/components/SyncControl';
+import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
+import { runSyncAction, startSync } from '@/components/SyncControl';
 import { cn } from '@/components/ui/primitives';
 import { TEXT_LINK } from './styles';
 
+/** The day on which "last synced … ago" was hidden. */
+const HIDDEN_KEY = 'twtdash:stale-hidden';
+const hiddenOn = () => {
+  try {
+    return localStorage.getItem(HIDDEN_KEY);
+  } catch {
+    return null; // storage blocked
+  }
+};
+
+/** Posts bookmarked on a phone only come in with a sync: say so once the last one is a day old. */
+function StaleNotice({ days, today }: { days: number; today: string }) {
+  const [hidden, setHidden] = useState(hiddenOn);
+  if (hidden === today) return null;
+  const hide = () => {
+    setHidden(today);
+    try {
+      localStorage.setItem(HIDDEN_KEY, today);
+    } catch {
+      /* hidden until the page is loaded again */
+    }
+    // The button is gone: go on from the top of the page, not from nowhere.
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+  };
+  return (
+    <div data-sync-notice="stale" className="flex items-start gap-3 py-2 text-[13px] leading-5 text-muted">
+      <p className="min-w-0 flex-1 text-pretty">
+        {t('home.stale', { count: days })}{' '}
+        <button type="button" className={cn(TEXT_LINK, 'whitespace-nowrap')} onClick={() => void startSync('bookmark', 'quick')}>
+          {t('home.staleSync')}
+        </button>
+      </p>
+      <button type="button" aria-label={t('home.staleHide')} title={t('home.staleHide')} onClick={hide} className="relative -my-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active pointer-coarse:after:absolute pointer-coarse:after:-inset-2">
+        <X aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}
+
 /**
- * One line when syncing needs you: it failed, stopped, is waiting, or never ran for a library of your own.
- * A library that is up to date (or syncing as it should) says nothing here; the sidebar has the status.
+ * One line when syncing needs you: it failed, stopped, is waiting, never ran for a library of your own, or
+ * ran so long ago that posts are missing. A library that is up to date (or syncing as it should) says nothing
+ * here; the sidebar has the status.
  */
 export function SyncNotice() {
   useT();
   const lib = useLibrary();
   const view = useSyncView();
-  if (!view.loaded || view.kind === 'synced' || view.kind === 'syncing') return null;
+  const { last } = useSyncSnapshot();
+  const now = useClock();
+  if (!view.loaded || view.kind === 'syncing') return null;
+  if (view.kind === 'synced') {
+    const days = staleSince(last.bookmark, now);
+    // Nothing but sample posts: their banner has the Sync link.
+    return days && lib.bookmarks.some((b) => !b.id.startsWith(DEMO_PREFIX)) ? <StaleNotice days={days} today={dayKey(now)} /> : null;
+  }
   // Sample posts bring their own banner with a Sync link.
   if (view.kind === 'never' && lib.bookmarks.some((b) => b.id.startsWith(DEMO_PREFIX))) return null;
-  const { action, source, mode } = primaryAction(view);
+  const next = primaryAction(view);
   const fix = view.kind === 'never' ? t('home.neverSynced') : syncFixText(view);
   return (
     <p data-sync-notice={view.kind} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-[13px] leading-5 text-muted">
       <span>
-        <span className={cn('font-medium', view.kind === 'failed' ? 'text-bad' : 'text-fg')}>{syncStatusText(view, lib.counts.total)}</span>
+        <span className={cn('font-medium', view.kind === 'failed' && !view.login ? 'text-bad' : 'text-fg')}>{syncStatusText(view, lib.counts.total)}</span>
         {/* Close the first sentence the way the second one does: “।” in Hindi, a full stop elsewhere. */}
         {fix ? <span>{fix.includes('।') ? '।' : '.'} {fix}</span> : null}
       </span>
       {/* Below lg the Sync button is in the page bar, a thumb away. */}
-      <button type="button" className={cn(TEXT_LINK, 'max-lg:hidden')} onClick={() => void (action === 'focus' ? focusSyncTab() : startSync(source, mode))}>
-        {syncActionLabel(action, view)}
+      <button type="button" className={cn(TEXT_LINK, 'max-lg:hidden')} onClick={() => runSyncAction(next)}>
+        {syncActionLabel(next.action, view)}
       </button>
     </p>
   );

@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const payload = parsed.value;
 
   // 4. Server configuration (checked before consuming any quota)
-  if (!isAiConfigured()) return apiError(500, "server_misconfigured", "AI is not configured on this server.");
+  if (!isAiConfigured()) return apiError(500, "unavailable", "This feature is not available right now.");
 
   // 5. Rate limits — a separate budget from categorization, same limiter (see lib/rate-limit.ts)
   const user = licenseFingerprint(auth.licenseKey);
