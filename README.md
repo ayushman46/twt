@@ -1,323 +1,254 @@
-<div align="center">
+<img src="packages/shared/assets/logo.svg" width="56" height="56" alt="twtdash logo" />
 
-<img src="packages/shared/assets/logo.svg" width="72" height="72" alt="twtdash" />
+# Find the post you saved on X.
 
-# twtdash
+twtdash is a free browser extension that turns your X bookmarks into a library: sorted by topic, searchable, and kept in your own browser. It is for engineers, founders, researchers, investors, writers and anyone else who saves more on X than they can find again.
 
-**Your X bookmarks, organized.**
+- **Stays in your browser:** your saved posts, notes, tags and collections. There is no twtdash account, no analytics and no ads.
+- **Leaves your browser:** requests to X for pages, pictures and videos, and a daily check for a new version. Posts go to an AI service only if you turn AI on. [What is sent, and when](#what-leaves-your-browser)
+- **Install:** on a computer, [download for Chrome, Edge, Brave, Arc or Opera](https://twtdash.vercel.app/downloads/twtdash-chrome.zip), unzip it and load the folder. [All steps](#install)
 
-A fast, private library for everything you save on X. Posts are sorted on your device,<br />
-searchable as you type, and easy to come back to. Built for India, in English, Hindi and eight more Indian languages.
+> **Before you rely on it:** sync has been tested against a simulated x.com, not yet on a live X account, and X is changing its site. twtdash scrolls your own bookmarks page to read it, and X's rules restrict automation. [What that means](#sync-and-your-x-account)
 
-[Website](https://twtdash.vercel.app) · [Install](#install) · [Watch the demo](docs/media/twtdash-demo.mp4) · [How sync works](#how-sync-works) · [Performance](PERFORMANCE.md)
-
-<img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-141414?style=flat-square" />
-<img alt="Manifest V3" src="https://img.shields.io/badge/manifest-v3-141414?style=flat-square" />
-<img alt="Chrome, Edge, Brave, Arc, Firefox" src="https://img.shields.io/badge/chrome%20%C2%B7%20edge%20%C2%B7%20brave%20%C2%B7%20firefox-supported-141414?style=flat-square" />
-<img alt="Local-first" src="https://img.shields.io/badge/data-local--first-141414?style=flat-square" />
-
-</div>
-
-<br />
-
-<a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the twtdash demo video" width="100%" /></a>
-<p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the one-minute demo</a></sub></p>
-
-<br />
+[Website](https://twtdash.vercel.app) · [Install](#install) · [Features](#features) · [Privacy](#what-leaves-your-browser) · [Tests](#what-has-been-tested) · [Limits](#known-limitations) · [License](#license)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/library-light.webp" />
-  <img alt="The twtdash library: saved posts in a grid with categories, tags and engagement" src="docs/screenshots/library-dark.webp" width="100%" />
+  <img alt="The twtdash library: saved posts in a grid, with a search bar on top and a list of categories at the side" src="docs/screenshots/library-light.webp" width="100%" />
 </picture>
-
-<br />
-
-## Contents
-
-[Why twtdash](#why-twtdash) · [Features](#features) · [Made for India](#made-for-india) · [Status](#status) · [Screenshots](#screenshots) · [Install](#install) · [How sync works](#how-sync-works) · [Search and shortcuts](#search-and-shortcuts) · [Privacy](#privacy-and-permissions) · [Performance](#performance) · [Free and Pro](#free-and-pro) · [Development](#development) · [Known limitations](#known-limitations) · [License](#license)
-
-## Why twtdash
-
-X bookmarks turn into a pile you never open again: no real search, no folders unless you pay, no notes, and no way back to the thread you saved eight months ago. twtdash turns that pile into a library.
-
-- **One click syncs everything.** No X API key, no paid developer plan, no account.
-- **Every post is sorted on your device** into one of 18 categories the moment it arrives, including posts written in Hindi, Hinglish and other Indian languages.
-- **Search as you type** across text, authors, notes, tags and link titles, with operators such as `from:`, `cat:`, `has:video` and `after:30d`.
-- **Private by default.** The library lives in your browser. Images and videos load from X, and the extension checks once a day for a new version. Posts go to an AI service only if you turn AI on.
-- **Fast at 10,000+ posts.** Virtualized lists, streamed loading and a first screen in about a second. The numbers are in [PERFORMANCE.md](PERFORMANCE.md).
-
-## Features
-
-**Library.** Grid, list, table and media gallery layouts, all virtualized. Star, mark read, archive, add notes, tags and collections, and act on many posts at once. A detail panel shows the full post, your note, related posts and more from the same author. <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd> jumps to any post, category or screen.
-
-**Sync and capture.** twtdash scrolls your bookmarks page and reads the data X already sends to your browser. Quick sync stops at posts you already have; full sync refreshes everything. Bookmark or like a post anywhere on X and it appears in twtdash immediately. X Premium bookmark folders become collections, and you can import your likes too.
-
-**Categories.** Eighteen built-in categories are scored from the post text, link previews, quoted posts and linked sites. Romanized Hindi and Indian scripts count. Add keywords, create your own categories, or re-sort at any time; posts you sorted by hand are never overridden.
-
-**Recall.** A short daily review that brings back saved posts on a spaced schedule, so the ones you're starting to forget resurface. Rate each post, keep a streak, and pick how many posts a day and from which categories.
-
-**Shelf.** Every resource inside your saved posts, pulled out and grouped: repositories, papers, videos, articles, tools, books, courses, podcasts, docs, datasets and jobs. See who shared each one and export the shelf as Markdown.
-
-**Ask your bookmarks.** Ask a question in English, Hindi or Hinglish. twtdash finds the matching posts on your device and an AI model answers from them, with numbered citations that open the original post. Without AI, Ask shows the matching posts.
-
-**Wrapped.** A story-style recap of what you saved: totals, top categories and authors, when you save, your longest streak and a reading persona, ending in an image you can download or share.
-
-**Insights.** Saves over time, your category mix, the authors you learn from most, content types and when you save, all within one date range.
-
-**Voice and translation.** Speak your search or question in English (India) or ten Indian languages. Translate any post into Hindi, Hinglish or another Indian language.
-
-**Export.** Markdown grouped by category (ready for Obsidian and Notion), Excel-safe CSV, or a full JSON backup you can merge back on any device.
-
-Recall, Shelf, Wrapped, search and categories run entirely on your device. Ask, translation and AI sorting are optional: they use a free NVIDIA API key you paste in Settings, or twtdash Pro.
-
-## Made for India
-
-- **Hindi** across the whole app, in the everyday style of Indian consumer apps. Words people actually say, such as बुकमार्क and टैग, stay as they are.
-- **Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi** in beta, fully translated by AI. They still need review by native speakers.
-- **Indian-language aware sorting.** Categories understand romanized Hindi (*naukri*, *nivesh*, *sarkari*) and keywords in Devanagari and other Indian scripts. A Sports category covers cricket, IPL and kabaddi.
-- **Indian number formatting**: 1,23,456, with lakh and crore for large counts.
-- **Rupee pricing** for Pro, detected from your region, with a ₹/$ switch.
-- **Light on hardware.** Built to stay smooth on everyday laptops with large libraries.
-
-## Status
-
-As of December 25, 2026. Every row says how it was checked.
-
-| Area | State | How it's checked |
-|---|---|---|
-| Sync from x.com | Working against a simulated x.com; not yet verified against a live X account | The real built extension runs in Chrome against a local x.com simulator: full and quick sync over fetch and XHR, rate-limit retry, live save and remove, logged-out handling, popup and console (25 checks) |
-| Reading X's data | Working | Parser tests against recorded X responses, plus 2,700 fuzzed and malformed payloads that must never crash or store a bad value |
-| Library, layouts, search and operators, detail panel, bulk actions, command palette | Working | 1,138 unit tests, 644 end-to-end browser checks (desktop, tablet and phone; dark and light) and 21 keyboard-only checks |
-| Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries, plus 90 same-word pairs across Hindi and English (monsoon and मानसून) and 60 look-alike pairs that must not match |
-| Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
-| Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
-| Export (Markdown, CSV, JSON) and re-import | Working | Exact JSON round trip; 13 malformed or hostile backup files are rejected without touching the library; CSV cells are guarded against running as spreadsheet formulas |
-| Upgrading from an earlier version | Working | A database from the previous version keeps every post, category, collection and index |
-| Large libraries | Working | 10,000 and 50,000-post stress tests: first screen in about 1 s and 2 s |
-| Memory | No leaks found | 1,000 screen visits on a 10,000-post library: after warm-up, DOM nodes and listeners stay flat, heap +0.2 % over the last 500 |
-| Accessibility | Working | axe-core: 0 violations on 10 screens × 2 themes × desktop and phone |
-| Hindi UI and eight beta Indian languages | Working | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text). The eight beta languages are fully translated by AI and not yet read by native speakers |
-| Website (English and Hindi) | Working | 996 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
-| API under load | Working within free-tier limits | 1,000 simulated users against local stand-ins: pages and version checks all served; hosted AI serves about 40 calls a minute and tells everyone else how long to wait. Not load-tested on Vercel |
-| Ask, translation and AI sorting | Built | Request handling and error cases are tested with stand-in answers; the quality of real answers has not been measured yet |
-| twtdash Pro | Not on sale yet | |
-
-Test results are in [`apps/extension/bench/results`](apps/extension/bench/results), and performance before and after every change is in [PERFORMANCE.md](PERFORMANCE.md).
-
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/home-dark.webp" alt="Home: one older save worth another look on the front page, with today's Recall, new links and the newest saves" /><p align="center"><sub><b>Home</b></sub></p></td>
-    <td width="50%"><img src="docs/screenshots/detail-dark.webp" alt="A post open beside the library, with category, collections, tags and a private note" /><p align="center"><sub><b>Reading a post</b></sub></p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/recall-light.webp" alt="Recall: one saved post at a time with four answers" /><p align="center"><sub><b>Recall</b></sub></p></td>
-    <td><img src="docs/screenshots/shelf-light.webp" alt="Shelf: articles, books, videos and courses from saved links, grouped by kind" /><p align="center"><sub><b>Shelf</b></sub></p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/insights-dark.webp" alt="Insights: saves over time, category mix and top authors" /><p align="center"><sub><b>Insights</b></sub></p></td>
-    <td><img src="docs/screenshots/command-palette.webp" alt="Command palette searching across posts and screens" /><p align="center"><sub><b>Command palette</b></sub></p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/home-light.webp" alt="Home in the light theme" /><p align="center"><sub><b>Light theme</b></sub></p></td>
-    <td><img src="docs/screenshots/settings-ai.webp" alt="AI settings with your own free key or Pro" /><p align="center"><sub><b>AI settings</b></sub></p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/welcome.webp" alt="Welcome screen for a new library" /><p align="center"><sub><b>Welcome</b></sub></p></td>
-    <td align="center"><img src="docs/screenshots/popup.webp" alt="Toolbar popup with counts, search and sync" width="60%" /><p align="center"><sub><b>Toolbar popup</b></sub></p></td>
-  </tr>
-</table>
+<p align="center"><sub>The library with its built-in sample posts. The people and posts are made up.</sub></p>
 
 ## Install
 
-> No X account handy? Open the dashboard and choose **Explore with sample data** to try everything on a fictional library.
+### Chrome, Edge, Brave, Arc and Opera
 
-**Chrome, Edge, Brave, Arc, Opera**
+1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep. The browser runs twtdash from there, so don't move, rename or delete it.
+2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`, `opera://extensions`) and turn on **Developer mode**.
+3. Choose **Load unpacked** and select the folder that contains `manifest.json`. A welcome tab opens.
+4. To look around first, choose **Explore sample data**. It needs no X account.
+5. To bring in your own posts, log in to x.com in the same browser and choose **Sync bookmarks**. Keep the X tab open and in front while it scrolls. If you stop early, what came in is kept.
 
-1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it.
-2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the unzipped folder.
-4. Pin twtdash from the extensions menu.
-5. Sign in to x.com, click the twtdash icon and choose **Sync bookmarks**. Keep the X tab visible while it scrolls; it usually takes a few minutes. You can stop any time and keep what came in.
+The [install guide](https://twtdash.vercel.app/install) shows each step with pictures and has a checksum for the download.
 
-<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the dashboard from anywhere.
+### Back up before you update or remove it
 
-**Firefox 140+**
+> **Removing the extension deletes your library**, including your notes and tags. Loading an update from a different folder starts an empty library.
+
+**Back up:** in twtdash, open **Settings → Data & export** and download **Full backup**. It is one JSON file with your posts, notes, tags, collections, categories, Recall progress and settings. To bring it back, choose **Restore a backup** on the welcome screen.
+
+**Update:** twtdash tells you about a new version but does not update itself.
+
+1. Save a full backup.
+2. Unzip the new version into the **same folder**, replacing the old files.
+3. Open your browser's extensions page and press reload on the twtdash card.
+
+If the library looks empty afterwards, you probably loaded another folder. Don't remove the old twtdash card: your posts are still with it. Put the new files in its folder and reload that card.
+
+Neither updating nor removing twtdash changes your bookmarks on X.
+
+### Firefox 140 or later: for a trial only
+
+Firefox loads twtdash as a temporary add-on and **removes it when Firefox restarts**. You then have to load it again. For daily use, choose one of the browsers above. If you add anything you want to keep, save a full backup before you close Firefox.
 
 1. Download [`twtdash-firefox.zip`](https://twtdash.vercel.app/downloads/twtdash-firefox.zip) and unzip it.
 2. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick `manifest.json`.
 
-Firefox removes temporary add-ons on restart until twtdash is published on addons.mozilla.org.
+## Features
 
-## How sync works
+- **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. If nothing matches, search also tries spellings one letter away.
+- **Sorting by topic.** Each post goes into one of 18 categories, on your device. Move a post that landed in the wrong place, or add categories and keywords of your own.
+- **Notes, tags and collections.** Write down why you saved a post, next to the post. Star, archive or tag many posts at once.
+- **Shelf.** The papers, articles, code, books, videos and other links inside your saved posts, grouped by type.
+- **Recall.** A few saved posts a day, brought back on a schedule that follows your answers.
+- **Export.** Markdown, one note per post for Obsidian, CSV for a spreadsheet, or a full JSON backup.
+- **Insights and Wrapped.** What you save and who you save it from, and a recap you can download as a picture.
+- **Optional AI.** Off by default. Ask a question and get an answer that cites your saved posts, sort with AI, or translate a post. It uses NVIDIA's models through your own free NVIDIA account. Without AI, Ask still finds the matching posts.
+- **Languages.** The app is in English and Hindi, with Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi in beta.
 
-twtdash never calls X on your behalf and never changes a request. It reads the responses x.com already loads while you look at your bookmarks.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/detail-dark.webp" alt="A post open beside the library, with its category, collections, tags and a space for a private note" /><p align="center"><sub><b>A post with your note and tags</b></sub></p></td>
+    <td width="50%"><img src="docs/screenshots/command-palette.webp" alt="Search box over the library, listing categories, tags, people and posts that match the word design" /><p align="center"><sub><b>Search from anywhere in twtdash</b></sub></p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/shelf-light.webp" alt="Shelf: articles and books found in saved posts, grouped by type" /><p align="center"><sub><b>Shelf</b></sub></p></td>
+    <td><img src="docs/screenshots/recall-light.webp" alt="Recall: one saved post at a time, with four answers below it" /><p align="center"><sub><b>Recall</b></sub></p></td>
+  </tr>
+</table>
+
+## Sync and your X account
+
+When you press **Sync bookmarks**, twtdash opens your bookmarks page on X, scrolls it, and reads the posts X loads into that page. It does not ask for your X password or an X API key.
+
+- **It has not been proven on a live account.** The built extension passes its [sync tests](apps/extension/bench/results/x-sim.json) against a simulated x.com that runs on a computer. That is not the same as the real site.
+- **X is changing its site.** This version reads the page data of the earlier x.com. On an account X has moved to the rebuilt site, sync may bring in nothing. What you already have stays in your browser.
+- **X's rules restrict automation, and scrolling the page for you is automation.** They apply to your account, and nobody here can promise how X will treat it. twtdash never posts, likes, follows or deletes anything on X. If X asks it to slow down, it waits and then presses X's own Retry button.
+- **It can only save what X loads.** If X stops loading older bookmarks, twtdash can't reach them.
+
+After the first sync, a quick sync stops once it reaches posts you already have. Posts you bookmark on X in this browser are added as you save them; for ones you save on your phone, sync again. If you un-bookmark a post on X in this browser, it also leaves twtdash, unless you gave it a tag, note, star or collection. You can turn that off in Settings.
+
+You can also import your likes, and X Premium bookmark folders become collections.
+
+<details>
+<summary>How it works inside</summary>
+<br />
 
 ```mermaid
 flowchart LR
   subgraph tab["x.com tab"]
     direction TB
-    main["x-main.content.ts<br/>observes fetch / XHR responses"]
-    bridge["x-bridge.content<br/>auto-scroll · progress · toasts"]
+    main["x-main.content.ts<br/>reads the answers X's page receives"]
+    bridge["x-bridge.content<br/>scrolls the page, shows progress"]
     main -- postMessage --> bridge
   end
-  bridge -- runtime message --> bg["background.ts<br/>parse → classify → merge"]
-  bg --> db[("IndexedDB")]
-  db -- live updates --> ui["Dashboard · Popup"]
-  ui -. optional .-> ai["NVIDIA API<br/>your key or Pro"]
+  bridge -- runtime message --> bg["background.ts<br/>sorts and merges"]
+  bg --> db[("IndexedDB<br/>in your browser")]
+  db --> ui["Dashboard and popup"]
+  ui -. "only if you turn AI on" .-> ai["NVIDIA"]
 ```
 
-| X operation | What twtdash does |
+twtdash does not change X's requests or send its own to X's API. Scrolling makes X's page load more posts, and twtdash reads the answers. The [parser](apps/extension/src/lib/parse.ts) turns them into saved posts.
+
+</details>
+
+## What leaves your browser
+
+| When | What is sent | To |
+|---|---|---|
+| You sync | Your bookmarks page is opened and scrolled, so X's page loads more posts | X |
+| You look at saved posts | Requests for their pictures, profile photos and videos | X's media servers |
+| Once a day while twtdash is open | A request for the latest version number, with nothing from your library. You can turn it off in Settings | twtdash.vercel.app |
+| You use voice search | Your voice, while you speak | Your browser's speech service |
+| You turn on AI sorting | Each post's ID, text, author, links and link titles, any quoted post and a short description of its media; also the names, descriptions and keywords of your categories | NVIDIA |
+| You use Ask with AI on | Your question, up to three earlier questions and answers from the same chat, and up to 12 matching posts with their ID, text, author, link titles, any quoted post, category and saved date | NVIDIA |
+| You translate a post | The text of that post | NVIDIA |
+
+Like any web request, these show your IP address to the service that receives them. Your notes, tags and collection names are not added to anything sent to AI. twtdash asks before it sends AI the posts you already had. The [privacy policy](https://twtdash.vercel.app/privacy) has the full details, including the optional Pro plan.
+
+**Permissions, and why**
+
+| Permission | Why |
 |---|---|
-| `Bookmarks`, `BookmarkFolderTimeline` | Imports posts in your bookmark order; folders become collections |
-| `CreateBookmark`, `DeleteBookmark` | Adds a post instantly, or removes it if you choose |
-| `Likes`, `FavoriteTweet` | Optional likes import and live capture |
-| `BookmarkFoldersSlice` | Finds your X Premium bookmark folders |
+| Read and change data on `x.com` and `twitter.com` | To read the posts X loads, scroll your bookmarks page and show the sync panel |
+| `storage`, `unlimitedStorage` | To keep a large library on your device |
+| `integrate.api.nvidia.com`, optional | Asked only if you turn on AI with your own NVIDIA account |
+| Microphone, optional | Asked only when you use voice search |
 
-The [parser](apps/extension/src/lib/parse.ts) handles current and older X data shapes, deleted posts, long posts, quotes, polls, cards and articles, and is tested against recorded responses. If X changes its web app, the fix is limited to the parser and the list of operation names; your saved library is never at risk.
+To report a security problem, read [SECURITY.md](SECURITY.md) first.
 
-## Search and shortcuts
+## Search operators
 
-| Operator | Example | Matches |
+| Operator | Example | Finds |
 |---|---|---|
 | `from:` | `from:mayabuilds` | Posts by an author |
 | `cat:` | `cat:ai` | A category |
 | `tag:` | `tag:agents` | A tag |
 | `in:` | `in:"Read later"` | A collection |
-| `has:` | `has:video` | `media` `image` `video` `link` `poll` `note` `summary` `tags` |
-| `is:` | `is:thread` | `thread` `reply` `quote` `long` `starred` `unread` `archived` `liked` |
-| `after:` `before:` | `after:30d` | A date range, relative or absolute |
-| `min_likes:` `min_views:` | `min_likes:1k` | Popularity thresholds |
+| `has:` | `has:video` | `media` `image` `video` `gif` `link` `poll` `note` `summary` `tags` |
+| `is:` | `is:thread` | `thread` `reply` `quote` `long` `article` `starred` `unread` `read` `archived` `liked` |
+| `after:` `before:` | `after:30d` | When it was posted: a date, or a time ago |
+| `saved:` | `saved:7d` | Saved since then |
+| `min_likes:` `min_views:` | `min_likes:1k` | Popular posts |
 | `domain:` | `domain:github.com` | A linked site |
-| `"…"` `-` | `"system design" -crypto` | Exact phrase, exclusion |
+| `lang:` | `lang:en` | A language |
+| `"…"` `-` `OR` | `"system design" -crypto` | An exact phrase, an exclusion, either word |
+
+Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to search from any twtdash screen, and <kbd>?</kbd> for all keyboard shortcuts. <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens twtdash from any tab.
+
+## What has been tested
+
+All of this ran on made-up posts, not on anyone's real library. The links open the latest recorded results.
+
+| Area | How it was checked |
+|---|---|
+| Sync | The built extension in Chrome [against a simulated x.com](apps/extension/bench/results/x-sim.json): full and quick sync, interruptions, rate limits, folders, likes and logged-out pages. **Not on a live X account** |
+| Library, search, export, Recall, Shelf and the other screens | Unit tests, and [browser tests](apps/extension/bench/results/e2e.json) of the dashboard at desktop, tablet and phone sizes |
+| Keyboard use | [Keyboard-only tests](apps/extension/bench/results/keyboard.json) |
+| Accessibility | [Automated axe-core checks](apps/extension/bench/results/a11y.json) of 10 screens, light and dark, desktop and phone sizes. Automated checks don't find every problem |
+| Sorting | Unit tests and labelled examples. Its accuracy on real libraries has not been measured |
+| AI answers, sorting and translation | Requests and errors, using stand-in answers. The quality of real answers has not been measured |
+
+### Speed
+
+Time from an action until the screen shows the result, inside twtdash. **Syncing from X is not included and has not been timed.**
+
+| Action | 10,000 posts | 50,000 posts |
+|---|---:|---:|
+| Open twtdash: first posts visible | 1.0 s | 1.0 s |
+| Open twtdash: whole library loaded | 1.6 s | 3.8 s |
+| Search: each key you type | 0.04 s | 0.15 s |
+| Star a post | 0.07 s | 0.20 s |
+| Jump to the oldest post | 0.08 s | 0.15 s |
+
+Measured in October 2026 on one PC, at full speed, with made-up posts in a production build of the dashboard in headless Chrome. The current version has not been measured again in full. The 10,000-post figures are medians of three runs; the 50,000-post figures are from one run, or two for search. Results vary by about 20% between runs, and a slower computer takes longer. [PERFORMANCE.md](PERFORMANCE.md) has the method, the full results and tests with a slowed-down processor.
+
+## Known limitations
+
+- Sync has not yet been tested on a live X account, and it depends on page data that X can change without notice.
+- On Chrome and similar browsers you install and update it by hand. On Firefox it lasts only until a restart.
+- It runs in desktop browsers, not on phones and not in Safari. A work computer may block extensions.
+- The library lives in one browser profile. It does not sync between computers; use a full backup to move it.
+- Search looks for words, not meaning. A post that uses a different word for the same thing can be missed.
+- Voice search does not work in Firefox and needs a connection.
+- The eight beta languages were translated by AI and still need review by native speakers.
+
+## For developers
+
+You can read all the source here, but it is not open source: see the [license](#license) before you reuse anything.
+
+```
+apps/extension     the extension: WXT, React 19, Tailwind CSS v4, Dexie (Manifest V3)
+apps/web           the website and API: Next.js 16
+packages/shared    categories, AI prompts, API contract, brand
+release/           the built extension
+docs/              screenshots and media
+```
 
 <details>
-<summary>Keyboard shortcuts</summary>
+<summary>Commands</summary>
 <br />
 
-| Keys | Action | Keys | Action |
-|---|---|---|---|
-| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd> | Command palette | <kbd>S</kbd> | Star |
-| <kbd>/</kbd> | Search | <kbd>R</kbd> | Read / unread |
-| <kbd>J</kbd> <kbd>K</kbd> | Next / previous post | <kbd>E</kbd> | Archive |
-| <kbd>Enter</kbd> | Open post | <kbd>X</kbd> | Select |
-| <kbd>O</kbd> | Open on X | <kbd>1</kbd>–<kbd>4</kbd> | Grid, list, table, gallery |
-| <kbd>G</kbd> then <kbd>H</kbd> <kbd>A</kbd> <kbd>U</kbd> <kbd>I</kbd> <kbd>R</kbd> <kbd>L</kbd> | Home, library, unread, insights, Recall, Shelf | <kbd>Esc</kbd> | Close |
-| <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd> | Open the dashboard | <kbd>?</kbd> | All shortcuts |
-
-</details>
-
-## Privacy and permissions
-
-| Permission | Why |
-|---|---|
-| `storage`, `unlimitedStorage` | Your library is stored locally in IndexedDB; large libraries need more than the default quota |
-| `x.com`, `twitter.com` | Reads the bookmark data X loads in your own tab; never sends requests on your behalf |
-| `integrate.api.nvidia.com` (optional) | Requested only when you add your own NVIDIA key |
-| Microphone (browser prompt) | Asked only when you press the voice button; twtdash receives only the recognized text |
-
-There are no analytics, trackers or remote code. AI is off until you turn it on. Then each feature sends only this:
-
-- **Sorting:** each post's ID, text, author, links and link titles, any quoted post and a short description of its media, plus the names, descriptions and keywords of your categories.
-- **Ask:** your question, up to three earlier questions and answers from the same chat, and up to 12 posts that match best: their ID, text, author, link titles, any quoted post, category and the date you saved them.
-- **Translation:** the text of the post you translate.
-
-Your private notes, tags and collection names are never added to what is sent; a question is sent as you typed it. When you turn AI on, twtdash asks before it sends the posts you already have. Pressing Stop, turning AI off or removing the key ends sending at once.
-
-With AI off, three things still use the network: pictures and videos load from X, twtdash checks this project's website once a day for a new version (you can turn that off), and voice search uses your browser's speech service. A Pro license is checked online. The [privacy policy](https://twtdash.vercel.app/privacy) has the details, and [SECURITY.md](SECURITY.md) says how to report a security problem.
-
-## Performance
-
-Measured on production builds with a 10,000-post library and 4× CPU throttling (a mid-range laptop), median of three runs. Every change was measured before and after, and changes that didn't help were reverted. The method and full tables are in [PERFORMANCE.md](PERFORMANCE.md).
-
-| Metric | Before | After |
-|---|---:|---:|
-| Startup to library on screen | 43.0 s | **12.9 s** |
-| Reach the oldest post | never (> 60 s) | **3.3 s** |
-| Popup open to counts | 30.3 s | **7.3 s** |
-| Star a post | 3.3 s | **1.1 s** |
-| Search keystroke | 2.0 s | **1.3 s** |
-| JavaScript heap | 55 MB | **26 MB** |
-
-At full speed on a normal PC: first content in about 1 s, scrolling at 59.5 FPS with no janky frames, and a jump to the oldest of 10,000 posts in 81 ms. Search narrows its results as you type: 42 ms per keystroke at 10,000 posts and 150 ms at 50,000.
-
-## Free and Pro
-
-Free includes everything, and AI features work with your own free key. Pro, planned at $5 a month or $48 a year (₹99 or ₹799 in India), will add AI sorting, tags, summaries, Ask and translation without a key of your own.
-
-## Development
-
-Node 20.9 or later (22 recommended).
+Node 20.9 or later.
 
 ```bash
 npm run install:all      # install the extension and the website
 npm run ext:dev          # Chrome with the extension and hot reload
-npm run ext:preview      # the dashboard in a normal tab: /?demo, /?popup, /?bench=10000
+npm run ext:preview      # the dashboard in a normal tab; add ?demo for sample posts
 npm run ext:test         # unit tests
 npm run ext:typecheck
 npm run ext:zip          # Chrome and Firefox packages
-npm run web:dev          # the website and API on http://localhost:3000
-npm run release          # test, package, check and copy the downloads, and build the site
+npm run web:dev          # the website on http://localhost:3000
+npm run release          # test, package, copy the downloads and build the site
 ```
 
-After changing a dependency, run `node apps/extension/scripts/third-party-licenses.mjs`: a release with outdated license notices is refused.
-
-To check a published download against the source, check out the version's commit, run `npm run install:all && npm run ext:zip`, and compare the SHA-256 of the zips in `apps/extension/.output` with [`version.json`](apps/web/public/downloads/version.json). The same commit and Node version should give the same zips.
-
-<details>
-<summary>Tests, benchmarks and screenshots</summary>
-<br />
+Browser tests and benchmarks:
 
 ```bash
 cd apps/extension
-node bench/e2e/run.mjs                 # end-to-end browser tests (routes, library, bulk, data, theme, popup, mobile, stress…)
-node bench/x-sim/run.mjs               # the real built extension against a simulated x.com
-node bench/qa/a11y.mjs --build         # accessibility audit with axe-core
-node bench/qa/hindi.mjs                # every screen in Hindi, desktop and phone
-node bench/qa/leak.mjs                 # memory-leak check on a 10,000-post library
+node bench/e2e/run.mjs                 # the dashboard, end to end
+node bench/x-sim/run.mjs               # the built extension against a simulated x.com
+node bench/qa/a11y.mjs --build         # accessibility
+node bench/qa/hindi.mjs                # every main screen in Hindi
+node bench/qa/leak.mjs                 # memory use over 1,000 screen visits
+node bench/qa/keyboard.mjs             # keyboard only
+node bench/run.mjs my-change --runs 3  # speed
+node bench/screenshots.mjs             # retake docs/screenshots
+```
 
-cd ../web
+```bash
+cd apps/web
 npx next build && npx next start -p 3302   # then, in another terminal:
-node tests/site-check.mjs              # website and API checks
-node tests/lighthouse.mjs              # Lighthouse on every page
-node bench/demo-video.mjs              # re-record the demo video
-node bench/qa/keyboard.mjs             # keyboard-only checks
-PERF_TESTS=1 npx vitest run            # include the timing tests
-node bench/run.mjs my-change --runs 3  # performance benchmark
-node bench/screenshots.mjs             # regenerate docs/screenshots
-node bench/ui-shots.mjs <dir>          # screenshots for design review
+node tests/site-check.mjs                  # website and API
+node tests/lighthouse.mjs                  # Lighthouse
 ```
+
+After changing a dependency, run `node apps/extension/scripts/third-party-licenses.mjs`.
 
 </details>
-
-<details>
-<summary>Architecture</summary>
-<br />
-
-```
-apps/extension     the product — WXT, React 19, Tailwind CSS v4, Dexie (Manifest V3, Chrome and Firefox)
-apps/web           the website, install guide, legal pages and the Pro API — Next.js 16
-packages/shared    categories, AI prompts and transport, API contract, brand
-release/           ready-to-load extension and store packages
-docs/              screenshots and the demo video
-```
-
-</details>
-
-## Known limitations
-
-- Sync depends on X's private web app, which can change without notice. The parser is defensive and the code that would need updating is small.
-- Search matches words and prefixes, not typos. That trade-off keeps large libraries fast.
-- The Firefox build is a temporary add-on until it's published on addons.mozilla.org.
-- Voice search needs Chrome, Edge or Safari and a connection; Firefox has no speech recognition.
-- The eight beta languages still need review by native speakers.
 
 ## License
 
 twtdash is proprietary software. **All rights reserved.** You may view the source on GitHub and use the official extension, but you may not copy, modify, redistribute, republish or reuse any part of it, its design or its name without written permission. See [LICENSE](LICENSE). The open-source software inside it keeps its own licenses, listed in `THIRD_PARTY_LICENSES.txt` in every build and on the [website](https://twtdash.vercel.app/THIRD_PARTY_LICENSES.txt). To ask about a use, [open an issue](https://github.com/ayushman46/twt/issues).
-
-<br />
 
 <p align="center"><sub>twtdash is an independent project and is not affiliated with, endorsed by or sponsored by X Corp. "X" and "Twitter" are trademarks of X Corp.<br />© 2026 ayushman46</sub></p>
