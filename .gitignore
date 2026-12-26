@@ -12,7 +12,6 @@ next-env.d.ts
 # Secrets & local deployment config
 .env
 .env.*
-!.env.example
 .vercel
 .npmrc
 
@@ -44,3 +43,11 @@ video/launch/assets/*.png
 video/films/*/out/
 video/films/assets/*.png
 video/films/assets/*.jpg
+
+# Private to the owner: setup, configuration and internal notes stay on this computer
+.env.example
+private/
+docs/qa/
+STORE_LISTING.md
+apps/web/README.md
+apps/web/tests/results/

@@ -9,7 +9,7 @@
 A fast, private library for everything you save on X. Posts are sorted on your device,<br />
 searchable as you type, and easy to come back to. Built for India, in English, Hindi and eight more Indian languages.
 
-[Website](https://twtdash.vercel.app) · [Install](#install) · [Launch film](docs/media/twtdash-launch.mp4) · [Watch the demo](docs/media/twtdash-demo.mp4) · [How sync works](#how-sync-works) · [Performance](PERFORMANCE.md)
+[Website](https://twtdash.vercel.app) · [Install](#install) · [Watch the demo](docs/media/twtdash-demo.mp4) · [How sync works](#how-sync-works) · [Performance](PERFORMANCE.md)
 
 <img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-141414?style=flat-square" />
 <img alt="Manifest V3" src="https://img.shields.io/badge/manifest-v3-141414?style=flat-square" />
@@ -23,9 +23,6 @@ searchable as you type, and easy to come back to. Built for India, in English, H
 <a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the twtdash demo video" width="100%" /></a>
 <p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the one-minute demo</a></sub></p>
 
-<a href="docs/media/twtdash-launch.mp4"><img src="docs/media/twtdash-launch-poster.webp" alt="Play the twtdash launch film" width="100%" /></a>
-<p align="center"><sub><a href="docs/media/twtdash-launch.mp4">Play the 25-second launch film</a> · built in code, see <code>video/launch</code></sub></p>
-
 <br />
 
 <picture>
@@ -38,7 +35,7 @@ searchable as you type, and easy to come back to. Built for India, in English, H
 
 ## Contents
 
-[Why twtdash](#why-twtdash) · [Features](#features) · [Made for India](#made-for-india) · [Status](#status) · [Screenshots](#screenshots) · [Install](#install) · [How sync works](#how-sync-works) · [Search and shortcuts](#search-and-shortcuts) · [Privacy](#privacy-and-permissions) · [Performance](#performance) · [Pro and the hosted API](#pro-and-the-hosted-api) · [Development](#development) · [Known limitations](#known-limitations) · [License](#license)
+[Why twtdash](#why-twtdash) · [Features](#features) · [Made for India](#made-for-india) · [Status](#status) · [Screenshots](#screenshots) · [Install](#install) · [How sync works](#how-sync-works) · [Search and shortcuts](#search-and-shortcuts) · [Privacy](#privacy-and-permissions) · [Performance](#performance) · [Free and Pro](#free-and-pro) · [Development](#development) · [Known limitations](#known-limitations) · [License](#license)
 
 ## Why twtdash
 
@@ -103,8 +100,8 @@ As of December 25, 2026. Every row says how it was checked.
 | Hindi UI and eight beta Indian languages | Working | Every screen in Hindi on desktop and phone in both themes (44 checks for overflow and clipped text). The eight beta languages are fully translated by AI and not yet read by native speakers |
 | Website (English and Hindi) | Working | 996 automated checks on the production build: every page in both themes on desktop and phone (accessibility, overflow, console errors, SEO), the live search demo, pricing, language switch, mobile menu, downloads, and malformed and oversized API requests |
 | API under load | Working within free-tier limits | 1,000 simulated users against local stand-ins: pages and version checks all served; hosted AI serves about 40 calls a minute and tells everyone else how long to wait. Not load-tested on Vercel |
-| Ask, translation and AI sorting | Built; request handling tested with mocks | Needs a real NVIDIA key to verify answers |
-| twtdash Pro (licensing and hosted AI) | Built, not configured | Needs Lemon Squeezy and an NVIDIA key on the server |
+| Ask, translation and AI sorting | Built | Request handling and error cases are tested with stand-in answers; the quality of real answers has not been measured yet |
+| twtdash Pro | Not on sale yet | |
 
 Test results are in [`apps/extension/bench/results`](apps/extension/bench/results), and performance before and after every change is in [PERFORMANCE.md](PERFORMANCE.md).
 
@@ -143,7 +140,7 @@ Test results are in [`apps/extension/bench/results`](apps/extension/bench/result
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`) and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the unzipped folder.
 4. Pin twtdash from the extensions menu.
-5. Sign in to x.com, click the twtdash icon and choose **Sync bookmarks**. Keep the X tab visible while it scrolls; it takes about a minute per 1,000 bookmarks.
+5. Sign in to x.com, click the twtdash icon and choose **Sync bookmarks**. Keep the X tab visible while it scrolls; it usually takes a few minutes. You can stop any time and keep what came in.
 
 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the dashboard from anywhere.
 
@@ -246,23 +243,9 @@ Measured on production builds with a 10,000-post library and 4× CPU throttling 
 
 At full speed on a normal PC: first content in about 1 s, scrolling at 59.5 FPS with no janky frames, and a jump to the oldest of 10,000 posts in 81 ms. Search narrows its results as you type: 42 ms per keystroke at 10,000 posts and 150 ms at 50,000.
 
-## Pro and the hosted API
+## Free and Pro
 
-Free includes everything. Pro ($5 a month or $48 a year; ₹99 or ₹799 in India) adds AI sorting, tags, summaries, Ask and translation without needing your own key.
-
-Deploy `apps/web` to Vercel with the root directory set to `apps/web`, then set:
-
-| Variable | Purpose |
-|---|---|
-| `NVIDIA_API_KEY` | Free key from [build.nvidia.com](https://build.nvidia.com); powers `/api/categorize` and `/api/ask` |
-| `LEMONSQUEEZY_STORE_ID` | Required for Pro: accepts license keys from your store only. Without it every license is refused |
-| `NEXT_PUBLIC_CHECKOUT_URL` | Your Lemon Squeezy checkout link. It shows only once `SUPPORT_EMAIL` in `apps/web/lib/site.ts` is a real private inbox, so buyers never have to ask for a refund in public |
-| `TWTDASH_AI_MODEL`, `AI_BASE_URL` | Optional: a different model or OpenAI-compatible provider |
-| `AI_MAX_RPM`, `AI_MAX_CONCURRENCY` | Optional: raise these after moving to a paid AI provider (the default is 40 calls a minute) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional: shared limits when Vercel runs several server instances |
-| `LEMONSQUEEZY_PRODUCT_IDS`, `NEXT_PUBLIC_CHECKOUT_URL_INR` | Optional: product allow-list, rupee checkout |
-
-`GET /api/health` reports whether AI and licensing are configured. Free tiers have terms: NVIDIA's free API is meant for development and evaluation, so move hosted Pro AI to a production-licensed provider before charging for it, and Vercel's free plan is for non-commercial use. More detail is in [`apps/web/README.md`](apps/web/README.md).
+Free includes everything, and AI features work with your own free key. Pro, planned at $5 a month or $48 a year (₹99 or ₹799 in India), will add AI sorting, tags, summaries, Ask and translation without a key of your own.
 
 ## Development
 
@@ -301,9 +284,7 @@ node tests/site-check.mjs              # website and API checks
 node tests/lighthouse.mjs              # Lighthouse on every page
 node bench/demo-video.mjs              # re-record the demo video
 node bench/qa/keyboard.mjs             # keyboard-only checks
-node ../../video/launch/capture.mjs && node ../../video/launch/render.mjs   # rebuild the launch film
 PERF_TESTS=1 npx vitest run            # include the timing tests
-NVIDIA_API_KEY=nvapi-… npm run test:live   # real requests through every AI model
 node bench/run.mjs my-change --runs 3  # performance benchmark
 node bench/screenshots.mjs             # regenerate docs/screenshots
 node bench/ui-shots.mjs <dir>          # screenshots for design review
