@@ -3,8 +3,8 @@ import { AI_MODELS, buildAskRequest } from '@twtdash/shared';
 import { afterEach, beforeEach, expect, it, describe, vi } from 'vitest';
 import { runAiCategorization, testApiKey } from '../ai';
 import { AI_RUN_KEY, writeLocal } from '../ai-config';
-import { askAi, retrieveForQuestion, translateText } from '../ask';
-import { db, ensureCategories } from '../db';
+import { askAi, retrieveForQuestion, suggestQuestions, translateText } from '../ask';
+import { db, defaultCategories, ensureCategories } from '../db';
 import { en } from '@/i18n/en';
 import { DEFAULT_SETTINGS, settingsItem, type Settings } from '../storage';
 import type { Bookmark } from '../types';
@@ -68,6 +68,17 @@ describe('no AI request contains a note, a tag or a collection', () => {
     const other = { ...post, id: 'p2', note: '', tags: [], collections: [] };
     expect(retrieveForQuestion('divorce lawyer', [other, post]).context.map((b) => b.id)).toEqual(['p1']);
     expect(retrieveForQuestion('confidential', [other, post]).context.map((b) => b.id)).toEqual(['p1']);
+  });
+
+  it('a suggested question, one click from being sent, names none of them', () => {
+    const bookmarks = Array.from({ length: 9 }, (_, i) => ({ ...post, id: `p${i}`, category: 'dev' }));
+    // `tags` is what the Ask screen used to pass along.
+    const input = { bookmarks, categories: defaultCategories(), categoryCounts: new Map([['dev', 9]]), authors: [{ handle: 'a', count: 9 }], tags: [[TAG, 9]] };
+    for (const locale of ['en', 'hi', 'ta']) {
+      const texts = suggestQuestions({ ...input, locale }).map((s) => s.text);
+      expect(texts.length).toBeGreaterThan(2);
+      expect(texts.join()).not.toMatch(PRIVATE);
+    }
   });
 
   it('the hosted API drops them too when an old extension version sends them', () => {

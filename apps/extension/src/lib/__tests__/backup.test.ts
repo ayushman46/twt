@@ -345,11 +345,21 @@ describe('large libraries', () => {
   }, 60_000);
 
   it('writes Markdown in time that grows with the library, not its square', async () => {
-    const list = Array.from({ length: 30_000 }, (_, i) => post(String(i)));
-    const t0 = performance.now();
-    await buildMarkdown(list);
-    // The quadratic version needs over 10 s here; the linear one well under one.
-    expect(performance.now() - t0).toBeLessThan(5_000);
+    const list = Array.from({ length: 32_000 }, (_, i) => post(String(i)));
+    // Compared with itself, best of three, so a busy machine slows both sides alike.
+    const best = async (posts: Bookmark[]) => {
+      let ms = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        await buildMarkdown(posts);
+        ms = Math.min(ms, performance.now() - t0);
+      }
+      return ms;
+    };
+    const small = await best(list.slice(0, 8_000));
+    const ratio = (await best(list)) / small;
+    // Four times the posts: about 4 when linear, about 16 when quadratic.
+    expect(ratio).toBeLessThan(9);
   }, 60_000);
 });
 

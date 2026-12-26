@@ -162,7 +162,7 @@ function parseText(raw: Json, legacy: Json, quotedId?: string): TextResult {
 
   const hashtags: string[] = arr(entities.hashtags).map((h: Json) => str(h?.text) ?? '').filter(Boolean);
   const mentions: string[] = arr(entities.user_mentions).map((m: Json) => str(m?.screen_name) ?? '').filter(Boolean);
-  return { text: text.replace(/[ \t]+\n/g, '\n').trim(), links, hashtags, mentions, isNote, tco };
+  return { text: text.replace(/(?<![ \t])[ \t]+\n/g, '\n').trim(), links, hashtags, mentions, isNote, tco };
 }
 
 function bindingValues(cardLegacy: Json): Record<string, Json> {
@@ -343,6 +343,9 @@ function findInstructions(json: Json): Json[] {
   }
   return out;
 }
+
+/** Whether a response holds a timeline at all, even an empty one. */
+export const hasTimeline = (json: Json): boolean => findInstructions(json).length > 0;
 
 /** Parse a timeline response (Bookmarks, Likes, folders…) preserving entry order. */
 export function parseTimeline(json: Json): TimelineParseResult {

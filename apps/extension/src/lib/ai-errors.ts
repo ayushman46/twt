@@ -6,6 +6,7 @@
 import { AiCallError, parseRetryAfter } from '@twtdash/shared';
 import { t, type MessageKey, type Vars } from '@/i18n/core';
 import { AiError, type AiErrorCode } from './ai-config';
+import type { AiProvider } from './storage';
 
 /** An AI error with a message id, so a screen can re-render it after a language change. `message` is already translated. */
 export class AskError extends AiError {
@@ -19,6 +20,9 @@ export class AskError extends AiError {
     super(t(key, vars).trim(), code, retryable, retryAfterMs);
   }
 }
+
+/** The browser was asked for access, and it was refused or taken back. */
+export const accessError = (provider: AiProvider) => new AskError(provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission', undefined, 'config');
 
 /** A wait this long is the daily allowance, not a busy minute. */
 const DAILY_LIMIT_MS = 15 * 60_000;

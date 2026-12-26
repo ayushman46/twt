@@ -95,7 +95,7 @@ As of December 25, 2026. Every row says how it was checked.
 | Search in Indian scripts | Working | Hindi, Bengali, Tamil, Urdu and mixed-script queries, plus 90 same-word pairs across Hindi and English (monsoon and मानसून) and 60 look-alike pairs that must not match |
 | Categories, including Hindi, Hinglish and Indian scripts | Working | Unit tests and a labeled evaluation set |
 | Recall, Shelf, Wrapped | Working | Unit tests, property tests on empty to 5,000-post libraries, and browser checks |
-| Export (Markdown, CSV, JSON) and re-import | Working | Exact JSON round trip; 13 malformed or hostile backup files are rejected without touching the library; CSV cells can't run as spreadsheet formulas |
+| Export (Markdown, CSV, JSON) and re-import | Working | Exact JSON round trip; 13 malformed or hostile backup files are rejected without touching the library; CSV cells are guarded against running as spreadsheet formulas |
 | Upgrading from an earlier version | Working | A database from the previous version keeps every post, category, collection and index |
 | Large libraries | Working | 10,000 and 50,000-post stress tests: first screen in about 1 s and 2 s |
 | Memory | No leaks found | 1,000 screen visits on a 10,000-post library: after warm-up, DOM nodes and listeners stay flat, heap +0.2 % over the last 500 |
@@ -147,7 +147,7 @@ Test results are in [`apps/extension/bench/results`](apps/extension/bench/result
 
 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> opens the dashboard from anywhere.
 
-**Firefox 128+**
+**Firefox 140+**
 
 1. Download [`twtdash-firefox.zip`](https://twtdash.vercel.app/downloads/twtdash-firefox.zip) and unzip it.
 2. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick `manifest.json`.
@@ -227,7 +227,9 @@ There are no analytics, trackers or remote code. AI is off until you turn it on.
 - **Ask:** your question, up to three earlier questions and answers from the same chat, and up to 12 posts that match best: their ID, text, author, link titles, any quoted post, category and the date you saved them.
 - **Translation:** the text of the post you translate.
 
-Your private notes, tags and collection names are never sent. Pressing Stop, turning AI off or removing the key ends sending at once.
+Your private notes, tags and collection names are never added to what is sent; a question is sent as you typed it. When you turn AI on, twtdash asks before it sends the posts you already have. Pressing Stop, turning AI off or removing the key ends sending at once.
+
+With AI off, three things still use the network: pictures and videos load from X, twtdash checks this project's website once a day for a new version (you can turn that off), and voice search uses your browser's speech service. A Pro license is checked online. The [privacy policy](https://twtdash.vercel.app/privacy) has the details, and [SECURITY.md](SECURITY.md) says how to report a security problem.
 
 ## Performance
 
@@ -254,7 +256,7 @@ Deploy `apps/web` to Vercel with the root directory set to `apps/web`, then set:
 |---|---|
 | `NVIDIA_API_KEY` | Free key from [build.nvidia.com](https://build.nvidia.com); powers `/api/categorize` and `/api/ask` |
 | `LEMONSQUEEZY_STORE_ID` | Required for Pro: accepts license keys from your store only. Without it every license is refused |
-| `NEXT_PUBLIC_CHECKOUT_URL` | Your Lemon Squeezy checkout link |
+| `NEXT_PUBLIC_CHECKOUT_URL` | Your Lemon Squeezy checkout link. It shows only once `SUPPORT_EMAIL` in `apps/web/lib/site.ts` is a real private inbox, so buyers never have to ask for a refund in public |
 | `TWTDASH_AI_MODEL`, `AI_BASE_URL` | Optional: a different model or OpenAI-compatible provider |
 | `AI_MAX_RPM`, `AI_MAX_CONCURRENCY` | Optional: raise these after moving to a paid AI provider (the default is 40 calls a minute) |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional: shared limits when Vercel runs several server instances |
@@ -274,8 +276,12 @@ npm run ext:test         # unit tests
 npm run ext:typecheck
 npm run ext:zip          # Chrome and Firefox packages
 npm run web:dev          # the website and API on http://localhost:3000
-npm run release          # test, package, copy the downloads and build the site
+npm run release          # test, package, check and copy the downloads, and build the site
 ```
+
+After changing a dependency, run `node apps/extension/scripts/third-party-licenses.mjs`: a release with outdated license notices is refused.
+
+To check a published download against the source, check out the version's commit, run `npm run install:all && npm run ext:zip`, and compare the SHA-256 of the zips in `apps/extension/.output` with [`version.json`](apps/web/public/downloads/version.json). The same commit and Node version should give the same zips.
 
 <details>
 <summary>Tests, benchmarks and screenshots</summary>
@@ -329,7 +335,7 @@ docs/              screenshots and the demo video
 
 ## License
 
-twtdash is proprietary software. **All rights reserved.** You may view the source on GitHub and use the official extension, but you may not copy, modify, redistribute, republish or reuse any part of it, its design or its name without written permission. See [LICENSE](LICENSE). To ask about a use, [open an issue](https://github.com/ayushman46/twt/issues).
+twtdash is proprietary software. **All rights reserved.** You may view the source on GitHub and use the official extension, but you may not copy, modify, redistribute, republish or reuse any part of it, its design or its name without written permission. See [LICENSE](LICENSE). The open-source software inside it keeps its own licenses, listed in `THIRD_PARTY_LICENSES.txt` in every build and on the [website](https://twtdash.vercel.app/THIRD_PARTY_LICENSES.txt). To ask about a use, [open an issue](https://github.com/ayushman46/twt/issues).
 
 <br />
 

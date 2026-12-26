@@ -113,6 +113,7 @@ export async function fakeNvidia({ latencyMs = 2_500, rpm = 40, mode = "ok" } = 
 /**
  * Keys starting with "LOAD-" are valid licenses of store 1; "…foreign" belongs
  * to another store, "…expired" has run out, and anything else is unknown. mode: "ok" | "down" | "hang".
+ * `state.revoked` is one key that has since been disabled.
  */
 export async function fakeLemonSqueezy({ rpm = 60, latencyMs = 120, mode = "ok" } = {}) {
   const state = { rpm, latencyMs, mode };
@@ -137,6 +138,7 @@ export async function fakeLemonSqueezy({ rpm = 60, latencyMs = 120, mode = "ok" 
     const key = form.get("license_key") ?? "";
     if (!key.startsWith("LOAD-")) return reply(res, 404, { valid: false, activated: false, error: "license_key not found.", license_key: null });
     const instance = action === "activate" ? { id: `inst-${stats.activate}` } : form.get("instance_id") ? { id: form.get("instance_id") } : null;
+    if (key === state.revoked) return reply(res, 200, { valid: false, activated: false, error: null, license_key: { status: "disabled", expires_at: null }, instance, meta: { store_id: 1, product_id: 1 } });
     reply(res, 200, {
       valid: !key.endsWith("expired"),
       activated: !key.endsWith("expired"),
@@ -186,7 +188,7 @@ export async function fakeRedis({ token = "test-token", mode = "ok", port = 0 } 
       gone.forEach(([m]) => data.get(k).v.delete(m));
       return gone.length;
     },
-    ZRANGE: (k, from, to) => sorted(k).slice(from, to + 1).flatMap(([m, s]) => [m, String(s)]),
+    ZRANGE: (k, from, to) => sorted(k).slice(from, to === -1 ? undefined : to + 1).flatMap(([m, s]) => [m, String(s)]),
     ZRANGEBYSCORE: (k, lo, hi) => sorted(k).filter(([, s]) => s >= bound(lo) && s <= bound(hi)).flatMap(([m, s]) => [m, String(s)]),
     HINCRBY: (k, f, n) => {
       const next = (collection(k).get(String(f)) ?? 0) + Number(n);

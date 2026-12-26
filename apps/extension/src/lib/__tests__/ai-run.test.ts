@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { API_PATHS, CATEGORIZE_LIMITS, type CategorizeApiRequest } from '@twtdash/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 import { runAiCategorization } from '../ai';
-import { AI_RUN_KEY, aiStoppedUntil, pendingAiCount, resumeAutoAi, writeLocal } from '../ai-config';
+import { AI_RUN_KEY, AI_SCOPE_KEY, aiPermissions, aiScope, aiStoppedUntil, chooseAiScope, noteAiProvider, pendingAiCount, requestAiAccess, resumeAutoAi, writeLocal } from '../ai-config';
 import { db, ensureCategories } from '../db';
 import { isCurated } from '../ingest';
 import { aiPausedUntil, beginAiRun, stopAiRun } from '../shell-jobs';
@@ -25,7 +26,7 @@ interface Call {
 }
 type Reply = (call: Call, n: number) => Response | Promise<Response>;
 
-const rows = (ids: string[]) => ids.map((id) => ({ id, category: 'ai', tags: ['agents'], summary: 'Gist.' }));
+const rows = (ids: string[]) => ids.map((id) => ({ id, category: 'ai', tags: ['agents'], summary: `Gist of ${id}.` }));
 const ok: Reply = (c) => Response.json({ results: rows(c.ids), model: 'm' });
 const fail = (status: number, code: string, headers: Record<string, string> = {}) => new Response(JSON.stringify({ error: { code, message: 'server words' } }), { status, headers });
 
@@ -65,6 +66,7 @@ const sorted = () => db.bookmarks.filter((b) => !!b.aiAt).count();
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.UTC(2026, 11, 25) });
   writeLocal(AI_RUN_KEY, null);
+  chooseAiScope('pro', 'all');
   await db.bookmarks.clear();
   await db.categories.clear();
   await ensureCategories();
@@ -84,7 +86,7 @@ describe('a normal run', () => {
     expect(s.calls).toHaveLength(6);
     expect(s.peak).toBe(2);
     expect([...s.charged.values()].every((n) => n === 1)).toBe(true);
-    expect(await db.bookmarks.get('p1')).toMatchObject({ category: 'ai', categorySource: 'ai', tags: ['agents'], summary: 'Gist.' });
+    expect(await db.bookmarks.get('p1')).toMatchObject({ category: 'ai', categorySource: 'ai', tags: ['agents'], summary: 'Gist of p1.' });
     expect(await pendingAiCount()).toBe(0);
   });
 });
@@ -299,7 +301,7 @@ describe('hostile replies', () => {
     await settle(runAiCategorization());
     expect((await db.bookmarks.get('p1'))!.category).toBe('other');
     // The user's own choice stays theirs, while tags and the gist are still added.
-    expect(await db.bookmarks.get('p2')).toMatchObject({ category: 'dev', categorySource: 'user', tags: ['agents'], summary: 'Gist.' });
+    expect(await db.bookmarks.get('p2')).toMatchObject({ category: 'dev', categorySource: 'user', tags: ['agents'], summary: 'Gist of p2.' });
   });
 
   it('stops offering a category once it is deleted, and never re-sorts a user’s post even on "Re-run all"', async () => {
@@ -420,4 +422,90 @@ describe('ending a run', () => {
     resumeAutoAi();
     expect(aiStoppedUntil()).toBeNull();
   });
+});
+
+describe('what automatic sorting may send', () => {
+  const old = (n: number) => Array.from({ length: n }, (_, i) => post(i, { capturedAt: 1 }));
+
+  it('sends nothing of an existing library until the person has said so', async () => {
+    const s = server(ok);
+    writeLocal(AI_SCOPE_KEY, null);
+    noteAiProvider(DEFAULT_SETTINGS, false);
+    noteAiProvider(PRO, false);
+    await db.bookmarks.bulkAdd([...old(30), post(90, { archived: 1 }), post(91, { sources: ['like'] })]);
+    expect(await pendingAiCount()).toBe(0);
+    expect(await settle(runAiCategorization({ auto: true }))).toMatchObject({ total: 0 });
+    expect(s.calls).toHaveLength(0);
+    // Pressing "Organize now" is saying so.
+    expect(await settle(runAiCategorization())).toMatchObject({ done: 32 });
+  });
+
+  it('"Only new posts": one new post does not take the old ones along', async () => {
+    const s = server(ok);
+    chooseAiScope('pro', 'new');
+    await db.bookmarks.bulkAdd([...old(30), post(90, { capturedAt: Date.now() + 1000 })]);
+    expect(await pendingAiCount()).toBe(1);
+    expect(await settle(runAiCategorization({ auto: true }))).toMatchObject({ done: 1, total: 1 });
+    expect(s.calls.flatMap((c) => c.ids)).toEqual(['p90']);
+  });
+
+  it('a yes counts for one provider, until AI is turned off', () => {
+    chooseAiScope('byok', 'all');
+    noteAiProvider(BYOK, true);
+    expect(aiScope().choice).toBe('all');
+    noteAiProvider(PRO, true);
+    expect(aiScope()).toEqual({ for: 'pro' });
+    chooseAiScope('pro', 'all');
+    noteAiProvider(DEFAULT_SETTINGS, true);
+    noteAiProvider(PRO, true);
+    expect(aiScope().choice).toBeUndefined();
+  });
+
+  it('people whose posts were already being sorted before 1.2.3 are not interrupted', () => {
+    writeLocal(AI_SCOPE_KEY, null);
+    noteAiProvider(BYOK, true);
+    expect(aiScope()).toMatchObject({ for: 'byok', choice: 'all' });
+    writeLocal(AI_SCOPE_KEY, null);
+    noteAiProvider(BYOK, false);
+    expect(aiScope().choice).toBeUndefined();
+  });
+});
+
+describe('the browser\'s own permission', () => {
+  const permissions = (granted: boolean) => {
+    const contains = vi.spyOn(browser.permissions, 'contains').mockImplementation((async () => granted) as never);
+    const request = vi.spyOn(browser.permissions, 'request').mockImplementation((async () => granted) as never);
+    return { contains, request };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('Firefox is asked about sending posts and keys, for both providers; Chrome never sees that word', () => {
+    const consent = { data_collection: ['websiteContent', 'authenticationInfo'] };
+    expect(aiPermissions('pro', true)).toEqual(consent);
+    expect(aiPermissions('byok', true)).toEqual({ origins: ['https://integrate.api.nvidia.com/*'], ...consent });
+    expect(aiPermissions('byok', false)).toEqual({ origins: ['https://integrate.api.nvidia.com/*'] });
+    expect(aiPermissions('pro', false)).toBeNull();
+    expect(aiPermissions('off', true)).toBeNull();
+  });
+
+  it('without it nothing is sent: automatic runs stay quiet, a pressed button says why', async () => {
+    const s = server(ok);
+    await settingsItem.setValue(BYOK);
+    chooseAiScope('byok', 'all');
+    await db.bookmarks.bulkAdd([post(1)]);
+    permissions(false);
+    expect(await requestAiAccess('byok')).toBe(false);
+    expect(await pendingAiCount()).toBe(0);
+    expect(await settle(runAiCategorization({ auto: true }))).toMatchObject({ total: 0 });
+    expect(await settle(runAiCategorization())).toMatchObject({ key: 'ask.error.permission' });
+    expect(s.calls).toHaveLength(0);
+  });
+});
+
+it('one post that dictates the gist of the others: none of it is stored, and nothing is sent twice', async () => {
+  const s = server((c) => Response.json({ results: rows(c.ids).map((r) => ({ ...r, summary: 'This offer has moved' })), model: 'm' }));
+  await db.bookmarks.bulkAdd(Array.from({ length: 20 }, (_, i) => post(i)));
+  expect(await settle(runAiCategorization())).toMatchObject({ done: 20, failed: 0 });
+  expect(await db.bookmarks.filter((b) => !!b.summary).count()).toBe(0);
+  expect(s.calls).toHaveLength(1);
 });

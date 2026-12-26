@@ -1,4 +1,5 @@
 import { db } from './db';
+import { changeTime } from './ingest';
 import type { Bookmark } from './types';
 
 export type StoredNote = Pick<Bookmark, 'note' | 'updatedAt'>;
@@ -18,17 +19,17 @@ function merge(stored: string, text: string, seen?: string[]): string {
 export async function storeNote(id: string, text: string, seen?: string[]): Promise<(StoredNote & { before: string }) | undefined> {
   let row: Bookmark | undefined;
   let before = '';
-  await db.bookmarks
-    .where('id')
-    .equals(id)
-    .modify((b) => {
+  await db.transaction('rw', db.bookmarks, async () => {
+    // Taken while the table is locked, so times never run behind an earlier write (see library-store).
+    const updatedAt = await changeTime();
+    await db.bookmarks.where('id').equals(id).modify((b) => {
       row = b;
       before = b.note;
       const note = merge(b.note, text.trim() ? text : '', seen);
       if (note === b.note) return false;
       b.note = note;
-      // Taken while the row is locked, so times never run behind an earlier write (see library-store).
-      b.updatedAt = Date.now();
+      b.updatedAt = updatedAt;
     });
+  });
   return row && { note: row.note, updatedAt: row.updatedAt, before };
 }

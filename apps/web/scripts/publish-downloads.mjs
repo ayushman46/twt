@@ -5,9 +5,11 @@
  *   node apps/web/scripts/publish-downloads.mjs [--notes "What changed"] [--notes-hi "क्या बदला"] [--hash-only]
  *
  * Run by the root `npm run release` after `ext:zip`:
- *   1. copies apps/extension/.output/twtdash-extension-<version>-{chrome,firefox}.zip
+ *   1. opens each built zip and refuses it if it is not fit to publish (check-package.mjs: wrong
+ *      version, an API on localhost, a key file, missing licence notices);
+ *   2. copies apps/extension/.output/twtdash-extension-<version>-{chrome,firefox}.zip
  *      to apps/web/public/downloads/twtdash-{chrome,firefox}.zip;
- *   2. writes apps/web/public/downloads/version.json:
+ *   3. writes apps/web/public/downloads/version.json:
  *      { version, released, notes, notesHi?, downloads: { chrome, firefox }, sha256: { chrome, firefox } }
  *      with the version read from apps/extension/package.json.
  *
@@ -27,6 +29,8 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { notices } from "../../extension/scripts/third-party-licenses.mjs";
+import { packageProblems } from "./check-package.mjs";
 import { releaseNotes } from "./release-notes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,25 +50,25 @@ if (!/^\d+\.\d+\.\d+/.test(version ?? "")) throw new Error(`apps/extension/packa
 const BROWSERS = ["chrome", "firefox"];
 const published = (browser) => join(downloadsDir, `twtdash-${browser}.zip`);
 
-mkdirSync(downloadsDir, { recursive: true });
-if (!hashOnly) {
-  for (const browser of BROWSERS) {
-    const built = join(extensionDir, ".output", `twtdash-extension-${version}-${browser}.zip`);
-    if (!existsSync(built)) throw new Error(`Missing ${built}. Run \`npm run ext:zip\` first.`);
-    copyFileSync(built, published(browser));
-  }
-}
+const built = (browser) => join(extensionDir, ".output", `twtdash-extension-${version}-${browser}.zip`);
+const source = hashOnly ? published : built;
 
+/** Check both zips before touching the published ones, so a refused release leaves the old one whole. */
+const licenses = notices("extension");
 const sha256 = {};
 let newest = 0;
 for (const browser of BROWSERS) {
-  const file = published(browser);
-  if (!existsSync(file)) throw new Error(`Missing ${file}.`);
+  const file = source(browser);
+  if (!existsSync(file)) throw new Error(`Missing ${file}. Run \`npm run ext:zip\` first.`);
   const bytes = readFileSync(file);
-  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error(`${file} is not a zip file.`);
+  const problems = packageProblems(bytes, { version, licenses });
+  if (problems.length > 0) throw new Error(`Not publishing ${file}:\n  - ${problems.join("\n  - ")}`);
   sha256[browser] = createHash("sha256").update(bytes).digest("hex");
   newest = Math.max(newest, statSync(file).mtimeMs);
 }
+
+mkdirSync(downloadsDir, { recursive: true });
+if (!hashOnly) for (const browser of BROWSERS) copyFileSync(built(browser), published(browser));
 
 let previous = null;
 try {

@@ -1,14 +1,14 @@
 {
-  "version": "1.2.2",
-  "released": "2026-12-25",
-  "notes": "A new Home that opens on one post worth another look, a bottom bar on phones, a list grouped by when you saved, and archiving that no longer shuffles the page.",
-  "notesHi": "नया होम, जो दोबारा पढ़ने लायक एक पोस्ट से खुलता है, फ़ोन पर नीचे की बार, सेव करने के समय के हिसाब से बंटी लिस्ट, और आर्काइव करने पर बाकी पोस्ट अपनी जगह रहती हैं।",
+  "version": "1.2.3",
+  "released": "2026-12-26",
+  "notes": "A security release. A backup file from someone else can no longer change your own posts or load outside pictures, twtdash asks before it sends posts you already have to AI, Delete everything stays deleted, and a restore can be undone.",
+  "notesHi": "सुरक्षा से जुड़ा अपडेट। किसी और की बैकअप फ़ाइल अब आपकी अपनी पोस्ट नहीं बदल सकती और बाहर की तस्वीरें लोड नहीं कर सकती, पहले से सेव पोस्ट AI को भेजने से पहले twtdash पूछता है, सब कुछ डिलीट करने के बाद कुछ वापस नहीं आता, और रीस्टोर को वापस लिया जा सकता है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "49d96e7399a0c77dca936cdac4d00f6669387d584d0dcd5c990e3022380fec1b",
-    "firefox": "d32fd30d8f23307baf1c09bb549f24822fbdbd26753c214d2bacb2afc0f3ba5c"
+    "chrome": "ff0618679161d45dba06bbc7b0aa236770d4dab8c05f425d75a000bc4baab1e5",
+    "firefox": "10fb127dd2724ee0c9d82ac6e88e805e980162ba4cfeed671e241e82e8ee4c94"
   }
 }

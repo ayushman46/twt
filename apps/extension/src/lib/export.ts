@@ -1,17 +1,21 @@
 import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID, isKnownModel } from '@twtdash/shared';
 import { format } from 'date-fns';
+import type { EntityTable } from 'dexie';
 import { toast } from 'sonner';
+import type { WxtStorageItem } from 'wxt/utils/storage';
 import { catName, t } from '@/i18n/core';
 import { isLanguagePref } from '@/i18n/codes';
-import { fmtDate } from './format';
+import { fmtDate, isValidTime, isXMedia } from './format';
 import { db, defaultCategories, type Dismissed } from './db';
-import { isFolderMark } from './dismissed';
+import { demoPicture } from './demo-images';
+import { isFolderMark, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
-import { invalidateCategories } from './ingest';
-import { domainOf } from './parse';
-import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
-import { DEFAULT_SETTINGS, getSettings, settingsItem, updateSettings, type Settings } from './storage';
+import { changeTime, invalidateCategories } from './ingest';
+import { domainOf, snowflakeToMs, tweetUrl } from './parse';
+import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
+import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from './storage';
 import type { Article, Author, Bookmark, Category, Collection, Facet, LinkCard, LinkRef, Media, Poll, QuotedTweet, RecallCard } from './types';
+import { pushUndo } from './undo';
 
 /* ------------------------------------------------------------------ */
 /* Backup format                                                       */
@@ -26,6 +30,8 @@ export interface twtdashBackup {
   app: 'twtdash';
   version: 1;
   exportedAt: string;
+  /** Some posts, perhaps sent to someone else: a restore only adds those that are missing. Absent: a full backup, or a file from an older version. */
+  scope?: 'selection';
   bookmarks: Bookmark[];
   collections: Collection[];
   categories: Category[];
@@ -108,7 +114,8 @@ function backupSettings(s: Settings): BackupSettings {
 }
 
 export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await db.bookmarks.toArray());
+  // Which X accounts saved a post is nobody else's business; the next sync notes it again.
+  const bookmarks = list?.map(({ savedBy: _, ...b }): Bookmark => b) ?? (await db.bookmarks.toArray());
   const ids = list ? new Set(list.map((b) => b.id)) : null;
   const recall = (await db.recall.toArray()).filter((c) => !ids || ids.has(c.id));
   const collections = await db.collections.toArray();
@@ -120,6 +127,7 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
     app: 'twtdash',
     version: 1,
     exportedAt: new Date().toISOString(),
+    ...(list ? { scope: 'selection' as const } : {}),
     collections: list ? collections.filter((c) => usedCollections.has(c.id)) : collections,
     categories: list ? categories.filter((c) => !c.builtin && usedCategories.has(c.id)) : categories,
     recall,
@@ -140,8 +148,11 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
 /* Spreadsheet                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Spreadsheet apps run text cells starting with these as formulas (CSV injection). */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/**
+ * Spreadsheet apps run text cells starting with these as formulas (CSV injection), full-width forms and leading
+ * blanks included. Not covered: a file opened with ";" as the separator, where text after any ";" is a new cell.
+ */
+const FORMULA_START = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/;
 
 function csvCell(v: unknown): string {
   let s = v === undefined || v === null ? '' : String(v);
@@ -151,10 +162,11 @@ function csvCell(v: unknown): string {
 }
 
 /** Local date and time, the way people type it: 2026-10-16 18:39. */
-const localTime = (ms: number) => (Number.isFinite(ms) ? format(ms, 'yyyy-MM-dd HH:mm') : '');
+const localTime = (ms: number) => (isValidTime(ms) ? format(ms, 'yyyy-MM-dd HH:mm') : '');
+const localDay = (ms: number) => (isValidTime(ms) ? format(ms, 'yyyy-MM-dd') : '');
 
 /** Sample posts use pictures that ship with twtdash: their address means nothing in another app. */
-const webImages = (b: Bookmark) => b.media.filter((m) => isWebUrl(m.url));
+const webImages = (b: Bookmark) => b.media.filter((m) => isWebUrl(m.url) && isXMedia(m.url));
 
 type Cleaner = (url: string) => string;
 
@@ -221,21 +233,36 @@ export async function exportCsv(list?: Bookmark[], ctx?: ExportContext) {
 /* ------------------------------------------------------------------ */
 
 /**
+ * Text someone else wrote, as text: no links, pictures, HTML, code blocks or note embeds (Obsidian plugins run some
+ * of those). Addresses stay as they are, so they still work; one ends at a backslash, which would undo the next escape.
+ */
+function mdText(s: string): string {
+  return s
+    .split(/(https?:\/\/[^\s<>[\]`\\]+)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/[\\`[\]<]|~{3,}/g, '\\$&').replace(/<%/g, '<\u200b%')))
+    .join('');
+}
+/** The same for a name, on one line. */
+const mdLine = (s: string) => mdText(s.replace(/\s+/g, ' ').trim());
+/** An address, without the characters that would end it or start something else. */
+const mdUrl = (s: string) => s.replace(/[\s<>[\]`\\]/g, encodeURIComponent);
+
+/**
  * Quote a post: every line prefixed. A line that would turn into a heading, a nested quote or a
  * divider is escaped so it stays text; lists the author typed ("1. …", "- …") stay lists.
  */
 function quote(s: string): string {
   return s
-    .split(/\r?\n/)
+    .split(/\r\n?|\n/)
     .map((line) => `> ${line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|(?:[-=*_][ \t]*){3,}$)/, '$1\\$2')}`)
     .join('\n');
 }
 
 /** "16 Nov 2026" / "16 नवंबर 2026": the date the way the reader's language writes it. */
-const postDate = (ms: number) => (Number.isFinite(ms) ? fmtDate(ms, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const postDate = (ms: number) => fmtDate(ms, { day: 'numeric', month: 'short', year: 'numeric' });
 
-const altText = (s: string | undefined) => (s ?? '').replace(/[[\]\s]+/g, ' ').trim();
-const mdTag = (tag: string) => `#${tag.trim().replace(/\s+/g, '-')}`;
+const altText = (s: string | undefined) => mdText((s ?? '').replace(/[[\]\s]+/g, ' ').trim());
+const mdTag = (tag: string) => `#${mdText(tag.trim().replace(/\s+/g, '-'))}`;
 
 interface MdLookups {
   cols: Map<string, string>;
@@ -245,19 +272,19 @@ interface MdLookups {
 /** One post as Markdown blocks: author line, quote, images, links, note. */
 function postBlocks(b: Bookmark, { cols, clean }: MdLookups, heading = '###'): string[] {
   const lines: string[] = [];
-  lines.push(`${heading} ${b.author.name || b.author.handle} (@${b.author.handle}) · ${postDate(b.createdAt)}`, '');
-  lines.push(quote(b.text || t('export.mediaPost')), '');
+  lines.push(`${heading} ${mdLine(b.author.name || b.author.handle)} (@${mdLine(b.author.handle)}) · ${postDate(b.createdAt)}`, '');
+  lines.push(quote(mdText(b.text || t('export.mediaPost'))), '');
   const images = webImages(b);
-  for (const m of images) lines.push(`![${altText(m.alt)}](${m.url})`);
+  for (const m of images) lines.push(`![${altText(m.alt)}](${mdUrl(m.url)})`);
   if (images.length) lines.push('');
-  if (b.quoted) lines.push(`> **${t('export.quoting', { handle: b.quoted.author.handle })}** ${b.quoted.text.replace(/\r?\n/g, ' ')}`, '');
-  if (b.summary) lines.push(`**${t('export.summary')}:** ${b.summary}`, '');
-  const meta: string[] = [`[${t('export.openOnX')}](${b.url})`];
+  if (b.quoted) lines.push(`> **${t('export.quoting', { handle: mdLine(b.quoted.author.handle) })}** ${mdLine(b.quoted.text)}`, '');
+  if (b.summary) lines.push(`**${t('export.summary')}:** ${mdLine(b.summary)}`, '');
+  const meta: string[] = [`[${t('export.openOnX')}](${mdUrl(b.url)})`];
   if (b.tags.length) meta.push(b.tags.map(mdTag).join(' '));
-  if (b.collections.length) meta.push(`${t('export.collections')}: ${b.collections.map((c) => cols.get(c) ?? c).join(', ')}`);
+  if (b.collections.length) meta.push(`${t('export.collections')}: ${b.collections.map((c) => mdLine(cols.get(c) ?? c)).join(', ')}`);
   lines.push(meta.join(' · '), '');
   const links = [...new Set(b.links.map((l) => clean(l.url)))];
-  for (const l of links) lines.push(`- ${l}`);
+  for (const l of links) lines.push(`- ${mdUrl(l)}`);
   if (links.length) lines.push('');
   if (b.note.trim()) lines.push(`**${t('export.note')}:** ${b.note.trim().replace(/\r?\n/g, '  \n')}`, '');
   return lines;
@@ -267,8 +294,8 @@ export async function buildMarkdown(list: readonly Bookmark[], ctx?: ExportConte
   const bookmarks = [...list].sort((a, b) => b.savedAt - a.savedAt);
   const categories = (await db.categories.toArray()).sort((a, b) => a.order - b.order);
   const lookups: MdLookups = { cols: new Map((await db.collections.toArray()).map((c) => [c.id, c.name])), clean: await linkCleaner() };
-  const lines: string[] = [`# ${ctx?.name?.trim() || t('export.mdTitle')}`, ''];
-  if (ctx?.description?.trim()) lines.push(ctx.description.trim(), '');
+  const lines: string[] = [`# ${mdLine(ctx?.name ?? '') || t('export.mdTitle')}`, ''];
+  if (ctx?.description?.trim()) lines.push(mdText(ctx.description.trim()), '');
   lines.push(`_${t('export.mdExported', { date: format(now, 'yyyy-MM-dd'), count: bookmarks.length })}_`, '');
   // Group by category; posts whose category no longer exists go with "Other".
   const known = new Set(categories.map((c) => c.id));
@@ -285,7 +312,7 @@ export async function buildMarkdown(list: readonly Bookmark[], ctx?: ExportConte
     const items = groups.get(id);
     if (!items?.length) continue;
     const cat = categories.find((c) => c.id === id);
-    lines.push(`## ${cat ? catName(cat) : t('export.uncategorized')} (${items.length})`, '');
+    lines.push(`## ${cat ? mdLine(catName(cat)) : t('export.uncategorized')} (${items.length})`, '');
     for (const b of items) lines.push(...postBlocks(b, lookups), '---', '');
   }
   return lines.join('\n');
@@ -359,7 +386,7 @@ export function obsidianTag(tag: string): string | null {
 function noteName(b: Bookmark): string {
   const words = (b.text || t('export.mediaPost'))
     .replace(/https?:\/\/\S+/g, '')
-    .replace(/[\\/:*?"<>|#^[\]\r\n\t]+/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]\r\n\t`]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ')
@@ -367,7 +394,7 @@ function noteName(b: Bookmark): string {
     .join(' ')
     .slice(0, 60)
     .replace(/[^\p{L}\p{M}\p{N}]+$/u, '');
-  return `${format(b.createdAt, 'yyyy-MM-dd')} @${b.author.handle.replace(/[^\w]/g, '')}${words ? ` ${words}` : ''}`;
+  return `${localDay(b.createdAt)} @${b.author.handle.replace(/[^\w]/g, '')}${words ? ` ${words}` : ''}`;
 }
 
 const yamlStr = (s: string) => JSON.stringify(s);
@@ -380,8 +407,8 @@ function noteFor(b: Bookmark, cat: string, lookups: MdLookups): string {
     `author: ${yamlStr(b.author.name || b.author.handle)}`,
     `handle: ${yamlStr(`@${b.author.handle}`)}`,
     `url: ${yamlStr(b.url)}`,
-    `posted: ${format(b.createdAt, 'yyyy-MM-dd')}`,
-    `saved: ${format(b.savedAt, 'yyyy-MM-dd')}`,
+    `posted: ${localDay(b.createdAt)}`,
+    `saved: ${localDay(b.savedAt)}`,
     `category: ${yamlStr(cat)}`,
     `tags: [${tags.map(yamlStr).join(', ')}]`,
     `collections: [${collections.map(yamlStr).join(', ')}]`,
@@ -401,16 +428,19 @@ export async function buildVault(list: readonly Bookmark[], ctx?: ExportContext,
   const root = slugify(ctx?.name) ? `twtdash ${ctx!.name!.replace(/[\\/:*?"<>|]+/g, ' ').trim()}` : 'twtdash';
   const used = new Set<string>();
   const files: Array<{ name: string; data: string; mtime?: number }> = [];
-  const index: string[] = [`# ${ctx?.name?.trim() || t('export.mdTitle')}`, ''];
-  if (ctx?.description?.trim()) index.push(ctx.description.trim(), '');
+  const index: string[] = [`# ${mdLine(ctx?.name ?? '') || t('export.mdTitle')}`, ''];
+  if (ctx?.description?.trim()) index.push(mdText(ctx.description.trim()), '');
   index.push(`_${t('export.mdExported', { date: format(now, 'yyyy-MM-dd'), count: list.length })}_`, '');
   for (const b of [...list].sort((a, z) => z.savedAt - a.savedAt)) {
-    let name = noteName(b);
-    if (used.has(name.toLowerCase())) name = `${name} ${b.id}`;
+    const base = noteName(b);
+    let name = base;
+    // The id comes from a file perhaps: nothing in it may act as a path.
+    if (used.has(name.toLowerCase())) name = `${base} ${b.id.replace(/[^\w-]/g, '')}`;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
     used.add(name.toLowerCase());
     const cat = cats.get(b.category) ?? cats.get(FALLBACK_CATEGORY_ID) ?? b.category;
     files.push({ name: `${root}/${t('export.postsFolder')}/${name}.md`, data: noteFor(b, cat, lookups), mtime: b.savedAt });
-    index.push(`- [[${name}]] · ${cat}`);
+    index.push(`- [[${name}]] · ${mdLine(cat)}`);
   }
   files.unshift({ name: `${root}/${t('export.indexNote')}.md`, data: index.join('\n') + '\n', mtime: now });
   return zipStore(files);
@@ -440,6 +470,10 @@ export interface ImportResult {
   recall: number;
   /** Preferences were restored. */
   settings: boolean;
+  /** The undo entry of this restore, for the toast that reports it. */
+  undoId?: number;
+  /** Posts that syncing will leave out from now on, because the file lists them as removed. */
+  removed: number;
 }
 
 const PARTS = ['bookmarks', 'collections', 'categories', 'recall', 'dismissed'] as const;
@@ -479,19 +513,32 @@ const isStrs = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
 /** A time `Date` can represent (every export formats dates). */
 const isTime = (v: unknown): v is number => isNum(v) && Math.abs(v) <= 8.64e15;
 const isFlag = (v: unknown): v is 0 | 1 => v === 0 || v === 1;
-const isDay = (v: unknown): v is string => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => isStr(v) && (list as readonly string[]).includes(v);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const METRICS = ['likes', 'retweets', 'replies', 'quotes', 'views', 'bookmarks'] as const;
 
 const isWebUrl = (v: unknown): v is string => isStr(v) && /^https?:\/\//i.test(v);
-/** Links and pictures end up in `href` and `src`: nothing that runs or renders code (browsers ignore blanks inside a scheme). */
-const isSafeUrl = (v: unknown): v is string => {
-  if (!isStr(v)) return false;
-  // eslint-disable-next-line no-control-regex
-  const s = v.slice(0, 200).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-  return !/^(javascript|vbscript|data|blob|file):/.test(s) || /^data:image\//.test(s);
-};
+/** A bookmark position; one from the future would hide the post for good once it is removed. */
+const isPosition = (v: unknown): v is string => isStr(v) && (/^\d{1,14}$/.test(v) || usablePosition(v));
+
+/** Sample posts of earlier versions loaded their pictures from picsum.photos; those pictures ship with twtdash now. */
+const OLD_DEMO_PICTURE = /^https:\/\/picsum\.photos\/seed\/twtdash-((?:in-|card-)?\d+(?:-\d+)?)\//;
+/** The address of a picture or video, or undefined when it is not on X: then the post is kept without it. */
+function xMedia(v: unknown): string | undefined {
+  const demo = isStr(v) ? OLD_DEMO_PICTURE.exec(v)?.[1] : undefined;
+  const url = demo ? demoPicture(demo) : v;
+  return isXMedia(url) ? url : undefined;
+}
+
+/** "Open on X" must open X, whatever the file says. Sample posts link to example.com. */
+const POST_URL = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:x|twitter)\.com\/\w+\/status\/[\w-]+|example\.com\/twtdash-demo\/[\w-]+)$/i;
+function postUrl(url: string, handle: string, id: string): string {
+  if (POST_URL.test(url)) return url;
+  return tweetUrl(/^\w{1,15}$/.test(handle) && /^\d+$/.test(id) ? handle : 'i', id.replace(/[^\w-]/g, ''));
+}
+
+/** The first time a post can really have: X opened in 2006, and clocks run at most a day ahead. */
+const realTime = (...times: Array<number | undefined>): number => times.find((ms) => ms !== undefined && ms >= Date.UTC(2006, 0, 1) && ms <= Date.now() + 86_400_000) ?? Date.now();
 
 /**
  * Two kinds of trouble in a file:
@@ -545,25 +592,26 @@ function readAuthor(v: unknown): Author {
     id: field(a.id, isStr, ''),
     handle,
     name: field(a.name, isStr, handle),
-    avatar: field(a.avatar, isStr, ''),
+    avatar: xMedia(field(a.avatar, isStr, '')) ?? '',
     verified: field(a.verified, isBool, false),
   };
 }
 
 function readMedia(v: unknown): Media | null {
-  if (!isRow(v) || !oneOf(v.type, ['photo', 'video', 'gif'] as const) || !isSafeUrl(v.url)) return null;
-  return tidy(v, { width: isNum, height: isNum, alt: isStr, videoUrl: isSafeUrl, durationMs: isNum }) as Media;
+  if (!isRow(v) || !oneOf(v.type, ['photo', 'video', 'gif'] as const)) return null;
+  const url = xMedia(v.url);
+  return url ? ({ ...tidy(v, { width: isNum, height: isNum, alt: isStr, videoUrl: isXMedia, durationMs: isNum }), url } as Media) : null;
 }
 
 function readLink(v: unknown): LinkRef | null {
-  if (!isRow(v) || !isSafeUrl(v.url)) return null;
+  if (!isRow(v) || !isWebUrl(v.url)) return null;
   return { ...tidy(v, {}), url: v.url, display: isStr(v.display) ? v.display : v.url, domain: isStr(v.domain) ? v.domain : domainOf(v.url) };
 }
 
 function readCard(v: unknown): LinkCard {
   const c = need(v, isRow);
-  need(c.url, isSafeUrl);
-  return tidy(c, { title: isStr, description: isStr, image: isSafeUrl, domain: isStr }) as LinkCard;
+  need(c.url, isWebUrl);
+  return tidy({ ...c, image: xMedia(c.image) }, { title: isStr, description: isStr, image: isStr, domain: isStr }) as LinkCard;
 }
 
 function readPoll(v: unknown): Poll {
@@ -576,12 +624,14 @@ function readPoll(v: unknown): Poll {
 function readArticle(v: unknown): Article {
   const a = need(v, isRow);
   need(a.title, isStr);
-  return tidy(a, { preview: isStr, cover: isSafeUrl }) as Article;
+  return tidy(a, { preview: isStr, cover: isXMedia }) as Article;
 }
 
 function readQuoted(v: unknown): QuotedTweet {
   const q = need(v, isRow);
-  return { ...tidy(q, {}), id: need(q.id, isStr), url: need(q.url, isWebUrl), text: need(q.text, isStr), createdAt: need(q.createdAt, isTime), author: readAuthor(q.author), media: listOf(q.media, readMedia) };
+  const id = need(q.id, isStr);
+  const author = readAuthor(q.author);
+  return { ...tidy(q, {}), id, url: postUrl(need(q.url, isWebUrl), author.handle, id), text: need(q.text, isStr), createdAt: realTime(need(q.createdAt, isTime), snowflakeToMs(id)), author, media: listOf(q.media, readMedia) };
 }
 
 const CATEGORY_SOURCES = ['rule', 'author', 'ai', 'user'] as const;
@@ -590,9 +640,14 @@ const CATEGORY_SOURCES = ['rule', 'author', 'ai', 'user'] as const;
 function readBookmark(v: unknown): Bookmark {
   const b = need(v, isRow);
   const metrics = need(b.metrics, isRow);
-  const savedAt = field(b.savedAt, isTime, field(b.createdAt, isTime, NaN));
+  const id = need(b.id, isId);
+  const author = readAuthor(b.author);
+  const created = field(b.createdAt, isTime, NaN);
+  const saved = need(field(b.savedAt, isTime, created), isTime);
+  const createdAt = realTime(created, snowflakeToMs(id), saved);
+  const savedAt = realTime(saved, isPosition(b.sortIndex) ? snowflakeToMs(b.sortIndex) : undefined, createdAt);
   const strings = (x: unknown) => listOf(x, (s) => (isStr(s) ? s : null));
-  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isStr, summary: isStr, aiAt: isTime, partial: isBool, removedFromX: isTime, aiTags: isStrs });
+  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isPosition, summary: isStr, aiAt: isTime, partial: isBool, removedFromX: isTime, aiTags: isStrs });
   const embeds = { card: readCard, poll: readPoll, article: readArticle, quoted: readQuoted };
   for (const [k, read] of Object.entries(embeds)) {
     const piece = b[k] === undefined ? null : attempt<unknown>(() => read(b[k]));
@@ -601,14 +656,15 @@ function readBookmark(v: unknown): Bookmark {
   }
   const post = {
     ...out,
-    id: need(b.id, isId),
-    url: need(b.url, isWebUrl),
+    id,
+    url: postUrl(need(b.url, isWebUrl), author.handle, id),
     text: need(b.text, isStr),
     lang: field(b.lang, isStr, 'und'),
-    author: readAuthor(b.author),
-    createdAt: field(b.createdAt, isTime, savedAt),
-    savedAt: need(savedAt, isTime),
-    capturedAt: field(b.capturedAt, isTime, savedAt),
+    author,
+    createdAt,
+    savedAt,
+    // As it is, even from a clock that was wrong: it tells whether two rows are the same one (mergeBookmark).
+    capturedAt: field(b.capturedAt, isTime, saved),
     updatedAt: field(b.updatedAt, isTime, 0),
     metrics: { ...tidy(metrics, {}), ...Object.fromEntries(METRICS.map((k) => [k, field(metrics[k], isNum, 0)])) },
     media: listOf(b.media, readMedia),
@@ -667,9 +723,10 @@ function readDismissed(v: unknown): Dismissed {
   const id = need(d.id, isId);
   const sources = need(d.sources, isStrs).filter((s) => s === 'bookmark' || s === 'like');
   if (!sources.length && !isFolderMark(id)) throw DAMAGED;
-  const out: Dismissed = { id, sources, at: need(d.at, isTime) };
-  // Compared as a number to notice a post bookmarked again.
-  if (isStr(d.sortIndex) && /^\d{1,40}$/.test(d.sortIndex)) out.sortIndex = d.sortIndex;
+  // Bookmarking the post again must always bring it back: nothing here may lie in the future.
+  const now = Date.now();
+  const out: Dismissed = { id, sources, at: Math.min(need(d.at, isTime), now) };
+  if (isStr(d.sortIndex) && (snowflakeToMs(d.sortIndex) ?? Infinity) <= now) out.sortIndex = d.sortIndex;
   return out;
 }
 
@@ -697,26 +754,18 @@ function readRecallCard(v: unknown): RecallCard {
 
 function readRecallStats(s: unknown): RecallStats | null {
   if (!isRow(s)) return null;
-  const daily: Record<string, number> = {};
-  if (isRow(s.daily)) for (const [k, v] of Object.entries(s.daily)) if (isDay(k) && isCount(v)) daily[k] = v;
-  return {
-    totalReviews: isCount(s.totalReviews) ? s.totalReviews : 0,
-    longest: isCount(s.longest) ? s.longest : 0,
-    activeDays: Array.isArray(s.activeDays) ? s.activeDays.filter(isDay) : [],
-    restDays: Array.isArray(s.restDays) ? s.restDays.filter(isDay) : [],
-    daily,
-  };
+  const stats = normalizeStats(s);
+  // A streak is made of active days. Only once the oldest of those were dropped can it be longer than the list.
+  return stats.activeDays.length < MAX_DAYS_KEPT ? { ...stats, longest: Math.min(stats.longest, stats.activeDays.length) } : stats;
 }
 
 /** Union of two histories: nothing earned on either device is lost, and re-importing changes nothing. */
 export function mergeRecallStats(a: RecallStats, b: RecallStats): RecallStats {
-  const activeDays = [...new Set([...a.activeDays, ...b.activeDays])].sort().slice(-1200);
+  const activeDays = [...new Set([...a.activeDays, ...b.activeDays])].sort().slice(-MAX_DAYS_KEPT);
   const active = new Set(activeDays);
-  const restDays = [...new Set([...a.restDays, ...b.restDays])].filter((d) => !active.has(d)).sort().slice(-1200);
-  const daily: Record<string, number> = { ...a.daily };
-  for (const [k, v] of Object.entries(b.daily)) daily[k] = Math.max(daily[k] ?? 0, v);
-  const keys = Object.keys(daily).sort();
-  for (const k of keys.slice(0, Math.max(0, keys.length - 400))) delete daily[k];
+  const restDays = [...new Set([...a.restDays, ...b.restDays])].filter((d) => !active.has(d)).sort().slice(-MAX_DAYS_KEPT);
+  const days = [...new Set([...Object.keys(a.daily), ...Object.keys(b.daily)])].sort().slice(-MAX_DAILY_KEPT);
+  const daily = Object.fromEntries(days.map((d) => [d, Math.max(a.daily[d] ?? 0, b.daily[d] ?? 0)]));
   return { totalReviews: Math.max(a.totalReviews, b.totalReviews), longest: Math.max(a.longest, b.longest), activeDays, restDays, daily };
 }
 
@@ -818,7 +867,8 @@ function readRows<T>(v: unknown, read: (x: unknown) => T): { rows: T[]; damaged:
   return { rows, damaged: v.length - rows.length };
 }
 
-const newerThan = (a: number | undefined, b: number | undefined) => (a ?? -Infinity) > (b ?? -Infinity);
+/** Is the file's time later than the one here? A time from the future proves nothing. */
+const newerThan = (theirs: number | undefined, mine: number | undefined) => theirs !== undefined && theirs <= Date.now() + 86_400_000 && theirs > (mine ?? -Infinity);
 const uniq = (a: readonly string[], b: readonly string[] = []) => [...new Set([...a, ...b])];
 
 /** Post content that comes from X (the rest of a row is the user's or ours). */
@@ -826,24 +876,22 @@ const X_FIELDS = ['url', 'text', 'lang', 'createdAt', 'author', 'media', 'links'
 
 const CATEGORY_RANK: Record<Bookmark['categorySource'], number> = { rule: 0, author: 0, ai: 1, user: 2 };
 
+/** Captured once, on one device: rows with this time in common are copies of one row. */
+const sameRow = (a: Bookmark, b: Bookmark) => a.capturedAt === b.capturedAt;
+
 /**
  * A post that is in both places. `updatedAt` alone cannot decide: every sync
  * bumps it, so a library synced just before a restore looks newer than the
  * backup while holding none of the user's work. `capturedAt` tells the two
  * apart: it is set once, so equal values mean this row is the backup's own
  * later self, and what it says (even "not starred") is the user's last word.
+ *
+ * `shared`: the file is a selection of posts, perhaps from someone else. Unless this is the same row, it only adds
+ * tags, collections and a missing note; a stranger's flags, category and summary are not the user's.
  */
-function mergeBookmark(mine: Bookmark, theirs: Bookmark): Bookmark {
-  const laterSelf = mine.capturedAt === theirs.capturedAt && mine.updatedAt >= theirs.updatedAt;
+function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookmark {
+  const laterSelf = sameRow(mine, theirs) && mine.updatedAt >= theirs.updatedAt;
   const next: Bookmark = { ...mine };
-  if (mine.partial && !theirs.partial) {
-    const from = theirs as unknown as Row;
-    const to = next as unknown as Row;
-    for (const k of X_FIELDS) {
-      if (from[k] === undefined) delete to[k];
-      else to[k] = from[k];
-    }
-  }
   next.tags = uniq(mine.tags, theirs.tags);
   // A tag is the AI's only while neither side holds it as the user's own.
   const byUser = (b: Bookmark, tag: string) => b.tags.includes(tag) && !b.aiTags?.includes(tag);
@@ -852,6 +900,15 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark): Bookmark {
   else delete next.aiTags;
   next.collections = uniq(mine.collections, theirs.collections);
   if (!mine.note.trim() && theirs.note) next.note = theirs.note;
+  if (shared && !sameRow(mine, theirs)) return next;
+  if (mine.partial && !theirs.partial) {
+    const from = theirs as unknown as Row;
+    const to = next as unknown as Row;
+    for (const k of X_FIELDS) {
+      if (from[k] === undefined) delete to[k];
+      else to[k] = from[k];
+    }
+  }
   if (!laterSelf) {
     for (const k of ['starred', 'read', 'archived'] as const) next[k] = mine[k] || theirs[k];
     // Un-bookmarked on X since: the backup must not claim it is still there.
@@ -978,9 +1035,67 @@ const same = (a: object, b: object) => {
   return flat(a) === flat(b);
 };
 
+/** Preferences a file never changes by itself: they decide what is saved, what is deleted, and whether updates are noticed. */
+const ASK_FIRST = { captureLikes: 'settings.captureLikes', mirrorDeletions: 'settings.mirror', updateCheck: 'settings.checkUpdates' } as const;
+const TOAST_MS = 60_000;
+
+/** Say which of those the file would change, and change them only when told to. */
+function askAboutPrefs(prefs: Partial<Omit<Settings, 'ai'>>) {
+  const what = Object.entries(ASK_FIRST).flatMap(([k, label]) => {
+    const on = prefs[k as keyof typeof ASK_FIRST];
+    return on === undefined ? [] : [t(on ? 'settings.importPrefOn' : 'settings.importPrefOff', { name: t(label) })];
+  });
+  if (!what.length) return;
+  toast(t('settings.importAskPrefs'), {
+    description: what.join(' · '),
+    duration: TOAST_MS,
+    action: { label: t('settings.importUsePrefs'), onClick: () => void updateSettings(prefs).catch(() => toast.error(t('common.importFailed'))) },
+  });
+}
+
+/** One row a restore wrote, and what was there before (nothing for a new one). */
+interface Change<T, A = T> {
+  before?: T;
+  after: A;
+}
+/** Every change to a post gives it a new `updatedAt`, so that is all Undo has to keep of a whole restored library. */
+type PostStamp = Pick<Bookmark, 'id' | 'updatedAt'>;
+
+/** Undo for one table: only rows that still are what the restore wrote, and no new row in `inUse`. */
+async function putBack<T extends { id: string }, A extends { id: string }>(table: EntityTable<T, 'id'>, changes: Change<T, A>[], untouched: (row: T, after: A) => boolean, inUse: ReadonlySet<unknown> = new Set()): Promise<number> {
+  const rows = (await table.bulkGet(changes.map((c) => c.after.id) as never)) as Array<T | undefined>;
+  const still = changes.filter((c, i) => rows[i] && untouched(rows[i], c.after) && (c.before || !inUse.has(c.after.id)));
+  await table.bulkPut(still.flatMap((c) => (c.before ? [c.before] : [])));
+  await table.bulkDelete(still.filter((c) => !c.before).map((c) => c.after.id) as never);
+  return still.length;
+}
+
+/** Everything a restore wrote to the library, by table. */
+interface LibraryChanges {
+  posts: Change<Bookmark, PostStamp>[];
+  collections: Change<Collection>[];
+  categories: Change<Category>[];
+  recall: Change<RecallCard>[];
+  dismissed: Change<Dismissed>[];
+}
+
+async function undoLibrary(c: LibraryChanges): Promise<number> {
+  const count = await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed], async () => {
+    // The new time makes open pages notice.
+    const updatedAt = await changeTime();
+    let n = await putBack(db.bookmarks, c.posts.map(({ before, after }) => ({ after, before: before && { ...before, updatedAt } })), (row, after) => row.updatedAt === after.updatedAt);
+    n += await putBack(db.collections, c.collections, same, new Set(await db.bookmarks.orderBy('collections').uniqueKeys()));
+    n += await putBack(db.categories, c.categories, same, new Set(await db.bookmarks.orderBy('category').uniqueKeys()));
+    n += await putBack(db.recall, c.recall, same);
+    return n + (await putBack(db.dismissed, c.dismissed, same));
+  });
+  invalidateCategories();
+  return count;
+}
+
 /**
  * Restore a backup. Adds what is missing and fills in what is empty; it never
- * replaces newer work. A file with damaged rows is refused with a
+ * replaces newer work, and Ctrl+Z takes it back. A file with damaged rows is refused with a
  * DamagedBackupError, which can restore the readable ones; a write that fails
  * leaves everything as it was.
  */
@@ -1018,47 +1133,89 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
     throw new DamagedBackupError(message, posts.rows.length, damage, () => importJson(file, { skipDamaged: true }));
   }
 
-  const theirStats = readRecallStats(data.recallStats);
-  const theirPrefs = isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
-  const theirSettings = readSettings(data.settings);
+  // Selections hold posts and what those posts use, nothing else.
+  const shared = data.scope === 'selection';
+  const theirStats = shared ? null : readRecallStats(data.recallStats);
+  const theirPrefs = !shared && isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
+  const theirSettings = readSettings(shared ? null : data.settings);
 
-  // Preferences and streaks live outside IndexedDB: written first, put back if the library can't be.
-  const undo: Array<() => Promise<void>> = [];
+  // Preferences and streaks live outside IndexedDB: written first, put back if the library can't be (or on Undo).
+  const undo: Array<() => Promise<number>> = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const replace = async <T extends object>(item: WxtStorageItem<T, any>, was: T, next: T) => {
+    if (same(was, next)) return;
+    undo.push(async () => {
+      if (!same(await item.getValue(), next)) return 0;
+      await item.setValue(was);
+      return 1;
+    });
+    await item.setValue(next);
+  };
   try {
     if (theirStats) {
       const was = await recallStatsItem.getValue();
-      undo.push(() => recallStatsItem.setValue(was));
-      await recallStatsItem.setValue(mergeRecallStats(readRecallStats(was) ?? EMPTY_STATS, theirStats));
+      await replace(recallStatsItem, was, mergeRecallStats(normalizeStats(was), theirStats));
     }
     if (theirPrefs) {
       const was = await recallPrefsItem.getValue();
       const mine = normalizePrefs(was);
-      undo.push(() => recallPrefsItem.setValue(was));
-      await recallPrefsItem.setValue({
+      await replace(recallPrefsItem, was, {
         cardsPerDay: mine.cardsPerDay === DEFAULT_RECALL_PREFS.cardsPerDay ? theirPrefs.cardsPerDay : mine.cardsPerDay,
         categories: mine.categories.length ? mine.categories : theirPrefs.categories,
       });
     }
-    const patch = settingsPatch(await getSettings(), theirSettings);
+    const was = await getSettings();
+    const patch = settingsPatch(was, theirSettings);
+    const ask: Partial<Omit<Settings, 'ai'>> = {};
+    for (const k of Object.keys(ASK_FIRST) as Array<keyof typeof ASK_FIRST>) {
+      if (patch.prefs[k] !== undefined) ask[k] = patch.prefs[k];
+      delete patch.prefs[k];
+    }
     const settings = Object.keys(patch.prefs).length + Object.keys(patch.ai).length > 0;
     if (settings) {
-      const was = await settingsItem.getValue();
-      undo.push(() => settingsItem.setValue(was));
+      // Each preference on its own: one changed since stays.
+      const back = <T extends object>(now: T, wrote: Partial<T>, old: T) => Object.fromEntries((Object.keys(wrote) as Array<keyof T>).filter((k) => now[k] === wrote[k]).map((k) => [k, old[k]])) as Partial<T>;
+      undo.push(async () => {
+        await updateSettings((s) => ({ ...back(s, patch.prefs, was), ai: { ...s.ai, ...back(s.ai, patch.ai, was.ai) } }));
+        return 1;
+      });
       await updateSettings((s) => ({ ...patch.prefs, ai: { ...s.ai, ...patch.ai } }));
     }
-    const library = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, removed.rows);
+    const { changes, ...library } = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, shared ? [] : removed.rows, shared);
     invalidateCategories();
-    return { ...library, settings };
+    let undoId: number | undefined;
+    if (undo.length || Object.values(changes).some((c) => c.length)) {
+      const run = async () => {
+        let n = await undoLibrary(changes);
+        for (const back of undo) n += await back();
+        return n;
+      };
+      undoId = pushUndo({ label: t('settings.backupRestored'), ids: [], run }).id;
+    }
+    // After the caller's own toast, so the question lies on top of the pile.
+    setTimeout(() => {
+      if (library.removed) toast(t('settings.importedRemoved', { count: library.removed }), { duration: 20_000 });
+      askAboutPrefs(ask);
+    });
+    return { ...library, settings, undoId };
   } catch (cause) {
     for (const back of undo.reverse()) await back().catch(() => undefined);
     throw new Error(t('common.importFailed'), { cause });
   }
 }
 
-function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[], removed: Dismissed[]): Promise<Omit<ImportResult, 'settings'>> {
+function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[], removed: Dismissed[], shared: boolean): Promise<Omit<ImportResult, 'settings' | 'undoId'> & { changes: LibraryChanges }> {
   return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed], async () => {
-    const cols = mergeCollections(await db.collections.toArray(), collections);
+    /** What a write changes, for Undo. */
+    const changed = <T extends { id: string }>(before: readonly (T | undefined)[], after: readonly T[]): Change<T>[] => {
+      const was = new Map(before.flatMap((r) => (r ? [[r.id, r] as const] : [])));
+      return after.map((r) => ({ before: was.get(r.id), after: r })).filter((c) => !c.before || !same(c.before, c.after));
+    };
+    const changes: LibraryChanges = { posts: [], collections: [], categories: [], recall: [], dismissed: [] };
+    const myCols = await db.collections.toArray();
+    const cols = mergeCollections(myCols, collections);
     await db.collections.bulkPut(cols.put);
+    changes.collections = changed(myCols, cols.put);
 
     // The same post twice in a file is one post.
     const incoming = new Map<string, Bookmark>();
@@ -1069,14 +1226,19 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
     }
     const existing = new Map((await db.bookmarks.bulkGet([...incoming.keys()])).filter((b): b is Bookmark => !!b).map((b) => [b.id, b]));
     // Stamped so open screens pick the rows up; rows the backup doesn't change are not touched.
-    const now = Date.now();
+    const now = await changeTime();
     const put: Bookmark[] = [];
     for (const b of incoming.values()) {
       const mine = existing.get(b.id);
-      const next = mine ? mergeBookmark(mine, b) : b;
+      const next = mine ? mergeBookmark(mine, b, shared) : b;
       if (!mine || !same(next, mine)) put.push({ ...next, updatedAt: now });
     }
-    if (categories.length) await db.categories.bulkPut(mergeCategories(await db.categories.toArray(), categories));
+    if (categories.length) {
+      const myCats = await db.categories.toArray();
+      const merged = mergeCategories(myCats, categories);
+      await db.categories.bulkPut(merged);
+      changes.categories = changed(myCats, merged);
+    }
     // A collection or category that could not be read must not leave posts pointing at nothing.
     const knownCols = new Set((await db.collections.toCollection().primaryKeys()) as string[]);
     const knownCats = new Set((await db.categories.toCollection().primaryKeys()) as string[]);
@@ -1085,12 +1247,15 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       if (knownCats.size && !knownCats.has(b.category)) Object.assign(b, { category: FALLBACK_CATEGORY_ID, categorySource: 'rule' });
     }
     await db.bookmarks.bulkPut(put);
+    changes.posts = put.map((b) => ({ before: existing.get(b.id), after: { id: b.id, updatedAt: now } }));
 
     if (removed.length) {
       // Posts in the library win: whoever restores or saves a post wants it.
       const ids = removed.map((d) => d.id);
       const [here, known] = await Promise.all([db.bookmarks.bulkGet(ids), db.dismissed.bulkGet(ids)]);
-      await db.dismissed.bulkPut(removed.filter((_, i) => !here[i] && !known[i]));
+      const news = removed.filter((_, i) => !here[i] && !known[i]);
+      await db.dismissed.bulkPut(news);
+      changes.dismissed = changed([], news);
     }
 
     let recall = 0;
@@ -1099,10 +1264,13 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       const ids = [...new Set(cards.map((c) => c.id))];
       const inLibrary = new Set((await db.bookmarks.where('id').anyOf(ids).primaryKeys()) as string[]);
       const mine = new Map((await db.recall.bulkGet(ids)).filter((c): c is RecallCard => !!c).map((c) => [c.id, c]));
-      const take = cards.filter((c) => inLibrary.has(c.id) && (!mine.has(c.id) || newerThan(c.lastReviewedAt, mine.get(c.id)!.lastReviewedAt)));
+      // From a selection, only for posts that are new or the very same row (see mergeBookmark).
+      const wanted = (id: string) => !shared || !existing.has(id) || sameRow(existing.get(id)!, incoming.get(id) ?? existing.get(id)!);
+      const take = cards.filter((c) => inLibrary.has(c.id) && wanted(c.id) && (!mine.has(c.id) || newerThan(c.lastReviewedAt, mine.get(c.id)!.lastReviewedAt)));
       await db.recall.bulkPut(take);
+      changes.recall = changed([...mine.values()], take);
       recall = take.length;
     }
-    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall };
+    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall, removed: changes.dismissed.filter((c) => !isFolderMark(c.after.id)).length, changes };
   });
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PRICING } from "@twtdash/shared";
 import { LegalPage } from "@/components/legal/legal-page";
 import { pageMetadata } from "@/lib/metadata";
-import { LEGAL_EFFECTIVE_DATE, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
+import { CONTACT, contactNote, LEGAL_EFFECTIVE_DATE, SECURITY_URL } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Terms of Service",
@@ -11,7 +11,8 @@ export const metadata: Metadata = pageMetadata({
   path: "/terms",
 });
 
-const mail = <a href={SUPPORT_URL}>{SUPPORT_LABEL}</a>;
+/** "at name@example.com", or "on GitHub Issues". */
+const mail = <>{CONTACT.kind === "email" ? "at" : "on"} <a href={CONTACT.href}>{CONTACT.label}</a></>;
 
 export default function TermsPage() {
   return (
@@ -34,7 +35,8 @@ export default function TermsPage() {
       </p>
       <p>
         We grant you a personal, non-exclusive, non-transferable, revocable license to use twtdash for your own purposes,
-        subject to these terms.
+        subject to these terms. twtdash also contains open-source software and fonts that stay under their own licenses:{" "}
+        <a href="/THIRD_PARTY_LICENSES.txt">third-party licenses</a>.
       </p>
 
       <h2 id="x">2. X and other third parties</h2>
@@ -45,9 +47,9 @@ export default function TermsPage() {
         its website at any time, some features may stop working until we release an update.
       </p>
       <p>
-        Optional AI features rely on NVIDIA&apos;s API, and payments are handled by LemonSqueezy. Your use of those services is
-        also subject to their terms. See our <Link href="/privacy">Privacy Policy</Link> for what is shared with them and
-        when.
+        Optional AI features rely on NVIDIA&apos;s API, and payments are handled by LemonSqueezy. Pictures and videos in
+        your saved posts load from X&apos;s servers. Your use of those services is also subject to their terms. See our{" "}
+        <Link href="/privacy">Privacy Policy</Link> for what is shared with them and when.
       </p>
 
       <h2 id="your-data">3. Your data</h2>
@@ -69,7 +71,7 @@ export default function TermsPage() {
           of each billing period until you cancel.
         </li>
         <li>
-          You can cancel anytime from the link in your LemonSqueezy receipt or by contacting us through the contact link on this site. Cancellation stops future
+          You can cancel anytime from the link in your LemonSqueezy receipt, which is private, or by asking us {mail}.{contactNote("en")} Cancellation stops future
           renewals; you keep Pro until the end of the period you&apos;ve paid for.
         </li>
         <li>
@@ -88,9 +90,10 @@ export default function TermsPage() {
 
       <h2 id="refunds">5. Refunds</h2>
       <p>
-        If Pro isn&apos;t right for you, contact us at {mail} within <strong>14 days</strong> of your initial purchase or of a
+        If Pro isn&apos;t right for you, contact us {mail} within <strong>14 days</strong> of your initial purchase or of a
         renewal charge, and we&apos;ll refund that payment in full — no questions asked. After 14 days, payments are
-        non-refundable except where required by law.
+        non-refundable except where required by law. Your LemonSqueezy receipt has private links for your order; start there
+        if you can.{contactNote("en")}
       </p>
 
       <h2 id="acceptable-use">6. Acceptable use</h2>
@@ -107,7 +110,8 @@ export default function TermsPage() {
         </li>
         <li>
           attempt to bypass rate limits or license checks, overload or disrupt our services, or probe them for
-          vulnerabilities without our permission (good-faith security reports to {mail} are welcome);
+          vulnerabilities without our permission (good-faith security reports are welcome: <a href={SECURITY_URL}>how to report one</a>, and please don&apos;t post
+          the details in public);
         </li>
         <li>send content to the hosted AI that violates NVIDIA&apos;s terms of use for its API.</li>
       </ul>
@@ -151,7 +155,7 @@ export default function TermsPage() {
       </p>
 
       <h2 id="contact">12. Contact</h2>
-      <p>Questions about these terms: {mail}.</p>
+      <p>Questions about these terms? Write to us {mail}.{contactNote("en")}</p>
     </LegalPage>
   );
 }

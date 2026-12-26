@@ -1,6 +1,6 @@
 import { AiCallError, aiRetryHint, apiCallError, API_PATHS, DAY_MS, withRetry, type LicenseActivateRequest, type LicenseResponse, type LicenseStatus, type LicenseValidateRequest, type RetryHint } from '@twtdash/shared';
 import { t } from '@/i18n/core';
-import { API_BASE, fingerprint, readLocal, writeLocal } from './ai-config';
+import { API_BASE, fingerprint, readLocal, requestAiAccess, writeLocal } from './ai-config';
 import type { LicenseInfo, Settings } from './storage';
 
 function deviceName(): string {
@@ -80,6 +80,8 @@ function toInfo(key: string, r: LicenseResponse, prev?: LicenseInfo | null): Lic
 }
 
 export async function activateLicense(key: string): Promise<LicenseInfo> {
+  // First, while still inside the click: Firefox asks before a key or a post may be sent.
+  if (!(await requestAiAccess('pro'))) throw new Error(t('ask.error.consent'));
   const body: LicenseActivateRequest = { licenseKey: key.trim(), instanceName: deviceName() };
   // Each activation uses up one of the key's devices. After a lost connection or a 502 it may have gone
   // through, so only a request that was turned away at the door is sent again.

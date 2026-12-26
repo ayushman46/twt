@@ -464,8 +464,12 @@ export function computeStreak(stats: RecallStats, today: string): StreakInfo {
   return { current, longest: Math.max(stats.longest, current), todayCounts, atRisk: current > 0 && !todayCounts && !rest.has(today) };
 }
 
-const MAX_DAYS_KEPT = 1200;
-const MAX_DAILY_KEPT = 400;
+export const MAX_DAYS_KEPT = 1200;
+export const MAX_DAILY_KEPT = 400;
+/** Far above what anyone can do; a higher number is damage. */
+const MAX_REVIEWS_A_DAY = 10_000;
+const MAX_REVIEWS = 10_000_000;
+const MAX_STREAK = 36_500;
 
 function withActiveDay(stats: RecallStats, day: string): RecallStats {
   if (stats.activeDays.includes(day)) return stats;
@@ -534,8 +538,26 @@ export function normalizePrefs(p: Partial<RecallPrefs> | null | undefined): Reca
   };
 }
 
-function normalizeStats(s: Partial<RecallStats> | null | undefined): RecallStats {
-  return { ...EMPTY_STATS, ...s, activeDays: s?.activeDays ?? [], restDays: s?.restDays ?? [], daily: s?.daily ?? {} };
+/**
+ * Stats as the app can use them, from storage or a backup file. Only real days up to tomorrow (time zones) count:
+ * the newest days are the ones kept, so days from the future would push out the user's own, today included.
+ */
+export function normalizeStats(s: Partial<RecallStats> | null | undefined, now = Date.now()): RecallStats {
+  const last = addDays(dayKey(now), 1);
+  const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= last && addDays(d, 0) === d;
+  const days = (v: unknown) => (Array.isArray(v) ? v.filter(isDay) : []);
+  const count = (v: unknown, max: number) => (typeof v === 'number' && v > 0 ? Math.min(max, Math.floor(v)) : 0);
+  return {
+    totalReviews: count(s?.totalReviews, MAX_REVIEWS),
+    longest: count(s?.longest, MAX_STREAK),
+    activeDays: days(s?.activeDays),
+    restDays: days(s?.restDays),
+    daily: Object.fromEntries(
+      Object.entries(s?.daily ?? {})
+        .filter(([d]) => isDay(d))
+        .map(([d, n]) => [d, count(n, MAX_REVIEWS_A_DAY)]),
+    ),
+  };
 }
 
 export async function getRecallPrefs(): Promise<RecallPrefs> {
@@ -636,7 +658,7 @@ export function ensureTodaySession(lib: LibrarySource, opts: TimeOpts = {}): Pro
       completedAt: sameDay && !fill.length ? current.completedAt : undefined,
       rev: nextRev(current),
     };
-    if (!session.ids.length && lib.bookmarks.length) await recallStatsItem.setValue(markRestDay(normalizeStats(await recallStatsItem.getValue()), today));
+    if (!session.ids.length && lib.bookmarks.length) await recallStatsItem.setValue(markRestDay(normalizeStats(await recallStatsItem.getValue(), now), today));
     await recallSessionItem.setValue(session);
     return session;
   });
@@ -680,7 +702,7 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
     const now = opts.now ?? Date.now();
     const today = dayKey(now, opts.tz);
     const [prevCard, bookmark, prevSession, rawStats] = await Promise.all([db.recall.get(id), db.bookmarks.get(id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
-    const prevStats = normalizeStats(rawStats);
+    const prevStats = normalizeStats(rawStats, now);
     // "Again" (first time today, with other cards still waiting) keeps the card in today's session, at the back.
     const alone = !(prevSession && prevSession.day === today && pendingIds(prevSession).some((x) => x !== id));
     const requeue = rating === 'again' && againRequeues(prevCard, now, opts.tz, alone);
@@ -789,7 +811,7 @@ export function completeSession(opts: TimeOpts = {}): Promise<{ session: RecallS
     const now = opts.now ?? Date.now();
     const today = dayKey(now, opts.tz);
     const [session, rawStats] = await Promise.all([recallSessionItem.getValue(), recallStatsItem.getValue()]);
-    let stats = normalizeStats(rawStats);
+    let stats = normalizeStats(rawStats, now);
     if (!session || session.day !== today || session.completedAt || !session.reviewed.length) return { session, stats };
     const next = { ...session, completedAt: now, rev: nextRev(session) };
     stats = markDayComplete(stats, today);
@@ -858,7 +880,7 @@ async function countPlannable(categories: readonly string[], reviewed: ReadonlyS
 /** Dexie-only part of the summary (safe inside liveQuery). */
 export async function summarize(prefsIn: RecallPrefs, session: RecallSession | null, statsIn: RecallStats, now: number, tz?: string): Promise<RecallSummary> {
   const prefs = normalizePrefs(prefsIn);
-  const stats = normalizeStats(statsIn);
+  const stats = normalizeStats(statsIn, now);
   const today = dayKey(now, tz);
   const streak = computeStreak(stats, today);
   const reviewedToday = session?.day === today ? session.reviewed.length : 0;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { REDIS_PREFIX, isRedisConfigured, multi } from "./redis";
-import { envInt, singleton } from "./state";
+import { BoundedMap, envInt, singleton } from "./state";
 
 /**
  * The door to the AI provider. All users share one API key whose requests per
@@ -14,6 +14,10 @@ import { envInt, singleton } from "./state";
  *   - fairness: whoever had the fewest calls in the last minute goes next, and
  *     nobody runs more than two sorting batches at a time. A question or a
  *     translation gets a third slot, so sorting never holds up its own user;
+ *   - a reserve: a licence that made a quarter of the minute's calls may not
+ *     take from the last quarter, so nobody can use up the minute for everyone
+ *     else. (Several busy licences together can fill the other three quarters.)
+ *     Per instance without Redis, like the budget it protects;
  *   - a circuit breaker: five failures in a row close the door for 10 s (then
  *     20, 40, 60), after which a single call tests the provider. Once that test
  *     has hung for as long as the queue, callers are turned away at once;
@@ -42,10 +46,16 @@ const LEASE_MS = 150_000;
 export class AiBusyError extends Error {
   constructor(
     readonly retryAfterSeconds: number,
-    /** "user": this licence already has too much in flight. "capacity": everyone has to wait. */
-    readonly reason: "user" | "capacity",
+    /** "user": this licence already has too much in flight. "share": it used its share of this minute. "capacity": everyone has to wait. */
+    readonly reason: "user" | "share" | "capacity",
   ) {
-    super(reason === "user" ? "Several AI requests are already running for this license. Wait for one to finish." : `twtdash AI is busy right now. Try again in ${spoken(retryAfterSeconds)}.`);
+    super(
+      reason === "user"
+        ? "Several AI requests are already running for this license. Wait for one to finish."
+        : reason === "share"
+          ? `This license has made a lot of AI requests in the last minute. Try again in ${spoken(retryAfterSeconds)}.`
+          : `twtdash AI is busy right now. Try again in ${spoken(retryAfterSeconds)}.`,
+    );
     this.name = "AiBusyError";
   }
 }
@@ -72,9 +82,12 @@ export interface AiSlot {
   done(outcome: AiOutcome): Promise<void>;
 }
 
-/** The budget shared between instances. `null` = no answer, decide alone. */
+/**
+ * The budget shared between instances. `null` = no answer, decide alone.
+ * `id` is `callId(user)`. `share`: only this user has to wait, not everyone.
+ */
 export interface SharedBudget {
-  acquire(id: string): Promise<{ ok: true } | { ok: false; waitMs: number } | null>;
+  acquire(id: string): Promise<{ ok: true } | { ok: false; waitMs: number; share?: boolean } | null>;
   release(id: string, used: boolean): Promise<void>;
   hold(ms: number): Promise<void>;
 }
@@ -88,6 +101,35 @@ export interface AiGateOptions {
   shared?: SharedBudget;
 }
 
+interface Start {
+  t: number;
+  user: string;
+}
+
+/**
+ * Milliseconds until `user` may start another call without touching the
+ * reserve. `starts`: the last minute's calls, oldest first.
+ */
+function shareWait(starts: readonly Start[], user: string, rpm: number, now: number): number {
+  if (!rpm) return 0;
+  const quarter = Math.ceil(rpm / 4);
+  let mine = 0;
+  for (const s of starts) if (s.user === user) mine++;
+  let all = starts.length;
+  let wait = 0;
+  for (const s of starts) {
+    if (mine < quarter || all < rpm - quarter) break;
+    // Not yet: see how it looks once this one is a minute old.
+    all--;
+    if (s.user === user) mine--;
+    wait = s.t + MINUTE_MS - now;
+  }
+  return Math.max(0, wait);
+}
+
+/** Names a call in the shared store, with enough of the licence's hash to count its share there. */
+const callId = (user: string) => `${user.slice(0, 12)}:${randomUUID()}`;
+
 interface Waiter {
   user: string;
   kind: AiKind;
@@ -100,10 +142,12 @@ export class AiGate {
   private waiting: Waiter[] = [];
   private running = new Map<string, Record<AiKind, number>>();
   private runningTotal = 0;
-  private starts: Array<{ t: number; user: string; id: string }> = [];
+  private starts: Start[] = [];
   private turnedAway = new Map<string, number>();
   private closedUntil = 0;
   private sharedFullUntil = 0;
+  /** Users whose share is used up according to the shared store, and until when. */
+  private sharedShareUntil = new BoundedMap<string, number>(1_000);
   private failures = 0;
   private openMs = OPEN_MS;
   private limitedStreak = 0;
@@ -121,7 +165,7 @@ export class AiGate {
     signal?.throwIfAborted();
     const queued = this.waiting.filter((w) => w.user === user && w.kind === kind).length;
     if (queued >= PER_USER_QUEUED) throw new AiBusyError(Math.max(2, Math.ceil(this.avgMs / 1000)), "user");
-    if (this.estimate(user) > this.opts.queueMs) throw this.turnAway(user);
+    if (this.estimate(user) > this.opts.queueMs) throw this.sayNo(user);
     if (this.waiting.length >= this.opts.maxQueue) {
       // Full: a newcomer takes the place of whoever has used the most lately.
       const last = this.waiting.reduce((a, b) => (this.compare(a, b) > 0 ? a : b));
@@ -149,7 +193,7 @@ export class AiGate {
         },
       };
       const onAbort = () => waiter.refuse(signal!.reason);
-      const deadline = setTimeout(() => waiter.refuse(this.turnAway(user)), this.opts.queueMs);
+      const deadline = setTimeout(() => waiter.refuse(this.sayNo(user)), this.opts.queueMs);
       signal?.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(waiter);
       void this.pump();
@@ -181,7 +225,8 @@ export class AiGate {
     return this.recent(a.user) - this.recent(b.user) || a.since - b.since;
   }
 
-  private mayRun(w: Waiter): boolean {
+  private mayRun(w: Waiter, now = Date.now()): boolean {
+    if (this.shareWait(w.user, now) > 0) return false;
     const mine = this.running.get(w.user);
     return !mine || (mine[w.kind] < PER_USER_RUNNING && mine.batch + mine.interactive < PER_USER_TOTAL);
   }
@@ -212,6 +257,11 @@ export class AiGate {
     return start + MINUTE_MS * (Math.floor(k / rpm) + 1) - now;
   }
 
+  /** Milliseconds until this user's share of the minute allows another call. */
+  private shareWait(user: string, now: number): number {
+    return Math.max(shareWait(this.starts, user, this.opts.rpm, now), (this.sharedShareUntil.get(user) ?? 0) - now);
+  }
+
   /** No call can start until the test call ends, and it has already taken longer than anyone may queue. */
   private probeStuck(now: number): boolean {
     return !this.healthy && this.probeStartedAt !== null && now - this.probeStartedAt >= this.opts.queueMs;
@@ -227,7 +277,15 @@ export class AiGate {
     this.prune(now);
     if (this.closedUntil - now > CLOSED_PATIENCE_MS || this.probeStuck(now)) return Infinity;
     const mine = this.recent(user);
-    return this.waitFor(this.waiting.filter((w) => this.recent(w.user) <= mine).length, now);
+    return Math.max(this.shareWait(user, now), this.waitFor(this.waiting.filter((w) => this.recent(w.user) <= mine).length, now));
+  }
+
+  /** Refuse with the true reason: this user's share, or (counted as backlog) a lack of room for anyone. */
+  private sayNo(user: string, now = Date.now()): AiBusyError {
+    this.prune(now);
+    const share = this.shareWait(user, now);
+    if (share > 0 && share >= this.waitFor(0, now)) return new AiBusyError(Math.max(2, Math.ceil(share / 1000)), "share");
+    return this.turnAway(user, now);
   }
 
   /** Honest Retry-After: everyone queued or turned away in the last minute is presumably still ahead. */
@@ -281,16 +339,24 @@ export class AiGate {
         if (this.runningTotal >= this.opts.maxConcurrent) return; // done() pumps again
         const rpmWait = this.rpmWait(0, now);
         if (rpmWait > 0) return this.wakeIn(rpmWait);
-        if (!this.next()) return;
+        const waiter = this.next();
+        if (!waiter) {
+          // done() pumps again, but nothing else would wake those who wait for their share.
+          const waits = this.waiting.map((w) => this.shareWait(w.user, now)).filter((ms) => ms > 0);
+          if (waits.length > 0) this.wakeIn(Math.min(...waits));
+          return;
+        }
 
-        const id = randomUUID();
+        const id = callId(waiter.user);
         const permit = this.opts.shared ? await this.opts.shared.acquire(id) : null;
         if (permit && !permit.ok) {
-          this.sharedFullUntil = Date.now() + permit.waitMs;
+          const until = Date.now() + permit.waitMs;
+          if (permit.share) this.sharedShareUntil.set(waiter.user, until);
+          else this.sharedFullUntil = until;
           continue;
         }
-        const waiter = this.next(); // may have left while we asked
-        if (!waiter) {
+        // May have left while we asked.
+        if (!this.waiting.includes(waiter)) {
           if (permit) await this.opts.shared!.release(id, false);
           continue;
         }
@@ -306,7 +372,7 @@ export class AiGate {
     const began = Date.now();
     const probe = !this.healthy;
     if (probe) this.probeStartedAt = began;
-    this.starts.push({ t: began, user, id });
+    this.starts.push({ t: began, user });
     const mine = this.running.get(user) ?? { batch: 0, interactive: 0 };
     mine[kind]++;
     this.running.set(user, mine);
@@ -377,7 +443,8 @@ export class AiGate {
 /**
  * Two sorted sets and a flag. Every attempt adds itself and reads the size in
  * the same MULTI, so of any number of simultaneous attempts only as many as
- * fit see a size within the limit; the rest take themselves out again.
+ * fit see a size within the limit; the rest take themselves out again. The
+ * same answer lists whose calls they were, for the reserve.
  */
 export function redisBudget(maxConcurrent: number, rpm: number): SharedBudget {
   const starts = `${REDIS_PREFIX}{ai}:starts`;
@@ -390,7 +457,8 @@ export function redisBudget(maxConcurrent: number, rpm: number): SharedBudget {
         ["ZREMRANGEBYSCORE", starts, "-inf", now - MINUTE_MS],
         ["ZADD", starts, now, id],
         ["ZCARD", starts],
-        ["ZRANGE", starts, 0, 0, "WITHSCORES"],
+        // The whole minute (never much more than `rpm` entries), or just the oldest when there is no limit.
+        ["ZRANGE", starts, 0, rpm > 0 ? -1 : 0, "WITHSCORES"],
         ["PEXPIRE", starts, MINUTE_MS * 2],
         ["ZREMRANGEBYSCORE", leases, "-inf", now],
         ["ZADD", leases, now + LEASE_MS, id],
@@ -402,12 +470,17 @@ export function redisBudget(maxConcurrent: number, rpm: number): SharedBudget {
       const holdMs = Math.max(0, Number(res[9]));
       const overRpm = rpm > 0 && Number(res[2]) > rpm;
       const overSlots = Number(res[7]) > maxConcurrent;
-      if (!holdMs && !overRpm && !overSlots) return { ok: true };
+      const flat = res[3] as string[];
+      const others: Start[] = [];
+      for (let i = 0; i < flat.length; i += 2) if (flat[i] !== id) others.push({ t: Number(flat[i + 1]), user: flat[i]!.split(":")[0]! });
+      const shareMs = shareWait(others, id.split(":")[0]!, rpm, now);
+      if (!holdMs && !overRpm && !overSlots && !shareMs) return { ok: true };
       await multi([
         ["ZREM", starts, id],
         ["ZREM", leases, id],
       ]);
-      const oldest = Number((res[3] as string[])[1]);
+      if (!holdMs && !overRpm && !overSlots) return { ok: false, share: true, waitMs: Math.max(shareMs, 250) };
+      const oldest = Number(flat[1]);
       return { ok: false, waitMs: Math.max(holdMs, overRpm ? oldest + MINUTE_MS - now : 0, overSlots ? 1_000 : 0, 250) };
     },
     async release(id, used) {

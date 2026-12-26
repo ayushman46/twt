@@ -3,14 +3,17 @@
  * twtdash keeps in this browser; settings, the NVIDIA key and the license go
  * too only when asked. Nothing on X is touched.
  */
+import { aiPermissions } from './ai-config';
 import { browser } from 'wxt/browser';
 import { db, defaultCategories } from './db';
 import { invalidateCategories } from './ingest';
+import { send } from './messages';
 import { recallPrefsItem, recallSessionItem, recallStatsItem } from './recall';
 import { overlayStringsItem } from '@/i18n/overlay-en';
-import { backfillItem, isSyncActive, lastSyncItem, settingsItem, syncStateItem, unseenItem, viewerItem } from './storage';
+import { backfillItem, lastSyncItem, settingsItem, syncStateItem, unseenItem, viewerItem } from './storage';
 import { updateStateItem } from './update-check';
 import { announceWipe, sweep } from './wipe-signal';
+import { wipedAtItem } from './wiped-at';
 
 /** sessionStorage key for a one-off message the dashboard shows after it reloads (set once the wipe is done). */
 export const FLASH_KEY = 'twtdash:flash';
@@ -24,14 +27,8 @@ export interface WipeOptions {
 const ANY_KEY = /^twtdash:/;
 
 export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
-  // A running sync would write posts straight back: stop it first.
-  if (isSyncActive(await syncStateItem.getValue())) {
-    try {
-      await browser.runtime.sendMessage({ type: 'sync/stop' });
-    } catch {
-      /* no background to tell: the state is cleared below either way */
-    }
-  }
+  // A running sync, or a page X is still loading, would write posts straight back.
+  await send('wipe/begin', {}).catch(() => wipedAtItem.setValue(Date.now())).catch(() => undefined);
   await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories, db.dismissed], async () => {
     await Promise.all([db.bookmarks.clear(), db.collections.clear(), db.syncRuns.clear(), db.recall.clear(), db.categories.clear(), db.dismissed.clear()]);
     // Built-in categories come back with their default names and order.
@@ -55,9 +52,10 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
     sweep(globalThis.localStorage, ANY_KEY);
     sweep(globalThis.sessionStorage, ANY_KEY);
     await Promise.all([settingsItem.removeValue(), recallPrefsItem.removeValue(), updateStateItem.removeValue(), overlayStringsItem.removeValue()]);
-    // The NVIDIA permission was granted for the key; give it back too.
+    // What was granted for AI (NVIDIA's address, and in Firefox the consent to send posts): give it back too.
     try {
-      await browser.permissions?.remove?.({ origins: ['https://integrate.api.nvidia.com/*'] });
+      const granted = aiPermissions('byok');
+      if (granted) await browser.permissions?.remove?.(granted);
     } catch {
       /* not granted, or not supported here */
     }

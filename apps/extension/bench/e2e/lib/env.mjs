@@ -7,7 +7,7 @@
  *   CHROME_PATH  Chrome/Chromium executable
  *   QA_HEADFUL=1 show the browser
  */
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +18,7 @@ export const REPO_ROOT = resolve(EXT_ROOT, '..', '..');
 export const WEB_ROOT = join(REPO_ROOT, 'apps', 'web');
 export const RESULTS_DIR = join(EXT_ROOT, 'bench', 'results');
 
-const SESSION_SCRATCH = 'C:\\Users\\Ayush\\AppData\\Local\\Temp\\claude\\C--Users-Ayush-Downloads-twt\\b4332329-e788-4b49-ad4a-dc77917b01c5\\scratchpad\\qa';
-export const SCRATCH = process.env.QA_SCRATCH || (existsSync(dirname(SESSION_SCRATCH)) ? SESSION_SCRATCH : join(tmpdir(), 'twtdash-qa'));
+export const SCRATCH = process.env.QA_SCRATCH || join(tmpdir(), 'twtdash-qa');
 export const PREVIEW_DIST = join(SCRATCH, 'preview-dist');
 export const VITE_CACHE = join(SCRATCH, 'vite-cache');
 export const SHOTS_DIR = join(SCRATCH, 'shots');

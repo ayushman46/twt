@@ -1,9 +1,9 @@
 {
   "suite": "x-sim",
-  "at": "2026-12-25T11:18:27.250Z",
+  "at": "2026-12-26T00:13:23.281Z",
   "summary": {
-    "total": 25,
-    "pass": 25,
+    "total": 29,
+    "pass": 29,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -13,7 +13,7 @@
       "group": "x-sim",
       "name": "the built extension installs and its service worker starts",
       "status": "pass",
-      "ms": 507,
+      "ms": 692,
       "data": {
         "extId": "ghiabbkkjfajihhcnfchhiboenhkaako"
       }
@@ -22,13 +22,13 @@
       "group": "x-sim",
       "name": "a new install lands on the Welcome screen with an empty library",
       "status": "pass",
-      "ms": 1132
+      "ms": 2731
     },
     {
       "group": "x-sim",
       "name": "first import interrupted (X tab closed): shown as interrupted with \"Resume import\", never as synced",
       "status": "pass",
-      "ms": 3394,
+      "ms": 4360,
       "data": {
         "imported": 20,
         "of": 87,
@@ -39,7 +39,7 @@
       "group": "x-sim",
       "name": "Sync during an unfinished import is forced to a full import",
       "status": "pass",
-      "ms": 532,
+      "ms": 563,
       "data": {
         "xTabs": 1
       }
@@ -48,7 +48,7 @@
       "group": "x-sim",
       "name": "Resume import: paused while the X tab is hidden, then finishes with every bookmark and leaves Welcome",
       "status": "pass",
-      "ms": 13631,
+      "ms": 12728,
       "data": {
         "stored": 87,
         "pages": 6,
@@ -62,25 +62,25 @@
       "group": "x-sim",
       "name": "\"See N new bookmarks\" opens the whole library with the search cleared",
       "status": "pass",
-      "ms": 916
+      "ms": 1452
     },
     {
       "group": "x-sim",
       "name": "opening the same \"new bookmarks\" link again clears what was typed and sorted since",
       "status": "pass",
-      "ms": 2733
+      "ms": 4852
     },
     {
       "group": "x-sim",
       "name": "synced posts keep their content, media, quotes, cards and bookmark order",
       "status": "pass",
-      "ms": 150
+      "ms": 162
     },
     {
       "group": "x-sim",
       "name": "posts are auto-sorted into the right categories (incl. Hindi and Hinglish)",
       "status": "pass",
-      "ms": 149,
+      "ms": 154,
       "data": {
         "accuracy": "100.0%",
         "misses": []
@@ -90,13 +90,13 @@
       "group": "x-sim",
       "name": "the dashboard library shows the synced posts",
       "status": "pass",
-      "ms": 148
+      "ms": 146
     },
     {
       "group": "x-sim",
       "name": "quick sync adds only the new posts and stops early",
       "status": "pass",
-      "ms": 1068,
+      "ms": 1551,
       "data": {
         "added": 5,
         "pages": 2,
@@ -109,13 +109,13 @@
       "group": "x-sim",
       "name": "a rate-limited page is retried and the sync still completes",
       "status": "pass",
-      "ms": 11364
+      "ms": 11850
     },
     {
       "group": "x-sim",
       "name": "a quick sync cut short leaves no gap: the next one gets the rest before it says \"synced\"",
       "status": "pass",
-      "ms": 8116,
+      "ms": 9633,
       "data": {
         "left": 60,
         "stored": 192,
@@ -126,7 +126,7 @@
       "group": "x-sim",
       "name": "scrolling the bookmarks page by hand first leaves no gap either",
       "status": "pass",
-      "ms": 4946,
+      "ms": 5831,
       "data": {
         "byHand": 40,
         "stored": 272,
@@ -137,10 +137,10 @@
       "group": "x-sim",
       "name": "X in Hindi limits requests: the sync waits as long as X asks, then finishes",
       "status": "pass",
-      "ms": 15270,
+      "ms": 16181,
       "data": {
         "stored": 352,
-        "seconds": 15,
+        "seconds": 16,
         "pages": 6
       }
     },
@@ -148,7 +148,7 @@
       "group": "x-sim",
       "name": "a post removed from twtdash stays removed on sync, and comes back with Full resync",
       "status": "pass",
-      "ms": 20094,
+      "ms": 19542,
       "data": {
         "stored": 352,
         "quickPages": 2
@@ -158,7 +158,7 @@
       "group": "x-sim",
       "name": "bookmarking a post on X saves it to twtdash instantly",
       "status": "pass",
-      "ms": 1565,
+      "ms": 1765,
       "data": {
         "category": "design"
       }
@@ -167,13 +167,13 @@
       "group": "x-sim",
       "name": "removing the bookmark on X removes it from twtdash",
       "status": "pass",
-      "ms": 701
+      "ms": 782
     },
     {
       "group": "x-sim",
       "name": "un-bookmarking on X keeps posts the user tagged, noted, starred or put in a collection",
       "status": "pass",
-      "ms": 2556,
+      "ms": 3762,
       "data": {
         "kept": [
           "a tag",
@@ -186,7 +186,7 @@
       "group": "x-sim",
       "name": "logged out of X: the run is shown as failed with the reason and a fix, never as synced",
       "status": "pass",
-      "ms": 1560,
+      "ms": 1951,
       "data": {
         "reason": "loggedOut",
         "dashboard": "failed: Last sync failed — you’re logged out of X",
@@ -197,19 +197,19 @@
       "group": "x-sim",
       "name": "after logging back in, the retry syncs and the failure is gone",
       "status": "pass",
-      "ms": 1482
+      "ms": 1549
     },
     {
       "group": "x-sim",
       "name": "the toolbar popup shows the synced library",
       "status": "pass",
-      "ms": 416
+      "ms": 525
     },
     {
       "group": "x-sim",
       "name": "looking at one’s likes on X saves nothing; \"Import likes\" does, and keeps bookmark dates",
       "status": "pass",
-      "ms": 4533,
+      "ms": 4833,
       "data": {
         "likes": 30
       }
@@ -218,13 +218,48 @@
       "group": "x-sim",
       "name": "an X bookmark folder becomes one collection with its posts",
       "status": "pass",
-      "ms": 1000
+      "ms": 1297
+    },
+    {
+      "group": "x-sim",
+      "name": "an un-bookmark or a bookmark that X refuses changes nothing in twtdash",
+      "status": "pass",
+      "ms": 4496
+    },
+    {
+      "group": "x-sim",
+      "name": "messages forged by a script on x.com cannot store broken posts or foreign addresses",
+      "status": "pass",
+      "ms": 2919
+    },
+    {
+      "group": "x-sim",
+      "name": "\"Delete everything\" during a sync: nothing comes back, however slow X answers",
+      "status": "pass",
+      "ms": 38341,
+      "data": {
+        "tries": [
+          600,
+          600,
+          600,
+          3000
+        ]
+      }
+    },
+    {
+      "group": "x-sim",
+      "name": "nor from a bookmarks page that is open without a sync; and a new sync brings every post",
+      "status": "pass",
+      "ms": 25238,
+      "data": {
+        "stored": 352
+      }
     },
     {
       "group": "x-sim",
       "name": "no errors in the service worker, dashboard, popup or on x.com",
       "status": "pass",
-      "ms": 133
+      "ms": 328
     }
   ],
   "errors": []

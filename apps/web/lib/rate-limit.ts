@@ -9,8 +9,9 @@ import { BoundedMap, singleton } from "./server/state";
  *
  * Reserve, then refund: `reserveQuota` checks and counts in one atomic step
  * before the AI is called, so parallel requests from one key can't all pass
- * the same check. When we fail to deliver, `refund()` returns the posts. The
- * request itself stays counted: that is what bounds a retry storm.
+ * the same check. When we fail to deliver, `refund()` returns the posts; a
+ * caller who disconnects after the AI was asked gets nothing back. The request
+ * itself stays counted: that is what bounds a retry storm.
  *
  * Usage lives in this instance's memory. With Redis configured
  * (lib/server/redis.ts) it is also counted there, for all instances together;

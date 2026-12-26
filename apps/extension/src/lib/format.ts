@@ -58,7 +58,17 @@ export function dateFormat(options: Intl.DateTimeFormatOptions, loc = getFormatL
   return f;
 }
 
+/** A time `Date` can hold. Intl throws on anything else, and one damaged post must not take a whole screen down. */
+export const isValidTime = (ms: number | Date): boolean => !Number.isNaN(new Date(ms).getTime());
+
+/** A time something can have happened on X, which opened in 2006. */
+export const isXTime = (ms: number): boolean => ms >= Date.UTC(2006, 0, 1) && isValidTime(ms);
+
+/** For `<time dateTime>`: nothing for an impossible time, where toISOString would throw. */
+export const isoTime = (ms: number): string | undefined => (isValidTime(ms) ? new Date(ms).toISOString() : undefined);
+
 export function fmtDate(ms: number | Date, options: Intl.DateTimeFormatOptions): string {
+  if (!isValidTime(ms)) return '';
   const loc = getLocale();
   if (loc === 'hi') return fmtHindi(ms, options);
   return loc in DAY_PERIODS ? fmtIndian(ms, options, loc) : dateFormat(options).format(ms);
@@ -221,6 +231,7 @@ const bengali = (s: string) => (getLocale() === 'bn' ? s.replace('ঘন্ট�
 
 /** "2h", "3d", "Mar 4", "Mar 4, 2023" — like X's timestamps ("2 घंटे", "4 मार्च"). */
 export function fmtShortDate(ms: number): string {
+  if (!isValidTime(ms)) return '';
   const diff = Date.now() - ms;
   if (diff < 0) return fmtMonthDay(ms);
   if (diff < 60_000) return t('time.now');
@@ -268,6 +279,7 @@ function relative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
 
 /** "today at 3:45 PM", "yesterday at …", "3 days ago" / "आज 3:45 pm पर", "3 दिन पहले". */
 export function fmtRelative(ms: number): string {
+  if (!isValidTime(ms)) return '';
   const today = startOfDay(Date.now());
   if (ms >= today && ms < today + DAY) return t('time.todayAt', { time: fmtTime(ms) });
   if (ms >= today - DAY && ms < today) return t('time.yesterdayAt', { time: fmtTime(ms) });
@@ -337,9 +349,15 @@ export function initials(name: string): string {
   );
 }
 
-/** Larger avatar variant from X's CDN. */
+/**
+ * A picture or video from X's own servers, or one that ships with twtdash (sample posts). Loading one from anywhere
+ * else would tell that server who looks at a post and when. The CSP in wxt.config.ts allows the same hosts.
+ */
+export const isXMedia = (v: unknown): v is string => typeof v === 'string' && /^(?:https:\/\/(?:[\w-]+\.)+twimg\.com\/[^\s<>()[\]"'\\]+|\/demo\/[\w-]+\.webp)$/i.test(v);
+
+/** Larger avatar variant from X's CDN; '' (initials instead) for an address that is not X's. */
 export function avatarUrl(url: string, size: 'normal' | 'bigger' | '200x200' | '400x400' = 'bigger'): string {
-  return url ? url.replace(/_(normal|bigger|mini|200x200|400x400)\./, `_${size}.`) : '';
+  return isXMedia(url) ? url.replace(/_(normal|bigger|mini|200x200|400x400)\./, `_${size}.`) : '';
 }
 
 /** X image URL at a given size. */

@@ -66,10 +66,10 @@ export const RETRY_SOON = { "Retry-After": "5" };
 
 type ErrorParts = [status: number, code: ApiErrorCode, message: string, headers: Record<string, string>];
 
-/** No slot: 429 when this license already has too much running, 503 when everyone has to wait. */
+/** No slot: 429 when it is up to this license (too much running, or its share used), 503 when everyone has to wait. */
 export function busyResponse(err: AiBusyError): ErrorParts {
   const headers = { "Retry-After": String(err.retryAfterSeconds) };
-  return err.reason === "user" ? [429, "rate_limited", err.message, headers] : [503, "busy", err.message, headers];
+  return err.reason === "capacity" ? [503, "busy", err.message, headers] : [429, "rate_limited", err.message, headers];
 }
 
 /** The provider's own 429: our shared key is over its limit, which is not the user's doing. */

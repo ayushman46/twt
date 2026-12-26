@@ -647,7 +647,6 @@ describe('suggestQuestions', () => {
       bookmarks: library,
       categories: [...categories.values()],
       categoryCounts: counts,
-      tags: [['fundraising', 3]],
       authors: [{ handle: 'mayabuilds', count: 3 }],
       now: NOW,
     });
@@ -655,7 +654,7 @@ describe('suggestQuestions', () => {
       'What did I save about AI?',
       'मैंने स्टार्टअप के बारे में क्या सेव किया?',
       'Summarize my AI bookmarks from this month',
-      'fundraising ke baare mein maine kya save kiya?',
+      'Sabse kaam ke tips kaun se save kiye maine?',
       'What are the main ideas from @mayabuilds?',
       'इस हफ्ते मैंने क्या-क्या सेव किया?',
     ]);
@@ -670,7 +669,6 @@ describe('suggestQuestions', () => {
       ['startups', 2],
       ['culture', 2],
     ]),
-    tags: [['fundraising', 3]] as Array<[string, number]>,
     authors: [{ handle: 'mayabuilds', count: 3 }],
     now: NOW,
   });

@@ -59,7 +59,7 @@ export const OVERLAY_EN = {
   'overlay.removed': 'Removed from twtdash',
   'overlay.undoneSub': 'Still bookmarked on X.',
   'overlay.kept': 'Kept in twtdash',
-  'overlay.keptSub': 'It has your notes, tags or collections.',
+  'overlay.keptSub': 'You added a note, tag, star, category or collection.',
 };
 
 export type OverlayKey = keyof typeof OVERLAY_EN;

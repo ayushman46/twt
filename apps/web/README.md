@@ -80,7 +80,7 @@ npm run lint       # eslint
 | `LEMONSQUEEZY_STORE_ID` | server | **Required for Pro** (this or the next one). Only license keys from your store are accepted; while both are empty, every license is refused with `500 server_misconfigured`. |
 | `LEMONSQUEEZY_PRODUCT_IDS` | server | Optional comma list of product IDs that count as Pro. |
 | `TWTDASH_DEV_LICENSE` | server | A key that is always valid (`plan: "Pro (dev)"`) without calling LemonSqueezy. Dev only. |
-| `NEXT_PUBLIC_CHECKOUT_URL` | public | LemonSqueezy checkout link for Pro (falls back to `#pricing`). |
+| `NEXT_PUBLIC_CHECKOUT_URL` | public | LemonSqueezy checkout link for Pro. Ignored until `SUPPORT_EMAIL` in `lib/site.ts` is set. |
 | `NEXT_PUBLIC_CHROME_STORE_URL` | public | Chrome Web Store listing. Unset → buttons go to the manual-install steps. |
 | `NEXT_PUBLIC_FIREFOX_ADDON_URL` | public | Firefox Add-ons listing. Unset → buttons go to the manual-install steps. |
 | `NEXT_PUBLIC_SITE_URL` | public | Canonical URL for metadata, OG images, sitemap (default `https://twtdash.vercel.app`). |
@@ -157,7 +157,8 @@ reasoning text; `extractJson` strips those before validation. `finish_reason` is
 
 **Limits.** Each license gets 30 requests per rolling minute and 3,000 posts per rolling 24 hours. All licenses share one
 AI budget (`AI_MAX_RPM`), because they share one provider key: calls wait up to `AI_QUEUE_MS` for a turn, then get
-`503 busy` with a wait time. When the provider keeps failing, calls to it pause for a while instead of piling up.
+`503 busy` with a wait time. One license cannot use the last quarter of the shared minute, and a request that is
+dropped after the AI has started still counts. When the provider keeps failing, calls to it pause for a while instead of piling up.
 Without Redis these limits apply to each server instance; with it, to all of them together. If Redis is down or slow,
 the API falls back to per-instance limits.
 
@@ -223,7 +224,7 @@ curl -s http://localhost:3000/api/categorize \
 Put the built extension archives in `public/downloads/` — the install page links to
 `/downloads/twtdash-chrome.zip` and `/downloads/twtdash-firefox.zip`.
 
-`npm run release` (repo root) does this for you: it runs `scripts/publish-downloads.mjs`, which copies the zips and
+`npm run release` (repo root) does this for you: it runs `scripts/publish-downloads.mjs`, which refuses a zip that is not fit to publish (`scripts/check-package.mjs`), copies the zips and
 writes `public/downloads/version.json` (version, date, notes in English and Hindi, SHA-256 of each zip). The install page shows those
 checksums and `GET /api/version` serves the same file to the extension's daily update check.
 

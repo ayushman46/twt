@@ -4,7 +4,7 @@ import { BRAND } from "@twtdash/shared";
 import { LegalPage } from "@/components/legal/legal-page";
 import { PermissionsList } from "@/components/legal/permissions";
 import { pageMetadata } from "@/lib/metadata";
-import { CONTACT, GRIEVANCE_OFFICER, LEGAL_EFFECTIVE_DATE, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
+import { CONTACT, contactNote, GRIEVANCE_OFFICER, LEGAL_EFFECTIVE_DATE, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy",
@@ -16,16 +16,6 @@ export const metadata: Metadata = pageMetadata({
 
 /** Where privacy requests go: the support email once lib/site.ts has one, else GitHub Issues. */
 const mail = <a href={CONTACT.href}>{CONTACT.label}</a>;
-
-/** GitHub Issues is public: say so wherever we point people at it for something personal. */
-const publicChannelNote =
-  CONTACT.kind === "issues" ? (
-    <>
-      {" "}
-      GitHub Issues is public, so don&apos;t post personal details there: open an issue saying you have a privacy request,
-      and we&apos;ll reply with a private way to send it.
-    </>
-  ) : null;
 
 const grievance = GRIEVANCE_OFFICER.name && GRIEVANCE_OFFICER.email ? GRIEVANCE_OFFICER : null;
 
@@ -61,10 +51,14 @@ export default function PrivacyPage() {
           from X&apos;s servers, which shows X your IP address. <a href="#media-from-x">How that works</a>.
         </li>
         <li>
+          <strong>Once a day twtdash checks for a new version</strong> on this website. You can turn that off.{" "}
+          <a href="#update-check">What that request shows</a>.
+        </li>
+        <li>
           <strong>AI features are off by default.</strong> If you turn them on, the posts being worked on are sent to
           NVIDIA&apos;s API — directly from your browser with your own API key, or through the twtdash API if you use
           twtdash Pro. We don&apos;t store your posts or questions; sorting results are kept for up to ten minutes so a retry works.
-          Your private notes, tags and collection names are never sent.
+          Your private notes, tags and collection names are never added to what is sent.
         </li>
         <li>
           <strong>Pro licenses are checked with LemonSqueezy</strong>, our payment provider.
@@ -76,7 +70,7 @@ export default function PrivacyPage() {
         &ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo; and &ldquo;us&rdquo; refer to{" "}
         {PUBLISHER_NAME ? <>{PUBLISHER_NAME}, the publisher of</> : "the makers of"} the twtdash browser extension and the
         twtdash Pro service at <a href={SITE_URL}>{SITE_URL.replace(/^https?:\/\//, "")}</a>. You can reach us about anything
-        in this policy at {mail}.{publicChannelNote}
+        in this policy at {mail}.{contactNote("en")}
       </p>
 
       <h2 id="data-the-extension-handles">Data the extension handles</h2>
@@ -84,8 +78,7 @@ export default function PrivacyPage() {
       <ul>
         <li>
           <strong>Bookmarked and liked posts you sync</strong> — post text, author name and handle, profile image links,
-          media and link previews, links, post dates, engagement counts (such as likes and reposts), and the names of any X
-          Premium bookmark folders. Likes are only imported if you choose to import them.
+          media and link previews, links, post dates, engagement counts (such as likes and reposts), the names of any X Premium bookmark folders, and the ID number of the X account you saved each post with. Likes are only imported if you choose to import them.
         </li>
         <li>
           <strong>What you add in twtdash</strong> — categories (including custom categories and their keywords),
@@ -134,10 +127,9 @@ export default function PrivacyPage() {
       <h2 id="media-from-x">Pictures and videos from X</h2>
       <p>
         twtdash saves the text of your posts, and only the links to their pictures, profile photos and videos. When you look
-        at saved posts, your browser loads that media from X&apos;s own servers (<code>pbs.twimg.com</code> and{" "}
+        at saved posts, your browser loads that media from X&apos;s own servers (addresses that end in <code>twimg.com</code>, such as <code>pbs.twimg.com</code> and{" "}
         <code>video.twimg.com</code>), much as it does when you open x.com. X can therefore see your IP address, the time and
-        which image or video was requested. This happens with AI turned off too. The requests don&apos;t include your notes,
-        tags, collections or searches.
+        which image or video was requested. This happens with AI turned off too. The requests don&apos;t include your notes, tags, collections or searches. twtdash can&apos;t load pictures from any other company&apos;s server, even for posts you restore from a backup file that someone sent you.
       </p>
 
       <h2 id="ai-features">Optional AI features</h2>
@@ -159,10 +151,16 @@ export default function PrivacyPage() {
           <strong>Translation</strong> sends the text of the post you translate.
         </li>
       </ul>
-      <p>Pressing Stop, turning AI off or removing your key ends sending at once.</p>
       <p>
-        <strong>Your private notes, your tags and the names of your collections are never sent.</strong> Who receives the rest
-        depends on how you use AI:
+        <strong>You decide what sorting sends.</strong> When you turn AI on and already have saved posts, twtdash asks before it
+        sends any of them: sort them all, or only posts you add from then on. Archived posts and likes count too, and what has
+        been sent can&apos;t be taken back. Later you can start sorting yourself in Settings, which says how many posts go and to
+        whom. Pressing Stop, turning AI off or removing your key ends sending at once. Firefox also asks for your consent to send
+        website content and your key, and you can withdraw it in Firefox&apos;s settings.
+      </p>
+      <p>
+        <strong>Your private notes, your tags and the names of your collections are never added to what is sent.</strong> A
+        question you type in Ask is sent as you wrote it. Who receives the rest depends on how you use AI:
       </p>
       <h3>Bring your own NVIDIA API key (free)</h3>
       <p>
@@ -201,9 +199,15 @@ export default function PrivacyPage() {
       <h2 id="update-check">Update check</h2>
       <p>
         Until twtdash is in the browser stores, your browser can&apos;t update it for you. So once a day, while the dashboard
-        is open, the extension asks this website for the latest version number (<code>GET /api/version</code>) and tells you
-        in Settings when a newer one is out. The request carries no identifier and nothing from your library. Like any web
-        request it reaches our hosting provider with your IP address, as described above.
+        is open, the extension asks this website for the latest version number (<code>GET /api/version</code>) and tells you in Settings when a newer one is out. The request carries nothing from your library. Like any web request it
+        reaches our hosting provider with your IP address, as described above.
+      </p>
+      <p>
+        Your browser also adds the extension&apos;s ID to this request, as it does to the ones for Pro. If you installed twtdash
+        from a zip, Chrome, Edge and similar browsers work that ID out from the location of the folder you loaded. The ID
+        doesn&apos;t contain the folder&apos;s name, but it stays the same from day to day, so it could tell your copy from
+        others. We don&apos;t read, store or use it. To stop these requests, turn off{" "}
+        <strong>Check for updates once a day</strong> in Settings → About.
       </p>
 
       <h2 id="licensing-and-payments">Licensing and payments</h2>
@@ -215,11 +219,11 @@ export default function PrivacyPage() {
       <p>
         When you activate or check a license, the extension (via the twtdash API) sends your license key, a device label
         (for example &ldquo;Chrome on macOS&rdquo;) and, after activation, the device instance ID to LemonSqueezy&apos;s
-        License API. LemonSqueezy returns the license status, plan, expiry date and the customer name and email address on
-        the purchase, which the extension stores locally to show your plan. To keep
-        the service fast, our API remembers the status, plan and expiry date of a valid license for up to six hours, under a
-        one-way hash of the key. It never keeps the key itself, your name or your email address. To stop people guessing keys,
-        it also counts license checks for a few minutes under a hash of the network address they come from.
+        License API. LemonSqueezy returns the license status, plan, expiry date and the customer name and email address on the purchase, which our API passes on and the extension stores locally to show your plan. <strong>Our API doesn&apos;t
+        keep the key itself, your name or your email address.</strong> To keep the service fast, it remembers the status, plan
+        and expiry date of a valid license for up to six hours, and a refusal for about 30 seconds, under a one-way hash of the
+        key and device ID. To stop people guessing keys, it also counts license checks for up to ten minutes. Those counts are
+        stored under a code made from your network address with a secret key that only our server has, never the address itself.
       </p>
 
       <h2 id="what-we-dont-do">What we don&apos;t do</h2>
@@ -258,7 +262,7 @@ export default function PrivacyPage() {
       <p>
         {SITE_URL.replace(/^https?:\/\//, "")} does not use cookies, analytics or third-party trackers, and fonts are served
         from our own domain. If you contact us, we use your message only to reply and keep a record of the
-        conversation.
+        conversation.{CONTACT.kind === "issues" ? " What you write on GitHub Issues is public and is also handled by GitHub under its own privacy policy." : null}
       </p>
 
       <h2 id="retention">Retention and deletion</h2>
@@ -266,8 +270,9 @@ export default function PrivacyPage() {
         Your library stays on your device until you delete it in twtdash or remove the extension. We don&apos;t hold a copy
         to delete. Posts and questions handled by the twtdash API are discarded as soon as the response is returned;
         sorting results are deleted within ten minutes. Billing
-        records are kept by LemonSqueezy as required for tax and accounting. Support messages are kept for as long as needed
-        to help you, then deleted.
+        records are kept by LemonSqueezy as required for tax and accounting. {CONTACT.kind === "issues"
+          ? "Support happens on GitHub Issues for now: what you post there stays public until it is edited or deleted on GitHub."
+          : "Support messages are kept for as long as needed to help you, then deleted."}
       </p>
 
       <h2 id="your-rights">Your rights</h2>
@@ -311,7 +316,7 @@ export default function PrivacyPage() {
         twtdash (Settings → Data &amp; export). For anything we or our payment provider hold, such as purchase records or
         support messages, write to {mail} and say what you&apos;d like us to do. We may ask you to confirm you&apos;re the
         person the data is about, for example by writing from the email address on your purchase. We&apos;ll respond within
-        30 days.{publicChannelNote}
+        30 days.{contactNote("en")}
       </p>
       <h3>Grievance contact</h3>
       {grievance ? (
@@ -329,8 +334,7 @@ export default function PrivacyPage() {
 
       <h2 id="security">Security</h2>
       <p>
-        All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers, to this website for the daily update check
-        and the twtdash API, to NVIDIA if you turn AI on, and from our API to LemonSqueezy for Pro licenses.
+        All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers, to this website for the daily update check and the twtdash API, to NVIDIA if you turn AI on, and from our API to LemonSqueezy for Pro licenses.
         Your API key and license key stay in your browser&apos;s extension storage. Keep your device and browser profile
         secure, as anyone with access to them can access your local library.
       </p>
@@ -350,7 +354,7 @@ export default function PrivacyPage() {
 
       <h2 id="contact">Contact</h2>
       <p>
-        Questions or requests about privacy: {mail}.{publicChannelNote} See also our <Link href="/terms">Terms of Service</Link>.
+        Questions or requests about privacy: {mail}.{contactNote("en")} See also our <Link href="/terms">Terms of Service</Link>.
         A <a href="/hi/privacy" hrefLang="hi">plain-language summary in <span lang="hi">हिन्दी</span></a> is also available.
       </p>
       <p>

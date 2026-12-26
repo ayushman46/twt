@@ -12,7 +12,7 @@
 Your dashboard opens automatically after install. Shortcut: **Alt + Shift + S** opens it from anywhere.
 Want to look around first? Click **Explore with sample data** on the welcome screen.
 
-## Firefox (128+)
+## Firefox (140+)
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and pick any file inside `twtdash-firefox.zip` after unzipping it (e.g. `manifest.json`).
@@ -26,4 +26,9 @@ Want to look around first? Click **Explore with sample data** on the welcome scr
 | `twtdash-chrome.zip` | Same build, zipped — upload this to the Chrome Web Store |
 | `twtdash-firefox.zip` | Firefox build — upload to addons.mozilla.org |
 
-Everything is stored locally in your browser. Nothing is sent anywhere unless you turn on AI in Settings.
+Third-party licenses are in `THIRD_PARTY_LICENSES.txt` inside each build.
+
+## Privacy
+
+Your library is stored locally in your browser. Pictures and videos load from X, and twtdash checks once a day for a new version (you can turn this off in Settings). Posts are sent to an AI service only if you turn AI on. Voice search uses your browser's speech service, and a Pro license is checked online.
+The full policy: https://twtdash.vercel.app/privacy

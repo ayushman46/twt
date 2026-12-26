@@ -3,7 +3,7 @@ import { FlaskConical, MessagesSquare, SquarePen } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AiError, aiReady, whileAiAllowed } from '@/lib/ai-config';
-import { AskError, askAi, clearAskHistory, ensureNvidiaAccess, loadAskHistory, needTopicMessage, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
+import { AskError, askAi, clearAskHistory, ensureAiAccess, loadAskHistory, needTopicMessage, noMatchMessage, prepareAskIndex, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
 import { loadDemoLibrary } from '@/lib/demo';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex } from '@/lib/scan-search';
@@ -115,11 +115,10 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         bookmarks: lib.bookmarks,
         categories: lib.categories,
         categoryCounts: lib.counts.categories,
-        tags: lib.tags,
         authors: lib.authors,
         locale,
       }),
-    [lib.bookmarks, lib.categories, lib.counts.categories, lib.tags, lib.authors, locale],
+    [lib.bookmarks, lib.categories, lib.counts.categories, lib.authors, locale],
   );
 
   const threadPosts = useMemo(() => {
@@ -135,7 +134,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     const question = raw.trim().slice(0, ASK_LIMITS.questionChars);
     if (!question || busy) return;
     // Must start inside the click / key press so the browser can show its permission prompt.
-    const access = ready ? ensureNvidiaAccess(settings) : Promise.resolve();
+    const access = ready ? ensureAiAccess(settings) : Promise.resolve();
     const store = useAsk.getState();
     const earlier = replacing ? store.turns.slice(0, Math.max(0, store.turns.findIndex((t) => t.id === replacing.id))) : store.turns;
     const prior = [...earlier].reverse().find(ready ? isComplete : hasMatches);

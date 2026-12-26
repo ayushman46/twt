@@ -7,15 +7,9 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || BRAND.websi
 /**
  * Pro checkout (LemonSqueezy). Empty until NEXT_PUBLIC_CHECKOUT_URL is set:
  * the pricing card then shows "Pro checkout opens soon" instead of a button
- * that links nowhere.
+ * that links nowhere. It also needs a SUPPORT_EMAIL (below).
  */
-export const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
-
-/** Checkout for Indian visitors paying in rupees (falls back to the default checkout). */
-export const CHECKOUT_URL_INR = process.env.NEXT_PUBLIC_CHECKOUT_URL_INR?.trim() || CHECKOUT_URL;
-
-/** True when Pro can actually be bought from the site. */
-export const CHECKOUT_LIVE = Boolean(CHECKOUT_URL || CHECKOUT_URL_INR);
+const CHECKOUT = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
 
 export const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL?.trim() || "";
 export const FIREFOX_ADDON_URL = process.env.NEXT_PUBLIC_FIREFOX_ADDON_URL?.trim() || "";
@@ -51,11 +45,39 @@ export const CONTACT = SUPPORT_EMAIL
   ? ({ kind: "email", href: `mailto:${SUPPORT_EMAIL}`, label: SUPPORT_EMAIL } as const)
   : ({ kind: "issues", href: SUPPORT_URL, label: BRAND.supportLabel } as const);
 
+/** What everybody must know before writing on GitHub Issues. */
+export const ISSUES_ARE_PUBLIC = {
+  en: `GitHub Issues is public. Don’t post a license key, order number, email address or the details of a security problem there: ${
+    SUPPORT_EMAIL ? "email us instead." : "open an issue that only asks for a private contact."
+  }`,
+  hi: `GitHub Issues सबको दिखता है। वहां लाइसेंस key, ऑर्डर नंबर, ईमेल पता या सुरक्षा की किसी कमी का ब्योरा न लिखें: ${
+    SUPPORT_EMAIL ? "इसके लिए हमें ईमेल करें।" : "बस इतना लिखें कि आपको निजी तौर पर बात करनी है।"
+  }`,
+};
+
+/** The same, to put right after a CONTACT link. Empty once CONTACT is a private inbox. */
+export const contactNote = (locale: "en" | "hi") => (CONTACT.kind === "issues" ? ` ${ISSUES_ARE_PUBLIC[locale]}` : "");
+
+/** How to report a security problem: the repository's SECURITY.md, as GitHub shows it. */
+export const SECURITY_URL = `${BRAND.repoUrl}/security/policy`;
+
+/**
+ * Checkout links, empty until Pro can be sold. Buyers need a private place to
+ * ask for a refund, so a checkout address without a SUPPORT_EMAIL opens nothing.
+ */
+export const CHECKOUT_URL = SUPPORT_EMAIL ? CHECKOUT : "";
+
+/** Checkout for Indian visitors paying in rupees (falls back to the default checkout). */
+export const CHECKOUT_URL_INR = SUPPORT_EMAIL ? process.env.NEXT_PUBLIC_CHECKOUT_URL_INR?.trim() || CHECKOUT : "";
+
+/** True when Pro can actually be bought from the site. */
+export const CHECKOUT_LIVE = Boolean(CHECKOUT_URL || CHECKOUT_URL_INR);
+
 /* -------------------------------------------------------------------------- */
 
-export const LEGAL_EFFECTIVE_DATE = "December 25, 2026";
+export const LEGAL_EFFECTIVE_DATE = "December 26, 2026";
 /** ISO date the privacy policy and terms were last changed (for <time dateTime>). */
-export const LEGAL_EFFECTIVE_ISO = "2026-12-25";
+export const LEGAL_EFFECTIVE_ISO = "2026-12-26";
 
 export const BROWSERS = ["Chrome", "Edge", "Brave", "Arc", "Opera", "Firefox"] as const;
 

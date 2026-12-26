@@ -17,6 +17,7 @@ import {
   AiCallError,
   API_PATHS,
   ASK_LIMITS,
+  CITATION_SOURCE,
   INSTANCE_HEADER,
   TRANSLATE_LANGUAGES,
   aiRetryHint,
@@ -35,9 +36,8 @@ import {
   type TranslateApiRequest,
   type TranslateLanguageCode,
 } from '@twtdash/shared';
-import { browser } from 'wxt/browser';
-import { API_BASE, aiReady, whileAiAllowed } from './ai-config';
-import { AskError, toAskError } from './ai-errors';
+import { API_BASE, aiReady, requestAiAccess, whileAiAllowed } from './ai-config';
+import { AskError, accessError, toAskError } from './ai-errors';
 import { onWipe } from './wipe-signal';
 export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
@@ -727,10 +727,8 @@ export function toAskPost(b: Bookmark, categoryName?: string): AskPostInput {
 
 /* ----------------------------------------------------------- Citations */
 
-/** `[3]`, `[1, 4]`, `[2-4]`, `[Post 3]`, `【3】`. */
-const CITE_SRC = String.raw`[[【]\s*(?:posts?\s*)?(\d{1,3}(?:\s*(?:,|–|-|and)\s*(?:posts?\s*)?\d{1,3})*)\s*[\]】]`;
-const CITE_GLOBAL = new RegExp(CITE_SRC, 'gi');
-const CITE_AT = new RegExp(CITE_SRC, 'iy');
+const CITE_GLOBAL = new RegExp(CITATION_SOURCE, 'gi');
+const CITE_AT = new RegExp(CITATION_SOURCE, 'iy');
 
 function expandCitation(list: string): number[] {
   const out: number[] = [];
@@ -814,6 +812,47 @@ export function safeHref(href: string): string | null {
     return null;
   }
 }
+
+/**
+ * One address, with or without its closing slash. The #fragment counts: the page it opens can read it, so it can carry
+ * your question away as well as a ?query can. Null for anything that isn't a plain web address.
+ */
+export function linkKey(url: string): string | null {
+  const href = safeHref(url);
+  if (!href) return null;
+  const u = new URL(href);
+  // "https://mybank.in@evil.example" opens evil.example.
+  if (u.username || u.password) return null;
+  return u.href.replace(/\/$/, '');
+}
+
+/**
+ * The exact addresses in these posts: the only places an answer may link to. The same website is not enough. A post
+ * could get the model to add your question or other posts to its own address, and one click would send them there.
+ */
+export function linkKeys(posts: Bookmark[]): Set<string> {
+  const keys = new Set<string>();
+  for (const b of posts) {
+    const inText = `${b.text}\n${b.quoted?.text ?? ''}`.match(/https?:\/\/\S+/g) ?? [];
+    for (const url of [b.url, b.card?.url, ...b.links.map((l) => l.url), ...inText.map((u) => u.replace(/[)\]}>.,;:!?…।'"’”]+$/, ''))]) {
+      const key = url && linkKey(url);
+      if (key) keys.add(key);
+    }
+  }
+  return keys;
+}
+
+const inlineText = (nodes: MdInline[]): string => nodes.map((n) => ('v' in n ? n.v : 'c' in n ? inlineText(n.c) : '')).join('');
+
+/** Does the text of a link start with the site it really opens? */
+export function showsHost(link: { href: string; c: MdInline[] }): boolean {
+  const host = new URL(link.href).hostname;
+  const text = inlineText(link.c).trim().toLowerCase().replace(/^https?:\/\//, '');
+  return text.startsWith(host) && !/^[^/?#]/.test(text.slice(host.length));
+}
+
+/** Invisible characters that reorder the text around them, so a link or name can read as another one. */
+const DIRECTION_OVERRIDES = /[\u202A-\u202E\u2066-\u2069]/g;
 
 function parseInline(s: string, opts: MdOptions): MdInline[] {
   const out: MdInline[] = [];
@@ -922,7 +961,7 @@ function parseInline(s: string, opts: MdOptions): MdInline[] {
  * React elements. Nothing here is ever treated as HTML.
  */
 export function parseMarkdownLite(src: string, opts: MdOptions = {}): MdBlock[] {
-  let text = src.replace(/\r\n?/g, '\n');
+  let text = src.replace(DIRECTION_OVERRIDES, '').replace(/\r\n?/g, '\n');
   // Mid-stream, hide a citation that is still being typed ("[1", "[2, ").
   if (opts.streaming) text = text.replace(/[[【][\d\s,–-]*$/, '');
   const lines = text.split('\n');
@@ -1010,6 +1049,7 @@ export function parseMarkdownLite(src: string, opts: MdOptions = {}): MdBlock[] 
 /** Plain-text version of an answer for the clipboard, with a numbered source list under `heading`. */
 export function answerToClipboard(answer: string, sources: Array<{ n: number; b: Bookmark }>, heading = 'Sources'): string {
   const text = answer
+    .replace(DIRECTION_OVERRIDES, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .trim();
@@ -1019,30 +1059,11 @@ export function answerToClipboard(answer: string, sources: Array<{ n: number; b:
 
 /* ------------------------------------------------------------ AI calls */
 
-export const NVIDIA_ORIGIN = 'https://integrate.api.nvidia.com/*';
-
-/**
- * Make sure the extension may call NVIDIA directly (optional host
- * permission). Call it first thing in a click / key handler: the browser only
- * shows the prompt during a user gesture, and never again once granted.
- */
-export async function ensureNvidiaAccess(settings: Settings): Promise<void> {
-  if (settings.ai.provider !== 'byok') return;
-  let granted: boolean | null = null;
-  try {
-    granted = await browser.permissions.request({ origins: [NVIDIA_ORIGIN] });
-  } catch {
-    granted = null; // API unavailable here: let the request itself report any problem.
-  }
-  if (granted !== false) return;
-  let has: boolean | null = null;
-  try {
-    has = await browser.permissions.contains({ origins: [NVIDIA_ORIGIN] });
-  } catch {
-    has = null;
-  }
-  if (has === false) throw new AskError('ask.error.permission', undefined, 'config');
+/** Ask the browser for what this AI provider needs. Call it first thing in a click / key handler. Throws when it is refused. */
+export async function ensureAiAccess(settings: Settings): Promise<void> {
+  if (!(await requestAiAccess(settings.ai.provider))) throw accessError(settings.ai.provider);
 }
+export { ensureAiAccess as ensureNvidiaAccess };
 
 function proHeaders(settings: Settings, accept: string): Record<string, string> {
   return {
@@ -1207,15 +1228,15 @@ function topicFor(c: Category) {
 }
 
 /**
- * Starter questions from the library's own top categories, tags and authors, in the
+ * Starter questions from the library's own top categories and authors, in the
  * language of the UI: English in an English UI, Hindi and Hinglish in a Hindi UI.
  * Other Indian-language UIs (and callers that pass no locale) get a mix of the three.
+ * Never from tags: a clicked question is sent to the AI, and tags stay on the device.
  */
 export function suggestQuestions(input: {
   bookmarks: Bookmark[];
   categories: Category[];
   categoryCounts: Map<string, number>;
-  tags: Array<[string, number]>;
   authors: Array<{ handle: string; count: number }>;
   now?: number;
   /** UI language code ('en', 'hi', …). */
@@ -1235,14 +1256,12 @@ export function suggestQuestions(input: {
   const out: Suggestion[] = [];
   const [c1, c2, c3] = top;
   const monthlyTop = top.find((c) => (thisMonth.get(c.id) ?? 0) >= 2);
-  const firstTag = input.tags.find(([t]) => t.length > 2)?.[0];
   const topAuthor = input.authors[0] && input.authors[0].count >= 2 ? input.authors[0] : undefined;
   if (input.locale === 'en') {
     if (c1) out.push({ text: `What did I save about ${topicFor(c1).en}?`, lang: 'en' });
     if (c2) out.push({ text: `What are the key takeaways from my ${topicFor(c2).en} posts?`, lang: 'en' });
     if (monthlyTop) out.push({ text: `Summarize my ${topicFor(monthlyTop).en} bookmarks from this month`, lang: 'en' });
     else if (c3) out.push({ text: `Summarize my ${topicFor(c3).en} bookmarks`, lang: 'en' });
-    if (firstTag) out.push({ text: `Which of my saved posts mention ${firstTag}?`, lang: 'en' });
     if (topAuthor) out.push({ text: `What are the main ideas from @${topAuthor.handle}?`, lang: 'en' });
     out.push({ text: recentCount ? 'What did I save this week?' : 'What are the most useful tips I saved?', lang: 'en' });
     return out.slice(0, 6);
@@ -1252,7 +1271,6 @@ export function suggestQuestions(input: {
     if (c2) out.push({ text: `${topicFor(c2).hinglish} ke baare mein maine kya save kiya?`, lang: 'hinglish' });
     if (monthlyTop) out.push({ text: `इस महीने की ${topicFor(monthlyTop).hi} वाली पोस्ट की समरी दें`, lang: 'hi' });
     else if (c3) out.push({ text: `${topicFor(c3).hi} वाली पोस्ट की समरी दें`, lang: 'hi' });
-    if (firstTag) out.push({ text: `${firstTag} wale posts kaun se hain?`, lang: 'hinglish' });
     if (topAuthor) out.push({ text: `@${topAuthor.handle} की पोस्ट की मुख्य बातें क्या हैं?`, lang: 'hi' });
     out.push(recentCount ? { text: 'इस हफ्ते मैंने क्या-क्या सेव किया?', lang: 'hi' } : { text: 'Sabse kaam ke tips kaun se save kiye maine?', lang: 'hinglish' });
     return out.slice(0, 6);
@@ -1262,11 +1280,10 @@ export function suggestQuestions(input: {
   const monthly = top.find((c) => (thisMonth.get(c.id) ?? 0) >= 2);
   if (monthly) out.push({ text: `Summarize my ${topicFor(monthly).en} bookmarks from this month`, lang: 'en' });
   else if (c3) out.push({ text: `Summarize my ${topicFor(c3).en} bookmarks`, lang: 'en' });
-  const tag = input.tags.find(([t]) => t.length > 2)?.[0];
-  if (tag) out.push({ text: `${tag} ke baare mein maine kya save kiya?`, lang: 'hinglish' });
+  out.push({ text: 'Sabse kaam ke tips kaun se save kiye maine?', lang: 'hinglish' });
   const author = input.authors[0];
   if (author && author.count >= 2) out.push({ text: `What are the main ideas from @${author.handle}?`, lang: 'en' });
-  out.push(recentCount ? { text: 'इस हफ्ते मैंने क्या-क्या सेव किया?', lang: 'hi' } : { text: 'What are the most useful tips I saved?', lang: 'en' });
+  if (recentCount) out.push({ text: 'इस हफ्ते मैंने क्या-क्या सेव किया?', lang: 'hi' });
   return out.slice(0, 6);
 }
 

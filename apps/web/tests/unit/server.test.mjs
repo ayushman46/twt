@@ -1,10 +1,11 @@
 /* global describe, it, expect, beforeEach, afterEach, vi */
+import { createHash } from "node:crypto";
 import { fakeLemonSqueezy, fakeNvidia, fakeRedis, peakPerMinute } from "../fakes/servers.mjs";
 import { AiBusyError, AiGate, redisBudget } from "@/lib/server/ai-gate";
 import { outcomeOf, parseRetryAfterMs } from "@/lib/server/ai-call";
 import { clientToken, networkOf } from "@/lib/server/client-ip";
 import { Breaker, BoundedMap, fairTimeout } from "@/lib/server/state";
-import { peek, take } from "@/lib/server/window";
+import { take } from "@/lib/server/window";
 import { POSTS_PER_DAY, REQUESTS_PER_MINUTE, reserveQuota } from "@/lib/rate-limit";
 import { LicenseNotConfiguredError, LicenseServerError, LicenseThrottledError, activateLicense, throttleLicenseEndpoint, validateLicense, validateLicenseCached } from "@/lib/license";
 import { validateCategorizeRequest } from "@/lib/validate";
@@ -113,15 +114,18 @@ describe("shared store", () => {
     expect(redis.stats.requests).toBe(2);
   });
 
-  it("windows: take and peek", async () => {
+  it("windows: a refused event does not count, and one can be taken back everywhere", async () => {
     await withRedis();
     for (let i = 0; i < 3; i++) expect((await take("w", 3, 60_000)).ok).toBe(true);
     newInstance();
-    expect((await peek("w", 3, 60_000)).ok).toBe(false);
     const no = await take("w", 3, 60_000);
     expect(no.ok).toBe(false);
     expect(no.retryAfterMs).toBeGreaterThan(50_000);
-    expect((await peek("w", 4, 60_000)).ok).toBe(true); // the refused one did not count
+    const fourth = await take("w", 4, 60_000); // the refused one did not count
+    expect(fourth.ok).toBe(true);
+    await fourth.undo();
+    newInstance();
+    expect((await take("w", 4, 60_000)).ok).toBe(true);
   });
 });
 
@@ -321,6 +325,47 @@ describe("AI gate", () => {
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(3);
   });
 
+  it("one heavy licence leaves a quarter of the minute to the others, and goes on when its share is back", async () => {
+    vi.useFakeTimers();
+    const g = gate({ rpm: 40, maxConcurrent: 50, queueMs: 10_000 });
+    for (let i = 0; i < 30; i++) {
+      await (await g.acquire("heavy")).done(ok);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await expect(g.acquire("heavy")).rejects.toMatchObject({ reason: "share", retryAfterSeconds: 57 });
+    for (let i = 0; i < 10; i++) await (await g.acquire(`light${i}`)).done(ok);
+    await expect(g.acquire("one too many")).rejects.toMatchObject({ reason: "capacity" });
+    await vi.advanceTimersByTimeAsync(48_500);
+    const resumed = g.acquire("heavy"); // waits in the queue; nobody else is there to wake it
+    await vi.advanceTimersByTimeAsync(9_600);
+    await (await resumed).done(ok);
+  });
+
+  it("a queued licence waiting for its share does not hold up the others", async () => {
+    vi.useFakeTimers();
+    const g = gate({ rpm: 8, maxConcurrent: 50, queueMs: 10_000 });
+    for (let i = 0; i < 6; i++) await (await g.acquire("heavy")).done(ok);
+    await vi.advanceTimersByTimeAsync(52_000);
+    let heavy = false;
+    const waiting = g.acquire("heavy").then((s) => ((heavy = true), s.done(ok)));
+    await (await g.acquire("light")).done(ok);
+    expect(heavy).toBe(false);
+    await vi.advanceTimersByTimeAsync(8_100);
+    await waiting;
+  });
+
+  it("the reserve holds across instances through Redis, and no limit means no reserve", async () => {
+    await withRedis();
+    const make = () => gate({ maxConcurrent: 50, rpm: 8, queueMs: 200, shared: redisBudget(50, 8) });
+    for (let i = 0; i < 6; i++) await (await make().acquire("heavy")).done(ok);
+    const g = make();
+    const heavy = g.acquire("heavy").catch((e) => e);
+    await (await g.acquire("light")).done(ok);
+    expect(await heavy).toMatchObject({ reason: "share" });
+    const free = gate({ maxConcurrent: 50, shared: redisBudget(50, 0) });
+    for (let i = 0; i < 20; i++) await (await free.acquire("heavy")).done(ok);
+  });
+
   it("reads the provider's health from errors", () => {
     expect(outcomeOf(new AiCallError("", "http", 429, "7"))).toEqual({ kind: "limited", retryAfterMs: 7_000 });
     expect(outcomeOf(new AiCallError("", "http", 503))).toEqual({ kind: "fail" });
@@ -335,6 +380,9 @@ describe("AI gate", () => {
 });
 
 describe("licenses", () => {
+  // Any AI key will do: device ids are signed with a key derived from it.
+  beforeEach(() => vi.stubEnv("NVIDIA_API_KEY", "nvapi-test"));
+
   async function withLemon(opts) {
     const ls = await using(fakeLemonSqueezy({ latencyMs: 20, ...opts }));
     vi.stubEnv("LEMONSQUEEZY_API_BASE", ls.url);
@@ -374,6 +422,19 @@ describe("licenses", () => {
     await expect(validateLicenseCached("LOAD-0000-0000-0000-1", "i", "ip")).rejects.toBeInstanceOf(LicenseServerError);
   });
 
+  it("an outage never turns into a refusal, however often a paying user asks", async () => {
+    const ls = await withLemon({ latencyMs: 0 });
+    const { instanceId } = await activateLicense("LOAD-0000-0000-0000-1", "pc", "ip");
+    ls.state.mode = "down";
+    const start = Date.now() + 3 * 3_600_000;
+    const clock = vi.spyOn(Date, "now");
+    for (let i = 0; i < 60; i++) {
+      clock.mockReturnValue(start + i * 1_000);
+      expect((await validateLicenseCached("LOAD-0000-0000-0000-1", instanceId, "ip")).valid).toBe(true);
+    }
+    expect(ls.stats.total).toBeLessThan(15); // the breaker spares LemonSqueezy
+  });
+
   it("a stale entry answers at once and is refreshed behind the response", async () => {
     const ls = await withLemon();
     await validateLicenseCached("LOAD-0000-0000-0000-1", "i", "ip");
@@ -403,22 +464,27 @@ describe("licenses", () => {
     vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "0");
     await validateLicenseCached("LOAD-0000-0000-0000-1", "i", "ip");
     for (let i = 0; i < 30; i++) await validateLicense(`BAD-0000-0000-0000-${i}`, "", "ip");
+    // Five a minute remain for the innocent on this network.
+    for (let i = 0; i < 4; i++) await validateLicense(`BAD-0000-0000-0000-more${i}`, "", "ip");
+    expect((await validateLicense("LOAD-0000-0000-0000-3", "", "ip")).valid).toBe(true);
     await expect(validateLicense("BAD-0000-0000-0000-x", "", "ip")).rejects.toBeInstanceOf(LicenseThrottledError);
     await expect(validateLicenseCached("BAD-0000-0000-0000-y", "", "ip")).rejects.toBeInstanceOf(LicenseThrottledError);
     await expect(activateLicense("BAD-0000-0000-0000-z", "pc", "ip")).rejects.toBeInstanceOf(LicenseThrottledError);
-    expect(ls.stats.total).toBe(31);
+    expect(ls.stats.total).toBe(36);
     expect((await validateLicenseCached("LOAD-0000-0000-0000-1", "i", "ip")).valid).toBe(true);
     expect((await validateLicense("LOAD-0000-0000-0000-2", "", "other-ip")).valid).toBe(true);
   });
 
   it("throttles the endpoints per network and keeps under LemonSqueezy's own limit", async () => {
     const ls = await withLemon();
+    const mine = await activateLicense("LOAD-0000-0000-0000-settings", "pc", "home");
+    newInstance();
     for (let i = 0; i < 60; i++) await throttleLicenseEndpoint("ip");
     await expect(throttleLicenseEndpoint("ip")).rejects.toBeInstanceOf(LicenseThrottledError);
     await throttleLicenseEndpoint("ip2");
     const r = await Promise.allSettled(Array.from({ length: 200 }, (_, i) => validateLicenseCached(`LOAD-0000-0000-0000-${i}`, "i", `ip${i}`)));
-    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(39); // AI requests get 70% of 55
-    expect((await validateLicense("LOAD-0000-0000-0000-settings", "i", "ip")).valid).toBe(true); // the rest is kept for people in Settings
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(11); // unknown keys get 20% of 55
+    expect((await validateLicense("LOAD-0000-0000-0000-settings", mine.instanceId, "ip")).valid).toBe(true); // the rest is not theirs
     expect(ls.stats.limited).toBe(0);
     expect(r.at(-1).reason.retryAfterSeconds).toBeGreaterThan(50);
   });
@@ -446,6 +512,170 @@ describe("licenses", () => {
     const asked = ls.stats.total;
     for (const junk of ["x", "a b c d e f g h i j k l", "'; drop table licenses; --"]) expect((await validateLicense(junk, "", "ip")).valid).toBe(false);
     expect(ls.stats.total).toBe(asked);
+  });
+
+  /** A paid customer whose license this server instance has never seen. */
+  async function coldCustomer(key = "LOAD-0000-0000-0000-paid") {
+    const { instanceId } = await activateLicense(key, "pc", "home");
+    newInstance();
+    return (client = "home") => validateLicenseCached(key, instanceId, client);
+  }
+
+  it.each([
+    ["one expired key again and again", 40, () => ["LOAD-0000-0000-0000-expired", "ip"]],
+    ["made-up keys from two networks", 60, (i) => [`BAD-0000-0000-0000-${i}`, `ip${i % 2}`]],
+  ])("activating %s leaves room for buyers and customers", async (_, n, args) => {
+    const ls = await withLemon();
+    const customer = await coldCustomer();
+    const before = ls.stats.total;
+    await Promise.allSettled(Array.from({ length: n }, (_, i) => activateLicense(args(i)[0], "pc", args(i)[1])));
+    expect(ls.stats.total - before).toBeLessThanOrEqual(20);
+    expect((await activateLicense("LOAD-0000-0000-0000-7", "pc", "buyer")).valid).toBe(true);
+    expect((await customer()).valid).toBe(true);
+  });
+
+  it("made-up keys from everywhere, on every route, cannot spend what is kept for customers", async () => {
+    await withLemon();
+    const customer = await coldCustomer();
+    await Promise.allSettled(Array.from({ length: 300 }, (_, i) => [activateLicense, validateLicense, validateLicenseCached][i % 3](`BAD-0000-0000-0000-${i}`, "x~aaaaaaaaaaaaaaaaaaaaaa", `ip${i}`)));
+    await expect(validateLicense("BAD-0000-0000-0000-x", "", "new")).rejects.toBeInstanceOf(LicenseServerError);
+    expect((await customer()).valid).toBe(true);
+  });
+
+  it("one key gets five calls a minute, whatever the device id or the case", async () => {
+    const ls = await withLemon();
+    const r = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => validateLicense(i % 2 ? "LOAD-0000-0000-0000-abcd" : "LOAD-0000-0000-0000-ABCD", `made-up-${i}`, "ip")));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(5);
+    expect(ls.stats.total).toBe(5);
+    expect((await validateLicense("LOAD-0000-0000-0000-other", "", "ip")).valid).toBe(true);
+  });
+
+  it("parallel guesses cannot slip past the strikes; valid keys cost none", async () => {
+    const ls = await withLemon({ rpm: 0 });
+    vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "0");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    for (let i = 0; i < 40; i++) expect((await validateLicense(`LOAD-0000-0000-0000-${i}`, "", "ip")).valid).toBe(true);
+    for (let i = 0; i < 10; i++) {
+      clock.mockReturnValue(now + i * 31_000);
+      expect((await validateLicense("LOAD-0000-0000-0000-expired", "", "ip")).status).toBe("expired");
+    }
+    const before = ls.stats.total;
+    await Promise.allSettled(Array.from({ length: 60 }, (_, i) => validateLicense(`BAD-0000-0000-0000-${i}`, "", "ip")));
+    expect(ls.stats.total - before).toBe(20 + 5); // ten strikes were the expired key's
+  });
+
+  it("one network repeating the same few made-up keys cannot keep the unknown-key budget full", async () => {
+    const ls = await withLemon();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    for (let min = 0; min < 9; min++) {
+      clock.mockReturnValue(now + min * 60_000);
+      await Promise.allSettled(Array.from({ length: 60 }, (_, i) => validateLicense(`BAD-0000-0000-0000-${i % 6}`, `made-up-${min}-${i}`, "ip")));
+    }
+    const before = ls.stats.total;
+    expect((await validateLicense("LOAD-0000-0000-0000-1", "older-install", "home")).valid).toBe(true);
+    expect(ls.stats.total).toBe(before + 1);
+  });
+
+  it("a paying user is served for six hours when other customers fill the budget", async () => {
+    const ls = await withLemon({ rpm: 0, latencyMs: 0 });
+    vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "0");
+    const customers = await Promise.all(Array.from({ length: 60 }, async (_, i) => [`LOAD-0000-0000-0000-${i}`, (await activateLicense(`LOAD-0000-0000-0000-${i}`, "pc", `ip${i}`)).instanceId]));
+    vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "55");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 3 * 3_600_000);
+    const asked = ls.stats.total;
+    for (const check of [validateLicenseCached, validateLicense]) {
+      const r = await Promise.allSettled(customers.map(([key, id], i) => check(key, id, `ip${i}`)));
+      expect(r.filter((x) => x.value?.valid)).toHaveLength(60);
+    }
+    expect(ls.stats.total - asked).toBe(22);
+    clock.mockReturnValue(now + 7 * 3_600_000);
+    const late = await Promise.allSettled(customers.map(([key, id], i) => validateLicenseCached(key, id, `ip${i}`)));
+    expect(late.some((x) => x.status === "rejected")).toBe(true);
+  });
+
+  it("LemonSqueezy failing costs nobody a strike", async () => {
+    const ls = await withLemon({ mode: "down" });
+    vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "0");
+    await Promise.allSettled(Array.from({ length: 30 }, (_, i) => validateLicense(`LOAD-0000-0000-0000-${i}`, "", "ip")));
+    expect(globalThis.__twtdash.get("windows").get("bad:ip")).toEqual([]);
+    expect(ls.stats.total).toBe(30);
+  });
+
+  it("strikes by a neighbour on the same address do not stop a customer, even on a new server instance", async () => {
+    await withLemon({ rpm: 0 });
+    vi.stubEnv("LEMONSQUEEZY_MAX_RPM", "0");
+    const customer = await coldCustomer();
+    await Promise.allSettled(Array.from({ length: 60 }, (_, i) => validateLicense(`BAD-0000-0000-0000-${i}`, "", "ip")));
+    expect((await customer("ip")).valid).toBe(true);
+  });
+
+  it("a revoked key gets one more request, whatever its owner does to prevent the check", async () => {
+    const ls = await withLemon({ rpm: 0 });
+    const key = "LOAD-0000-0000-0000-refund";
+    const { instanceId } = await activateLicense(key, "pc", "ip");
+    ls.state.revoked = key;
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const served = [];
+    for (let min = 11; min < 180; min += 9) {
+      clock.mockReturnValue(start + min * 60_000);
+      await Promise.allSettled(Array.from({ length: 40 }, (_, i) => validateLicense(`BAD-0000-0000-${min}-${i}`, "", "ip")));
+      if ((await validateLicenseCached(key, instanceId, "ip").catch(() => ({}))).valid) served.push(min);
+      await sleep(50);
+    }
+    expect(served).toEqual([11]);
+  });
+
+  it("an old answer stands in for an hour when its owner asks too often, for six in an outage", async () => {
+    const ls = await withLemon();
+    const key = "LOAD-0000-0000-0000-1";
+    const { instanceId } = await activateLicense(key, "pc", "ip");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 50 * 60_000);
+    const useUp = () => Promise.allSettled(Array.from({ length: 5 }, (_, i) => validateLicense(key, `junk${i}`, "ip")));
+    await useUp();
+    expect((await validateLicense(key, instanceId, "ip")).valid).toBe(true);
+    clock.mockReturnValue(now + 70 * 60_000);
+    await useUp();
+    await expect(validateLicenseCached(key, instanceId, "ip")).rejects.toBeInstanceOf(LicenseThrottledError);
+    clock.mockReturnValue(now + 80 * 60_000);
+    ls.state.mode = "down";
+    expect((await validateLicenseCached(key, instanceId, "ip")).valid).toBe(true);
+  });
+
+  it("device ids: signed, sent to LemonSqueezy as its own, and unsigned ones of older installs still work", async () => {
+    await withLemon();
+    const key = "LOAD-0000-0000-0000-1";
+    const { instanceId } = await activateLicense(key, "pc", "ip");
+    expect(instanceId).toMatch(/^inst-1~[\w-]{22}$/);
+    expect((await validateLicense(key, "inst-1", "ip")).instanceId).toBe(instanceId); // same device, now signed
+    newInstance();
+    const sent = vi.spyOn(globalThis, "fetch");
+    expect((await validateLicense(key, instanceId, "ip")).instanceId).toBe(instanceId);
+    expect(new URLSearchParams(sent.mock.calls[0][1].body).get("instance_id")).toBe("inst-1");
+    vi.stubEnv("NVIDIA_API_KEY", "nvapi-rotated");
+    newInstance();
+    expect((await validateLicense(key, instanceId, "ip")).valid).toBe(true);
+  });
+
+  it("keeps nobody's name or email, and drops old entries", async () => {
+    await withLemon();
+    const memory = () => JSON.stringify([...globalThis.__twtdash].map(([k, v]) => [k, v instanceof Map ? [...v] : v]));
+    const a = await activateLicense("LOAD-0000-0000-0000-1", "pc", "ip");
+    expect(a).toMatchObject({ customerName: "Test Person", customerEmail: "person@example.test" });
+    await validateLicense("LOAD-0000-0000-0000-expired", "", "ip");
+    expect(memory()).not.toMatch(/person@|Test Person|LOAD-/);
+    const again = await validateLicenseCached("LOAD-0000-0000-0000-1", a.instanceId, "ip");
+    expect(again.valid).toBe(true);
+    expect(again).not.toHaveProperty("customerEmail");
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 7 * 3_600_000);
+    await validateLicense("LOAD-0000-0000-0000-2", "", "ip");
+    expect(globalThis.__twtdash.get("license.known").size).toBe(1);
+    expect(globalThis.__twtdash.get("license.refused").size).toBe(0);
   });
 
   it("a flood of made-up keys from everywhere leaves room to activate", async () => {
@@ -546,7 +776,16 @@ describe("small parts", () => {
     expect(networkOf("2401:4900::1")).toBe("2401:4900:0:0");
     const req = (h) => new Request("http://x", { headers: h });
     expect(clientToken(req({ "x-forwarded-for": "1.2.3.4, 9.9.9.9" }))).toBe(clientToken(req({ "x-vercel-forwarded-for": "1.2.3.4", "x-forwarded-for": "6.6.6.6" })));
-    expect(clientToken(req({ "x-forwarded-for": "1.2.3.4" }))).not.toContain("1.2.3");
+    const token = clientToken(req({ "x-forwarded-for": "1.2.3.4" }));
+    expect(token).not.toContain("1.2.3");
+    // A plain hash could be undone by trying every address.
+    expect(token).not.toBe(createHash("sha256").update("ip:1.2.3.4").digest("hex").slice(0, 24));
+    vi.stubEnv("NVIDIA_API_KEY", "nvapi-a");
+    const keyed = clientToken(req({ "x-forwarded-for": "1.2.3.4" }));
+    newInstance();
+    expect(clientToken(req({ "x-forwarded-for": "1.2.3.4" }))).toBe(keyed); // instances agree
+    vi.stubEnv("NVIDIA_API_KEY", "nvapi-b");
+    expect(clientToken(req({ "x-forwarded-for": "1.2.3.4" }))).not.toBe(keyed);
   });
 
   it("peakPerMinute", () => expect(peakPerMinute([0, 1, 2, 60_001, 60_002])).toBe(3));
@@ -664,7 +903,7 @@ describe("routes", () => {
       await alone;
       await sleep(50);
       expect(nvidia.stats.active).toBe(0);
-      expect(spent()).toEqual([1]);
+      expect(spent()).toEqual([2]); // the AI had started: leaving is not free
     });
 
     it("after a failure the repeat runs again, charged once", async () => {
@@ -695,6 +934,66 @@ describe("routes", () => {
     it.each([["short"], ["has spaces in it"], ["x".repeat(129)], [12345678], ["../../etc/passwd"]])("rejects requestId %j", async (requestId) => {
       expect((await POST(post({ ...batch, requestId }))).status).toBe(400);
     });
+  });
+
+  it("leaving gives the quota back only when the AI was never asked", async () => {
+    const categorize = (await import("@/app/api/categorize/route")).POST;
+    const ask_ = (await import("@/app/api/ask/route")).POST;
+    const { aiGate } = await import("@/lib/server/ai-gate");
+    const spent = () => [...(globalThis.__twtdash?.get("quota")?.values() ?? [])].reduce((sum, u) => sum + [...u.posts.values()].reduce((a, b) => a + b, 0), 0);
+    const batch = { categories: [{ id: "other", name: "Other" }], tweets: [{ id: "1", author: "a", text: "x" }] };
+    const requests = [(signal) => categorize(post(batch, { signal })), (signal) => ask_(post(ask, { signal })), (signal) => ask_(post({ ...ask, stream: true }, { signal }))];
+    const leave = async (send) => {
+      const c = new AbortController();
+      const res = send(c.signal);
+      await sleep(80);
+      c.abort();
+      expect((await res).status).toBe(499);
+    };
+    nvidia.state.latencyMs = 5_000;
+    for (const send of requests) {
+      const before = spent();
+      await leave(send);
+      expect(spent()).toBeGreaterThan(before);
+    }
+    const before = spent();
+    const asked = nvidia.stats.total;
+    aiGate().closedUntil = Date.now() + 1_500; // short enough to queue for
+    for (const send of requests) await leave(send);
+    expect(nvidia.stats.total).toBe(asked);
+    expect(spent()).toBe(before);
+  });
+
+  it("one licence firing and leaving cannot use up the minute for the others", async () => {
+    const categorize = (await import("@/app/api/categorize/route")).POST;
+    const { POST } = await import("@/app/api/ask/route");
+    const hello = { mode: "translate", text: "hello", target: "hi" };
+    nvidia.state.latencyMs = 2_000;
+    for (let i = 0; i < 30; i++) {
+      await Promise.all(
+        [0, 1].map(async (n) => {
+          const c = new AbortController();
+          const res = n ? POST(post(hello, { signal: c.signal })) : categorize(post({ categories: [{ id: "other", name: "Other" }], tweets: [{ id: "1", author: "a", text: "x" }] }, { signal: c.signal }));
+          await sleep(15);
+          c.abort();
+          await res;
+        }),
+      );
+    }
+    nvidia.state.latencyMs = 5;
+    const no = await POST(post(hello));
+    expect(no.status).toBe(429);
+    expect(Number(no.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await POST(post(hello, { key: "LOAD-0000-0000-0000-2" }))).status).toBe(200);
+  });
+
+  it("upper and lower case of one key share one allowance", async () => {
+    const { POST } = await import("@/app/api/ask/route");
+    vi.stubEnv("AI_MAX_RPM", "0");
+    nvidia.state.latencyMs = 1;
+    const say = (key) => POST(post({ mode: "translate", text: "hello", target: "hi" }, { key }));
+    for (let i = 0; i < 30; i++) expect((await say("LOAD-0000-0000-0000-abcd")).status).toBe(200);
+    expect((await say("LOAD-0000-0000-0000-ABCD")).status).toBe(429);
   });
 
   it("requestId works across instances through Redis, stored encrypted", async () => {

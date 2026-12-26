@@ -12,7 +12,13 @@ import { BoundedMap, singleton } from "./state";
 const MAX_KEYS = 20_000;
 const local = () => singleton("windows", () => new BoundedMap<string, number[]>(MAX_KEYS));
 
-export type WindowResult = { ok: true } | { ok: false; retryAfterMs: number };
+export type WindowResult =
+  | {
+      ok: true;
+      /** Take the event back, as if it had never been counted. */
+      undo(): Promise<void>;
+    }
+  | { ok: false; retryAfterMs: number };
 
 function live(key: string, windowMs: number, now: number): number[] {
   return (local().get(key) ?? []).filter((t) => t > now - windowMs);
@@ -23,10 +29,16 @@ const refusal = (oldest: number, windowMs: number, now: number): WindowResult =>
 /** Count one event, unless that would exceed `limit` per `windowMs`. Atomic. */
 export async function take(key: string, limit: number, windowMs: number, now = Date.now()): Promise<WindowResult> {
   const hits = live(key, windowMs, now);
+  // Written back even when full: a counter in use must not be the one the bounded map forgets.
+  local().set(key, hits);
   if (hits.length >= limit) return refusal(hits[0]!, windowMs, now);
   hits.push(now);
-  local().set(key, hits);
-  if (!isRedisConfigured()) return { ok: true };
+  const undoLocal = () => {
+    const own = local().get(key) ?? [];
+    const at = own.indexOf(now);
+    if (at >= 0) own.splice(at, 1);
+  };
+  if (!isRedisConfigured()) return { ok: true, undo: async () => undoLocal() };
 
   const k = `${REDIS_PREFIX}w:${key}`;
   const id = randomUUID();
@@ -37,19 +49,11 @@ export async function take(key: string, limit: number, windowMs: number, now = D
     ["ZRANGE", k, 0, 0, "WITHSCORES"],
     ["PEXPIRE", k, windowMs],
   ]);
-  if (!res || Number(res[2]) <= limit) return { ok: true };
-  await multi([["ZREM", k, id]]);
-  const own = local().get(key);
-  own?.splice(own.indexOf(now), 1);
+  const undo = async () => {
+    undoLocal();
+    await multi([["ZREM", k, id]]);
+  };
+  if (!res || Number(res[2]) <= limit) return { ok: true, undo };
+  await undo();
   return refusal(Number((res[3] as string[])[1]), windowMs, now);
-}
-
-/** Would `take` refuse? Counts nothing. */
-export async function peek(key: string, limit: number, windowMs: number, now = Date.now()): Promise<WindowResult> {
-  const hits = live(key, windowMs, now);
-  if (hits.length >= limit) return refusal(hits[0]!, windowMs, now);
-  if (!isRedisConfigured()) return { ok: true };
-  const res = await multi([["ZRANGEBYSCORE", `${REDIS_PREFIX}w:${key}`, now - windowMs, "+inf", "WITHSCORES"]]);
-  const flat = (res?.[0] ?? []) as string[];
-  return flat.length / 2 >= limit ? refusal(Number(flat[1]), windowMs, now) : { ok: true };
 }

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSPro
 import { useT } from '@/i18n';
 import { editNote } from '@/lib/drafts';
 import { starPosts } from '@/lib/library-ops';
-import { fmtLongDate } from '@/lib/format';
+import { fmtLongDate, isoTime } from '@/lib/format';
 import { recallReasons } from '@/lib/recall';
 import type { Bookmark, Category, RecallCard } from '@/lib/types';
 import { Avatar, Verified } from '../Brand';
@@ -183,7 +183,7 @@ export function RecallPost({
             <span className="truncate font-medium text-fg">{name}</span>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
             <span className="sr-only">
-              , @{b.author.handle}, <time dateTime={new Date(b.createdAt).toISOString()}>{posted}</time>
+              , @{b.author.handle}, <time dateTime={isoTime(b.createdAt)}>{posted}</time>
             </span>
           </div>
           <div className="text-pretty text-muted" title={dated ? t('recall.savedOn', { date: fmtLongDate(b.savedAt) }) : undefined}>

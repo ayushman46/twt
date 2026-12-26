@@ -1,11 +1,12 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { LicenseResponse, LicenseStatus } from "@twtdash/shared";
 import { isRecord } from "./cors";
 import { AiBusyError } from "./server/ai-gate";
 import { inBackground } from "./server/background";
 import { REDIS_PREFIX, isRedisConfigured, multi } from "./server/redis";
+import { serverKey } from "./server/secret";
 import { BoundedMap, Breaker, envInt, fairTimeout, isLoopbackUrl, singleton } from "./server/state";
-import { peek, take } from "./server/window";
+import { take } from "./server/window";
 
 /**
  * twtdash Pro licensing via the LemonSqueezy License API.
@@ -52,10 +53,13 @@ export class LicenseNotConfiguredError extends Error {
   }
 }
 
-/** This network has tried too many keys. */
+/** This network has tried too many keys, or this key was checked too often. */
 export class LicenseThrottledError extends Error {
-  constructor(readonly retryAfterSeconds: number) {
-    super("Too many license checks from this network. Try again in a few minutes.");
+  constructor(
+    readonly retryAfterSeconds: number,
+    message = "Too many license checks from this network. Try again in a few minutes.",
+  ) {
+    super(message);
     this.name = "LicenseThrottledError";
   }
 }
@@ -64,24 +68,48 @@ const breaker = () => singleton("license.breaker", () => new Breaker(4, 10_000))
 
 /**
  * LemonSqueezy documents 60 License API requests per minute. Staying just
- * below it ourselves beats being locked out for everybody. Shared between
- * instances when Redis is configured.
+ * below it ourselves beats being locked out for everybody.
  *
- * AI requests may use 70% of it, checks of an existing license 85%, and only
- * activations all of it: neither a rush on the AI nor a flood of made-up keys
- * may push out someone who has just paid.
+ * The budget is cut into separate slices, so that nobody can spend another's:
+ *   - customer: licences that have proved themselves (see "Who is a customer");
+ *   - activate: entering a key;
+ *   - lookup:   keys we know nothing about, which is where made-up ones end up.
+ *
+ * What this guarantees: strangers cannot use up the calls kept for customers.
+ * What it cannot: made-up keys from many networks at once can still fill the
+ * activation slice, so a new buyer may have to try again a minute later. And
+ * without Redis every server instance has a budget of its own, so several
+ * together can pass LemonSqueezy's 60: configure Redis when selling Pro.
  */
-type Purpose = "ai" | "check" | "activate";
-const BUDGET_SHARE: Record<Purpose, number> = { ai: 0.7, check: 0.85, activate: 1 };
+type Slice = "customer" | "activate" | "lookup";
+const SLICE_PERCENT: Record<Slice, number> = { customer: 40, activate: 40, lookup: 20 };
 
-async function takeLemonSqueezyBudget(purpose: Purpose): Promise<void> {
-  const limit = Math.ceil(envInt("LEMONSQUEEZY_MAX_RPM", 55) * BUDGET_SHARE[purpose]);
-  const budget = limit > 0 ? await take("lemonsqueezy", limit, MINUTE_MS) : ({ ok: true } as const);
-  if (budget.ok) return;
-  const seconds = Math.ceil(budget.retryAfterMs / 1000);
-  // To someone using the AI this is just "busy". Spread over a minute, so that not everybody is back at once.
-  if (purpose === "ai") throw new AiBusyError(seconds + Math.floor(Math.random() * 60), "capacity");
-  throw new LicenseServerError("The license server is busy. Try again in a minute.", seconds);
+/** Of one key, whatever the device: activating takes two. */
+const CALLS_PER_KEY_PER_MINUTE = 5;
+
+/** Who is asking LemonSqueezy, and about which key. */
+interface Caller {
+  slice: Slice;
+  /** `licenseFingerprint(key)` */
+  key: string;
+  /** On behalf of an AI request, where a full budget is just "busy". */
+  ai?: boolean;
+}
+
+/** Counts one call, or throws. Resolves with a way to take it back. */
+async function takeLemonSqueezyBudget({ slice, key, ai }: Caller): Promise<() => Promise<unknown>> {
+  const rpm = envInt("LEMONSQUEEZY_MAX_RPM", 55);
+  const budget = rpm > 0 ? await take(`lemonsqueezy:${slice}`, Math.max(1, Math.floor((rpm * SLICE_PERCENT[slice]) / 100)), MINUTE_MS) : null;
+  if (budget && !budget.ok) {
+    const seconds = Math.ceil(budget.retryAfterMs / 1000);
+    // Spread over a minute, so that not everybody is back at once.
+    if (ai) throw new AiBusyError(seconds + Math.floor(Math.random() * 60), "capacity");
+    throw new LicenseServerError("The license server is busy. Try again in a minute.", seconds);
+  }
+  const mine = await take(`key:${key}`, CALLS_PER_KEY_PER_MINUTE, MINUTE_MS);
+  if (mine.ok) return () => Promise.all([mine.undo(), budget?.undo()]);
+  await budget?.undo();
+  throw new LicenseThrottledError(Math.ceil(mine.retryAfterMs / 1000), "This license was checked too often. Try again in a minute.");
 }
 
 interface LemonSqueezyLicenseResponse {
@@ -106,16 +134,24 @@ interface LemonSqueezyLicenseResponse {
 async function callLemonSqueezy(
   action: "activate" | "validate",
   params: Record<string, string>,
-  purpose: Purpose,
+  caller: Caller,
 ): Promise<LemonSqueezyLicenseResponse> {
   // Budget first: the breaker's half-open probe must really reach the server.
-  await takeLemonSqueezyBudget(purpose);
+  const giveBack = await takeLemonSqueezyBudget(caller);
   const blockedMs = breaker().blockedFor();
-  if (blockedMs > 0) throw new LicenseServerError(undefined, Math.ceil(blockedMs / 1000));
+  if (blockedMs > 0) {
+    await giveBack();
+    throw new LicenseServerError(undefined, Math.ceil(blockedMs / 1000));
+  }
 
   const timeout = fairTimeout(LEMONSQUEEZY_TIMEOUT_MS, LEMONSQUEEZY_HARD_TIMEOUT_MS);
   try {
     return await request(action, params, timeout.signal);
+  } catch (err) {
+    // No answer, no charge: in an outage customers must hear "outage", which keeps them going, and never "too often".
+    // The breaker is what limits calls then.
+    await giveBack();
+    throw err;
   } finally {
     timeout.end();
   }
@@ -221,7 +257,7 @@ function defaultError(status: LicenseStatus): string {
   }
 }
 
-function toLicenseResponse(ls: LemonSqueezyLicenseResponse, succeeded: boolean): LicenseResponse {
+function toLicenseResponse(ls: LemonSqueezyLicenseResponse, succeeded: boolean, licenseKey: string): LicenseResponse {
   if (!ls.license_key) {
     return { valid: false, status: "invalid", error: ls.error || "License key not found." };
   }
@@ -239,7 +275,7 @@ function toLicenseResponse(ls: LemonSqueezyLicenseResponse, succeeded: boolean):
     plan: planName(ls.meta),
     expiresAt: ls.license_key.expires_at ?? null,
   };
-  if (ls.instance?.id) response.instanceId = ls.instance.id;
+  if (ls.instance?.id) response.instanceId = valid ? signDevice(licenseKey, ls.instance.id) : ls.instance.id;
   if (ls.meta?.customer_name) response.customerName = ls.meta.customer_name;
   if (ls.meta?.customer_email) response.customerEmail = ls.meta.customer_email;
   if (!valid) response.error = ls.error || defaultError(status);
@@ -275,55 +311,104 @@ function devLicense(instanceId?: string): LicenseResponse {
   };
 }
 
+/** Stable, non-reversible identifier for a license key (for caches, rate limits, logs). Upper and lower case count as the same key. */
+export function licenseFingerprint(licenseKey: string, instanceId = ""): string {
+  return createHash("sha256").update(`${licenseKey.trim().toLowerCase()}\u0000${instanceId}`).digest("hex");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Who is a customer                                                          */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * The device id we hand out is LemonSqueezy's with our signature behind it:
+ * "<id>~<signature>". The extension stores and returns it unread, so an
+ * instance that has never seen this customer can still tell them from someone
+ * making up keys, without asking anybody. It buys a place in the customers'
+ * slice of the budget and exemption from the strikes of others on the same
+ * network. It is no proof that the license is still paid for: that is always
+ * asked. Ids without a (valid) signature keep working and get one with the
+ * next check.
+ */
+const signature = (licenseKey: string, id: string) =>
+  createHmac("sha256", serverKey("device id")).update(licenseFingerprint(licenseKey, id)).digest("base64url").slice(0, 22);
+
+const signDevice = (licenseKey: string, id: string) => `${id}~${signature(licenseKey, id)}`;
+
+/** LemonSqueezy's own id, and whether we signed it for this key. */
+function readDevice(licenseKey: string, instanceId: string): { id: string; signed: boolean } {
+  const parts = /^(.+)~([\w-]{22})$/.exec(instanceId);
+  if (!parts) return { id: instanceId, signed: false };
+  const [, id = "", given = ""] = parts;
+  return { id, signed: timingSafeEqual(Buffer.from(given), Buffer.from(signature(licenseKey, id))) };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Brute-force protection                                                     */
 /* -------------------------------------------------------------------------- */
 
 const CHECKS_PER_MINUTE = 60;
+/** Less than half the activation slice, so made-up keys from two networks cannot fill it. */
+const ACTIVATIONS_PER_MINUTE = 10;
 const STRIKES = 30;
 const STRIKE_WINDOW_MS = 10 * MINUTE_MS;
+const STRUCK_OUT_PER_MINUTE = 5;
 
 /**
- * Per network: 60 license-endpoint calls a minute, and 30 *failed* keys in ten
- * minutes. Failures are what a brute force looks like; the total is generous
- * because thousands of mobile users can share one address. Known-good keys are
- * answered from cache before either limit is looked at on the AI routes.
+ * Per network: 60 license-endpoint calls a minute, 10 of them activations that
+ * reach LemonSqueezy, and 30 answers of "not valid" in ten minutes. Repeats of
+ * the same bad key count too: LemonSqueezy is asked each time. The limits are generous because thousands of mobile users can
+ * share one address, and a network over the last one still gets five checks a
+ * minute, for the innocent on it. A stranger on the same address can compete
+ * for those five; customers (signed or cached) never need them.
  */
 export async function throttleLicenseEndpoint(client: string): Promise<void> {
   const r = await take(`lic:${client}`, CHECKS_PER_MINUTE, MINUTE_MS);
   if (!r.ok) throw new LicenseThrottledError(Math.ceil(r.retryAfterMs / 1000));
 }
 
-async function assertFewStrikes(client: string): Promise<void> {
-  const r = await peek(`bad:${client}`, STRIKES, STRIKE_WINDOW_MS);
-  if (!r.ok) throw new LicenseThrottledError(Math.ceil(r.retryAfterMs / 1000));
-}
-
-async function strike(client: string): Promise<void> {
-  await take(`bad:${client}`, STRIKES, STRIKE_WINDOW_MS);
+/**
+ * Ask about a key we don't know. The strike is counted before the answer, so
+ * that parallel guesses cannot all slip past, and taken back unless the answer
+ * is no.
+ */
+async function withStrike(client: string, ask: () => Promise<LicenseResponse>): Promise<LicenseResponse> {
+  const strike = await take(`bad:${client}`, STRIKES, STRIKE_WINDOW_MS);
+  if (!strike.ok) {
+    const spare = await take(`spare:${client}`, STRUCK_OUT_PER_MINUTE, MINUTE_MS);
+    if (!spare.ok) throw new LicenseThrottledError(Math.ceil(spare.retryAfterMs / 1000));
+    return ask();
+  }
+  let keep = false;
+  try {
+    const license = await ask();
+    keep = !license.valid;
+    return license;
+  } finally {
+    if (!keep) await strike.undo();
+  }
 }
 
 /* -------------------------------------------------------------------------- */
 /* Cache                                                                      */
 /* -------------------------------------------------------------------------- */
 
-/** Stable, non-reversible identifier for a license key (for caches, rate limits, logs). */
-export function licenseFingerprint(licenseKey: string, instanceId = ""): string {
-  return createHash("sha256").update(`${licenseKey}\u0000${instanceId}`).digest("hex");
-}
-
 /*
- * A valid license is trusted for 10 minutes. For 6 hours after that it still
+ * A valid license is trusted for 10 minutes. For the rest of the hour it still
  * answers at once, while a fresh check runs behind the response: a revoked key
- * gets one more request, and a LemonSqueezy outage of a few hours (or its 60
- * requests per minute) never locks out people who paid. Refusals are kept for
- * 30 seconds only, so renewing a license works right away.
+ * gets one more request. After an hour LemonSqueezy is asked first, and the old
+ * answer stands, for up to 6 hours, only when it is out of order or the
+ * customers' slice is full: neither may lock out people who paid. Asking too
+ * often about one key is no excuse, or its owner could live on an old answer
+ * by keeping us from asking. Refusals are kept for 30 seconds only, so renewing
+ * a license works right away.
  *
- * With Redis configured, valid results are shared between instances without
- * the customer's name or email.
+ * The customer's name and email are passed on in the direct answer and never
+ * kept, neither here nor in Redis, which shares valid results between instances.
  */
 const FRESH_MS = 10 * MINUTE_MS;
 const RECHECK_MS = MINUTE_MS;
+const ASK_FIRST_MS = 60 * MINUTE_MS;
 const USABLE_MS = 6 * 60 * MINUTE_MS;
 const REFUSED_MS = 30_000;
 
@@ -340,8 +425,13 @@ const redisKey = (fp: string) => `${REDIS_PREFIX}lic:${fp}`;
 const isUsable = (k: Known | undefined, now: number): k is Known =>
   k !== undefined && k.checkedAt > now - USABLE_MS && !(k.license.expiresAt && Date.parse(k.license.expiresAt) <= now);
 
-async function remember(fp: string, license: LicenseResponse): Promise<void> {
+async function remember(fp: string, answer: LicenseResponse): Promise<void> {
   const now = Date.now();
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
+  const { customerName, customerEmail, ...license } = answer;
+  // At most 60 answers a minute and 5,000 entries: cheap enough to look at all of them.
+  for (const [k, e] of known()) if (e.checkedAt <= now - USABLE_MS) known().delete(k);
+  for (const [k, e] of refused()) if (e.checkedAt <= now - REFUSED_MS) refused().delete(k);
   if (license.valid) {
     refused().delete(fp);
     known().set(fp, { license, checkedAt: now });
@@ -354,11 +444,21 @@ async function remember(fp: string, license: LicenseResponse): Promise<void> {
   }
 }
 
+/** A refusal of the last 30 seconds: of this device, or of the key itself. */
+function recentRefusal(licenseKey: string, id: string): LicenseResponse | null {
+  for (const fp of [licenseFingerprint(licenseKey, id), licenseFingerprint(licenseKey)]) {
+    const no = refused().get(fp);
+    if (no && no.checkedAt > Date.now() - REFUSED_MS) return no.license;
+  }
+  return null;
+}
+
 /** The last valid result, from memory or Redis. */
 async function recall(fp: string): Promise<Known | null> {
   const now = Date.now();
   const mine = known().get(fp);
   if (isUsable(mine, now)) return mine;
+  known().delete(fp);
   if (!isRedisConfigured()) return null;
   const raw = (await multi([["GET", redisKey(fp)]]))?.[0];
   if (typeof raw !== "string") return null;
@@ -374,22 +474,31 @@ async function recall(fp: string): Promise<Known | null> {
 }
 
 /** Ask LemonSqueezy. Identical questions already on their way share one answer. */
-function check(licenseKey: string, instanceId: string, client: string, purpose: Purpose): Promise<LicenseResponse> {
-  const fp = licenseFingerprint(licenseKey, instanceId);
+function check(licenseKey: string, id: string, client: string, { customer, ai }: { customer: boolean; ai: boolean }): Promise<LicenseResponse> {
+  const fp = licenseFingerprint(licenseKey, id);
   const pending = inFlight().get(fp);
   if (pending) return pending;
-  const run = (async () => {
-    await assertFewStrikes(client);
+  const key = licenseFingerprint(licenseKey);
+  const ask = async () => {
     const params: Record<string, string> = { license_key: licenseKey };
-    if (instanceId) params.instance_id = instanceId;
-    const ls = await callLemonSqueezy("validate", params, purpose);
-    const license = toLicenseResponse(ls, ls.valid === true);
+    if (id) params.instance_id = id;
+    const ls = await callLemonSqueezy("validate", params, { slice: customer ? "customer" : "lookup", key, ai });
+    const license = toLicenseResponse(ls, ls.valid === true, licenseKey);
     await remember(fp, license);
-    if (license.status === "invalid") await strike(client);
+    // Expired, disabled or not ours: true on every device. "No such device" is not.
+    if (id && ls.license_key && license.status !== "active" && license.status !== "inactive") await remember(key, license);
     return license;
-  })().finally(() => inFlight().delete(fp));
+  };
+  const run = (customer ? ask() : withStrike(client, ask)).finally(() => inFlight().delete(fp));
   inFlight().set(fp, run);
   return run;
+}
+
+/** LemonSqueezy could not be asked: the last valid answer, if it may stand in, or the error. */
+function insteadOf(err: unknown, last: Known | null): LicenseResponse {
+  const ownDoing = err instanceof LicenseThrottledError;
+  if (last && (!ownDoing || last.checkedAt > Date.now() - ASK_FIRST_MS)) return last.license;
+  throw err;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -405,22 +514,28 @@ export async function activateLicense(licenseKey: string, instanceName: string, 
   if (isDevLicense(licenseKey)) return devLicense();
   if (!hasProductRestrictions()) throw new LicenseNotConfiguredError();
   if (!looksLikeKey(licenseKey)) return notAKey();
-  await assertFewStrikes(client);
+  const no = recentRefusal(licenseKey, "");
+  if (no) return no;
+  const turn = await take(`act:${client}`, ACTIVATIONS_PER_MINUTE, MINUTE_MS);
+  if (!turn.ok) throw new LicenseThrottledError(Math.ceil(turn.retryAfterMs / 1000));
 
-  // Check store/product first so a foreign key never burns an activation slot.
-  const pre = await callLemonSqueezy("validate", { license_key: licenseKey }, "activate");
-  const refusal = pre.license_key ? productMismatch(pre.meta) : pre.error || "License key not found.";
-  if (refusal) {
-    await strike(client);
-    return { valid: false, status: "invalid", error: refusal };
-  }
-
-  const ls = await callLemonSqueezy("activate", { license_key: licenseKey, instance_name: instanceName }, "activate");
-  const license = toLicenseResponse(ls, ls.activated === true);
-  if (license.status === "invalid") await strike(client);
-  // Saves the check on this device's first AI request.
-  if (license.valid && license.instanceId) await remember(licenseFingerprint(licenseKey, license.instanceId), license);
-  return license;
+  const key = licenseFingerprint(licenseKey);
+  const caller: Caller = { slice: "activate", key };
+  return withStrike(client, async () => {
+    // Look at the key first: a foreign one must not burn an activation slot, and a dead one needs no second call.
+    const before = await callLemonSqueezy("validate", { license_key: licenseKey }, caller);
+    const state = toLicenseResponse(before, true, licenseKey);
+    if (!state.valid) {
+      await remember(key, state);
+      return state;
+    }
+    // A key without a free device is not remembered: removing one must work at once.
+    const ls = await callLemonSqueezy("activate", { license_key: licenseKey, instance_name: instanceName }, caller);
+    const license = toLicenseResponse(ls, ls.activated === true, licenseKey);
+    // Saves the check on this device's first AI request.
+    if (license.valid && ls.instance?.id) await remember(licenseFingerprint(licenseKey, ls.instance.id), license);
+    return license;
+  });
 }
 
 /** Validate for the user (Settings, the daily check): at most a minute old, unless LemonSqueezy can't be asked. */
@@ -428,17 +543,15 @@ export async function validateLicense(licenseKey: string, instanceId: string, cl
   if (isDevLicense(licenseKey)) return devLicense(instanceId);
   if (!hasProductRestrictions()) throw new LicenseNotConfiguredError();
   if (!looksLikeKey(licenseKey)) return notAKey();
-  const fp = licenseFingerprint(licenseKey, instanceId);
-  const no = refused().get(fp);
-  if (no && no.checkedAt > Date.now() - REFUSED_MS) return no.license;
-  const mine = known().get(fp);
-  if (isUsable(mine, Date.now()) && mine.checkedAt > Date.now() - RECHECK_MS) return mine.license;
+  const { id, signed } = readDevice(licenseKey, instanceId);
+  const no = recentRefusal(licenseKey, id);
+  if (no) return no;
+  const last = await recall(licenseFingerprint(licenseKey, id));
+  if (last && last.checkedAt > Date.now() - RECHECK_MS) return last.license;
   try {
-    return await check(licenseKey, instanceId, client, "check");
+    return await check(licenseKey, id, client, { customer: signed || last !== null, ai: false });
   } catch (err) {
-    const last = await recall(fp);
-    if (last) return last.license;
-    throw err;
+    return insteadOf(err, last);
   }
 }
 
@@ -450,16 +563,21 @@ export async function validateLicenseCached(licenseKey: string, instanceId: stri
   if (isDevLicense(licenseKey)) return devLicense(instanceId);
   if (!hasProductRestrictions()) throw new LicenseNotConfiguredError();
   if (!looksLikeKey(licenseKey)) return notAKey();
-  const fp = licenseFingerprint(licenseKey, instanceId);
-  const no = refused().get(fp);
-  if (no && no.checkedAt > Date.now() - REFUSED_MS) return no.license;
-  const last = await recall(fp);
-  if (!last) {
-    beforeLookup?.();
-    return check(licenseKey, instanceId, client, "ai");
+  const { id, signed } = readDevice(licenseKey, instanceId);
+  const no = recentRefusal(licenseKey, id);
+  if (no) return no;
+  const last = await recall(licenseFingerprint(licenseKey, id));
+  if (!last) beforeLookup?.();
+  const ask = () => check(licenseKey, id, client, { customer: signed || last !== null, ai: true });
+  if (last && last.checkedAt > Date.now() - ASK_FIRST_MS) {
+    if (last.checkedAt <= Date.now() - FRESH_MS) inBackground(ask);
+    return last.license;
   }
-  if (last.checkedAt <= Date.now() - FRESH_MS) inBackground(() => check(licenseKey, instanceId, client, "ai"));
-  return last.license;
+  try {
+    return await ask();
+  } catch (err) {
+    return insteadOf(err, last);
+  }
 }
 
 /** True when license checks are locked to a store/product or a dev license is configured. */

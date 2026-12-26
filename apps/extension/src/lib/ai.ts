@@ -26,10 +26,12 @@ import {
 } from '@twtdash/shared';
 import { mergeAiTags } from './actions';
 import { db } from './db';
-import { AI_RUN_KEY, AiError, aiReady, aiSetup, aiStoppedUntil, API_BASE, fingerprint, isSkipped, readLocal, resumeAutoAi, whileAiAllowed, writeLocal, type AiRunState } from './ai-config';
-import { AskError, toAskError } from './ai-errors';
+import { AI_RUN_KEY, AiError, aiReady, aiSetup, aiStoppedUntil, API_BASE, fingerprint, hasAiAccess, isSkipped, mayAutoSend, readLocal, resumeAutoAi, whileAiAllowed, writeLocal, type AiRunState } from './ai-config';
+import { AskError, accessError, toAskError } from './ai-errors';
 import { getSettings, type LicenseInfo } from './storage';
 import type { Bookmark, Category } from './types';
+import { changeTime } from './ingest';
+import { onWipe } from './wipe-signal';
 
 export { AiError, aiReady, API_BASE, pendingAiCount, type AiErrorCode } from './ai-config';
 
@@ -127,7 +129,7 @@ async function callPro(license: LicenseInfo, allCategories: AiCategoryInput[], a
   const rows = (data as { results?: unknown } | null)?.results;
   return sanitizeAiResults(
     Array.isArray(rows) ? rows : [],
-    tweets.map((x) => x.id),
+    tweets,
     categories.map((c) => c.id),
   );
 }
@@ -145,7 +147,7 @@ export interface AiRunOptions {
   ids?: string[];
   /** Re-process posts that already have AI results. */
   force?: boolean;
-  /** Started by the app, not by a person: does nothing after Stop was pressed. */
+  /** Started by the app, not by a person: sends only what the person agreed to (see `AiScope`), and nothing after Stop was pressed. */
   auto?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: AiProgress) => void;
@@ -180,6 +182,7 @@ export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiPr
   const settings = await getSettings();
   if (!aiReady(settings)) throw new AskError('app.aiSetup', undefined, 'config');
   const elsewhere = new AbortController();
+  const forget = onWipe(() => elsewhere.abort());
   const before = aiStoppedUntil();
   const onStorage = (e: StorageEvent) => {
     if (e.key !== AI_RUN_KEY) return;
@@ -193,6 +196,7 @@ export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiPr
     return await oneAtATime({ ...opts, signal: allowed.signal });
   } finally {
     allowed.end();
+    forget();
     tab?.removeEventListener('storage', onStorage);
   }
 }
@@ -235,6 +239,10 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   if (!aiReady(settings)) throw new AskError('app.aiSetup', undefined, 'config');
   const { model, summaries } = settings.ai;
   const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
+  if (!(await hasAiAccess(provider))) {
+    if (opts.auto) return { done: 0, total: 0, failed: 0 };
+    throw accessError(provider);
+  }
   const setup = aiSetup(settings);
   const state = readLocal<AiRunState>(AI_RUN_KEY);
   const skip: AiRunState['skip'] = { ...state.skip };
@@ -247,7 +255,11 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
     if (rerun?.setup === rerunSetup && rerun.at <= startedAt && startedAt - rerun.at < RERUN_TTL_MS) startedAt = rerun.at;
     else rerun = { at: startedAt, setup: rerunSetup };
   }
+  let wiped = false;
+  const forget = onWipe(() => (wiped = true));
   const saveState = (patch: Partial<AiRunState>) => {
+    // The library was deleted during this run: its post ids must not come back.
+    if (wiped) return;
     const entries = Object.entries(skip);
     const kept = entries.length > MAX_SKIPPED ? entries.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX_SKIPPED) : entries;
     writeLocal(AI_RUN_KEY, { ...state, rerun, skip: Object.fromEntries(kept), stoppedUntil: readLocal<AiRunState>(AI_RUN_KEY).stoppedUntil, ...patch });
@@ -260,6 +272,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   let targets: Bookmark[];
   if (opts.ids) targets = (await db.bookmarks.bulkGet([...new Set(opts.ids)])).filter(needsAi);
   else targets = await db.bookmarks.filter(needsAi).toArray();
+  if (opts.auto) targets = targets.filter(mayAutoSend(settings));
   if (!redo) {
     // Posts the AI already declined wait their turn, unless they are all that's left (someone pressed the button).
     const fresh = targets.filter((b) => !isSkipped(state, b.id, startedAt));
@@ -361,6 +374,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
   opts.signal.removeEventListener('abort', onStop);
+  forget();
 
   if (failure) {
     const err = toAskError(failure.err, model, provider) ?? new AskError('ask.error.generic', undefined, 'other');
@@ -391,6 +405,7 @@ async function applyResults(results: AiResult[], startedAt: number): Promise<str
     // A category may have been deleted while the request was on its way.
     const known = new Set(await db.categories.toCollection().primaryKeys());
     const now = Math.max(Date.now(), startedAt);
+    const updatedAt = await changeTime();
     await db.bookmarks
       .where('id')
       .anyOf([...byId.keys()])
@@ -403,7 +418,7 @@ async function applyResults(results: AiResult[], startedAt: number): Promise<str
         mergeAiTags(b, r.tags);
         b.summary = r.summary || undefined;
         b.aiAt = now;
-        b.updatedAt = now;
+        b.updatedAt = updatedAt;
         saved.push(b.id);
       });
   });

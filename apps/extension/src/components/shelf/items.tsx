@@ -8,7 +8,7 @@ import { Copy, Play } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
-import { fmtLongDate, fmtShortDate } from '@/lib/format';
+import { fmtLongDate, fmtShortDate, isoTime } from '@/lib/format';
 import { classifyUrl, type Resource, type ResourceType } from '@/lib/resources';
 import { copyText } from '../BookmarkMenu';
 import { kindLabel } from '../ShelfWidget';
@@ -75,7 +75,7 @@ function Meta({ r, actions, lead, site = true, end, surface = 'bg-bg', className
       ) : null}
       <PostsButton r={r} actions={actions} />
       <Dot />
-      <time dateTime={new Date(r.lastSavedAt).toISOString()} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
+      <time dateTime={isoTime(r.lastSavedAt)} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
         {fmtShortDate(r.lastSavedAt)}
       </time>
       {/* Over the end of the row, not in it: hidden, it must not take width from the names. */}

@@ -2,9 +2,8 @@ import { AI_BATCH_SIZE, AI_MODELS, BRAND, NVIDIA_KEY_PREFIX, NVIDIA_KEYS_URL } f
 import { ChevronDown, ExternalLink, Lock } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { browser } from 'wxt/browser';
 import { useT, type MessageKey } from '@/i18n';
-import { aiReady, aiStoppedUntil, resumeAutoAi } from '@/lib/ai-config';
+import { aiReady, aiStoppedUntil, requestAiAccess, resumeAutoAi } from '@/lib/ai-config';
 import { fmtNumber } from '@/lib/format';
 import { stopAiRun } from '@/lib/shell-jobs';
 import type { Settings } from '@/lib/storage';
@@ -80,6 +79,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
   const savedKey = settings.ai.apiKey;
   const mode = settings.ai.provider;
   const on = aiReady(settings);
+  const who = mode === 'pro' ? t('settings.whoPro') : 'NVIDIA';
   const setup = useSetupParam();
 
   const [open, setOpen] = useState<'pro' | 'nvidia' | null>(() => setup ?? (on ? null : mode === 'byok' || savedKey ? 'nvidia' : 'pro'));
@@ -115,8 +115,10 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
       return;
     }
     setKeyError(null);
-    // Optional permission lets the extension call integrate.api.nvidia.com directly.
-    await browser.permissions?.request({ origins: ['https://integrate.api.nvidia.com/*'] }).catch(() => false);
+    if (!(await requestAiAccess('byok'))) {
+      setKeyError(t('ask.error.permission'));
+      return;
+    }
     setChecking(true);
     // AI switches to the key only once it is saved.
     const use = () => update((s) => ({ ai: { ...s.ai, apiKey: trimmed, provider: 'byok' } }));
@@ -138,6 +140,16 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
     } finally {
       setChecking(false);
     }
+  };
+
+  /** Switch to a provider that is already set up. Refused by the browser: AI stays as it was. */
+  const turnOn = async (provider: 'pro' | 'byok') => {
+    if (!(await requestAiAccess(provider))) {
+      toast.error(t(provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission'));
+      return;
+    }
+    await update((s) => ({ ai: { ...s.ai, provider } }));
+    toast.success(t(provider === 'pro' ? 'settings.proOn' : 'settings.byokOn'));
   };
 
   // After Stop, the pause ends with AI itself: turning it on again starts afresh.
@@ -191,10 +203,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
               <p className="text-[13px] leading-5 text-fg-2">{t('settings.proReady')}</p>
               <Button
                 variant="primary"
-                onClick={async () => {
-                  await update((s) => ({ ai: { ...s.ai, provider: 'pro' } }));
-                  toast.success(t('settings.proOn'));
-                }}
+                onClick={() => void turnOn('pro')}
               >
                 {t('settings.useProNow')}
               </Button>
@@ -242,10 +251,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                   {!keyInUse ? (
                     <Button
                       variant="primary"
-                      onClick={async () => {
-                        await update((s) => ({ ai: { ...s.ai, provider: 'byok' } }));
-                        toast.success(t('settings.byokOn'));
-                      }}
+                      onClick={() => void turnOn('byok')}
                     >
                       {t('settings.useKeyNow')}
                     </Button>
@@ -353,7 +359,10 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
                 ) : settings.ai.autoRun && pending && aiStoppedUntil() !== null ? (
                   t('settings.aiStoppedNote')
                 ) : (
-                  t('settings.handSorted')
+                  <>
+                    {pending ? `${t('settings.organizeSends', { who })} ` : null}
+                    {t('settings.handSorted')}
+                  </>
                 )
               }
             >
@@ -415,7 +424,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
         </ul>
       </Group>
 
-      {confirmRerun ? <ConfirmDialog open onOpenChange={setConfirmRerun} title={t('settings.rerunTitle')} body={t('settings.rerunBody')} confirmLabel={t('settings.rerunAll')} onConfirm={() => onAi(undefined, true)} /> : null}
+      {confirmRerun ? <ConfirmDialog open onOpenChange={setConfirmRerun} title={t('settings.rerunTitle')} body={`${t('settings.rerunSends', { count: lib.bookmarks.reduce((n, b) => (b.partial ? n : n + 1), 0), who })} ${t('settings.rerunBody')}`} confirmLabel={t('settings.rerunAll')} onConfirm={() => onAi(undefined, true)} /> : null}
     </Section>
   );
 }

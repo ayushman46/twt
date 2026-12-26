@@ -97,13 +97,13 @@ describe('hostile frames', () => {
 });
 
 describe('tags and gists', () => {
-  const parse = (row: object) => parseCategorizeOutput(JSON.stringify({ results: [{ id: '1', category: 'ai', ...row }] }), ['1'], ['ai'])[0]!;
+  const parse = (row: object) => parseCategorizeOutput(JSON.stringify({ results: [{ id: '1', category: 'ai', ...row }] }), [{ id: '1', author: '@a', text: 'x' }], ['ai'])[0]!;
   it('keep Hindi vowel signs', () => {
     expect(parse({ tags: ['#हिन्दी', 'स्टार्टअप', 'தமிழ்'] }).tags).toEqual(['हिन्दी', 'स्टार्टअप', 'தமிழ்']);
   });
   it('one odd row does not lose the batch', () => {
     const text = JSON.stringify({ results: [{ id: { toString: 1 }, category: 'ai' }, { id: '1', category: 'ai', tags: [{ toString: 1 }, 'ok'] }] });
-    expect(parseCategorizeOutput(text, ['1'], ['ai'])).toEqual([{ id: '1', category: 'ai', tags: ['ok'], summary: '' }]);
+    expect(parseCategorizeOutput(text, [{ id: '1', author: '@a', text: 'x' }], ['ai'])).toEqual([{ id: '1', category: 'ai', tags: ['ok'], summary: '' }]);
   });
   it('drop control and direction-override characters and never end in half an emoji', () => {
     expect(parse({ summary: 'safe\u202Egnp.exe\u0000 text' }).summary).toBe('safe gnp.exe  text');

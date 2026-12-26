@@ -51,6 +51,7 @@ import { useUi } from '@/store/ui';
 import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
+import { runExport } from './run-export';
 import { startSync } from './SyncControl';
 import { usePhone } from './TabBar';
 import { excerpt, Highlight, highlightRegex, postLang } from './TweetText';
@@ -265,12 +266,12 @@ export function CommandPalette() {
           ]),
       { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Languages />, run: go('#/settings/general') },
       { value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: 'ai categorize settings key nvidia pro', icon: <Bot />, run: go('#/settings/ai') },
-      { value: 'copy markdown notion', label: t('palette.copyNotion'), words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void copyMarkdown(), true) },
+      { value: 'copy markdown notion', label: t('palette.copyNotion'), words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void runExport(() => copyMarkdown()), true) },
       // Every format Settings → Data offers.
-      { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown md notion download', icon: <Download />, run: act(() => void exportMarkdown(), true) },
-      { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void exportCsv(), true) },
-      { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void exportObsidian(), true) },
-      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), words: 'export backup json download', icon: <Download />, run: act(() => void exportJson(), true) },
+      { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown md notion download', icon: <Download />, run: act(() => void runExport(() => exportMarkdown()), true) },
+      { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void runExport(() => exportCsv()), true) },
+      { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void runExport(() => exportObsidian()), true) },
+      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), words: 'export backup json download', icon: <Download />, run: act(() => void runExport(() => exportJson()), true) },
       { value: `keyboard shortcuts help ${t('palette.shortcuts')}`, label: t('palette.shortcuts'), words: 'keyboard shortcuts help keys', icon: <Keyboard />, keys: ['?'], run: act(() => ui.setShortcutsOpen(true)) },
     ];
 

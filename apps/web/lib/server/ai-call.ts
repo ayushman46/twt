@@ -6,7 +6,8 @@ export const AI_CALL_TIMEOUT_MS = 90_000;
 
 /** The user went away. Nobody reads the response, and nothing went wrong. */
 export class ClientGoneError extends Error {
-  constructor() {
+  /** `started`: the AI call was already under way, so the provider did the work and the quota stays charged. */
+  constructor(readonly started = false) {
     super("client disconnected");
     this.name = "ClientGoneError";
   }
@@ -54,7 +55,7 @@ export async function withAiSlot<T>(ctx: AiCallContext, call: (signal: AbortSign
   } catch (err) {
     const gone = ctx.client.aborted;
     await slot.done(gone ? { kind: "neutral" } : outcomeOf(err));
-    throw gone ? new ClientGoneError() : err;
+    throw gone ? new ClientGoneError(true) : err;
   }
 }
 
@@ -67,7 +68,7 @@ export async function openWithAiSlot<T>(ctx: AiCallContext, open: (signal: Abort
   } catch (err) {
     const gone = ctx.client.aborted;
     await slot.done(gone ? { kind: "neutral" } : outcomeOf(err));
-    throw gone ? new ClientGoneError() : err;
+    throw gone ? new ClientGoneError(true) : err;
   }
 }
 

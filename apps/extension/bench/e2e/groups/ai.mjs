@@ -126,6 +126,41 @@ export async function run({ base, suite }) {
       });
     }
 
+    for (const [theme, language, viewport] of [['light', 'en', undefined], ['dark', 'hi', { width: 390, height: 844 }]]) {
+      await suite.check(`automatic sorting asks before it sends the library (${theme} ${language})`, async () => {
+        const ctx = await sortPage(browser, suite, base, { theme, language, ...(viewport ? { viewport } : {}) });
+        const { page } = ctx;
+        const answer = async (n) => {
+          await page.click('main [data-setting="auto-organize"] [role="switch"]');
+          await page.waitForSelector('[role="dialog"]', { timeout: 5000 });
+          await settle(page);
+          const text = await page.$eval('[role="dialog"]', (e) => e.innerText);
+          assert(/\d+/.test(text) && /NVIDIA/.test(text), `how many and to whom: ${text}`);
+          assertEq((await overflowReport(page)).overflow, false, 'overflow');
+          await page.screenshot({ path: join(SHOTS_DIR, `ai-scope-${theme}-${language}.png`) });
+          await sleep(3500);
+          assertEq((await sort(page)).sent, 0, 'sent before an answer');
+          await page.$$eval('[role="dialog"] button', (l, i) => l.filter((b) => !b.getAttribute('aria-label')).at(i).click(), n);
+          await sleep(4500);
+        };
+        await answer(0);
+        assertEq((await sort(page)).sent, 0, 'sent after "Only new posts"');
+        // Turned off and on again, it asks again; this time the answer is yes.
+        await page.evaluate(() => localStorage.setItem('twtdash:ai-scope', JSON.stringify({ for: 'byok' })));
+        await page.click('main [data-setting="auto-organize"] [role="switch"]');
+        await page.reload();
+        await sleep(500);
+        await page.evaluate(() => { const real = window.fetch; window.__sort = { sent: 0 }; window.fetch = (u, i) => (String(u?.url ?? u).includes('nvidia') ? (window.__sort.sent++, new Promise(() => {})) : real(u, i)); });
+        await setHash(page, '#/settings/ai');
+        await page.waitForSelector(ORGANIZE);
+        await answer(1);
+        assert((await sort(page)).sent > 0, 'nothing sent after a yes');
+        await page.evaluate(() => localStorage.clear());
+        await page.close();
+        suite.untrack(ctx);
+      });
+    }
+
     for (const [theme, language] of [['light', 'en'], ['dark', 'hi']]) {
       await suite.check(`390 ${theme} ${language}: what AI is sent, and Stop, fit`, async () => {
         const ctx = await sortPage(browser, suite, base, { viewport: { width: 390, height: 844 }, theme, language });

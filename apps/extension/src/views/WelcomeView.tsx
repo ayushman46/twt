@@ -16,6 +16,7 @@ import { announce } from '@/store/ui';
 import { Logo, Wordmark } from '@/components/Brand';
 import { focusSyncTab, startSync, stopSync } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
+import { undoButton } from '@/lib/library-ops';
 import { toastRestoreError } from '@/components/settings/restore-error';
 import { Arrivals } from '@/components/welcome/Arrivals';
 import { LanguageSwitch } from '@/components/welcome/LanguageSwitch';
@@ -177,7 +178,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
               if (!f) return;
               try {
                 const r = await importJson(f);
-                toast.success(t('welcome.imported', { count: r.bookmarks }));
+                toast.success(t('welcome.imported', { count: r.bookmarks }), { action: undoButton(r.undoId) });
                 navigate('#/home');
               } catch (err) {
                 toastRestoreError(err);

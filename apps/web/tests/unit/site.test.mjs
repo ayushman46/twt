@@ -168,7 +168,110 @@ describe("what the pages promise", () => {
   });
 });
 
+describe("a public tracker is the only contact", () => {
+  const WARNING = { en: /GitHub Issues is public\. Don[’']t post a license key, order number, email address or the details of a security problem/, hi: /GitHub Issues सबको दिखता है। वहां लाइसेंस key, ऑर्डर नंबर, ईमेल पता या सुरक्षा/ };
+  const page = async (path) => html((await import(path)).default);
+  afterEach(() => {
+    vi.doUnmock("@/lib/site");
+    vi.resetModules();
+    vi.unstubAllEnvs();
+  });
+
+  it("the terms say so for cancelling, refunds and questions, and send security reports elsewhere", async () => {
+    const terms = await page("@/app/(en)/terms/page");
+    const section = (id, next) => terms.slice(terms.indexOf(`id="${id}"`), terms.indexOf(`id="${next}"`));
+    for (const [id, next] of [["subscriptions", "refunds"], ["refunds", "acceptable-use"]]) expect(text(section(id, next)), id).toMatch(WARNING.en);
+    expect(text(terms.slice(terms.indexOf('id="contact"')))).toMatch(WARNING.en);
+    const rules = section("acceptable-use", "ai-output");
+    expect(rules).toContain("/security/policy");
+    expect(rules).not.toContain("/issues");
+  });
+
+  it("so do the refund answers, the install guides and both privacy pages", async () => {
+    for (const locale of LOCALES) {
+      const refund = (await dictionary(locale)).faq.items.find((i) => /refund|रिफ़ंड/.test(i.q));
+      expect(refund.text).toMatch(WARNING[locale]);
+      expect(text(renderToStaticMarkup(refund.a))).toMatch(WARNING[locale]);
+      expect(text(await guide(locale))).toMatch(WARNING[locale]);
+    }
+    expect(text(await page("@/app/(en)/privacy/page"))).toMatch(WARNING.en);
+    expect(text(await page("@/app/hi/privacy/page"))).toMatch(WARNING.hi);
+  });
+
+  it("Pro can't be bought until there is a private inbox", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CHECKOUT_URL", "https://checkout.example.com/pro");
+    vi.resetModules();
+    const site = await import("@/lib/site");
+    expect(site.CHECKOUT_LIVE).toBe(Boolean(site.SUPPORT_EMAIL));
+    expect(Boolean(site.CHECKOUT_URL)).toBe(Boolean(site.SUPPORT_EMAIL));
+  });
+
+  it("SECURITY.md and security.txt ask for no public details", () => {
+    expect(readFileSync(join(web, "../../SECURITY.md"), "utf8")).toMatch(/Please don't put the details in a public issue/);
+    const txt = readFileSync(join(web, "public/.well-known/security.txt"), "utf8");
+    expect(txt).toMatch(/^Contact: https:\/\/\S+\/security\/policy$/m);
+    expect(txt).toMatch(/^Expires: \d{4}-\d\d-\d\dT/m);
+  });
+});
+
+describe("the download check", () => {
+  it("tells both languages to trust the source, not the sender, and to compare the checksum", async () => {
+    const [en, hi] = [text(await guide("en")), text(await guide("hi"))];
+    expect(en).toMatch(/Only load extensions you trust\. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256/);
+    expect(hi).toMatch(/सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें.*SHA-256/);
+    expect(hi).not.toMatch(/कम सुरक्षित नहीं/);
+  });
+  it("links a copy of the checksum outside this site, and says what a match can't prove", async () => {
+    for (const [locale, limit] of [["en", /can’t prove that this site itself wasn’t tampered with/], ["hi", /साबित नहीं होता कि ख़ुद इस साइट से छेड़छाड़ नहीं हुई/]]) {
+      const page = await guide(locale);
+      expect(page).toMatch(/href="https:\/\/github\.com\/[^"]+\/public\/downloads\/version\.json"/);
+      expect(text(page)).toMatch(limit);
+    }
+  });
+});
+
 describe("privacy policy", () => {
+  const pages = async () => [await import("@/app/(en)/privacy/page"), await import("@/app/hi/privacy/page")].map((page) => text(html(page.default)));
+
+  it("says what the update check really shows, and names the switch that stops it", async () => {
+    const label = (file) => readFileSync(join(web, "../extension/src/i18n", file), "utf8").match(/'settings\.checkUpdates': '([^']+)'/)[1];
+    const [en, hi] = await pages();
+    expect(en).not.toMatch(/carries no identifier/);
+    expect(en).toMatch(/adds the extension's ID to this request/);
+    expect(hi).not.toMatch(/न कोई पहचान/);
+    expect(hi).toMatch(/एक्सटेंशन की ID अपने-आप जोड़ता है/);
+    expect(en).toContain(label("en.ts"));
+    expect(hi.normalize("NFC")).toContain(label("locales/hi.ts").normalize("NFC"));
+  });
+
+  it("says that turning AI on asks before old posts are sent, and that a question is sent as typed", async () => {
+    const [en, hi] = await pages();
+    expect(en).toMatch(/asks before it sends any of them/);
+    expect(en).toMatch(/question you type in Ask is sent as you wrote it/);
+    expect(hi).toMatch(/भेजने से पहले twtdash पूछता है/);
+    expect(hi).toMatch(/सवाल वैसा ही भेजा जाता है/);
+  });
+
+  it("says pictures come from X's servers only, as the extension's own policy makes sure", async () => {
+    const [en, hi] = await pages();
+    expect(en).toMatch(/can't load pictures from any other company's server/);
+    expect(hi).toMatch(/किसी और कंपनी के सर्वर से तस्वीरें लोड नहीं कर सकता/);
+    const config = readFileSync(join(web, "../extension/wxt.config.ts"), "utf8");
+    expect(config.match(/"img-src ([^"]+)"/)[1].split(" ").filter((s) => s.includes("."))).toEqual(["https://*.twimg.com"]);
+  });
+
+  it("doesn't promise to delete what people post on a public tracker", async () => {
+    const [en, hi] = await pages();
+    expect(en).toMatch(/stays public until it is edited or deleted on GitHub/);
+    expect(hi).toMatch(/सपोर्ट फ़िलहाल GitHub Issues पर है/);
+  });
+
+  it("INSTALL.md lists what is sent with AI off", () => {
+    const install = readFileSync(join(web, "../../release/INSTALL.md"), "utf8");
+    expect(install).not.toMatch(/Nothing is sent anywhere/);
+    for (const fact of [/load from X/, /once a day for a new version/, /speech service/, /license is checked online/]) expect(install).toMatch(fact);
+  });
+
   it("sends people who withdraw AI consent to the setting the app really has", async () => {
     // Read, not imported: the app's string files start its storage code, which needs a browser.
     const label = (file) => readFileSync(join(web, "../extension/src/i18n", file), "utf8").match(/'settings\.aiFeatures': '([^']+)'/)[1];

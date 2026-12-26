@@ -46,6 +46,7 @@ import { BulkBar } from '@/components/BulkBar';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { CollectionGlyph } from '@/components/CollectionGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
+import { runExport } from '@/components/run-export';
 import { usePhone } from '@/components/TabBar';
 import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
@@ -1213,19 +1214,19 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     </MenuCheckItem>
                     <MenuSeparator />
                     <MenuLabel>{t('library.exportView')}</MenuLabel>
-                    <MenuItem disabled={!items.length} onSelect={() => void copyMarkdown(items, exportCtx)}>
+                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => copyMarkdown(items, exportCtx))}>
                       <ClipboardCopy /> {t('export.copyNotion')}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void exportMarkdown(items, exportCtx)}>
+                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportMarkdown(items, exportCtx))}>
                       {t('common.exportMd')}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void exportCsv(items, exportCtx)}>
+                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportCsv(items, exportCtx))}>
                       {t('common.exportCsv')}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void exportObsidian(items, exportCtx)}>
+                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportObsidian(items, exportCtx))}>
                       {t('export.obsidian')}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void exportJson(items, exportCtx)}>
+                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportJson(items, exportCtx))}>
                       {t('common.exportJson')}
                     </MenuItem>
                   </MenuContent>

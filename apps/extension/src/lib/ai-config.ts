@@ -3,8 +3,10 @@
  * loaded with a dynamic import only when AI actually runs.
  */
 import { BRAND } from '@twtdash/shared';
+import { browser, type Browser } from 'wxt/browser';
 import { db } from './db';
-import { getSettings, mergeSettings, settingsItem, type Settings } from './storage';
+import { getSettings, mergeSettings, settingsItem, type AiProvider, type Settings } from './storage';
+import type { Bookmark } from './types';
 
 export const API_BASE: string = (import.meta.env.WXT_API_BASE as string | undefined)?.replace(/\/$/, '') || BRAND.website;
 
@@ -46,6 +48,43 @@ export function whileAiAllowed(settings: Settings, signal?: AbortSignal): { sign
     if (aiRecipient(mergeSettings(s)) !== recipient) revoked.abort();
   });
   return { signal: signal ? AbortSignal.any([signal, revoked.signal]) : revoked.signal, end };
+}
+
+const NVIDIA_ORIGIN = 'https://integrate.api.nvidia.com/*';
+
+/**
+ * What the browser must allow before anything goes to this provider: NVIDIA's address for your own key and, in
+ * Firefox, its own consent for sending posts ("websiteContent") and a key or license ("authenticationInfo").
+ * Null when there is nothing to ask. Chrome rejects a request that names `data_collection`.
+ */
+export function aiPermissions(provider: AiProvider, firefox: boolean = import.meta.env.FIREFOX): Browser.permissions.Permissions | null {
+  if (provider === 'off') return null;
+  const origins = provider === 'byok' ? { origins: [NVIDIA_ORIGIN] } : null;
+  const consent = firefox ? { data_collection: ['websiteContent', 'authenticationInfo'] } : null;
+  return origins || consent ? { ...origins, ...consent } : null;
+}
+
+/** Whether the browser allows it right now. Permissions can be taken back at any time. */
+export async function hasAiAccess(provider: AiProvider): Promise<boolean> {
+  const needed = aiPermissions(provider);
+  if (!needed) return true;
+  try {
+    return await browser.permissions.contains(needed);
+  } catch {
+    return true; // No permissions API here (the preview): the request itself reports any problem.
+  }
+}
+
+/** Ask for it. Call this first thing in a click / key handler: browsers only show the question then, and not again once it is granted. */
+export async function requestAiAccess(provider: AiProvider): Promise<boolean> {
+  const needed = aiPermissions(provider);
+  if (!needed) return true;
+  try {
+    if (await browser.permissions.request(needed)) return true;
+  } catch {
+    /* not in a click, or no permissions API: what was granted before still counts */
+  }
+  return hasAiAccess(provider);
 }
 
 /** Small on-device state (localStorage, with a fallback for places that have none). Never throws. */
@@ -125,11 +164,49 @@ export function isSkipped(state: Partial<AiRunState>, id: string, now: number): 
   return typeof until === 'number' && until > now;
 }
 
+/** What automatic sorting may send, as the person chose for this provider. No `choice` yet: nothing. */
+export interface AiScope {
+  for: AiProvider;
+  /** Every post without an AI result, or only those added after `since`. */
+  choice: 'all' | 'new';
+  since: number;
+}
+
+export const AI_SCOPE_KEY = 'twtdash:ai-scope';
+
+export const aiScope = (): Partial<AiScope> => readLocal<AiScope>(AI_SCOPE_KEY);
+
+export function chooseAiScope(provider: AiProvider, choice: AiScope['choice'], now = Date.now()): void {
+  writeLocal(AI_SCOPE_KEY, { for: provider, choice, since: now } satisfies AiScope);
+}
+
+/**
+ * A choice holds for one provider, until AI is turned off. `sorted`: the library has posts sorted by AI. Up to
+ * version 1.2.2 nobody was asked; people whose posts were being sorted by then keep that.
+ */
+export function noteAiProvider(s: Settings, sorted: boolean): void {
+  const known = aiScope().for;
+  if (known === s.ai.provider) return;
+  if (!known && sorted && s.ai.autoRun && aiReady(s)) chooseAiScope(s.ai.provider, 'all');
+  else writeLocal(AI_SCOPE_KEY, { for: s.ai.provider });
+}
+
+/** May automatic sorting send this post? */
+export function mayAutoSend(s: Settings): (b: Bookmark) => boolean {
+  const scope = aiScope();
+  if (scope.for !== s.ai.provider || !scope.choice) return () => false;
+  const since = scope.since ?? Infinity;
+  return scope.choice === 'all' ? () => true : (b) => b.capturedAt >= since;
+}
+
 /** Posts an automatic run may send right now. 0 after Stop and while backing off after a failed run. */
 export async function pendingAiCount(now = Date.now()): Promise<number> {
   if (aiStoppedUntil(now) !== null) return 0;
+  const settings = await getSettings();
+  if (!(await hasAiAccess(settings.ai.provider))) return 0;
   const state = readLocal<AiRunState>(AI_RUN_KEY);
   // The upper bound guards against a computer clock that was once set far ahead.
-  if (state.blockedUntil && state.blockedUntil > now && state.blockedUntil < now + 2 * 86_400_000 && state.blockedSetup === aiSetup(await getSettings())) return 0;
-  return db.bookmarks.filter((b) => !b.aiAt && !b.partial && !isSkipped(state, b.id, now)).count();
+  if (state.blockedUntil && state.blockedUntil > now && state.blockedUntil < now + 2 * 86_400_000 && state.blockedSetup === aiSetup(settings)) return 0;
+  const allowed = mayAutoSend(settings);
+  return db.bookmarks.filter((b) => allowed(b) && !b.aiAt && !b.partial && !isSkipped(state, b.id, now)).count();
 }

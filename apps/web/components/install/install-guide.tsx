@@ -16,8 +16,9 @@ import { SendLink } from "@/components/landing/send-link";
 import { ButtonLink } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
+import { BRAND } from "@twtdash/shared";
 import { formatReleaseDate, RELEASE, releaseNotes } from "@/lib/release";
-import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
+import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, ISSUES_ARE_PUBLIC, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
 
 /*
  * The install guide, in English (/install) and हिन्दी (/hi/install). One
@@ -32,6 +33,9 @@ type Browser = "chrome" | "firefox";
 type StepCopy = { title: string; body: ReactNode; figure?: ReactNode };
 
 const code = "font-mono text-[0.9em] text-fg-2";
+
+/** The same checksums in the public repository: a copy that doesn't come from this site. */
+const CHECKSUMS_ON_GITHUB = `${BRAND.repoUrl}/blob/main/apps/web/public/downloads/version.json`;
 
 interface Copy {
   h1: string;
@@ -82,7 +86,12 @@ const EN: Copy = {
     check: (
       <>
         To make sure you have the file we published, run <code className={code}>Get-FileHash</code> on the zip in PowerShell (Windows) or{" "}
-        <code className={code}>shasum -a 256</code> in Terminal (Mac). The result should match.
+        <code className={code}>shasum -a 256</code> in Terminal (Mac). The result should match this number, and the{" "}
+        <a href={CHECKSUMS_ON_GITHUB} className="link-inline">
+          copy on GitHub
+        </a>
+        . A match means the download wasn’t damaged or swapped on its way to you. It can’t prove that this site itself wasn’t
+        tampered with.
       </>
     ),
   },
@@ -90,7 +99,7 @@ const EN: Copy = {
   chrome: {
     title: "Manual install: Chrome, Edge, Brave, Arc & Opera",
     lead: "Load twtdash from a folder on your computer. It takes about two minutes.",
-    devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust, and you can check this one against the published checksum.",
+    devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256 checksum in step 1.",
     steps: [
       { title: "Download the Chrome build", body: null },
       {
@@ -325,7 +334,7 @@ const EN: Copy = {
         <a className="link-inline" href={CONTACT.href}>
           {CONTACT.label}
         </a>
-        , and we’ll help you get set up.
+        , and we’ll help you get set up. {ISSUES_ARE_PUBLIC.en}
       </>
     ) : (
       <>
@@ -333,7 +342,7 @@ const EN: Copy = {
         <a className="link-inline" href={SUPPORT_URL}>
           {SUPPORT_LABEL}
         </a>{" "}
-        and we’ll help you get set up.
+        and we’ll help you get set up. {ISSUES_ARE_PUBLIC.en}
       </>
     ),
     cta: { href: "/#features", label: "See what twtdash can do" },
@@ -368,7 +377,12 @@ const HI: Copy = {
     check: (
       <>
         फ़ाइल वही है जो हमने दी है, यह देखने के लिए Windows के PowerShell में ज़िप पर <code className={code}>Get-FileHash</code> चलाएं, या Mac के
-        Terminal में <code className={code}>shasum -a 256</code>। नतीजा इससे मेल खाना चाहिए।
+        Terminal में <code className={code}>shasum -a 256</code>। नतीजा इस नंबर से और{" "}
+        <a href={CHECKSUMS_ON_GITHUB} className="link-inline">
+          GitHub पर रखी कॉपी
+        </a>{" "}
+        से मेल खाना चाहिए। मेल खाने का मतलब है कि फ़ाइल आप तक पहुंचते हुए न ख़राब हुई, न बदली गई। इससे यह साबित नहीं होता कि ख़ुद इस साइट
+        से छेड़छाड़ नहीं हुई।
       </>
     ),
   },
@@ -376,7 +390,7 @@ const HI: Copy = {
   chrome: {
     title: "Chrome, Edge, Brave, Arc और Opera",
     lead: "twtdash को अपने कंप्यूटर के एक फ़ोल्डर से लोड करें — लगभग दो मिनट लगते हैं।",
-    devModeSafe: "Developer mode बस Chrome को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; इससे आपका कंप्यूटर कम सुरक्षित नहीं होता।",
+    devModeSafe: "Developer mode बस Chrome को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; आपके कंप्यूटर में और कुछ नहीं बदलता। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं, और स्टेप 1 में दिए SHA-256 चेकसम से उसे जांच लें।",
     steps: [
       { title: "Chrome वाला बिल्ड डाउनलोड करें", body: null },
       {
@@ -618,14 +632,14 @@ const HI: Copy = {
         <a className="link-inline" href={CONTACT.href}>
           {CONTACT.label}
         </a>{" "}
-        पर ईमेल करें — हम सेटअप में मदद करेंगे। हिन्दी में लिखें, चलेगा।
+        पर ईमेल करें — हम सेटअप में मदद करेंगे। हिन्दी में लिखें, चलेगा। {ISSUES_ARE_PUBLIC.hi}
       </>
     ) : (
       <>
         <a className="link-inline" href={SUPPORT_URL}>
           {SUPPORT_LABEL}
         </a>{" "}
-        पर लिखें — हम सेटअप में मदद करेंगे। हिन्दी में लिखें, चलेगा।
+        पर लिखें — हम सेटअप में मदद करेंगे। हिन्दी में लिखें, चलेगा। {ISSUES_ARE_PUBLIC.hi}
       </>
     ),
     cta: { href: "/hi#features", label: "twtdash क्या-क्या करता है" },

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BRAND } from "@twtdash/shared";
-import { CONTACT, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
+import { CONTACT, contactNote, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
 import type { Dictionary } from "./types";
 
 const link = "link-inline";
@@ -272,7 +272,7 @@ export const en: Dictionary = {
     ],
     leaves: {
       title: "What leaves your device",
-      caption: "Everything twtdash sends over the internet, and when. Your private notes, tags and collection names are never sent.",
+      caption: "Everything twtdash sends over the internet, and when. Your private notes, tags and collection names are never added to it.",
       columns: ["When", "What is sent", "Where it goes"],
       rows: [
         { when: "When you sync", what: "Nothing new: twtdash opens your own X bookmarks page and scrolls it for you", where: "X" },
@@ -283,12 +283,12 @@ export const en: Dictionary = {
         },
         {
           when: "Once a day, while twtdash is open",
-          what: "A request for the latest version number. It carries your IP address, like any request, and nothing from your library.",
+          what: "A request for the latest version number. It carries your IP address and the extension’s ID, and nothing from your library. You can turn it off in Settings.",
           where: "This website (twtdash.vercel.app)",
         },
         {
           when: "If you turn on AI sorting",
-          what: "The posts being sorted: ID, text, author, links and link titles, any quoted post and a short description of the media. Also the names, descriptions and keywords of your categories.",
+          what: "The posts being sorted: ID, text, author, links and link titles, any quoted post and a short description of the media. Also the names, descriptions and keywords of your categories. twtdash asks before it sends posts you had already saved.",
           where: "NVIDIA: straight from your browser with your own free key, or through the twtdash API with Pro",
         },
         {
@@ -488,7 +488,7 @@ export const en: Dictionary = {
       },
       {
         q: "What is the refund policy for Pro?",
-        text: "If Pro isn’t right for you, contact us within 14 days of your purchase or of a renewal charge for a full refund of that payment. You can cancel anytime and keep Pro until the end of the period you have paid for.",
+        text: "If Pro isn’t right for you, contact us within 14 days of your purchase or of a renewal charge for a full refund of that payment. You can cancel anytime and keep Pro until the end of the period you have paid for." + contactNote("en"),
         a: (
           <>
             If Pro isn’t right for you, contact us {CONTACT.kind === "email" ? "at" : "on"}{" "}
@@ -496,7 +496,7 @@ export const en: Dictionary = {
               {CONTACT.label}
             </a>{" "}
             within 14 days of your purchase or of a renewal charge for a full refund of that payment. You can cancel anytime
-            and keep Pro until the end of the period you’ve paid for. The full wording is in the{" "}
+            and keep Pro until the end of the period you’ve paid for.{contactNote("en")} The full wording is in the{" "}
             <Link href="/terms#refunds" className={link}>
               terms
             </Link>

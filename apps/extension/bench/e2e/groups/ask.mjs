@@ -76,7 +76,7 @@ export async function run({ base, suite }) {
     await suite.check('before a question: the field, and what is never sent', async () => {
       await off.page.waitForSelector(FIELD);
       const text = await off.page.$eval('main', (m) => m.innerText);
-      assert(/private notes, tags and collection names are never sent/i.test(text), 'privacy line missing');
+      assert(/private notes, tags and collection names are never added to what is sent/i.test(text), 'privacy line missing');
     });
     await suite.check('a search ends in words for a screen reader: how many posts, or none; archived posts are named', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/ask' });

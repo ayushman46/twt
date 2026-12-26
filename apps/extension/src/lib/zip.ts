@@ -45,7 +45,10 @@ export function zipStore(entries: readonly ZipEntry[]): Uint8Array {
   const centrals: Uint8Array[] = [];
   let offset = 0;
   for (const e of entries) {
-    const name = enc.encode(e.name.replace(/\\/g, '/').replace(/^\/+/, ''));
+    const path = e.name.replace(/\\/g, '/').replace(/^\/+/, '');
+    // Unpacked, such a path could land outside the folder the user chose.
+    if (path.split('/').some((part) => part === '.' || part === '..')) throw new RangeError('zip path with a dot segment');
+    const name = enc.encode(path);
     const data = typeof e.data === 'string' ? enc.encode(e.data) : e.data;
     const crc = crc32(data);
     const { time, date } = dosTime(e.mtime ?? Date.now());

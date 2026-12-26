@@ -1,0 +1,7 @@
+# Please don't post the details of a security problem in public.
+# The page below says how to report one.
+Contact: https://github.com/ayushman46/twt/security/policy
+Policy: https://github.com/ayushman46/twt/security/policy
+Preferred-Languages: en, hi
+Canonical: https://twtdash.vercel.app/.well-known/security.txt
+Expires: 2027-12-01T00:00:00Z

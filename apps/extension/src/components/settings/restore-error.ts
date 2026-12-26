@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 import { t } from '@/i18n/core';
 import { DamagedBackupError, type BackupDamage, type ImportResult } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
+import { undoButton } from '@/lib/library-ops';
 import { navigate } from '@/hooks/route';
 
 /** What was left out of a damaged backup: kinds and counts, links of the posts, and whether the end is missing. */
@@ -25,7 +26,7 @@ async function restoreRest(err: DamagedBackupError) {
   } catch (e) {
     return toastRestoreError(e);
   }
-  toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { description: skipped(err.damage), duration: 60_000 });
+  toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { description: skipped(err.damage), duration: 60_000, action: undoButton(r.undoId) });
   // The empty screens that offer a restore have done their job.
   if (location.hash.startsWith('#/welcome')) navigate('#/home');
 }

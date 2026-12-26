@@ -53,6 +53,10 @@ async function load(name, contents) {
   return import(pathToFileURL(outfile).href);
 }
 
+/** The extension's storage module looks for a browser as it loads; nothing here reads or keeps settings. */
+const empty = { get: async () => ({}), set: async () => {}, remove: async () => {}, onChanged: { addListener() {}, removeListener() {} } };
+globalThis.chrome = { runtime: { id: "demo-search" }, storage: { local: empty, session: empty, onChanged: empty.onChanged } };
+
 const problems = [];
 let checks = 0;
 const same = (name, got, want) => {

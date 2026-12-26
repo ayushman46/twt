@@ -1,6 +1,7 @@
 import type { Facet, TweetData } from './types';
 
-const THREAD_RE = /🧵|\bthread\b|\(1\/\d+\)|^\s*1\s*[/.)]\s|^\s*1\/\d*\s/im;
+/** Only spaces before the "1/", never line breaks: `^\s*` tries every blank line again from each one, seconds of work on a long post. */
+const THREAD_RE = /🧵|\bthread\b|\(1\/\d+\)|^[^\S\r\n\u2028\u2029]*1\s*[/.)]\s|^[^\S\r\n\u2028\u2029]*1\/\d*\s/im;
 
 export function isThread(t: TweetData): boolean {
   if (t.isReply && t.replyTo && t.replyTo.toLowerCase() === t.author.handle.toLowerCase()) return true;

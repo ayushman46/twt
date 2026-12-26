@@ -10,7 +10,9 @@ import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
 import { Dialog, Switch } from '@/components/ui/overlays';
 import { Button } from '@/components/ui/primitives';
+import { runExport } from '../run-export';
 import { DESTRUCTIVE, Group, Row, Section } from './parts';
+import { undoButton } from '@/lib/library-ops';
 import { toastRestoreError } from './restore-error';
 
 /**
@@ -22,10 +24,12 @@ function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof wipeSummary>> | null>(null);
   const [includeSettings, setIncludeSettings] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [backup, setBackup] = useState<'idle' | 'busy' | 'failed'>('idle');
   const includeId = useId();
   useEffect(() => {
     if (!open) return;
     setIncludeSettings(false);
+    setBackup('idle');
     void wipeSummary()
       .then(setSummary)
       .catch(() => setSummary(null));
@@ -56,6 +60,7 @@ function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; onOpenC
             variant="outline"
             className={DESTRUCTIVE}
             loading={busy}
+            disabled={backup === 'busy'}
             onClick={async () => {
               setBusy(true);
               try {
@@ -98,9 +103,24 @@ function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; onOpenC
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tile px-3 py-2.5">
           <span className="text-fg-2">{t('deleteAll.backupTip')}</span>
-          <Button size="sm" variant="outline" onClick={() => void exportJson()}>
-            <Download /> {t('deleteAll.backup')}
+          <Button
+            size="sm"
+            variant="outline"
+            loading={backup === 'busy'}
+            disabled={busy}
+            onClick={async () => {
+              setBackup('busy');
+              // Said here, not in a toast behind the dialog: the next click can't be undone.
+              setBackup(await exportJson().then(() => 'idle' as const, () => 'failed' as const));
+            }}
+          >
+            {backup === 'busy' ? null : <Download />} {t('deleteAll.backup')}
           </Button>
+          {backup === 'failed' ? (
+            <p role="alert" className="w-full text-bad">
+              {t('export.failed')}
+            </p>
+          ) : null}
         </div>
         <label htmlFor={includeId} className="grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4">
           <span>
@@ -128,13 +148,8 @@ export function DataSection() {
   /** Run one export; a failure is a plain sentence, never a stack trace. */
   const run = async (kind: string, fn: () => Promise<unknown>) => {
     setBusy(kind);
-    try {
-      await fn();
-    } catch {
-      toast.error(t('export.failed'));
-    } finally {
-      setBusy(null);
-    }
+    await runExport(fn);
+    setBusy(null);
   };
 
   const downloadRow = (kind: 'csv' | 'md' | 'zip' | 'json', label: string, description: string, fn: () => Promise<unknown>) => (
@@ -149,7 +164,11 @@ export function DataSection() {
     try {
       const r = await importJson(file);
       const also = [r.collections ? t('settings.importedCollections', { count: r.collections }) : null, r.recall ? t('settings.importedRecall') : null, r.settings ? t('settings.importedPrefs') : null].filter(Boolean);
-      toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), also.length ? { description: t('settings.importedAlso', { what: also.join(', ') }) } : undefined);
+      toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), {
+        description: also.length ? t('settings.importedAlso', { what: also.join(', ') }) : undefined,
+        duration: 20_000,
+        action: undoButton(r.undoId),
+      });
     } catch (err) {
       toastRestoreError(err);
     }

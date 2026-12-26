@@ -1,0 +1,31 @@
+name: Question, problem or request
+description: Ask for help, report a bug, or make a refund or privacy request. हिन्दी में भी लिख सकते हैं।
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Don't post a license key, API key, order number, email address, backup file or the details of a security problem.
+        For a refund, a privacy request or anything personal, write only that you need a private contact.
+
+        **यह पेज सबको दिखता है।** यहां लाइसेंस key, API key, ऑर्डर नंबर, ईमेल पता, बैकअप फ़ाइल या सुरक्षा की किसी कमी का ब्योरा न लिखें।
+        रिफ़ंड, प्राइवेसी या किसी निजी बात के लिए बस इतना लिखें कि आपको निजी तौर पर बात करनी है।
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you need? / आपको क्या चाहिए?
+      description: For a bug, say what you did, what happened and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and browser / वर्ज़न और ब्राउज़र
+      description: The version is in Settings → About.
+      placeholder: twtdash 1.2.2, Chrome on Windows
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Before you post / भेजने से पहले
+      options:
+        - label: There is nothing private in this issue. / इसमें कोई निजी जानकारी नहीं है।
+          required: true

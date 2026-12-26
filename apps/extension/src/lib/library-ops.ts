@@ -123,6 +123,11 @@ function runUndo(take: () => UndoEntry | undefined, { fromToast = false } = {}) 
   });
 }
 
+/** The Undo button for a toast that reports an action recorded elsewhere (a restored backup). */
+export function undoButton(id: number | undefined) {
+  return id === undefined ? undefined : { label: t('common.undo'), onClick: () => void runUndo(() => takeUndo(id), { fromToast: true }) };
+}
+
 /** z / Ctrl+Z: reverse the newest library action. */
 export function undoLast() {
   return runUndo(popUndo);

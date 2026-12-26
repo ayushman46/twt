@@ -18,7 +18,7 @@ export const maxDuration = 120;
  * Headers: `Authorization: Bearer <licenseKey>`, `x-twtdash-instance: <instanceId>`
  * Body:    CategorizeApiRequest → CategorizeApiResponse
  *
- * Order: auth → license → body → server config → rate limit (reserved, refunded if we fail) → AI slot → AI.
+ * Order: auth → license → body → server config → rate limit (reserved; refunded if we fail or the AI was never asked) → AI slot → AI.
  *
  * A repeated `requestId` from the same license gets the stored answer (ten
  * minutes) or joins the run in flight, free of charge: see lib/server/replay.ts.
@@ -52,7 +52,8 @@ export async function POST(request: Request) {
     try {
       return await categorizeWithAi(batch, { user, client });
     } catch (err) {
-      await limit.refund();
+      // Leaving once the AI is at work is not free: else quota-less batches could be fired and dropped all day.
+      if (!(err instanceof ClientGoneError && err.started)) await limit.refund();
       throw err;
     }
   };

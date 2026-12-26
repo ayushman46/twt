@@ -65,11 +65,11 @@ describe('parseCategorizeOutput', () => {
         { id: '2', category: 'crypto', tags: [], summary: '' },
       ],
     });
-    expect(parseCategorizeOutput(text, ['1', '2'], ['ai', 'dev', 'other'])).toEqual([{ id: '1', category: 'ai', tags: ['prompting'], summary: 'Tips.' }]);
+    expect(parseCategorizeOutput(text, tweets, ['ai', 'dev', 'other'])).toEqual([{ id: '1', category: 'ai', tags: ['prompting'], summary: 'Tips.' }]);
   });
 
   it('accepts a bare results array', () => {
-    const rows = parseCategorizeOutput(JSON.stringify([{ id: '2', category: 'dev', tags: ['react'], summary: '' }]), ['2'], ['dev']);
+    const rows = parseCategorizeOutput(JSON.stringify([{ id: '2', category: 'dev', tags: ['react'], summary: '' }]), tweets, ['dev']);
     expect(rows).toHaveLength(1);
   });
 });

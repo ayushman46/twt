@@ -9,23 +9,26 @@ import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import type { EntityTable } from 'dexie';
 import { db, uid } from './db';
 import { dismiss, dismissFolder, folderMark, undismiss } from './dismissed';
-import { invalidateCategories } from './ingest';
+import { changeTime, invalidateCategories } from './ingest';
 import type { Bookmark, Category, CategorySource, Collection } from './types';
 
 /** Change posts; `fn` returns false for one that needs no change. Returns the ids that changed. */
 async function modify(ids: string[], fn: (b: Bookmark) => void | false): Promise<string[]> {
   const changed: string[] = [];
   if (!ids.length) return changed;
-  await db.bookmarks
-    .where('id')
-    .anyOf(ids)
-    .modify((b) => {
-      if (fn(b) === false) return false;
-      // Taken while the row is locked, so times never run behind an earlier write (see library-store).
-      b.updatedAt = Date.now();
-      changed.push(b.id);
-    });
-  return changed;
+  return db.transaction('rw', db.bookmarks, async () => {
+    // Taken while the table is locked, so times never run behind an earlier write (see library-store).
+    const updatedAt = await changeTime();
+    await db.bookmarks
+      .where('id')
+      .anyOf(ids)
+      .modify((b) => {
+        if (fn(b) === false) return false;
+        b.updatedAt = updatedAt;
+        changed.push(b.id);
+      });
+    return changed;
+  });
 }
 
 const setFlag = (field: 'starred' | 'archived' | 'read') => (ids: string[], on: boolean) =>
@@ -179,16 +182,43 @@ export function deleteBookmarks(ids: string[]): Promise<Bookmark[]> {
   });
 }
 
+const CATEGORY_RANK: Record<CategorySource, number> = { rule: 0, author: 0, ai: 1, user: 2 };
+
+/** The post came back on its own (a Full resync, or saved again): what was done to it since stays, and the old work is added. */
+function addOldWork(now: Bookmark, old: Bookmark): Bookmark {
+  const next: Bookmark = { ...now };
+  if (!now.note.trim()) next.note = old.note;
+  else if (old.note.trim() && !now.note.includes(old.note)) next.note = `${now.note}\n\n${old.note}`;
+  next.tags = [...new Set([...now.tags, ...old.tags])];
+  // A tag is the AI's only while the user did not choose it on either copy.
+  const chosen = (b: Bookmark, tag: string) => b.tags.includes(tag) && !b.aiTags?.includes(tag);
+  setAiTags(next, next.tags.filter((tag) => !chosen(now, tag) && !chosen(old, tag)));
+  next.collections = [...new Set([...now.collections, ...old.collections])];
+  for (const flag of ['starred', 'read', 'archived'] as const) next[flag] = now[flag] || old[flag];
+  if (CATEGORY_RANK[old.categorySource] > CATEGORY_RANK[now.categorySource]) Object.assign(next, { category: old.category, categorySource: old.categorySource });
+  if (!now.aiAt && old.aiAt) Object.assign(next, { aiAt: old.aiAt, summary: now.summary ?? old.summary });
+  return next;
+}
+
 /** Undo of `deleteBookmarks`. */
-export async function restoreBookmarks(posts: Bookmark[]): Promise<void> {
-  // A category deleted in the meantime no longer exists to go back to.
-  const known = new Set(await db.categories.toCollection().primaryKeys());
-  const list = posts.map((b) => (!known.size || known.has(b.category) ? b : { ...b, category: FALLBACK_CATEGORY_ID, categorySource: 'rule' as const }));
-  await db.transaction('rw', db.bookmarks, db.dismissed, async () => {
-    const ids = list.map((b) => b.id);
+export function restoreBookmarks(posts: Bookmark[]): Promise<void> {
+  return db.transaction('rw', db.bookmarks, db.dismissed, db.collections, db.categories, async () => {
+    // A category or collection deleted in the meantime no longer exists to go back to.
+    const categories = new Set(await db.categories.toCollection().primaryKeys());
+    const collections = new Set(await db.collections.toCollection().primaryKeys());
+    const ids = posts.map((b) => b.id);
     const current = await db.bookmarks.bulkGet(ids);
-    // One that came back meanwhile (a Full resync) gets its notes and tags back; the new time makes open pages notice.
-    await db.bookmarks.bulkPut(list.map((b, i) => (current[i] ? { ...b, updatedAt: Date.now() } : b)));
+    const updatedAt = await changeTime();
+    await db.bookmarks.bulkPut(
+      posts.map((old, i) => {
+        const now = current[i];
+        // The new time makes open pages notice a row they already show.
+        const b = now ? { ...addOldWork(now, old), updatedAt } : { ...old };
+        b.collections = b.collections.filter((id) => collections.has(id));
+        if (categories.size && !categories.has(b.category)) Object.assign(b, { category: FALLBACK_CATEGORY_ID, categorySource: 'rule' });
+        return b;
+      }),
+    );
     await undismiss(ids);
   });
 }

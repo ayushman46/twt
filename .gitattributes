@@ -1,0 +1,2 @@
+# Shipped inside the zips: the same bytes on every system keep builds reproducible.
+THIRD_PARTY_LICENSES.txt text eol=lf

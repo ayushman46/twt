@@ -5,11 +5,11 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
-import { isMainEnvelope, type MainMessage } from '@/lib/bridge-protocol';
+import { readMainEnvelope, type CaptureStamp, type MainMessage } from '@/lib/bridge-protocol';
 import { LIBRARY_NEW_HASH, send, type SyncPong, type SyncTask } from '@/lib/messages';
 import { getSettings } from '@/lib/storage';
 import { belongsToRun, frontierOf, mostlyUnreadable, reachedEnd, reachedFrontier, type SyncPage } from '@/lib/sync-frontier';
-import type { Source, SyncReason, TweetData } from '@/lib/types';
+import type { Source, SyncReason } from '@/lib/types';
 import { findRetryButton, findViewerHandle, isLoggedOut, scrapeTweet } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
 import { progressCard, resultCard } from './views';
@@ -79,14 +79,14 @@ async function insist<T>(fn: () => Promise<T>): Promise<T> {
 const sameTimeline = (a: { source: Source; op: string; folderId?: string }, b: typeof a) => a.source === b.source && a.op === b.op && a.folderId === b.folderId;
 
 /** Store a timeline page, and keep count of what it brought (or that it couldn't be stored). */
-async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>) {
+async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>, stamp: CaptureStamp) {
   const { source, op, folderId, tweets, entryCount, cursor, bottom, unreadable = 0 } = msg;
   const page: LoadedPage = { source, op, folderId, cursor, bottom, entryCount, unreadable, posts: tweets.map((t) => ({ id: t.tweet.id, sortIndex: t.sortIndex })) };
   pages.push(page);
   lastPageAt = Date.now();
   failures = failures.filter((f) => !sameTimeline(f, msg));
   try {
-    const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId }));
+    const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId, ...stamp }));
     page.added = res.addedIds ?? [];
   } catch (err) {
     page.failed = true;
@@ -96,12 +96,12 @@ async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>) {
   if (overlay?.pillVisible) void refreshPill();
 }
 
-async function forward(msg: MainMessage) {
+async function forward(msg: MainMessage, stamp: CaptureStamp) {
   if (!contextAlive()) return;
   try {
     switch (msg.kind) {
       case 'timeline': {
-        const stored = storePage(msg);
+        const stored = storePage(msg, stamp);
         pending.add(stored);
         try {
           await stored;
@@ -116,11 +116,11 @@ async function forward(msg: MainMessage) {
         else failures = [...failures.filter((f) => !sameTimeline(f, msg)), msg];
         return;
       case 'saved':
-        return await onSaved(msg.source, msg.tweetId, msg.tweet, msg.folderId);
+        return await onSaved(msg, stamp);
       case 'removed':
-        return await onRemoved(msg.source, msg.tweetId);
+        return await onRemoved(msg.source, msg.tweetId, stamp);
       case 'folders':
-        await send('capture/folders', { folders: msg.folders });
+        await send('capture/folders', { folders: msg.folders, ...stamp });
         return;
     }
   } catch (err) {
@@ -129,12 +129,12 @@ async function forward(msg: MainMessage) {
 }
 
 /** Bookmarked (or liked) on X: confirm right away, then say where it was sorted, with Undo. */
-async function onSaved(source: Source, tweetId: string, cached: TweetData | undefined, folderId?: string) {
+async function onSaved({ source, tweetId, tweet: cached, folderId }: Extract<MainMessage, { kind: 'saved' }>, stamp: CaptureStamp) {
   const tweet = cached ?? scrapeTweet(tweetId);
   const settings = await getSettings().catch(() => null);
   const wanted = source === 'bookmark' || !!settings?.captureLikes;
   const toast = tweet && wanted && settings?.toasts ? getOverlay().toast({ title: ot(source === 'like' ? 'overlay.likeSaved' : 'overlay.saved'), subtitle: ot('overlay.sorting') }) : null;
-  const res = await send('capture/saved', { source, tweetId, tweet, partial: !cached, folderId }).catch(() => null);
+  const res = await send('capture/saved', { source, tweetId, tweet, partial: !cached, folderId, ...stamp }).catch(() => null);
   if (!toast) return;
   if (!res?.ok) return toast.dismiss();
   if (!res.isNew) return toast.update({ subtitle: ot('overlay.alreadySaved') });
@@ -152,18 +152,30 @@ async function undoSave(source: Source, tweetId: string, toast: ToastHandle) {
   toast.update({ title: ot('overlay.removed'), subtitle: ot('overlay.undoneSub'), duration: 3000 });
 }
 
-async function onRemoved(source: Source, tweetId: string) {
-  const res = await send('capture/removed', { source, tweetId });
+/** Un-bookmarking X can't be taken back here, but the post can stay in twtdash. */
+async function undoRemoval(source: Source, tweetId: string, toast: ToastHandle) {
+  toast.update({ action: undefined });
+  const res = await send('capture/restore', { source, tweetId }).catch(() => null);
+  if (!res?.ok) return toast.dismiss();
+  toast.update({ title: ot('overlay.kept'), duration: 3000 });
+}
+
+async function onRemoved(source: Source, tweetId: string, stamp: CaptureStamp) {
+  const res = await send('capture/removed', { source, tweetId, ...stamp });
   const settings = await getSettings().catch(() => null);
   if (!res.ok || !settings?.toasts) return;
-  if (res.result === 'removed') getOverlay().toast({ title: ot('overlay.removed'), duration: 3000 });
-  else if (res.result === 'kept') getOverlay().toast({ title: ot('overlay.kept'), subtitle: ot('overlay.keptSub') });
+  if (res.result === 'removed') {
+    const toast = getOverlay().toast({ title: ot('overlay.removed'), duration: 8000 });
+    toast.update({ action: { label: ot('overlay.undo'), onClick: () => void undoRemoval(source, tweetId, toast) } });
+  } else if (res.result === 'kept') getOverlay().toast({ title: ot('overlay.kept'), subtitle: ot('overlay.keptSub') });
 }
 
 async function start(ctx: ContentScriptContext) {
   const listener = (e: MessageEvent) => {
-    if (e.source !== window || !isMainEnvelope(e.data)) return;
-    void forward(e.data.msg);
+    const data = e.source === window ? readMainEnvelope(e.data) : null;
+    if (!data) return;
+    const { msg, ...stamp } = data;
+    void forward(msg, stamp);
   };
   window.addEventListener('message', listener);
   ctx.onInvalidated(() => window.removeEventListener('message', listener));
@@ -207,10 +219,11 @@ async function start(ctx: ContentScriptContext) {
 }
 
 async function reportViewer() {
+  const stamp: CaptureStamp = { at: Date.now() };
   for (let i = 0; i < 20; i++) {
     const handle = findViewerHandle();
     if (handle) {
-      await send('capture/viewer', { handle }).catch(() => undefined);
+      await send('capture/viewer', { handle, ...stamp }).catch(() => undefined);
       return;
     }
     await sleep(750);

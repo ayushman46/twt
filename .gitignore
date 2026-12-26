@@ -14,6 +14,15 @@ next-env.d.ts
 .env.*
 !.env.example
 .vercel
+.npmrc
+
+# Signing keys, packed extensions and network recordings (Chrome's "Pack extension" writes a .pem next to the folder)
+*.pem
+*.key
+*.p12
+*.pfx
+*.crx
+*.har
 
 # Benchmark scratch (browser profile, preview build, multi-MB traces)
 apps/extension/bench/.profile/
@@ -32,3 +41,6 @@ promo/
 # Launch video: rendered masters and captures (regenerate with video/launch/*.mjs)
 video/launch/out/
 video/launch/assets/*.png
+video/films/*/out/
+video/films/assets/*.png
+video/films/assets/*.jpg

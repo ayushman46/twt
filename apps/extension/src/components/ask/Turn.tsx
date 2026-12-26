@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
-import { answerToClipboard, needTopicMessage, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
+import { answerToClipboard, linkKey, linkKeys, needTopicMessage, noMatchMessage, parseMarkdownLite } from '@/lib/ask';
 import { fmtRelative, mediaUrl } from '@/lib/format';
 import { proPrice } from '@/lib/pricing';
 import type { AiErrorCode } from '@/lib/ai-config';
@@ -14,7 +14,7 @@ import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
 import { PostDate } from '../PostDate';
 import { Button, cn } from '../ui/primitives';
-import { Citation, Markdown, linkHosts, postText, type RenderCtx } from './Answer';
+import { Citation, Markdown, postText, type RenderCtx } from './Answer';
 import type { Turn } from './store';
 
 type Numbered = { n: number; b: Bookmark };
@@ -239,14 +239,14 @@ export function TurnView({ turn, settings, last, onRetry, onOpen }: { turn: Turn
   const t = useT();
   const { byId } = useLibrary();
   const streaming = turn.status === 'streaming';
-  const hosts = useMemo(() => linkHosts(turn.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b)), [turn.contextIds, byId]);
+  const links = useMemo(() => linkKeys(turn.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b)), [turn.contextIds, byId]);
   const blocks = useMemo(() => parseMarkdownLite(turn.answer, { maxCite: turn.contextIds.length, streaming }), [turn.answer, turn.contextIds.length, streaming]);
   const ctx: RenderCtx = useMemo(
     () => ({
       cite: (n) => <Citation n={n} b={byId.get(turn.contextIds[n - 1] ?? '')} onOpen={onOpen} />,
-      allowLink: (href) => hosts.has(new URL(href).hostname.replace(/^www\./, '')),
+      allowLink: (href) => links.has(linkKey(href) ?? ''),
     }),
-    [byId, turn.contextIds, hosts, onOpen],
+    [byId, turn.contextIds, links, onOpen],
   );
   const numbered = turn.contextIds.map((id, i) => ({ n: i + 1, b: byId.get(id) })).filter((x): x is Numbered => !!x.b);
   // In the order the answer cites them.

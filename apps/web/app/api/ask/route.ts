@@ -20,7 +20,7 @@ const MAX_ASK_BODY_BYTES = 200_000;
  * Body:    AskApiRequest → AskApiResponse, or SSE when `stream: true`
  *          TranslateApiRequest (`mode: "translate"`) → TranslateApiResponse
  *
- * Order: auth → license → body → server config → rate limit (reserved, refunded if we fail) → AI slot → AI.
+ * Order: auth → license → body → server config → rate limit (reserved; refunded if we fail or the AI was never asked) → AI slot → AI.
  * Questions, posts, answers and license keys are never logged.
  */
 export async function POST(request: Request) {
@@ -66,7 +66,8 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
-    await limit.refund();
+    // Leaving once the AI is at work is not free (see /api/categorize).
+    if (!(err instanceof ClientGoneError && err.started)) await limit.refund();
     if (err instanceof ClientGoneError) return new Response(null, { status: 499 });
     if (err instanceof AskError) return apiError(err.status, err.code, err.message, err.headers);
     console.error("[ask] unexpected error", { name: err instanceof Error ? err.name : typeof err });

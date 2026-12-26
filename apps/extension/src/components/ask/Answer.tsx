@@ -2,7 +2,7 @@ import { HoverCard } from 'radix-ui';
 import { Fragment, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
-import { safeHref, type MdBlock, type MdInline } from '@/lib/ask';
+import { showsHost, type MdBlock, type MdInline } from '@/lib/ask';
 import { fmtShortDate } from '@/lib/format';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
@@ -103,9 +103,13 @@ function Inline({ nodes, ctx }: { nodes: MdInline[]; ctx: RenderCtx }) {
             );
           case 'link':
             return ctx.allowLink(node.href) ? (
-              <a key={i} href={node.href} target="_blank" rel="noopener noreferrer nofollow" className="text-accent underline decoration-accent/30 underline-offset-[3px] hover:decoration-accent">
-                <Inline nodes={node.c} ctx={ctx} />
-              </a>
+              <Fragment key={i}>
+                <a href={node.href} title={node.href} target="_blank" rel="noopener noreferrer nofollow" className="text-accent underline decoration-accent/30 underline-offset-[3px] hover:decoration-accent">
+                  <Inline nodes={node.c} ctx={ctx} />
+                </a>
+                {/* The words of a link are the model's; where it really goes is said beside them. */}
+                {showsHost(node) ? null : <bdi className="text-[13px] text-muted"> ({new URL(node.href).hostname})</bdi>}
+              </Fragment>
             ) : (
               <span key={i} title={t('ask.linkNotSaved')}>
                 <Inline nodes={node.c} ctx={ctx} />
@@ -173,20 +177,4 @@ export function Markdown({ blocks, ctx, streaming }: { blocks: MdBlock[]; ctx: R
       })}
     </div>
   );
-}
-
-/** Sites the cited posts link to: the only places an answer may link to. */
-export function linkHosts(posts: Bookmark[]): Set<string> {
-  const hosts = new Set<string>();
-  const add = (url?: string) => {
-    const href = url && safeHref(url);
-    if (href) hosts.add(new URL(href).hostname.replace(/^www\./, ''));
-  };
-  for (const b of posts) {
-    add(b.url);
-    add(b.card?.url);
-    for (const l of b.links) add(l.url);
-    for (const m of b.text.match(/https?:\/\/\S+/g) ?? []) add(m);
-  }
-  return hosts;
 }

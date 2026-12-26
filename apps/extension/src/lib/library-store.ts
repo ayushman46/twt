@@ -9,6 +9,7 @@
  *     index) are fetched; deletions are reconciled from primary keys.
  */
 import { liveQuery, type Subscription } from 'dexie';
+import { rebuildTweet, wellFormed } from './captured';
 import { db } from './db';
 import { mark, perfStat } from './perf';
 import type { Bookmark } from './types';
@@ -26,6 +27,15 @@ const FIRST_SLICE = 150;
 const PAGE = 400;
 /** Re-read this much before the newest change seen: a write that started earlier may land after it. Unchanged rows are skipped. */
 const OVERLAP_MS = 10_000;
+
+/** A row as the screens get it. */
+function showable(b: Bookmark): Bookmark {
+  // Ids of the user's X accounts: only for syncing, and must not travel in a selection exported for someone else.
+  delete b.savedBy;
+  // An earlier version may have stored broken parts; shown as empty ones, they can't take a whole screen down.
+  return wellFormed(b) ? b : { ...(b as Bookmark), ...rebuildTweet(b as never) };
+}
+
 const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 
 class BookmarkStore {
@@ -53,7 +63,7 @@ class BookmarkStore {
   }
 
   private absorb(rows: Bookmark[]) {
-    for (const b of rows) {
+    for (const b of rows.map(showable)) {
       this.map.set(b.id, b);
       if (b.updatedAt > this.cursor) this.cursor = b.updatedAt;
     }
@@ -125,7 +135,7 @@ class BookmarkStore {
 
   private applyChanges(rows: Bookmark[]) {
     let changed = false;
-    for (const b of rows) {
+    for (const b of rows.map(showable)) {
       const prev = this.map.get(b.id);
       if (prev && prev.updatedAt === b.updatedAt && JSON.stringify(prev) === JSON.stringify(b)) continue;
       changed = true;

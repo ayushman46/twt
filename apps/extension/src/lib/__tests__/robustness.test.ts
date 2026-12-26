@@ -764,8 +764,16 @@ describe('export / import', () => {
     vi.unstubAllGlobals();
   });
 
+  /** As X writes posts: web links, and times between 2006 and now. What a restore does with others: shared-files.test.ts. */
+  const plausible = (b: Bookmark): Bookmark => {
+    const time = (ms: number) => (ms >= Date.UTC(2006, 0, 1) && ms <= Date.now() ? ms : FIXED_TIME);
+    const web = (url: string) => /^https?:/.test(url);
+    return { ...b, createdAt: time(b.createdAt), savedAt: time(b.savedAt), links: b.links.filter((l) => web(l.url)), card: b.card && web(b.card.url) ? b.card : undefined, quoted: b.quoted && { ...b.quoted, createdAt: time(b.quoted.createdAt) } };
+  };
+
   it('round-trips every field of every bookmark, collection and category through JSON', async () => {
     const data = richLibrary();
+    data.bookmarks = data.bookmarks.map(plausible);
     await seed(data);
     const before = await snapshotDb();
     await exportJson();
@@ -920,7 +928,7 @@ describe('export / import', () => {
       'normal text',
       '',
       '= spaced',
-      '－2+3 full-width minus is harmless',
+      '－2+3 full-width minus: some spreadsheets read it as one',
     ];
     const list = nasty.map((text, i) =>
       bookmark(`c${i}`, {
@@ -943,7 +951,7 @@ describe('export / import', () => {
     for (const row of rows) expect(row).toHaveLength(header.length);
     const col = (name: string) => header.indexOf(name);
     const byId = new Map(rows.slice(1).map((r) => [r[col('Link')]!.split('/').at(-1)!, r]));
-    const risky = /^[=+\-@\t\r]/;
+    const risky = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/;
     for (const b of list) {
       const row = byId.get(b.id)!;
       // No cell may start with a formula trigger…

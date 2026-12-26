@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { Toaster, toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { t, useT, type MessageKey } from '@/i18n';
-import { AiError, aiReady, pendingAiCount } from '@/lib/ai-config';
+import { AiError, aiReady, hasAiAccess, pendingAiCount, requestAiAccess } from '@/lib/ai-config';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
 import { recoverDrafts } from '@/lib/drafts';
@@ -22,6 +22,7 @@ import { LibraryProvider, useLibrary } from '@/hooks/library';
 import { navigate, searchLibrary, useRoute, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Wordmark } from '@/components/Brand';
+import { AiScopeDialog, useAiScope } from '@/components/AiScopeDialog';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
 import { DetailPanel } from '@/components/DetailPanel';
@@ -198,6 +199,8 @@ function Shell() {
       const signal = beginAiRun();
       setAi({ running: true, done: 0, total: 0, failed: 0, error: undefined });
       try {
+        // Asked for here, while still inside the click. If it is refused, the run itself says so.
+        if (!auto) await requestAiAccess(settings.ai.provider);
         const { runAiCategorization } = await import('@/lib/ai');
         const p = await runAiCategorization({ ids, force, auto, signal, onProgress: (pr) => setAi({ done: pr.done, total: pr.total, failed: pr.failed }) });
         if (p.stopped) {
@@ -211,14 +214,32 @@ function Shell() {
         toast.error(message, err instanceof AiError && (err.code === 'auth' || err.code === 'license' || err.code === 'config') ? { action: { label: t('nav.settings'), onClick: () => navigate('#/settings/ai') } } : undefined);
       }
     },
-    [setAi],
+    [setAi, settings.ai.provider],
   );
 
-  // Auto-organize new posts with AI.
+  // Permission taken back in the browser's own settings: AI is off, and what is on its way stops.
+  useEffect(() => {
+    const removed = browser.permissions?.onRemoved;
+    const onRemoved = async () => {
+      const s = await getSettings();
+      if (!aiReady(s) || (await hasAiAccess(s.ai.provider))) return;
+      await update((now) => ({ ai: { ...now.ai, provider: 'off' } }));
+      toast(t('settings.aiTurnedOff'));
+    };
+    try {
+      removed?.addListener(onRemoved);
+    } catch {
+      return; // the preview has no permissions
+    }
+    return () => removed?.removeListener(onRemoved);
+  }, [update]);
+
+  // Sort posts with AI on its own: only those the person agreed to (see AiScopeDialog).
+  const aiScope = useAiScope(settings, loaded);
   useEffect(() => {
     if (!loaded || !settings.ai.autoRun || !aiReady(settings) || aiRunning || lib.loading) return;
     return watchAutoAi({ pending: () => pendingAiCount(), run: () => void runAi(undefined, undefined, true) });
-  }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.ai.model, settings.license?.key, settings.license?.status, lib.counts.total, aiRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.ai.model, settings.license?.key, settings.license?.status, lib.counts.total, aiRunning, aiScope.choice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Global shortcuts
   useEffect(() => {
@@ -511,6 +532,7 @@ function Shell() {
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveMessage}
       </div>
+      <AiScopeDialog scope={aiScope} provider={settings.ai.provider} />
       <CommandPalette />
       <CollectionDialog />
       <RenameTagDialog />

@@ -138,7 +138,9 @@ export function HomeView({ settings }: { settings: Settings }) {
   if (!lib.loading && !lib.counts.total) return <WelcomeView embedded settings={settings} />;
 
   const next = () => {
-    const to = (turn + 1) % order.length;
+    // The first post shown under it, so never one that is already further down the page.
+    const [below] = runnersUp(order, turn, new Set(front.newest));
+    const to = (below ? order.indexOf(below) : turn + 1) % order.length;
     remember({ ...memory, turn: to });
     const b = order[to];
     if (b) announce(`${b.author.name || `@${b.author.handle}`}: ${plainText(b).slice(0, 160)}`);

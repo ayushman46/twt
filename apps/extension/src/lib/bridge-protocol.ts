@@ -1,3 +1,4 @@
+import { isFolderId, isPostId, readFolders, readTimelineTweets, readTweet } from './captured';
 import type { TimelineTweet, XFolder } from './parse';
 import type { Source, TweetData } from './types';
 
@@ -34,11 +35,70 @@ export type MainMessage =
   | { kind: 'removed'; source: Source; tweetId: string }
   | { kind: 'folders'; folders: XFolder[] };
 
-export interface MainEnvelope {
+/** Where a capture comes from; sent along with the capture/* messages. */
+export interface CaptureStamp {
+  /** When X was asked. An answer to a request from before "Delete everything" must not be stored. */
+  at?: number;
+  /** The X account (its numeric id) that was logged in. */
+  account?: string;
+}
+
+export interface MainEnvelope extends CaptureStamp {
   source: typeof MAIN_SOURCE;
   msg: MainMessage;
 }
 
-export function isMainEnvelope(data: unknown): data is MainEnvelope {
-  return !!data && typeof data === 'object' && (data as MainEnvelope).source === MAIN_SOURCE && !!(data as MainEnvelope).msg;
+declare module './messages' {
+  interface MessageMap {
+    /** "Delete everything" starts: stops the sync and answers once nothing captured before now can still be stored. */
+    'wipe/begin': { req: Record<string, never>; res: { ok: boolean } };
+    /** Undo on the "Removed from twtdash" toast: keep the post here, though it is no longer bookmarked on X. */
+    'capture/restore': { req: { source: Source; tweetId: string }; res: { ok: boolean } };
+  }
+}
+
+const isSource = (v: unknown): v is Source => v === 'bookmark' || v === 'like';
+const count = (v: unknown) => (typeof v === 'number' && v >= 0 && v < 1e9 ? v : 0);
+const text = (v: unknown) => (typeof v === 'string' && v.length <= 5_000 ? v : undefined);
+
+/** A message from our script in the page, checked: other scripts there can post the same (see ./captured). */
+export function readMainEnvelope(data: unknown): (CaptureStamp & { msg: MainMessage }) | null {
+  const e = data as MainEnvelope | null;
+  if (!e || typeof e !== 'object' || e.source !== MAIN_SOURCE || !e.msg || typeof e.msg !== 'object') return null;
+  const msg = readMessage(e.msg);
+  return msg && { msg, at: typeof e.at === 'number' ? e.at : Date.now(), account: isPostId(e.account) ? e.account : undefined };
+}
+
+function readMessage(m: MainMessage): MainMessage | null {
+  if (m.kind === 'folders') return { kind: 'folders', folders: readFolders(m.folders) };
+  if (!isSource(m.source)) return null;
+  const { source } = m;
+  const folderId = 'folderId' in m && isFolderId(m.folderId) ? m.folderId : undefined;
+  switch (m.kind) {
+    case 'saved':
+      return isPostId(m.tweetId) ? { kind: 'saved', source, tweetId: m.tweetId, tweet: m.tweet?.id === m.tweetId ? readTweet(m.tweet) : undefined, folderId } : null;
+    case 'removed':
+      return isPostId(m.tweetId) ? { kind: 'removed', source, tweetId: m.tweetId } : null;
+    case 'failed':
+      return typeof m.op === 'string' ? { kind: 'failed', source, op: m.op, folderId, status: count(m.status), retryAfterMs: m.retryAfterMs === undefined ? undefined : count(m.retryAfterMs), lost: m.lost === true || undefined } : null;
+    case 'timeline': {
+      if (typeof m.op !== 'string' || !Array.isArray(m.tweets)) return null;
+      const tweets = readTimelineTweets(m.tweets);
+      return {
+        kind: 'timeline',
+        source,
+        op: m.op,
+        tweets,
+        entryCount: count(m.entryCount),
+        folderId,
+        // Left out means the top of the list, so one that can't be read must not look like that.
+        cursor: m.cursor === undefined ? undefined : (text(m.cursor) ?? ''),
+        bottom: text(m.bottom),
+        // A post left out is one the sync could not read.
+        unreadable: count(m.unreadable) + m.tweets.length - tweets.length,
+      };
+    }
+    default:
+      return null;
+  }
 }

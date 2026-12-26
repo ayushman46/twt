@@ -8,11 +8,14 @@
  * The writers join the caller's transaction, so they change together with the bookmarks row.
  */
 import { db, type Dismissed } from './db';
-import { bookmarkTimeFromSortIndex, type TimelineTweet } from './parse';
+import { bookmarkTimeFromSortIndex, snowflakeToMs, type TimelineTweet } from './parse';
 import type { Bookmark, Source } from './types';
 
 /** Clocks of this device and X may differ a little. */
 const CLOCK_SLACK = 5 * 60_000;
+
+/** A bookmark position another one can be compared with: a restored file may hold anything, and an impossible one would hide the post for good. */
+export const usablePosition = (sortIndex: string | undefined): sortIndex is string => (snowflakeToMs(sortIndex) ?? Infinity) <= Date.now() + 86_400_000;
 
 /** Remember that these posts were removed here, for each place X would list them again. */
 export async function dismiss(posts: Array<Pick<Bookmark, 'id' | 'sources' | 'sortIndex'>>): Promise<void> {
@@ -21,12 +24,10 @@ export async function dismiss(posts: Array<Pick<Bookmark, 'id' | 'sources' | 'so
   const before = await db.dismissed.bulkGet(listed.map((p) => p.id));
   const at = Date.now();
   await db.dismissed.bulkPut(
-    listed.map((p, i) => ({
-      id: p.id,
-      sources: [...new Set([...(before[i]?.sources ?? []), ...p.sources])],
-      sortIndex: p.sources.includes('bookmark') ? p.sortIndex : before[i]?.sortIndex,
-      at,
-    })),
+    listed.map((p, i) => {
+      const sortIndex = p.sources.includes('bookmark') ? p.sortIndex : before[i]?.sortIndex;
+      return { id: p.id, sources: [...new Set([...(before[i]?.sources ?? []), ...p.sources])], sortIndex: usablePosition(sortIndex) ? sortIndex : undefined, at };
+    }),
   );
 }
 
@@ -59,5 +60,5 @@ export async function undismissFolders(): Promise<void> {
 export function savedAgain(d: Dismissed, { tweet, sortIndex }: TimelineTweet): boolean {
   const at = bookmarkTimeFromSortIndex(sortIndex, tweet.createdAt);
   if (at === undefined) return false;
-  return d.sortIndex ? BigInt(sortIndex!) > BigInt(d.sortIndex) : at > d.at + CLOCK_SLACK;
+  return usablePosition(d.sortIndex) ? BigInt(sortIndex!) > BigInt(d.sortIndex) : at > d.at + CLOCK_SLACK;
 }

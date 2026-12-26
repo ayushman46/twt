@@ -1271,10 +1271,12 @@ const isAmazon = (c: Classified) => /^amazon(?:-short)?$|^product$/.test(c.subty
 
 const NAME = String.raw`\p{Lu}[\p{L}.'’-]*`;
 const BOOK_WORD = String.raw`\b(?:read|reading|re-?reading|book|books|novel|memoir|finished|recommend|called|titled)\b`;
+// Every repeat over spaces and title words has a limit: without one, a single long post of spaces or digits keeps the page busy for seconds.
 /** “Deep Work” by Cal Newport; just finished "Deep Work". */
-const QUOTED_TITLE = new RegExp(String.raw`(?:(${BOOK_WORD})[^“"\n.!?]{0,24})?(?:“([^”\n]{2,90})”|"([^"\n]{2,90})")(\s*,?\s+by\s+${NAME})?`, 'giu');
-/** Deep Work by Cal Newport: capitalised words, small ones only in between. */
-const TITLE_BY = new RegExp(String.raw`((?:\p{Lu}[\p{L}\d'’-]*|\d+)(?::?\s+(?:\p{Lu}[\p{L}\d'’-]*|\d+|of|the|a|an|and|to|in|for|on|with|from|how|is|&)){0,9})\s*,?\s+by\s+${NAME}\s+${NAME}`, 'gu');
+const QUOTED_TITLE = new RegExp(String.raw`(?:(${BOOK_WORD})[^“"\n.!?]{0,24})?(?:“([^”\n]{2,90})”|"([^"\n]{2,90})")(\s{0,4},?\s{1,4}by\s{1,4}${NAME})?`, 'giu');
+/** Deep Work by Cal Newport: capitalised words, small ones only in between. It may start only where a word starts. */
+const TITLE_WORD = String.raw`(?:\p{Lu}[\p{L}\d'’-]{0,40}|\d{1,6})`;
+const TITLE_BY = new RegExp(String.raw`(?<![\p{L}\d'’-])(${TITLE_WORD}(?::?\s{1,4}(?:${TITLE_WORD}|of|the|a|an|and|to|in|for|on|with|from|how|is|&)){0,9})\s{0,4},?\s{1,4}by\s{1,4}${NAME}\s{1,4}${NAME}`, 'gu');
 const LEAD_IN = /^(?:(?:must[- ]read|just|currently|now|re-?reading|reading|read|finished|started|loved|bought|book|books?|review|recommend(?:ed)?)\s*:?\s+)+/i;
 
 const NOT_A_TITLE = /^(?:a|an|another|this|the|one|great|written|recommended|threads?|posts?|articles?|essays?|books?|reviews?)$/i;

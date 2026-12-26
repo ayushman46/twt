@@ -1,4 +1,5 @@
 /** Collections that mirror X bookmark folders (X Premium). */
+import { changeTime } from './ingest';
 import { db, uid } from './db';
 import { folderMark } from './dismissed';
 import type { Collection } from './types';
@@ -52,13 +53,14 @@ export async function mergeDuplicateFolders(): Promise<number> {
       cols.sort((a, b) => Number(a.name === UNNAMED) - Number(b.name === UNNAMED) || a.createdAt - b.createdAt);
       const [keep, ...extra] = cols as [Collection, ...Collection[]];
       const gone = new Set(extra.map((c) => c.id));
+      const updatedAt = await changeTime();
       await db.bookmarks
         .where('collections')
         .anyOf([...gone])
         .distinct()
         .modify((b) => {
           b.collections = [...new Set(b.collections.map((id) => (gone.has(id) ? keep.id : id)))];
-          b.updatedAt = Date.now();
+          b.updatedAt = updatedAt;
         });
       await db.collections.bulkDelete([...gone]);
       merged += gone.size;

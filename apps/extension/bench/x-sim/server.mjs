@@ -123,7 +123,7 @@ const entry = (p) => ({
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
-  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, requests: [] };
+  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, requests: [] };
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
@@ -192,6 +192,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op === 'Likes' ? likes() : folder()));
       if (op === 'BookmarkFoldersSlice') return json(res, 200, { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items: [{ __typename: 'BookmarkCollection', id: '77', name: 'Recipes' }] } } } } } });
       if (op === 'HomeTimeline') return json(res, 200, homeTimeline());
+      if (state.refuse && /^(Create|Delete)Bookmark$/.test(op)) return json(res, 200, { errors: [{ message: 'refused', code: 37 }], data: {} });
       if (op === 'CreateBookmark') return json(res, 200, { data: { tweet_bookmark_put: 'Done' } });
       if (op === 'DeleteBookmark') return json(res, 200, { data: { tweet_bookmark_delete: 'Done' } });
       return json(res, 404, { errors: [{ message: `unknown op ${op}` }] });

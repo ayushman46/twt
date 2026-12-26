@@ -37,7 +37,8 @@ holder and are protected by copyright and other intellectual-property laws.
 
 4. Third-party components.
    The Software uses open-source libraries that remain under their own licences
-   (see each package's licence in its distribution). Nothing in this licence
+   (their notices are in THIRD_PARTY_LICENSES.txt, inside each extension build and
+   on the website). Nothing in this licence
    restricts your rights under those licences for those libraries themselves.
 
 5. No warranty.

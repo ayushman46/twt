@@ -5,7 +5,7 @@ import { catName, useT, type MessageKey } from '@/i18n';
 import { setRead } from '@/lib/actions';
 import { editNote } from '@/lib/drafts';
 import { archivePosts, readPosts, removePosts, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
-import { fmtCompact, fmtLongDate, fmtNumber } from '@/lib/format';
+import { fmtCompact, fmtLongDate, fmtNumber, isoTime } from '@/lib/format';
 import { pageOf, postHidden, postPopped, postShown } from '@/lib/post-history';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark } from '@/lib/types';
@@ -584,7 +584,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
               {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} className="mt-5" /> : null}
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px] text-muted">
-                <time dateTime={new Date(b.createdAt).toISOString()}>{fmtLongDate(b.createdAt)}</time>
+                <time dateTime={isoTime(b.createdAt)}>{fmtLongDate(b.createdAt)}</time>
                 <Metrics b={b} />
               </div>
               {b.partial ? <p className="mt-3 text-[13px] text-muted">{t('detail.partial')}</p> : null}

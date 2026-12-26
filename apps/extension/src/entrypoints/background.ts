@@ -1,5 +1,8 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { restoreBookmarks } from '@/lib/actions';
+import type { CaptureStamp } from '@/lib/bridge-protocol';
+import { isFolderId, isPostId, readFolders, readTimelineTweets, readTweet } from '@/lib/captured';
 import { db, ensureCategories, uid } from '@/lib/db';
 import { localizeDemoPictures } from '@/lib/demo-images';
 import { undismissFolders } from '@/lib/dismissed';
@@ -20,7 +23,8 @@ import {
   type SyncState,
 } from '@/lib/storage';
 import { advanceFrontier, belongsToRun, frontierFromHistory, type Frontier } from '@/lib/sync-frontier';
-import type { Source, SyncReason, SyncRun } from '@/lib/types';
+import type { Bookmark, Source, SyncReason, SyncRun } from '@/lib/types';
+import { wipedAtItem } from '@/lib/wiped-at';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
@@ -68,7 +72,7 @@ export default defineBackground(() => {
   void refreshBadge();
 });
 
-type Handler<T extends MessageType> = (msg: Message<T>, sender: Browser.runtime.MessageSender) => Promise<MessageMap[T]['res']>;
+type Handler<T extends MessageType> = (msg: Message<T> & CaptureStamp, sender: Browser.runtime.MessageSender) => Promise<MessageMap[T]['res']>;
 type Handlers = { [T in MessageType]: Handler<T> };
 
 /** Serializes read-modify-write updates of the sync state (batches can arrive concurrently). */
@@ -79,6 +83,10 @@ function withSyncState<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Posts just deleted because they were un-bookmarked on X, for Undo on the toast there. */
+const justRemoved = new Map<string, Bookmark>();
+const REMOVED_LIMIT = 50;
+
 const handlers: Handlers = {
   async 'capture/timeline'(msg, sender) {
     const state = await syncStateItem.getValue();
@@ -87,8 +95,8 @@ const handlers: Handlers = {
     // Just looking at one's likes on X doesn't import them.
     if (msg.source === 'like' && !inRun && !(await getSettings()).captureLikes) return { count: 0, added: 0, updated: 0 };
     let collectionId: string | undefined;
-    if (msg.folderId) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
-    const res = await ingestTweets(msg.tweets, { source: msg.source, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved });
+    if (isFolderId(msg.folderId)) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
+    const res = await ingestTweets(readTimelineTweets(msg.tweets), { source: msg.source, account: msg.account, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
     if (inRun) {
       await withSyncState(async () => {
@@ -106,14 +114,13 @@ const handlers: Handlers = {
     const settings = await getSettings();
     if (msg.source === 'like' && !settings.captureLikes) return { ok: false, isNew: false };
     let collectionId: string | undefined;
-    if (msg.folderId) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
-    if (!msg.tweet) {
-      // Nothing to store yet — keep the id so the next sync fills it in.
-      return { ok: false, isNew: false };
-    }
-    const res = await ingestTweets([{ tweet: msg.tweet }], { source: msg.source, partial: msg.partial, collectionId, savedNow: true });
+    if (isFolderId(msg.folderId)) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
+    const tweet = readTweet(msg.tweet);
+    // Nothing to store yet: the next sync brings it.
+    if (!tweet) return { ok: false, isNew: false };
+    const res = await ingestTweets([{ tweet }], { source: msg.source, account: msg.account, partial: msg.partial, collectionId, savedNow: true });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
-    const saved = await db.bookmarks.get(msg.tweet.id);
+    const saved = await db.bookmarks.get(tweet.id);
     const cat = saved ? await db.categories.get(saved.category) : undefined;
     return { ok: true, isNew: res.added > 0, category: cat ? { id: cat.id, name: cat.name, builtin: cat.builtin } : undefined };
   },
@@ -121,8 +128,22 @@ const handlers: Handlers = {
   async 'capture/removed'(msg) {
     const settings = await getSettings();
     if (msg.source === 'like' && !settings.captureLikes) return { ok: false };
-    const result = await removeSource(msg.tweetId, msg.source, settings.mirrorDeletions);
+    if (!isPostId(msg.tweetId)) return { ok: false };
+    const row = await db.bookmarks.get(msg.tweetId);
+    const result = await removeSource(msg.tweetId, msg.source, settings.mirrorDeletions, { account: msg.account });
+    if (result === 'removed' && row) {
+      justRemoved.set(row.id, row);
+      if (justRemoved.size > REMOVED_LIMIT) justRemoved.delete(justRemoved.keys().next().value!);
+    }
     return { ok: true, result };
+  },
+
+  async 'capture/restore'(msg) {
+    const row = justRemoved.get(msg.tweetId);
+    if (!row) return { ok: false };
+    justRemoved.delete(row.id);
+    await restoreBookmarks([{ ...row, sources: row.sources.filter((s) => s !== msg.source), savedBy: { ...row.savedBy, [msg.source]: undefined }, removedFromX: Date.now(), updatedAt: Date.now() }]);
+    return { ok: true };
   },
 
   async 'capture/undo'(msg) {
@@ -133,12 +154,12 @@ const handlers: Handlers = {
   },
 
   async 'capture/folders'(msg) {
-    for (const f of msg.folders) await ensureFolderCollection(f.id, f.name);
+    for (const f of readFolders(msg.folders)) await ensureFolderCollection(f.id, f.name);
     return { ok: true };
   },
 
   async 'capture/viewer'(msg) {
-    if (msg.handle) await viewerItem.setValue({ handle: msg.handle, seenAt: Date.now() });
+    if (/^\w{1,20}$/.test(msg.handle)) await viewerItem.setValue({ handle: msg.handle, seenAt: Date.now() });
     return { ok: true };
   },
 
@@ -191,14 +212,19 @@ const handlers: Handlers = {
   },
 
   async 'sync/stop'() {
-    const s = await syncStateItem.getValue();
-    if (isSyncActive(s) && s.runId) {
-      if (s.tabId !== undefined) {
-        // Tell the page to stop scrolling; it reports back via sync/finish.
-        await browser.tabs.sendMessage(s.tabId, { type: 'sync/abort' }).catch(() => undefined);
-      }
-      await finishSync(s.runId, 'stopped', { reason: 'userStopped' });
-    }
+    await stopSync();
+    return { ok: true };
+  },
+
+  async 'wipe/begin'() {
+    await stopSync();
+    lastWipe = Date.now();
+    justRemoved.clear();
+    // Only for a background that is started again: this one knows.
+    await wipedAtItem.setValue(lastWipe).catch(() => undefined);
+    // What was being stored when the mark was set is deleted with the rest, once it is there.
+    await Promise.allSettled([...storing]);
+    justRemoved.clear();
     return { ok: true };
   },
 
@@ -248,7 +274,38 @@ const handlers: Handlers = {
 
 function handle(msg: Message, sender: Browser.runtime.MessageSender): Promise<unknown> {
   const fn = handlers[msg.type] as Handler<MessageType>;
-  return fn(msg as never, sender);
+  if (!(msg.type in NOT_STORED)) return fn(msg as never, sender);
+  const job = fromBeforeWipe(msg, sender).then((old) => (old ? NOT_STORED[msg.type as keyof typeof NOT_STORED] : fn(msg as never, sender)));
+  storing.add(job);
+  const done = () => void storing.delete(job);
+  job.then(done, done);
+  return job;
+}
+
+/** The messages that store something from X (or keep it for Undo), and the answer when it must not be stored. */
+const NOT_STORED = {
+  'capture/timeline': { count: 0, added: 0, updated: 0 },
+  'capture/saved': { ok: false, isNew: false },
+  'capture/removed': { ok: false },
+  'capture/restore': { ok: false },
+  'capture/folders': { ok: false },
+  'capture/viewer': { ok: false },
+};
+/** Such messages being handled right now. */
+const storing = new Set<Promise<unknown>>();
+let lastWipe = 0;
+/** The last scroll of a sync that was just stopped can still make X ask for one more page. */
+const WIPE_GRACE_MS = 2500;
+
+/** X was asked for this before the library was deleted: storing the answer would bring posts back. */
+async function fromBeforeWipe(msg: Message & CaptureStamp, sender: Browser.runtime.MessageSender): Promise<boolean> {
+  const wipedAt = Math.max(lastWipe, await wipedAtItem.getValue());
+  // A mark in the future: the clock was set back since, and it says nothing any more.
+  if (!wipedAt || wipedAt > Date.now() || typeof msg.at !== 'number') return false;
+  if (msg.at <= wipedAt) return true;
+  if (msg.type !== 'capture/timeline' || msg.at > wipedAt + WIPE_GRACE_MS) return false;
+  const s = await syncStateItem.getValue();
+  return !(isSyncActive(s) && sender.tab?.id === s.tabId);
 }
 
 /**
@@ -392,6 +449,14 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
   else await browser.tabs.update(tab.id, { url }).catch(() => undefined);
   await focusTab(tab.id);
   return { ok: true, mode };
+}
+
+async function stopSync() {
+  const s = await syncStateItem.getValue();
+  if (!isSyncActive(s) || !s.runId) return;
+  // Tell the page to stop scrolling. Not waited for: a tab the browser has frozen never answers.
+  if (s.tabId !== undefined) void browser.tabs.sendMessage(s.tabId, { type: 'sync/abort' }).catch(() => undefined);
+  await finishSync(s.runId, 'stopped', { reason: 'userStopped' });
 }
 
 type FinishInfo = { reason?: SyncReason; ended?: boolean; frontier?: Frontier };

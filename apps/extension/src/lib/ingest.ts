@@ -5,11 +5,43 @@
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { classifyTweet, compileCategories, inferFromAuthor } from './classify';
 import { db, type Dismissed } from './db';
-import { dismiss, savedAgain, undismiss } from './dismissed';
+import { dismiss, savedAgain, undismiss, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
+import { isXTime } from './format';
 import { bookmarkTimeFromSortIndex, type TimelineTweet } from './parse';
 import type { Bookmark, Category, Source, TweetData } from './types';
 import type { IngestSummary, RemoveResult } from './messages';
+
+declare module './types' {
+  interface Bookmark {
+    /** The X accounts (numeric ids) this was seen saved with, per source. Unknown for posts from older versions. */
+    savedBy?: Partial<Record<Source, string[]>>;
+  }
+}
+
+/**
+ * The time for `updatedAt` in this transaction. Open dashboards only look at rows newer than the newest
+ * they have seen, so it never runs behind one, even when the computer's clock was set back.
+ */
+export function changeTime(): PromiseLike<number> {
+  return db.bookmarks
+    .orderBy('updatedAt')
+    .reverse()
+    .limit(1)
+    .keys()
+    .then(([newest = 0]) => Math.max(Date.now(), Number(newest) + 1));
+}
+
+/** Read with care: the row may come from a backup file. */
+function accountsOf(b: Bookmark, source: Source): string[] {
+  const list: unknown = b.savedBy?.[source];
+  return Array.isArray(list) ? list : [];
+}
+
+function withAccount(b: Bookmark, source: Source, account: string | undefined): Bookmark['savedBy'] {
+  const known = accountsOf(b, source);
+  return !account || known.includes(account) ? b.savedBy : { ...b.savedBy, [source]: [...known, account] };
+}
 
 /**
  * Timeline pages arrive newest → oldest. When X doesn't expose a bookmark
@@ -44,6 +76,8 @@ function nextOrderTime(source: Source, known?: number): number {
 
 /** An already-saved post was seen in the timeline: later posts sort below it. */
 function observeOrderTime(source: Source, t: number) {
+  // A row restored by an older version may hold an impossible time: it must not drag every later post with it.
+  if (!isXTime(t)) return;
   const c = cursorFor(source);
   c.t = Math.min(c.t, t);
   c.at = Date.now();
@@ -99,6 +133,8 @@ function sameData(a: unknown, b: unknown, top = true): boolean {
 
 interface IngestOptions {
   source: Source;
+  /** The X account it was read with. */
+  account?: string;
   partial?: boolean;
   collectionId?: string;
   /** Read from an X bookmark folder, whose order says nothing about when a post was bookmarked. */
@@ -126,6 +162,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
   const [rows, removedHere] = await Promise.all([db.bookmarks.bulkGet(ids), db.dismissed.bulkGet(ids)]);
   // Taken once the rows are locked: open dashboards look for changes by this time.
   const now = Date.now();
+  const updatedAt = await changeTime();
 
   const back: string[] = [];
   const positions: Dismissed[] = [];
@@ -137,7 +174,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       back.push(d.id);
       return true;
     }
-    if (main && !d.sortIndex && item.sortIndex) positions.push({ ...d, sortIndex: item.sortIndex });
+    if (main && !usablePosition(d.sortIndex) && item.sortIndex) positions.push({ ...d, sortIndex: item.sortIndex });
     return false;
   });
   if (back.length) await undismiss(back, opts.source);
@@ -190,7 +227,8 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
         collections: opts.collectionId && !prev.collections.includes(opts.collectionId) ? [...prev.collections, opts.collectionId] : prev.collections,
         // Saved on X again: no longer "removed from X".
         removedFromX: undefined,
-        updatedAt: now,
+        savedBy: withAccount(prev, opts.source, opts.account),
+        updatedAt,
       };
       if ((prev.categorySource === 'rule' || prev.categorySource === 'author') && !opts.partial) {
         const c = classifyTweet(next, compiled);
@@ -212,7 +250,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       sources: [opts.source],
       savedAt,
       capturedAt: now,
-      updatedAt: now,
+      updatedAt,
       sortIndex,
       category: c.category,
       categorySource: 'rule',
@@ -224,6 +262,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       note: '',
       facets,
       partial: opts.partial || undefined,
+      ...(opts.account ? { savedBy: { [opts.source]: [opts.account] } } : {}),
     });
     addedIds.push(tweet.id);
   });
@@ -245,7 +284,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       const others = await db.bookmarks.where('author.handle').equals(handle).toArray();
       for (const b of list) {
         const inferred = inferFromAuthor(others, b.id);
-        if (inferred) changes.push({ ...b, category: inferred, categorySource: 'author', updatedAt: now });
+        if (inferred) changes.push({ ...b, category: inferred, categorySource: 'author', updatedAt });
       }
     }
     if (changes.length) await db.bookmarks.bulkPut(changes);
@@ -255,12 +294,12 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
 }
 
 /**
- * Posts the user has organized here: a note, tags, a star, or one of their own
+ * Posts the user has organized here: a note, tags, a star, a category they picked, or one of their own
  * collections (X bookmark folders don't count — they mirror X, and neither do
  * tags only the AI added).
  */
 export async function isCurated(b: Bookmark): Promise<boolean> {
-  if (b.note?.trim() || b.tags.some((t) => !b.aiTags?.includes(t)) || b.starred === 1) return true;
+  if (b.note?.trim() || b.tags.some((t) => !b.aiTags?.includes(t)) || b.starred === 1 || b.categorySource === 'user') return true;
   if (!b.collections.length) return false;
   const cols = await db.collections.bulkGet(b.collections);
   return cols.some((c) => !!c && !c.xFolderId);
@@ -270,21 +309,30 @@ export async function isCurated(b: Bookmark): Promise<boolean> {
  * Remove a source from a post (un-bookmark / un-like on X, or Undo on the
  * save toast). With `mirrorDeletions`, a post left without sources is deleted —
  * unless the user curated it: then it stays, marked as removed from X.
+ * `account`: the X account it was un-saved with. A post that another account still has saved stays.
  * `stillOnX`: Undo removes it here only, so syncing must not add it again.
  */
-export function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean, { stillOnX = false } = {}): Promise<RemoveResult> {
-  return db.transaction('rw', db.bookmarks, db.collections, db.dismissed, () => dropSource(tweetId, source, mirrorDeletions, stillOnX));
+export function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean, { stillOnX = false, account }: { stillOnX?: boolean; account?: string } = {}): Promise<RemoveResult> {
+  return db.transaction('rw', db.bookmarks, db.collections, db.dismissed, () => dropSource(tweetId, source, mirrorDeletions, stillOnX, account));
 }
 
-async function dropSource(tweetId: string, source: Source, mirrorDeletions: boolean, stillOnX: boolean): Promise<RemoveResult> {
+async function dropSource(tweetId: string, source: Source, mirrorDeletions: boolean, stillOnX: boolean, account?: string): Promise<RemoveResult> {
   // Gone from X: saving it there again later is a new save.
   if (!stillOnX) await undismiss([tweetId], source);
   const b = await db.bookmarks.get(tweetId);
   if (!b || !b.sources.includes(source)) return 'unchanged';
   const now = Date.now();
+  const updatedAt = await changeTime();
+  const known = accountsOf(b, source);
+  const others = known.filter((a) => a !== account);
+  if (account && others.length) {
+    if (others.length < known.length) await db.bookmarks.update(tweetId, { savedBy: { ...b.savedBy, [source]: others }, updatedAt });
+    return 'unchanged';
+  }
+  const savedBy = b.savedBy && { ...b.savedBy, [source]: undefined };
   const sources = b.sources.filter((s) => s !== source);
   if (sources.length) {
-    await db.bookmarks.update(tweetId, { sources, updatedAt: now });
+    await db.bookmarks.update(tweetId, { sources, savedBy, updatedAt });
     return 'unchanged';
   }
   if (mirrorDeletions && !(await isCurated(b))) {
@@ -292,7 +340,7 @@ async function dropSource(tweetId: string, source: Source, mirrorDeletions: bool
     if (stillOnX) await dismiss([{ ...b, sources: [source] }]);
     return 'removed';
   }
-  await db.bookmarks.update(tweetId, { sources, removedFromX: now, updatedAt: now });
+  await db.bookmarks.update(tweetId, { sources, removedFromX: now, savedBy, updatedAt });
   return mirrorDeletions ? 'kept' : 'unchanged';
 }
 
@@ -329,17 +377,20 @@ export async function recategorizeAll(keepAi: boolean): Promise<number> {
   const ids = [...final.keys()];
   let updated = 0;
   for (let i = 0; i < ids.length; i += 500) {
-    await db.bookmarks
-      .where('id')
-      .anyOf(ids.slice(i, i + 500))
-      .modify((b) => {
-        if (b.categorySource === 'user' || (keepAi && b.categorySource === 'ai')) return;
-        const { category, categorySource } = final.get(b.id)!;
-        b.category = category;
-        b.categorySource = categorySource;
-        b.updatedAt = Date.now();
-        updated++;
-      });
+    await db.transaction('rw', db.bookmarks, async () => {
+      const updatedAt = await changeTime();
+      await db.bookmarks
+        .where('id')
+        .anyOf(ids.slice(i, i + 500))
+        .modify((b) => {
+          if (b.categorySource === 'user' || (keepAi && b.categorySource === 'ai')) return;
+          const { category, categorySource } = final.get(b.id)!;
+          b.category = category;
+          b.categorySource = categorySource;
+          b.updatedAt = updatedAt;
+          updated++;
+        });
+    });
   }
   return updated;
 }

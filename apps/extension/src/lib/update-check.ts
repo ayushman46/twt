@@ -1,8 +1,9 @@
 /**
  * Daily "is there a newer twtdash?" check. People install the extension from
  * a zip, so the browser never updates it for them. Once a day the dashboard
- * asks the website for the latest version number (a plain GET, no user data)
- * and Settings → About shows a calm notice when it is newer than this build.
+ * asks the website for the latest version number and Settings → About shows a
+ * calm notice when it is newer than this build. It is a plain GET with no user
+ * data; the browser adds the extension's id to it (the Origin header).
  * Any failure — offline, server down, odd reply — is silent.
  *
  * Each install has its own random time of day at which the next check becomes

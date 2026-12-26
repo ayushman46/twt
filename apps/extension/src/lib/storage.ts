@@ -88,11 +88,28 @@ export async function getSettings(): Promise<Settings> {
   return mergeSettings(await settingsItem.getValue());
 }
 
-export async function updateSettings(patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)): Promise<Settings> {
-  const current = await getSettings();
-  const next = mergeSettings({ ...current, ...(typeof patch === 'function' ? patch(current) : patch) });
-  await settingsItem.setValue(next);
-  return next;
+let settingsQueue: Promise<unknown> = Promise.resolve();
+
+/** One change of the settings at a time, across all extension pages. Not re-entrant. */
+function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+  if (locks) return locks.request('twtdash:settings', job) as Promise<T>;
+  const run = settingsQueue.then(job);
+  settingsQueue = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Change some settings; the rest stays as stored at that moment. Call it from extension pages and the
+ * background only: a content script has the locks of the site it runs on, not these.
+ */
+export function updateSettings(patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)): Promise<Settings> {
+  return oneAtATime(async () => {
+    const current = await getSettings();
+    const next = mergeSettings({ ...current, ...(typeof patch === 'function' ? patch(current) : patch) });
+    await settingsItem.setValue(next);
+    return next;
+  });
 }
 
 /** `paused`: the X tab is in the background, where X stops loading more posts. */

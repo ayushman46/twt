@@ -8,6 +8,7 @@ import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { useUi } from '@/store/ui';
 import { CategoryMenuItems, CollectionMenuItems } from './BookmarkMenu';
+import { runExport } from './run-export';
 import { TagCombobox } from './TagCombobox';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
@@ -256,11 +257,11 @@ export function BulkBar({ items, onAi, aiAvailable, exportContext }: { items: Bo
           </MenuTrigger>
         </Tip>
         <MenuContent side="top" align="center">
-          <MenuItem onSelect={() => void copyMarkdown(selected, exportContext)}>{t('export.copyNotion')}</MenuItem>
-          <MenuItem onSelect={() => void exportMarkdown(selected, exportContext)}>{t('common.exportMd')}</MenuItem>
-          <MenuItem onSelect={() => void exportCsv(selected, exportContext)}>{t('common.exportCsv')}</MenuItem>
-          <MenuItem onSelect={() => void exportObsidian(selected, exportContext)}>{t('export.obsidian')}</MenuItem>
-          <MenuItem onSelect={() => void exportJson(selected, exportContext)}>{t('common.exportJson')}</MenuItem>
+          <MenuItem onSelect={() => void runExport(() => copyMarkdown(selected, exportContext))}>{t('export.copyNotion')}</MenuItem>
+          <MenuItem onSelect={() => void runExport(() => exportMarkdown(selected, exportContext))}>{t('common.exportMd')}</MenuItem>
+          <MenuItem onSelect={() => void runExport(() => exportCsv(selected, exportContext))}>{t('common.exportCsv')}</MenuItem>
+          <MenuItem onSelect={() => void runExport(() => exportObsidian(selected, exportContext))}>{t('export.obsidian')}</MenuItem>
+          <MenuItem onSelect={() => void runExport(() => exportJson(selected, exportContext))}>{t('common.exportJson')}</MenuItem>
         </MenuContent>
       </Menu>
       <Tip label={t('bulk.removeFromTwtdash')}>

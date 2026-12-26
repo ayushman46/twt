@@ -94,6 +94,7 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
           <LinkRow label={t('settings.website')} description={BRAND.website.replace('https://', '')} href={BRAND.website} />
           <LinkRow label={t('settings.privacy')} description={t('settings.privacyDesc')} href={`${BRAND.website}/privacy`} />
           <LinkRow label={t('settings.support')} description={BRAND.supportLabel} href={BRAND.supportUrl} />
+          <LinkRow label={t('settings.licenses')} href="/THIRD_PARTY_LICENSES.txt" />
         </div>
       </Group>
       <p className="text-[13px] leading-5 text-muted">{t('settings.notAffiliated')}</p>

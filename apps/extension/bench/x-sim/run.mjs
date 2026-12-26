@@ -760,6 +760,104 @@ try {
     if (cols.length !== 1) throw new Error(`${cols.length} collections for one folder`);
   });
 
+  await suite.check('an un-bookmark or a bookmark that X refuses changes nothing in twtdash', async () => {
+    const page = await browser.newPage();
+    await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 20_000 });
+    await sleep(500);
+    const [a, b] = sim.homePosts();
+    const has = async (id) => (await idb(dash, 'bookmarks')).some((x) => x.id === id);
+    await page.click(`article[data-id="${a.id}"] [data-testid="bookmark"]`);
+    await until(() => has(a.id), { timeout: 15_000, what: 'captured bookmark' });
+    sim.state.refuse = true;
+    await page.click(`article[data-id="${a.id}"] [data-testid="removeBookmark"]`);
+    await page.click(`article[data-id="${b.id}"] [data-testid="bookmark"]`);
+    await sleep(1500);
+    sim.state.refuse = false;
+    const state = [await has(a.id), await has(b.id)];
+    await page.close();
+    if (!state[0]) throw new Error('a refused un-bookmark deleted the post');
+    if (state[1]) throw new Error('a refused bookmark was saved');
+  });
+
+  await suite.check('messages forged by a script on x.com cannot store broken posts or foreign addresses', async () => {
+    const page = await browser.newPage();
+    await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 20_000 });
+    await sleep(500);
+    const id = expected[0].id;
+    const before = (await idb(dash, 'bookmarks')).find((x) => x.id === id);
+    await page.evaluate((post) => {
+      const send = (tweets) => window.postMessage({ source: 'twtdash:main', msg: { kind: 'timeline', source: 'bookmark', op: 'Bookmarks', entryCount: 3, tweets } }, location.origin);
+      send([{ tweet: { ...post, id: '4242', author: { ...post.author, name: {} }, metrics: null } }]);
+      send([{ tweet: { ...post, url: 'https://evil.test/p', author: { ...post.author, avatar: 'https://evil.test/beacon.png' } } }]);
+    }, before);
+    await sleep(1500);
+    await page.close();
+    const rows = await idb(dash, 'bookmarks');
+    if (rows.some((x) => x.id === '4242')) throw new Error('a broken post was stored');
+    if (JSON.stringify(rows).includes('evil.test')) throw new Error('an address of the forger was stored');
+    if (rows.find((x) => x.id === id).url !== before.url) throw new Error('the link of a post changed');
+  });
+
+  /** Settings > Data > Delete, with the real buttons. */
+  const deleteEverything = async () => {
+    const page = await browser.newPage();
+    await page.goto(`chrome-extension://${extId}/dashboard.html#/settings/data`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-setting="delete-all"] button', { timeout: 20_000 });
+    return {
+      open: () => page.evaluate(() => document.querySelector('[data-setting="delete-all"] button').click()).then(() => page.waitForSelector('[role="dialog"] [data-confirm]')),
+      confirm: () => page.evaluate(() => document.querySelector('[role="dialog"] [data-confirm]').click()),
+      close: () => page.close(),
+    };
+  };
+  const staysEmpty = async (ms) => {
+    await until(async () => !(await idb(dash, 'bookmarks')).length, { what: 'the library to be empty', every: 50, timeout: 15_000 });
+    await sleep(ms);
+    const n = (await idb(dash, 'bookmarks')).length;
+    if (n) throw new Error(`${n} posts came back after "Delete everything"`);
+  };
+
+  await suite.check('"Delete everything" during a sync: nothing comes back, however slow X answers', async () => {
+    const tries = [];
+    for (const delay of [600, 600, 600, 3000]) {
+      sim.state.delay = delay;
+      const del = await deleteEverything();
+      await del.open();
+      const since = Date.now();
+      await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'full' });
+      await until(async () => (await storageGet(dash, 'syncState'))?.startedAt >= since && (await storageGet(dash, 'syncState')).found >= 20, { what: 'the first page', every: 50 });
+      // The next page is being loaded: its request went out just now.
+      const asked = sim.state.requests.length;
+      await until(() => sim.state.requests.length > asked, { what: 'the next request', every: 10, timeout: 20_000 });
+      await del.confirm();
+      await staysEmpty(delay + 3000);
+      await del.close();
+      tries.push(delay);
+    }
+    return { data: { tries } };
+  }, { timeout: 240_000 });
+
+  await suite.check('nor from a bookmarks page that is open without a sync; and a new sync brings every post', async () => {
+    sim.state.delay = 0;
+    const since = Date.now();
+    await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'full' });
+    if ((await syncDone(dash, since)).status !== 'done') throw new Error('the sync after a delete did not finish');
+    const stored = await allStored();
+    sim.state.delay = 1500;
+    const del = await deleteEverything();
+    await del.open();
+    const asked = sim.state.requests.length;
+    const page = await browser.newPage();
+    await page.goto('https://x.com/i/bookmarks', { waitUntil: 'domcontentloaded' });
+    await until(() => sim.state.requests.slice(asked).some((r) => r.includes('/Bookmarks')), { what: 'the page to load', every: 20 });
+    await del.confirm();
+    await staysEmpty(4000);
+    sim.state.delay = 0;
+    await Promise.all([page.close(), del.close()]);
+    return { data: { stored } };
+  }, { timeout: 200_000 });
+
   await suite.check('no errors in the service worker, dashboard, popup or on x.com', async () => {
     // The sync tabs ran unattached; check what their overlay ended with instead.
     for (const target of xTabs()) {

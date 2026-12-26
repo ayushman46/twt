@@ -5,7 +5,7 @@
 import { FileText, Link2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useT } from '@/i18n';
-import { fmtCompact, fmtLongDate, fmtShortDate, mediaUrl } from '@/lib/format';
+import { fmtCompact, fmtLongDate, fmtShortDate, mediaUrl, isoTime } from '@/lib/format';
 import type { Article, LinkCard, Poll, QuotedTweet } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
 import { ONE_LINE } from './home/styles';
@@ -48,7 +48,7 @@ export function QuotedPost({ q, highlight, className, compact }: { q: QuotedTwee
           {q.createdAt ? (
             <>
               {' · '}
-              <time dateTime={new Date(q.createdAt).toISOString()} title={fmtLongDate(q.createdAt)}>
+              <time dateTime={isoTime(q.createdAt)} title={fmtLongDate(q.createdAt)}>
                 {fmtShortDate(q.createdAt)}
               </time>
             </>

@@ -1,5 +1,5 @@
 import { useT } from '@/i18n';
-import { fmtLongDate, fmtShortDate } from '@/lib/format';
+import { fmtLongDate, fmtShortDate, isoTime } from '@/lib/format';
 import { postDate, type DateBasis } from '@/lib/post-date';
 import { savedTimeKnown } from './home/saved-time';
 import type { Bookmark } from '@/lib/types';
@@ -18,7 +18,7 @@ export function PostDate({ b, by, className }: { b: Bookmark; by?: DateBasis; cl
   const t = useT();
   const { at, basis } = postDate(b, by);
   return (
-    <time dateTime={new Date(at).toISOString()} data-date={basis} title={postDateTitle(b, t)} className={className}>
+    <time dateTime={isoTime(at)} data-date={basis} title={postDateTitle(b, t)} className={className}>
       {fmtShortDate(at)}
     </time>
   );
