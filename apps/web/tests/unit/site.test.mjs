@@ -445,12 +445,12 @@ describe("what leaves the device", () => {
       const { trust } = await dictionary(locale);
       const { rows, more } = trust.leaves;
       const optional = rows.map((r) => /^(If|अगर) /.test(r.when));
-      expect(optional).toEqual([false, false, false, true, true, true, true, true]);
+      expect(optional).toEqual([false, false, false, true, true, true, true]);
       const page = html(PrivacySection, { t: trust, locale });
       const fold = page.slice(page.indexOf("<details"), page.indexOf("</details>"));
-      expect(text(fold)).toContain(more(5));
-      expect(page.match(/scope="row"/g)).toHaveLength(8);
-      expect(fold.match(/scope="row"/g)).toHaveLength(5);
+      expect(text(fold)).toContain(more(4));
+      expect(page.match(/scope="row"/g)).toHaveLength(7);
+      expect(fold.match(/scope="row"/g)).toHaveLength(4);
     }
   });
 });

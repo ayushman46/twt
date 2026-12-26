@@ -1508,14 +1508,14 @@ async function checkPrivacyFold(browser, group) {
         const seen = await look();
         if (viewport === "desktop") {
           const [first, second] = seen.columns;
-          check(group, "privacy: all eight rows on a computer, in columns that line up", seen.rows === 8 && seen.visible === 8 && first.every((left, i) => Math.abs(left - second[i]) <= 1), seen, ctx);
+          check(group, "privacy: all seven rows on a computer, in columns that line up", seen.rows === 7 && seen.visible === 7 && first.every((left, i) => Math.abs(left - second[i]) <= 1), seen, ctx);
         } else {
-          check(group, "privacy: three rows on a phone, the other five behind a line", !seen.open && seen.rows === 8 && seen.visible === 3, seen, ctx);
+          check(group, "privacy: three rows on a phone, the other four behind a line", !seen.open && seen.rows === 7 && seen.visible === 3, seen, ctx);
           check(group, `phone: the page stays under ${PHONE_HEIGHT[spec.path]} px`, seen.height < PHONE_HEIGHT[spec.path], `${seen.height} px`, ctx);
           await page.focus("#privacy summary");
           await page.keyboard.press("Enter");
           const opened = await look();
-          check(group, "privacy: the line opens with the keyboard and shows all eight", opened.open && opened.visible === 8, opened, ctx);
+          check(group, "privacy: the line opens with the keyboard and shows all seven", opened.open && opened.visible === 7, opened, ctx);
           await axeInBothSchemes(page, group, "privacy rows open", ctx);
         }
       } catch (err) {

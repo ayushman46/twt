@@ -240,11 +240,6 @@ export const en: Dictionary = {
           where: "NVIDIA, the same way",
         },
         { when: "If you translate a post", what: "The text of that post", where: "NVIDIA, the same way" },
-        {
-          when: "If you hold a license key",
-          what: "That key. Our API doesn’t store your posts or questions; it keeps sorting results for up to ten minutes, so a retry works.",
-          where: "The twtdash API, which checks the key with LemonSqueezy, our payment provider",
-        },
         { when: "If you use voice search", what: "Your voice, while you speak", where: "Your browser’s own speech service" },
       ],
     },
