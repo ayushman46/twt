@@ -124,7 +124,7 @@ twtdash does not change X's requests or send its own to X's API. Scrolling makes
 | You use Ask with AI on | Your question, up to three earlier questions and answers from the same chat, and up to 12 matching posts with their ID, text, author, link titles, any quoted post, category and saved date | NVIDIA |
 | You translate a post | The text of that post | NVIDIA |
 
-Like any web request, these show your IP address to the service that receives them. Your notes, tags and collection names are not added to anything sent to AI. twtdash asks before it sends AI the posts you already had. The [privacy policy](https://twtdash.vercel.app/privacy) has the full details, including the optional Pro plan.
+Like any web request, these show your IP address to the service that receives them. Your notes, tags and collection names are not added to anything sent to AI. twtdash asks before it sends AI the posts you already had. The [privacy policy](https://twtdash.vercel.app/privacy) has the full details.
 
 **Permissions, and why**
 
