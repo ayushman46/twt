@@ -19,6 +19,14 @@ export interface Dismissed {
   at: number;
 }
 
+/** Whether a link on the Shelf was read. No row: never marked, so not read. Taking the mark off keeps the row: when it was done decides which side wins in a restore. */
+export interface LinkMark {
+  /** The link's identity on the Shelf (`Resource.key`). */
+  id: string;
+  read: 0 | 1;
+  at: number;
+}
+
 export class TwtdashDB extends Dexie {
   bookmarks!: EntityTable<Bookmark, 'id'>;
   categories!: EntityTable<Category, 'id'>;
@@ -26,6 +34,7 @@ export class TwtdashDB extends Dexie {
   syncRuns!: EntityTable<SyncRun, 'id'>;
   recall!: EntityTable<RecallCard, 'id'>;
   dismissed!: EntityTable<Dismissed, 'id'>;
+  linkMarks!: EntityTable<LinkMark, 'id'>;
 
   constructor() {
     super('twtdash');
@@ -46,6 +55,10 @@ export class TwtdashDB extends Dexie {
     // v4: posts removed here but still saved on X. A new, empty table: no existing row is touched.
     this.version(4).stores({
       dismissed: 'id',
+    });
+    // v5: links marked read on the Shelf. A new, empty table: no existing row is touched.
+    this.version(5).stores({
+      linkMarks: 'id',
     });
   }
 }

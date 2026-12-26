@@ -20,17 +20,16 @@ export default function TermsPage() {
       effectiveDate={LEGAL_EFFECTIVE_DATE}
       intro={
         <p>
-          These terms cover your use of the twtdash browser extension, the twtdash website and, if you hold a license
-          key, the hosted AI that comes with it. By installing twtdash or using a license key, you agree to them. They&apos;re short — please read them.
+          These terms cover your use of the twtdash browser extension, website and API. By installing twtdash, you agree to
+          them. They&apos;re short — please read them.
         </p>
       }
     >
       <h2 id="the-service">1. The service</h2>
       <p>
         twtdash is a browser extension that syncs the posts you have bookmarked (and, optionally, liked) on X, organizes
-        them into categories, and lets you search and manage them in a local dashboard. twtdash is free. A
-        license key from a twtdash Pro subscription adds hosted AI categorization, auto-tagging and one-line gists without
-        your own API key; <a href="#subscriptions">sections 4 and 5</a> are for people who hold one.
+        them into categories, and lets you search and manage them in a local dashboard. twtdash is free.
+        There is no paid plan, subscription or purchase. Optional AI features work with your own NVIDIA API key.
       </p>
       <p>
         We grant you a personal, non-exclusive, non-transferable, revocable license to use twtdash for your own purposes,
@@ -46,7 +45,7 @@ export default function TermsPage() {
         its website at any time, some features may stop working until we release an update.
       </p>
       <p>
-        Optional AI features rely on NVIDIA&apos;s API, and payments for Pro subscriptions are handled by LemonSqueezy. Pictures and videos in
+        Optional AI features rely on NVIDIA&apos;s API. License keys in older versions are checked by LemonSqueezy. Pictures and videos in
         your saved posts load from X&apos;s servers. Your use of those services is also subject to their terms. See our{" "}
         <Link href="/privacy">Privacy Policy</Link> for what is shared with them and when.
       </p>
@@ -58,42 +57,21 @@ export default function TermsPage() {
         responsible for that key and for complying with NVIDIA&apos;s terms for it.
       </p>
 
-      <h2 id="subscriptions">4. If you hold a Pro license: billing</h2>
+      <h2 id="license-keys">4. License keys in older versions</h2>
+      <p>
+        Nothing in twtdash is for sale, and since version 1.2.5 it doesn&apos;t use license keys. Version 1.2.4 and earlier have a
+        setting for a twtdash Pro license key, made to run AI through our API instead of with your own key. If you use one there:
+      </p>
       <ul>
+        <li>The key is for you. You may use it on your own devices, but you may not share, resell or publish it.</li>
         <li>
-          You pay the price that was shown at checkout, plus any applicable taxes.
+          AI through our API is subject to fair-use limits (currently up to 30 requests per minute and 3,000 posts per day per
+          license).
         </li>
-        <li>
-          Purchases are processed by LemonSqueezy as merchant of record. Your subscription renews automatically at the end
-          of each billing period until you cancel.
-        </li>
-        <li>
-          You can cancel anytime from the link in your LemonSqueezy receipt, which is private, or by asking us {mail}.{contactNote("en")} Cancellation stops future
-          renewals; you keep Pro until the end of the period you&apos;ve paid for.
-        </li>
-        <li>
-          Your license key is for you. You may activate it on your own devices up to the activation limit shown at
-          purchase, but you may not share, resell or publish it.
-        </li>
-        <li>
-          If we change Pro pricing, we&apos;ll tell you in advance, and the new price applies from your next renewal after
-          the notice.
-        </li>
-        <li>
-          Hosted AI is subject to fair-use limits (currently up to 30 requests per minute and 3,000 posts per day per
-          license) to keep the service fast and affordable for everyone.
-        </li>
+        <li>We may suspend or revoke a license that is used in breach of these terms.</li>
       </ul>
 
-      <h2 id="refunds">5. Refunds</h2>
-      <p>
-        If Pro isn&apos;t right for you, contact us {mail} within <strong>14 days</strong> of your initial purchase or of a
-        renewal charge, and we&apos;ll refund that payment in full — no questions asked. After 14 days, payments are
-        non-refundable except where required by law. Your LemonSqueezy receipt has private links for your order; start there
-        if you can.{contactNote("en")}
-      </p>
-
-      <h2 id="acceptable-use">6. Acceptable use</h2>
+      <h2 id="acceptable-use">5. Acceptable use</h2>
       <p>You agree not to:</p>
       <ul>
         <li>use twtdash to break the law or infringe anyone else&apos;s rights;</li>
@@ -102,7 +80,7 @@ export default function TermsPage() {
           bookmarks and likes;
         </li>
         <li>
-          share, resell or publish license keys, or access the twtdash API other than through the extension or as we
+          access the twtdash API other than through the extension or as we
           document;
         </li>
         <li>
@@ -110,17 +88,16 @@ export default function TermsPage() {
           vulnerabilities without our permission (good-faith security reports are welcome: <a href={SECURITY_URL}>how to report one</a>, and please don&apos;t post
           the details in public);
         </li>
-        <li>send content to the hosted AI that violates NVIDIA&apos;s terms of use for its API.</li>
+        <li>send content through our API that violates NVIDIA&apos;s terms of use for its API.</li>
       </ul>
-      <p>We may suspend or revoke a license that is used in breach of these rules.</p>
 
-      <h2 id="ai-output">7. AI output</h2>
+      <h2 id="ai-output">6. AI output</h2>
       <p>
         AI-generated categories, tags and gists can be wrong or incomplete. They are suggestions to help you organize your
         library, not advice — review anything that matters to you.
       </p>
 
-      <h2 id="disclaimers">8. Disclaimers</h2>
+      <h2 id="disclaimers">7. Disclaimers</h2>
       <p>
         twtdash is provided <strong>&ldquo;as is&rdquo; and &ldquo;as available&rdquo;</strong>, without warranties of any
         kind, whether express or implied, including merchantability, fitness for a particular purpose and
@@ -128,30 +105,28 @@ export default function TermsPage() {
         working with X, or that data stored in your browser can&apos;t be lost.
       </p>
 
-      <h2 id="liability">9. Limitation of liability</h2>
+      <h2 id="liability">8. Limitation of liability</h2>
       <p>
         To the fullest extent permitted by law, we are not liable for any indirect, incidental, special, consequential or
         punitive damages, or for any loss of data, profits or goodwill, arising from your use of twtdash. Our total
-        liability for any claim relating to twtdash is limited to the amount you paid us for Pro in the 12 months before
-        the claim (or US$20 if you haven&apos;t paid anything). Some jurisdictions don&apos;t allow these limitations, so
+        liability for any claim relating to twtdash is limited to the amount you paid us in the 12 months before the
+        claim (or US$20 if you haven&apos;t paid anything). Some jurisdictions don&apos;t allow these limitations, so
         they may not apply to you; nothing in these terms limits rights you have under consumer-protection law.
       </p>
 
-      <h2 id="termination">10. Ending these terms</h2>
+      <h2 id="termination">9. Ending these terms</h2>
       <p>
-        You can stop using twtdash at any time by removing the extension and cancelling Pro. We may discontinue twtdash
-        or Pro; if we discontinue Pro, we&apos;ll give reasonable notice and refund any unused, prepaid portion of your
-        subscription. Your locally stored library stays usable and exportable regardless.
+        You can stop using twtdash at any time by removing the extension. We may discontinue twtdash. Your locally stored library stays usable and exportable regardless.
       </p>
 
-      <h2 id="changes">11. Changes to these terms</h2>
+      <h2 id="changes">10. Changes to these terms</h2>
       <p>
         We may update these terms from time to time. We&apos;ll post the new version here with a new effective date, and
         for material changes we&apos;ll give notice before they take effect. Continuing to use twtdash after that means you
         accept the updated terms.
       </p>
 
-      <h2 id="contact">12. Contact</h2>
+      <h2 id="contact">11. Contact</h2>
       <p>Questions about these terms? Write to us {mail}.{contactNote("en")}</p>
     </LegalPage>
   );

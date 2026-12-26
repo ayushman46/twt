@@ -7,6 +7,7 @@ import {
   ChartColumn,
   ClipboardCopy,
   Download,
+  FileText,
   FolderPlus,
   Gift,
   Hash,
@@ -53,6 +54,7 @@ import { useLibrary, type LibraryData } from '@/hooks/library';
 import { navigate, scopeHash, searchLibrary, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
 import { usePhone } from '@/hooks/media';
+import { copyForAi, openForAi } from '@/store/for-ai';
 import { useUi } from '@/store/ui';
 import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
@@ -235,6 +237,7 @@ export function CommandPalette() {
     const ui = useUi.getState();
     const go = (hash: string) => act(() => navigate(hash));
     const onLibrary = route.page === 'library';
+    const selected = [...ui.selection].map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b);
     const dark = document.documentElement.classList.contains('dark');
     const layout = (id: ViewMode, label: string, icon: ReactNode, key: string): Entry => ({
       value: `layout ${id}`,
@@ -326,6 +329,11 @@ export function CommandPalette() {
       { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Globe />, run: go('#/settings/general') },
       ...(HAS_AI ? [{ value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: `ai categorize settings key nvidia${HAS_PRO ? ' pro' : ''}`, icon: <Bot />, run: go('#/settings/ai') }] : []),
       { value: 'copy markdown notion', label: t('palette.copyNotion'), note: notes, words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void runExport(() => copyMarkdown()), true) },
+      // The posts that are selected; with none, a file of the whole library. The number says which.
+      ...(selected.length
+        ? [{ value: 'copy for an ai app', label: t('forAi.copy'), words: 'copy ai app claude chatgpt gemini paste clipboard', icon: <ClipboardCopy />, hint: fmtNumber(selected.length), run: act(() => void copyForAi(selected), true) } satisfies Entry]
+        : []),
+      { value: 'save file for an ai app', label: t('forAi.save'), words: 'save export file ai app claude chatgpt gemini attach txt download', icon: <FileText />, hint: fmtNumber(selected.length || lib.counts.total), run: act(() => void openForAi(selected.length ? selected : lib.partial ? undefined : lib.bookmarks)) },
       // Every format Settings → Data offers.
       { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), note: notes, words: 'export markdown md notion download', icon: <Download />, run: act(() => void runExport(() => exportMarkdown()), true) },
       { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), note: notes, words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void runExport(() => exportCsv()), true) },

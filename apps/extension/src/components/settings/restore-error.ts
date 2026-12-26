@@ -13,6 +13,7 @@ function skipped(d: BackupDamage): string {
     d.categories ? t('settings.skippedCategories', { count: d.categories }) : null,
     d.recall ? t('settings.skippedRecall', { count: d.recall }) : null,
     d.dismissed ? t('settings.skippedRemoved', { count: d.dismissed }) : null,
+    d.linkMarks ? t('settings.skippedLinkMarks', { count: d.linkMarks }) : null,
   ].filter(Boolean);
   const links = d.links.slice(0, 3).map((l) => l.replace(/^https?:\/\//, ''));
   if (d.links.length > links.length) links.push('…');

@@ -9,7 +9,7 @@ Thank you for looking. Good-faith reports are welcome.
 
 There is no security email address yet.
 
-Never post these in an issue, a screenshot or a log: a license key, an NVIDIA API key, an order number, an email address, or a backup file of your library. If a key has already become public, get a new NVIDIA key at [build.nvidia.com](https://build.nvidia.com); for a license key, open an issue that only asks for a private contact.
+Never post these in an issue, a screenshot or a log: a license key, an NVIDIA API key, an email address, or a backup file of your library. If a key has already become public, get a new NVIDIA key at [build.nvidia.com](https://build.nvidia.com); for a license key, open an issue that only asks for a private contact.
 
 ## What helps
 

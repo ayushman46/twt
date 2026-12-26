@@ -110,6 +110,8 @@ export interface Resource extends Classified {
   lastSavedKnown: boolean;
   /** Unique sharers, most frequent first. */
   sharers: Sharer[];
+  /** How many different people shared it in a post that is saved here. The author of a post that is only quoted does not count. */
+  people: number;
 }
 
 export interface Shelf {
@@ -147,7 +149,7 @@ const STRIP_KEYS = new Set([
   'trk', 'trkcampaign', 'trackingid', 'refid', 'lipi', 'rcm', 'spm', 'scm', 'share_id', 'shareid', 'sharesource', 'share_source', 'share_medium',
   'sr_share', 'rdt', 'smid', 'smtyp', 'ocid', 'icid', 'cmpid', 'cmp', 'ncid', 's_kwcid', 'ef_id', 'wt.mc_id', 'wt_mc', 'cid_source',
   'ved', 'usg', 'ei', 'pp', 'ab_channel', 'embeds_referring_euri', 'embeds_euri', 'embeds_referring_origin', 'source_ve_path', 'nd',
-  'is_from_webapp', 'sender_device', 'web_id', '_r', '_t', 'is_copy_url', 'triedredirect', 'showwelcome', 'publication_id', 'post_id', 'isfreemail',
+  'is_from_webapp', 'sender_device', 'web_id', '_r', '_t', 'is_copy_url', 'triedredirect', 'showwelcome', 'publication_id', 'isfreemail',
   'utm', 'gi', 'sk_campaign', 'xmt', 'xtor', 'guccounter', 'guce_referrer', 'guce_referrer_sig', 'currency_switch', 'redirect_log_mongo_id', 'redirect_mongo_id',
   'sb_referer_host', 'campaign_id', 'tracking', 'tracking_id', 'hsctatracking', '__s', 'vero_id', 'vero_conv', 'oly_enc_id', 'oly_anon_id', 'rb_clickid', 'ck_subscriber_id',
 ]);
@@ -227,10 +229,12 @@ function keepListFor(reg: string, host: string): readonly string[] | undefined {
   return KEEP_ONLY[reg] ?? (AMAZON_REG.test(reg) ? [] : host === 'play.google.com' ? ['id'] : host === 'podcasts.apple.com' || host === 'apps.apple.com' ? ['i'] : undefined);
 }
 
-function isTracking(key: string, value: string, keep: readonly string[] | undefined): boolean {
+function isTracking(key: string, value: string, keep: readonly string[] | undefined, all: URLSearchParams): boolean {
   const k = key.toLowerCase();
   if (keep) return !keep.includes(k) || (k === 't' && !TIMESTAMP.test(value));
   if (STRIP_KEYS.has(k)) return true;
+  // Substack adds it to its links next to the publication; on a forum it alone says which page.
+  if (k === 'post_id') return all.has('publication_id');
   for (const p of STRIP_PREFIXES) if (k.startsWith(p)) return true;
   if (k === 't') return !value || !TIMESTAMP.test(value);
   if (k === 's') return /^\d{1,3}$/.test(value);
@@ -293,7 +297,7 @@ function normalize(raw: string, depth = 0): Norm | null {
   const params = new URLSearchParams();
   if (u.search) {
     const keep = keepListFor(reg, host);
-    for (const [k, v] of u.searchParams) if (!isTracking(k, v, keep)) params.append(k, v);
+    for (const [k, v] of u.searchParams) if (!isTracking(k, v, keep, u.searchParams)) params.append(k, v);
     params.sort();
   }
   const qs = params.toString();
@@ -319,7 +323,8 @@ export function canonicalizeUrl(raw: string): string | null {
 export function stripTracking(url: string): string {
   const m = /^([^?#]*)\?([^#]*)(.*)$/s.exec(url);
   if (!m) return url;
-  const kept = m[2]!.split('&').filter((part) => ![...new URLSearchParams(part)].some(([k, v]) => isTracking(k, v, undefined)));
+  const all = new URLSearchParams(m[2]);
+  const kept = m[2]!.split('&').filter((part) => ![...new URLSearchParams(part)].some(([k, v]) => isTracking(k, v, undefined, all)));
   return m[1]! + (kept.length ? '?' + kept.join('&') : '') + m[3]!;
 }
 
@@ -469,7 +474,7 @@ function arxivRes(n: Norm, id: string): Classified {
 
 const arxiv: Handler = (n) => {
   const kind = lseg(n, 0);
-  if (!['abs', 'pdf', 'html', 'format', 'ps', 'src', 'paper'].includes(kind)) return null;
+  if (!['abs', 'pdf', 'html', 'format', 'ps', 'src', 'paper', 'overview'].includes(kind)) return null;
   const id = arxivId(n.segs.slice(1).join('/'));
   return id ? arxivRes(n, id) : null;
 };
@@ -480,13 +485,17 @@ export function doiFromPath(path: string): string | undefined {
   const m = DOI_RE.exec(dec(path));
   if (!m) return undefined;
   let d = m[1]!;
-  for (let i = 0; i < 2; i++) d = d.replace(/\/(?:full|abstract|pdf|epdf|pdfft|summary|meta|references|fulltext|html|epub|suppl|figures|citedby)$/i, '').replace(/\.(?:full\.pdf|full|pdf|html|abstract)$/i, '');
+  for (let i = 0; i < 2; i++) d = d.replace(/\/(?:full|abstract|pdf|epdf|pdfft|summary|meta|references|fulltext|html|epub|suppl|figures|citedby)$/i, '').replace(/\.(?:full\.pdf(?:\+html)?|full-text|full|pdf|html|abstract)$/i, '');
   d = d.toLowerCase();
   if (d.startsWith('10.1101/')) d = d.replace(/v\d+$/, ''); // bioRxiv / medRxiv versions
+  if (d.startsWith('10.1093/')) d = d.replace(/^(10\.1093\/[^/]+\/[^/]+)\/\d+$/, '$1'); // Oxford's own page number
   return d.length > 8 ? d : undefined;
 }
 
 function doiRes(n: Norm, doi: string, url?: string): Classified {
+  // arXiv gives every paper a DOI made of its number: the same paper.
+  const id = doi.startsWith('10.48550/arxiv.') ? arxivId(doi.slice(15)) : undefined;
+  if (id) return arxivRes(n, id);
   return mk(n, 'paper', 'doi', `doi:${doi}`, { url: url ?? n.href, id: doi, title: `DOI ${doi}` });
 }
 
@@ -734,7 +743,7 @@ function jobBoard(subtype: string, extra?: (n: Norm) => Classified | null | unde
     if (e !== undefined) return e;
     if (!n.segs.length) return mk(n, 'job', 'board', pathKey(n), { title: brandOf(n.host) });
     const id = n.segs.map((s) => /(\d{5,})$/.exec(s)?.[1]).find(Boolean);
-    return mk(n, 'job', subtype, id ? `${subtype}:${id}` : pathKey(n), { id, title: slugTitle(n.segs) });
+    return mk(n, 'job', subtype, id ? `${subtype === 'job' ? n.reg : subtype}:${id}` : pathKey(n), { id, title: slugTitle(n.segs) });
   };
 }
 
@@ -864,7 +873,7 @@ reg(['doi.org'], (n) => {
   const doi = doiFromPath(n.path);
   return doi ? doiRes(n, doi, `https://doi.org/${doi}`) : null;
 });
-reg(['nature.com'], (n) => (lseg(n, 0) === 'articles' && n.segs[1] ? doiRes(n, `10.1038/${lseg(n, 1)}`) : undefined));
+reg(['nature.com'], (n) => (lseg(n, 0) === 'articles' && n.segs[1] ? doiRes(n, `10.1038/${lseg(n, 1).replace(/(?:_reference)?\.pdf$/, '')}`) : undefined));
 reg(['openreview.net'], (n) => {
   const id = n.params.get('id');
   return id ? mk(n, 'paper', 'openreview', `openreview:${id}`, { url: `https://openreview.net/forum?id=${encodeURIComponent(id)}`, id, title: 'OpenReview paper' }) : null;
@@ -876,7 +885,8 @@ reg(['paperswithcode.com'], (n) => {
   if (first === 'dataset' && n.segs[1]) return mk(n, 'dataset', 'pwc-dataset', `pwc-dataset:${lseg(n, 1)}`, { id: seg(n, 1), title: prettySlug(seg(n, 1)) });
   return null;
 });
-reg(['aclanthology.org'], paperAt('acl', (n) => (n.segs[0] ? n.segs[0].replace(/\.pdf$/i, '').toLowerCase() : undefined), () => undefined));
+const ACL_ID = /^((?:[a-z]\d{2}-\d{4,5}|\d{4}\.[\w-]+\.\d+)(?:v\d+)?)(?:\.pdf)?$/i;
+reg(['aclanthology.org'], (n) => (ACL_ID.test(seg(n, 0)) ? paperAt('acl', (x) => ACL_ID.exec(seg(x, 0))![1]!.toLowerCase(), () => undefined)(n) : undefined));
 reg(['neurips.cc', 'nips.cc'], paperAt('neurips', (n) => n.segs.map((s) => /^([0-9a-f]{32})/i.exec(s)?.[1]).find(Boolean)?.toLowerCase()));
 reg(['mlr.press'], paperAt('pmlr', (n) => (n.segs.length >= 2 ? `${lseg(n, 0)}/${n.segs[1]!.replace(/\.(?:html|pdf)$/i, '').replace(/^.*?\//, '').toLowerCase()}` : undefined)));
 reg(['thecvf.com'], paperAt('cvf', (n) => (n.segs.length > 2 ? n.path.replace(/_(?:paper|supplemental)\.(?:html|pdf)$/i, '').toLowerCase() : undefined)));
@@ -1059,7 +1069,7 @@ reg(['flipkart.com'], (n) => {
   return mk(n, isBook ? 'book' : 'tool', isBook ? 'flipkart' : 'product', `flipkart:${lseg(n, 2)}`, { url: `https://flipkart.com/${slug}/p/${seg(n, 2)}`, id: seg(n, 2), title: prettySlug(slug) });
 });
 
-const courseAt = (subtype: string, match: (n: Norm) => boolean, title?: (n: Norm) => string | undefined): Handler => (n) => (match(n) ? mk(n, 'course', subtype, `${subtype}:${(n.path || '/').toLowerCase()}`, { title: title?.(n) ?? slugTitle(n.segs) }) : undefined);
+const courseAt = (subtype: string, match: (n: Norm) => boolean, title?: (n: Norm) => string | undefined): Handler => (n) => (match(n) ? mk(n, 'course', subtype, `${subtype === 'course' ? n.host : subtype}:${(n.path || '/').toLowerCase()}`, { title: title?.(n) ?? slugTitle(n.segs) }) : undefined);
 reg(['coursera.org'], only(['coursera.org'], (n) => {
   const first = lseg(n, 0);
   if (['learn', 'specializations', 'professional-certificates', 'projects', 'programs', 'degrees'].includes(first) && n.segs[1]) return mk(n, 'course', 'coursera', `coursera:${first}/${lseg(n, 1)}`, { url: `https://coursera.org/${first}/${seg(n, 1)}`, id: seg(n, 1), title: prettySlug(seg(n, 1)) });
@@ -1086,7 +1096,11 @@ reg(['freecodecamp.org'], (n) => (lseg(n, 0) === 'news' ? (n.segs.length >= 2 ? 
 reg(['egghead.io', 'frontendmasters.com', 'pluralsight.com', 'codecademy.com', 'brilliant.org', 'skillshare.com', 'datacamp.com', 'educative.io', 'zerotomastery.io', 'udacity.com', 'boot.dev', 'unacademy.com', 'mygreatlearning.com', 'simplilearn.com', 'upgrad.com', 'futurelearn.com', 'domestika.org', 'masterclass.com'], courseAt('course', (n) => n.segs.some((s) => /^(?:courses?|learn|classes|class|paths?|tracks?|catalog|program|nanodegree)$/i.test(s)) && n.segs.length >= 2));
 reg(['mit.edu'], (n) => (n.host === 'ocw.mit.edu' && lseg(n, 0) === 'courses' && n.segs[1] ? mk(n, 'course', 'mit-ocw', `ocw:${lseg(n, 1)}`, { title: prettySlug(seg(n, 1)) }) : undefined));
 reg(['harvard.edu'], (n) => (n.host === 'cs50.harvard.edu' || /^(?:course|courses)$/.test(lseg(n, 0)) ? mk(n, 'course', 'harvard', pathKey(n), { title: n.host === 'cs50.harvard.edu' ? `CS50${n.segs.length ? ' ' + n.segs.join(' ') : ''}` : slugTitle(n.segs) }) : undefined));
-reg(['deeplearning.ai'], (n) => (n.segs.some((s) => /^(?:short-courses|courses|specializations)$/i.test(s)) && n.segs.length >= 2 ? mk(n, 'course', 'deeplearning-ai', `dlai:${lseg(n, n.segs.length - 1)}`, { title: slugTitle(n.segs) }) : n.host === 'learn.deeplearning.ai' ? mk(n, 'course', 'deeplearning-ai', pathKey(n), { title: slugTitle(n.segs) }) : undefined));
+reg(['deeplearning.ai'], (n) => {
+  // The name after "courses": the lessons that follow it are called alike in every course.
+  const course = lseg(n, n.segs.findIndex((s) => /^(?:short-courses|courses|specializations)$/i.test(s)) + 1);
+  return n.segs.some((s) => /^(?:short-courses|courses|specializations)$/i.test(s)) && course ? mk(n, 'course', 'deeplearning-ai', `dlai:${course}`, { title: prettySlug(course) }) : n.host === 'learn.deeplearning.ai' ? mk(n, 'course', 'deeplearning-ai', pathKey(n), { title: slugTitle(n.segs) }) : undefined;
+});
 reg(['fast.ai'], (n) => (n.host === 'course.fast.ai' ? mk(n, 'course', 'fast-ai', `fastai:${n.path.toLowerCase()}`, { title: slugTitle(n.segs) ?? 'Practical Deep Learning (fast.ai)' }) : undefined));
 reg(['teachable.com', 'thinkific.com', 'podia.com', 'maven.com'], (n) => (n.segs.length >= (n.host === 'maven.com' ? 2 : 1) ? mk(n, 'course', 'course', pathKey(n), { title: slugTitle(n.segs) }) : undefined));
 reg(['microsoft.com'], (n) => (n.host === 'learn.microsoft.com' ? mk(n, n.segs.some((s) => s.toLowerCase() === 'training') ? 'course' : 'docs', 'microsoft-learn', pathKey(n), { title: slugTitle(n.segs) }) : undefined));
@@ -1145,7 +1159,8 @@ function generic(n: Norm): Classified {
   const key = pathKey(n);
   const reg = n.reg;
 
-  if (/\.pdf$/i.test(n.path)) return mk(n, 'paper', 'pdf', key, { title: title() ?? `PDF on ${host}` });
+  // Springer's PDFs have the DOI as their name. Elsewhere a PDF under a DOI may be a supplement.
+  if (/\.pdf$/i.test(n.path) && !/\/content\/pdf\/10\.\d/.test(n.path)) return mk(n, 'paper', 'pdf', key, { title: title() ?? `PDF on ${host}` });
   const doi = doiFromPath(n.path);
   if (doi) return doiRes(n, doi);
   const isbn = findIsbn(n.path + '?' + n.qs);
@@ -1303,6 +1318,8 @@ export function cleanCardTitle(raw: string, c: Pick<Classified, 'subtype' | 'dom
     if (m) return { title: m[1]!, description: m[2]?.trim() || undefined };
   }
   s = s.replace(/^\[(?:\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?\]\s*/i, '');
+  // Hugging Face's page about an arXiv paper.
+  if (c.subtype === 'arxiv') s = s.replace(/^Paper page\s*-\s*/i, '');
   if (/amazon/i.test(c.domain) || c.subtype.startsWith('amazon') || c.subtype === 'product') {
     s = s
       .replace(/^Amazon\.[a-z.]+\s*:\s*/i, '')
@@ -1425,11 +1442,12 @@ function hitsFor(b: Bookmark): Hit[] {
     }
   }
 
-  const qt = b.quoted?.text;
-  if (qt && qt.includes('http')) for (const m of qt.matchAll(URL_IN_TEXT)) add(m[0], b.quoted!.author);
+  // The post's own words first: a link in both is shared by its author, not only by the quoted one.
   if (!b.links.length && b.text.includes('http')) {
     for (const m of b.text.matchAll(URL_IN_TEXT)) if (!m[0].endsWith('…')) add(m[0], b.author);
   }
+  const qt = b.quoted?.text;
+  if (qt && qt.includes('http')) for (const m of qt.matchAll(URL_IN_TEXT)) add(m[0], b.quoted!.author);
 
   if (b.article?.title) {
     hits.push({
@@ -1485,6 +1503,11 @@ export function kindLabel(c: Pick<Classified, 'type' | 'subtype'>): string {
   return KIND[c.subtype] ?? RESOURCE_META[c.type].one;
 }
 
+/** One person; `as` once they turn out to be another one already counted. */
+interface Person {
+  as?: Person;
+}
+
 interface Agg {
   c: Classified;
   title: string;
@@ -1496,6 +1519,9 @@ interface Agg {
   first: number;
   last: number;
   sharers: Map<string, Sharer>;
+  people: number;
+  /** Who is behind each account and handle counted in `people`. */
+  seen: Map<string, Person>;
 }
 
 const emptyCounts = (): Record<ResourceType, number> => ({ repo: 0, paper: 0, video: 0, article: 0, tool: 0, book: 0, course: 0, podcast: 0, docs: 0, dataset: 0, job: 0, other: 0 });
@@ -1516,7 +1542,7 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
     for (const h of hits) {
       let a = acc.get(h.c.key);
       if (!a) {
-        a = { c: h.c, title: h.title ?? derivedTitle(h.c), titleRank: h.titleRank, description: h.description, image: h.image, posts: [], first: b.savedAt, last: b.savedAt, sharers: new Map() };
+        a = { c: h.c, title: h.title ?? derivedTitle(h.c), titleRank: h.titleRank, description: h.description, image: h.image, posts: [], first: b.savedAt, last: b.savedAt, sharers: new Map(), people: 0, seen: new Map() };
         acc.set(h.c.key, a);
       } else {
         if (h.titleRank > a.titleRank && h.title) {
@@ -1537,6 +1563,24 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
       if (h.pages) for (const p of h.pages) (a.pages ??= new Set()).add(p);
       a.posts.push(b);
       const hk = h.who.handle.toLowerCase();
+      // One person by account or by handle: a handle can change, and an account may be missing. A post without an author is nobody's.
+      if (hk && h.who === b.author) {
+        const known = (n: string) => {
+          let p = a.seen.get(n);
+          while (p?.as) p = p.as;
+          return p;
+        };
+        const byHandle = known(`@${hk}`);
+        const byId = h.who.id ? known(h.who.id) : undefined;
+        const person = byHandle ?? byId ?? {};
+        if (!byHandle && !byId) a.people++;
+        else if (byHandle && byId && byHandle !== byId) {
+          byId.as = byHandle;
+          a.people--;
+        }
+        a.seen.set(`@${hk}`, person);
+        if (h.who.id) a.seen.set(h.who.id, person);
+      }
       const s = a.sharers.get(hk);
       if (s) {
         s.count++;
@@ -1568,6 +1612,7 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
       lastSavedAt: a.last,
       lastSavedKnown: savedTimeKnown(a.posts[0]!),
       sharers,
+      people: a.people,
     };
     counts[r.type]++;
     sharedIn.set(r, a.posts);
@@ -1629,10 +1674,10 @@ export async function prepareShelf(bookmarks: readonly Bookmark[], opts: { inclu
 /* Search, sort, export, library hand-off                              */
 /* ------------------------------------------------------------------ */
 
-export type ShelfSort = 'shared' | 'recent' | 'az';
+export type ShelfSort = 'people' | 'recent' | 'az';
 
 export const SHELF_SORT_LABELS: Record<ShelfSort, string> = {
-  shared: 'Most shared',
+  people: 'Shared by most people',
   recent: 'Recently saved',
   az: 'A–Z',
 };
@@ -1641,7 +1686,8 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 
 export function sortResources(list: readonly Resource[], sort: ShelfSort): Resource[] {
   const arr = list.slice();
-  if (sort === 'shared') arr.sort((a, b) => b.count - a.count || b.sharers.length - a.sharers.length || b.lastSavedAt - a.lastSavedAt);
+  // One person is no signal, however many of their posts were saved: those links are simply newest first.
+  if (sort === 'people') arr.sort((a, b) => Math.max(b.people, 1) - Math.max(a.people, 1) || b.lastSavedAt - a.lastSavedAt);
   else if (sort === 'recent') arr.sort((a, b) => b.lastSavedAt - a.lastSavedAt || b.count - a.count);
   else arr.sort((a, b) => collator.compare(a.title.replace(/^[^\p{L}\p{N}]+/u, ''), b.title.replace(/^[^\p{L}\p{N}]+/u, '')));
   return arr;

@@ -1068,7 +1068,6 @@ const messages: Messages = {
   'shelf.searchLibrary': '“{query}” కోసం మీ లైబ్రరీలో వెతకండి',
   'shelf.searchPlaceholder': 'టైటిల్, సైట్, వ్యక్తి పేరు లేదా పోస్ట్‌లోని పదాలతో లింక్‌లు వెతకండి',
   'shelf.searchLabel': 'మీ షెల్ఫ్‌లో వెతకండి',
-  'shelf.sort.shared': 'ఎక్కువసార్లు సేవ్ చేసినవి',
   'shelf.sort.recent': 'ఈమధ్య సేవ్ చేసినవి',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'లేఅవుట్',

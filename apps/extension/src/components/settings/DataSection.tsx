@@ -9,6 +9,7 @@ import { fmtNumber } from '@/lib/format';
 import { FLASH_KEY, wipeEverything, wipeSummary } from '@/lib/wipe';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
+import { openForAi } from '@/store/for-ai';
 import { Dialog, Switch } from '@/components/ui/overlays';
 import { Button } from '@/components/ui/primitives';
 import { runExport } from '../run-export';
@@ -105,6 +106,7 @@ function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <li key={l}>{l}</li>
             ))}
           </ul>
+          <p className="mt-2 text-fg-2">{t('deleteAll.filesStay')}</p>
           <p className="mt-2 text-fg-2">{t('deleteAll.stops', { button: t('welcome.sync') })}</p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tile px-3 py-2.5">
@@ -220,6 +222,11 @@ export function DataSection() {
         </Row>
         {downloadRow('md', t('settings.markdown'), t('settings.markdownDesc'), () => exportMarkdown())}
         {downloadRow('zip', t('settings.obsidian'), t('settings.obsidianDesc'), () => exportObsidian())}
+        <Row id="export-ai" stack label={t('forAi.title')} description={t('forAi.desc')}>
+          <Button variant="outline" size="sm" data-export="ai" onClick={() => void openForAi(lib.partial ? undefined : lib.bookmarks)}>
+            {t('forAi.save')}
+          </Button>
+        </Row>
       </Group>
 
       <Group title={t('settings.storage')}>

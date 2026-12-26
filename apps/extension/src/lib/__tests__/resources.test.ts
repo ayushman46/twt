@@ -470,10 +470,30 @@ describe('sort, filter, export, library query', () => {
   ];
   const shelf = buildShelf(posts);
 
-  it('sorts by most shared, recency and title', () => {
-    expect(sortResources(shelf.resources, 'shared')[0]!.id).toBe('rust-lang/rust');
+  it('sorts by how many people shared it, recency and title', () => {
+    expect(sortResources(shelf.resources, 'people')[0]!.id).toBe('rust-lang/rust');
     expect(sortResources(shelf.resources, 'recent')[0]!.url).toBe('https://example.com/zig-is-fun');
     expect(sortResources(shelf.resources, 'az').map((r) => r.title)).toEqual(['Algorithms part1', 'rust-lang/rust', '[Zig] is fun']);
+  });
+
+  it('people first: one person’s many posts are no signal, and neither is the author of a quoted post', () => {
+    const u = 'https://example.com/';
+    const s = buildShelf([
+      bm({ author: ana, urls: [`${u}two`] }),
+      bm({ author: ben, urls: [`${u}two`] }),
+      bm({ author: ana, urls: [`${u}loud`] }),
+      bm({ author: ana, urls: [`${u}loud`] }),
+      bm({ author: ana, urls: [`${u}loud`] }),
+      // The same account under a new handle.
+      bm({ author: { ...cy, handle: 'cy_new' }, urls: [`${u}renamed`] }),
+      bm({ author: cy, urls: [`${u}renamed`] }),
+      bm({ author: { ...cy, id: '', handle: '' }, urls: [`${u}unknown`] }),
+      bm({ author: ana, urls: [`${u}unknown`] }),
+      bm({ author: ana, urls: [`${u}last`] }),
+    ]);
+    const people = Object.fromEntries(s.resources.map((r) => [r.url.slice(u.length), r.people]));
+    expect(people).toEqual({ two: 2, loud: 1, renamed: 1, unknown: 1, last: 1 });
+    expect(sortResources(s.resources, 'people').map((r) => r.url.slice(u.length))).toEqual(['two', 'last', 'unknown', 'renamed', 'loud']);
   });
 
   it('filters by type, words and operators', () => {
@@ -620,7 +640,7 @@ describe('sort, filter, export, library query', () => {
 
   it('exports Markdown grouped by type', () => {
     // Dates are the reader's own calendar day, written out.
-    const md = shelfToMarkdown(sortResources(shelf.resources, 'shared'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
+    const md = shelfToMarkdown(sortResources(shelf.resources, 'people'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
     expect(md).toContain('# Shelf');
     expect(md).toContain('exported from twtdash on 24 Oct 2026');
     expect(md).not.toMatch(/\d{4}-\d{2}-\d{2}/);
@@ -635,7 +655,7 @@ describe('sort, filter, export, library query', () => {
   it('exports Markdown in the UI language', async () => {
     await setLocale('hi');
     try {
-      const md = shelfToMarkdown(sortResources(shelf.resources, 'shared'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
+      const md = shelfToMarkdown(sortResources(shelf.resources, 'people'), { now: new Date(2026, 9, 24, 23, 30).getTime() });
       expect(md).toContain('# शेल्फ़');
       expect(md).toContain('24 अक्टूबर 2026');
       expect(md).toContain('## कोर्स (1)');
@@ -648,6 +668,53 @@ describe('sort, filter, export, library query', () => {
 });
 
 /* ------------------------------------------------------------------ */
+
+describe('one link, one identity', () => {
+  const key = (u: string) => classifyUrl(u)?.key;
+  it.each([
+    ['arXiv by DOI and by the readers built on it', 'arxiv:2401.12345', ['https://arxiv.org/pdf/2401.12345v2', 'https://doi.org/10.48550/arXiv.2401.12345', 'https://www.alphaxiv.org/overview/2401.12345v1']],
+    ['old arXiv numbers by DOI', 'arxiv:hep-th/9901001', ['https://arxiv.org/abs/hep-th/9901001', 'https://doi.org/10.48550/arXiv.hep-th/9901001']],
+    ['a Nature article and its PDF', 'doi:10.1038/s41586-021-03819-2', ['https://www.nature.com/articles/s41586-021-03819-2', 'https://www.nature.com/articles/s41586-021-03819-2.pdf', 'https://www.nature.com/articles/s41586-021-03819-2_reference.pdf']],
+    ['bioRxiv full texts', 'doi:10.1101/2020.01.01.123456', ['https://www.biorxiv.org/content/10.1101/2020.01.01.123456v1.full-text', 'https://www.biorxiv.org/content/10.1101/2020.01.01.123456v2.full.pdf+html']],
+    ['Oxford articles, with their page number', 'doi:10.1093/bioinformatics/btaa001', ['https://academic.oup.com/bioinformatics/article/doi/10.1093/bioinformatics/btaa001/5698265', 'https://doi.org/10.1093/bioinformatics/btaa001']],
+    ['a Springer article and its PDF', 'doi:10.1007/s11263-015-0816-y', ['https://link.springer.com/article/10.1007/s11263-015-0816-y', 'https://link.springer.com/content/pdf/10.1007/s11263-015-0816-y.pdf']],
+  ])('%s', (_, k, urls) => {
+    expect(urls.map(key)).toEqual(urls.map(() => k));
+  });
+
+  it.each([
+    ['pages that differ only in their number', 'https://forum.example.com/view?post_id=11', 'https://forum.example.com/view?post_id=12'],
+    ['lessons of two courses', 'https://learn.deeplearning.ai/courses/langchain/lesson/1/introduction', 'https://learn.deeplearning.ai/courses/chatgpt-prompt-eng/lesson/1/introduction'],
+    ['courses of the same name on two sites', 'https://www.datacamp.com/courses/intro-to-python', 'https://www.codecademy.com/courses/intro-to-python'],
+    ['jobs of the same number on two boards', 'https://remoteok.com/remote-jobs/123456', 'https://cutshort.io/job/123456'],
+    ['pages of the ACL Anthology', 'https://aclanthology.org/venues/acl/', 'https://aclanthology.org/venues/emnlp/'],
+  ])('keeps apart %s', (_, a, b) => {
+    expect(key(a)).toBeTruthy();
+    expect(key(b)).toBeTruthy();
+    expect(key(a)).not.toBe(key(b));
+  });
+
+  it('a paper is called by its name, not by Hugging Face’s page about it', () => {
+    expect(cleanCardTitle('Paper page - Attention Is All You Need', { subtype: 'arxiv', domain: 'arxiv.org' }).title).toBe('Attention Is All You Need');
+  });
+
+  it('a newsletter’s own numbers are still tracking', () => {
+    expect(key('https://www.lenny.com/p/a-post?publication_id=1&post_id=2&isFreemail=true')).toBe(key('https://lenny.com/p/a-post'));
+  });
+});
+
+describe('people', () => {
+  const u = 'https://example.com/blog/one';
+  const people = (posts: Bookmark[]) => buildShelf(posts).resources[0]!.people;
+  it('one account under two handles is one person, in whatever order the posts come', () => {
+    const [a, b, c] = [bm({ urls: [u], author: { ...ana, id: '', handle: 'old' } }), bm({ urls: [u], author: { ...ana, handle: 'new' } }), bm({ urls: [u], author: { ...ana, handle: 'old' } })];
+    for (const order of [[a, b, c], [c, b, a], [b, a, c]]) expect(people(order)).toBe(1);
+  });
+  it('who shares a link in their own words counts, also when they quote a post with it', () => {
+    const quoted = { id: 'q', url: 'https://x.com/cy/status/9', text: `see ${u}`, createdAt: 1, author: cy, media: [] };
+    expect(people([bm({ urls: [u], author: ana }), bm({ text: `again ${u}`, author: ben, quoted })])).toBe(2);
+  });
+});
 
 describe('performance', () => {
   // Timing test: opt in with PERF_TESTS=1 (it is load-sensitive under parallel test workers).

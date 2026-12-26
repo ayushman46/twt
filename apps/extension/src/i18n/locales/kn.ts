@@ -1069,7 +1069,6 @@ const messages: Messages = {
   'shelf.searchLibrary': 'ಲೈಬ್ರರಿಯಲ್ಲಿ “{query}” ಹುಡುಕಿ',
   'shelf.searchPlaceholder': 'ಶೀರ್ಷಿಕೆ, ಸೈಟ್, ವ್ಯಕ್ತಿ ಅಥವಾ ಪೋಸ್ಟ್‌ನ ಪದಗಳಿಂದ ಲಿಂಕ್ ಹುಡುಕಿ',
   'shelf.searchLabel': 'ನಿಮ್ಮ ಶೆಲ್ಫ್‌ನಲ್ಲಿ ಹುಡುಕಿ',
-  'shelf.sort.shared': 'ಹೆಚ್ಚು ಸೇವ್ ಆಗಿದ್ದು',
   'shelf.sort.recent': 'ಇತ್ತೀಚೆಗೆ ಸೇವ್ ಆಗಿದ್ದು',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'ಲೇಔಟ್',

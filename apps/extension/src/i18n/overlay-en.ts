@@ -81,6 +81,9 @@ export const OVERLAY_EN = {
   'overlay.undoneSub': 'Still bookmarked on X.',
   'overlay.kept': 'Kept in twtdash',
   'overlay.keptSub': 'You added a note, tag, star, category or collection.',
+  'overlay.searchYours': 'Search your bookmarks',
+  'overlay.barSearch': 'Search your bookmarks for “{query}”',
+  'overlay.barEmpty': 'Open twtdash to bring in your bookmarks',
 };
 
 export type OverlayKey = keyof typeof OVERLAY_EN;

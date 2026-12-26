@@ -162,11 +162,6 @@ describe("footer", () => {
 describe("what the pages promise", () => {
   const answer = (item) => text(renderToStaticMarkup(item.a ?? item.text));
 
-  it("refunds: the terms cover renewals, and say where to ask", async () => {
-    const terms = text(html((await import("@/app/(en)/terms/page")).default));
-    expect(terms).toMatch(/within 14 days of your initial purchase or of a renewal charge/);
-  });
-
   it("phone bookmarks: says that a sync brings them in", async () => {
     // The third step says it, and so does the last step of the guide's first sync.
     for (const [locale, sync, step] of [
@@ -208,8 +203,7 @@ describe("what the pages promise", () => {
     const { LandingPage } = await import("@/components/landing/landing-page");
     for (const locale of LOCALES) {
       const dict = await dictionary(locale);
-      // The table's own row for license holders says how long the API keeps results: a fact, not a claim about speed.
-      const page = text(html(LandingPage, { dict })).replaceAll(/up to ten minutes|ज़्यादा से ज़्यादा दस मिनट/g, "");
+      const page = text(html(LandingPage, { dict }));
       // The question about getting all bookmarks is answered with the limit; the sample posts are not twtdash's words.
       const demo = text(html((await import("@/components/landing/hero")).Hero, { dict }));
       const words = page.replace(demo, "").replace(dict.faq.items[2].q, "") + JSON.stringify([dict.hero, dict.send, dict.meta, { ...dict.demo, suggestions: 0 }]);
@@ -246,7 +240,7 @@ describe("what the pages promise", () => {
 });
 
 describe("a public tracker is the only contact", () => {
-  const WARNING = { en: /GitHub Issues is public\. Don[’']t post a license key, order number, email address or the details of a security problem/, hi: /GitHub Issues सबको दिखता है। वहां लाइसेंस key, ऑर्डर नंबर, ईमेल पता या सुरक्षा/ };
+  const WARNING = { en: /GitHub Issues is public\. Don[’']t post an API key, license key, email address or the details of a security problem/, hi: /GitHub Issues सबको दिखता है। वहां API key, लाइसेंस key, ईमेल पता या सुरक्षा/ };
   const page = async (path) => html((await import(path)).default);
   afterEach(() => {
     vi.doUnmock("@/lib/site");
@@ -254,10 +248,9 @@ describe("a public tracker is the only contact", () => {
     vi.unstubAllEnvs();
   });
 
-  it("the terms say so for cancelling, refunds and questions, and send security reports elsewhere", async () => {
+  it("the terms say so for questions, and send security reports elsewhere", async () => {
     const terms = await page("@/app/(en)/terms/page");
     const section = (id, next) => terms.slice(terms.indexOf(`id="${id}"`), terms.indexOf(`id="${next}"`));
-    for (const [id, next] of [["subscriptions", "refunds"], ["refunds", "acceptable-use"]]) expect(text(section(id, next)), id).toMatch(WARNING.en);
     expect(text(terms.slice(terms.indexOf('id="contact"')))).toMatch(WARNING.en);
     const rules = section("acceptable-use", "ai-output");
     expect(rules).toContain("/security/policy");
@@ -372,16 +365,15 @@ describe("the price", () => {
     const to = Object.fromEntries((await config.redirects()).map((r) => [r.source, r.destination]));
     expect(to).toEqual({ "/pricing": "/#pricing", "/hi/pricing": "/hi#pricing" });
   });
-  it("the terms and privacy pages still cover people who hold a license, without selling one", async () => {
+  it("the terms and privacy pages sell nothing, and still say what happens to a license key from an older version", async () => {
     const terms = text(html((await import("@/app/(en)/terms/page")).default));
     expect(terms).toMatch(/twtdash is free\./);
-    for (const right of [/renews automatically/, /cancel anytime/, /within 14 days/, /refund any unused, prepaid portion/, /You pay the price that was shown at checkout/]) expect(terms).toMatch(right);
-    expect(terms).not.toMatch(/\$\d+ per|₹|buyers in India|priority support|early access|Pro costs/i);
+    expect(terms).not.toMatch(/\$\d+ per|₹|buyers in India|priority support|early access|Pro costs|refund|renew|billing|checkout|merchant of record/i);
     for (const page of [await import("@/app/(en)/privacy/page"), await import("@/app/hi/privacy/page")]) {
       const words = html(page.default);
-      expect(words).toContain('id="licensing-and-payments"');
-      expect(text(words)).toMatch(/LemonSqueezy/);
-      expect(text(words)).not.toMatch(/[$₹]\d/);
+      expect(words).toContain('id="license-keys"');
+      for (const fact of [/1\.2\.4/, /LemonSqueezy/, /NVIDIA/, /six hours|छह घंटे/, /30 (seconds|सेकंड)/, /ten minutes|दस मिनट/, /about a day|क़रीब एक दिन/]) expect(text(words)).toMatch(fact);
+      expect(text(words)).not.toMatch(/[$₹]\d|refund|merchant of record|billing|payment|भुगतान|बिलिंग|पेमेंट/i);
     }
   });
   it("needs nothing remembered: the privacy pages no longer speak of a currency choice", async () => {
@@ -530,6 +522,17 @@ describe("privacy policy", () => {
     expect(hi).toMatch(/प्रोडक्ट बेहतर बना सकता है, जिनमें AI मॉडल भी शामिल हैं/);
     expect(en).not.toMatch(/our service provider|needs no extra permission/);
     for (const page of [en, hi]) expect(page).toMatch(/Chrome Web Store User Data Policy.*Limited Use/);
+  });
+
+  it("says what copying for an AI app and searching from the address bar do, and what is kept for them", async () => {
+    const [en, hi] = await pages();
+    expect(en).toMatch(/makes it in your browser and sends nothing.*goes to the company behind that app.*included only if you choose so when saving a file/);
+    expect(hi).toMatch(/ब्राउज़र में ही बनाता है और कुछ नहीं भेजता.*कंपनी को जाता है.*तभी शामिल होते हैं जब आप फ़ाइल सेव करते समय यह चुनें/);
+    const keyword = readFileSync(join(web, "../extension/wxt.config.ts"), "utf8").match(/omnibox: \{ keyword: '(\w+)' \}/)[1];
+    expect(en).toContain(`When you type ${keyword}, a space and some words in the address bar`);
+    expect(hi).toContain(`एड्रेस बार में ${keyword}, स्पेस और कुछ शब्द`);
+    expect(en).toMatch(/which links on the Shelf you marked as read.*hint for your first search was shown/);
+    expect(hi).toMatch(/शेल्फ़ के वे लिंक जिन्हें आपने पढ़ा हुआ मार्क किया.*पहली सर्च का सुझाव/);
   });
 
   it("has the same sections in both languages, but for the rights outside India", async () => {

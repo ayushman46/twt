@@ -98,6 +98,8 @@ export default defineConfig({
     action: {
       default_title: 'twtdash',
     },
+    // "tw", a space and some words in the address bar (src/lib/address-bar.ts). Asks for no permission.
+    omnibox: { keyword: 'tw' },
     commands: {
       'open-dashboard': {
         suggested_key: { default: 'Alt+Shift+S' },

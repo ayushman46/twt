@@ -24,7 +24,7 @@ export const SUPPORT_LABEL = BRAND.supportUrl.replace(/^https?:\/\//, "");
  * public GitHub Issues channel when it is empty.
  */
 
-/** Legal name of the person or business that publishes twtdash, e.g. as on an invoice. */
+/** Legal name of the person or business that publishes twtdash. */
 export const PUBLISHER_NAME = "";
 
 /** A private inbox for support and privacy requests (people shouldn't have to post personal details on GitHub). */
@@ -40,10 +40,10 @@ export const CONTACT = SUPPORT_EMAIL
 
 /** What everybody must know before writing on GitHub Issues. */
 export const ISSUES_ARE_PUBLIC = {
-  en: `GitHub Issues is public. Don’t post a license key, order number, email address or the details of a security problem there: ${
+  en: `GitHub Issues is public. Don’t post an API key, license key, email address or the details of a security problem there: ${
     SUPPORT_EMAIL ? "email us instead." : "open an issue that only asks for a private contact."
   }`,
-  hi: `GitHub Issues सबको दिखता है। वहां लाइसेंस key, ऑर्डर नंबर, ईमेल पता या सुरक्षा की किसी कमी का ब्योरा न लिखें: ${
+  hi: `GitHub Issues सबको दिखता है। वहां API key, लाइसेंस key, ईमेल पता या सुरक्षा की किसी कमी का ब्योरा न लिखें: ${
     SUPPORT_EMAIL ? "इसके लिए हमें ईमेल करें।" : "बस इतना लिखें कि आपको निजी तौर पर बात करनी है।"
   }`,
 };

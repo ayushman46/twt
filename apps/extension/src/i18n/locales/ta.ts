@@ -1067,7 +1067,6 @@ const messages: Messages = {
   'shelf.searchLibrary': '“{query}” என்று லைப்ரரியில் தேடு',
   'shelf.searchPlaceholder': 'தலைப்பு, வெப்சைட், நபர் அல்லது போஸ்ட்டில் உள்ள வார்த்தையில் லிங்க் தேடு',
   'shelf.searchLabel': 'உங்கள் ஷெல்ஃபில் தேடு',
-  'shelf.sort.shared': 'அதிகமுறை சேமித்தவை',
   'shelf.sort.recent': 'சமீபத்தில் சேமித்தவை',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'லேஅவுட்',

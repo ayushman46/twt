@@ -1068,7 +1068,6 @@ const messages: Messages = {
   'shelf.searchLibrary': 'লাইব্রেরিতে “{query}” খুঁজুন',
   'shelf.searchPlaceholder': 'টাইটেল, সাইট, মানুষ বা পোস্টের শব্দ দিয়ে লিংক খুঁজুন',
   'shelf.searchLabel': 'আপনার শেলফে খুঁজুন',
-  'shelf.sort.shared': 'সবচেয়ে বেশি সেভ করা',
   'shelf.sort.recent': 'সম্প্রতি সেভ করা',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'লেআউট',

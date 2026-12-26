@@ -1070,7 +1070,6 @@ const messages: Messages = {
   'shelf.searchLibrary': 'लायब्ररीत “{query}” शोधा',
   'shelf.searchPlaceholder': 'शीर्षक, साइट, व्यक्ती किंवा पोस्टमधल्या शब्दांवरून लिंक्स शोधा',
   'shelf.searchLabel': 'शेल्फमध्ये शोधा',
-  'shelf.sort.shared': 'सर्वात जास्त सेव्ह',
   'shelf.sort.recent': 'अलीकडे सेव्ह',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'लेआउट',

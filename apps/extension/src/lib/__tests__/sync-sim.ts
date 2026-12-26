@@ -163,6 +163,7 @@ export async function startBackground({ consent = true } = {}) {
   const events: Record<string, (...a: unknown[]) => Promise<void>> = {};
   const b = fakeBrowser as unknown as Record<string, Record<string, unknown>>;
   b.commands = undefined as never;
+  b.omnibox = undefined as never;
   b.action = { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} };
   vi.spyOn(fakeBrowser.runtime.onMessage, 'addListener').mockImplementation(((f: Handler) => void (handler ??= f)) as never);
   vi.spyOn(fakeBrowser.runtime.onInstalled, 'addListener').mockImplementation(((f: never) => void (events.installed = f)) as never);

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { launch, newPage, allowDownloads } from '../lib/browser.mjs';
 import { SCRATCH } from '../lib/env.mjs';
 import { assert, assertEq, parseCsv } from '../lib/oracle.mjs';
-import { clickText, dismissToasts, idbAll, idbPut, openApp, setHash, waitIdb } from '../lib/ui.mjs';
+import { ariaIn, clickText, dismissToasts, idbAll, idbPut, openApp, setHash, settle, waitIdb } from '../lib/ui.mjs';
 
 export const name = 'data';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,6 +164,63 @@ export async function run({ base, suite }) {
     await suite.check('exports say what happened', async () => {
       const toasts = await page.$$eval('[data-sonner-toast]', (l) => l.map((e) => e.textContent));
       assert(toasts.some((x) => new RegExp(String(rows.length)).test(x)), `no "Exported N posts" message: ${toasts.join(' | ')}`);
+    });
+
+    await suite.check('a file for an AI app: notes only when asked for, and nothing is sent', async () => {
+      // The notes were written past the app: it reads them when it starts.
+      await openApp(page, base, { query: 'demo', hash: '#/settings/data' });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => performance.getEntriesByName('data:complete').length > 0, { timeout: 30_000 });
+      const requests = [];
+      const onRequest = (r) => /^https?:/.test(r.url()) && !['image', 'script', 'stylesheet', 'font'].includes(r.resourceType()) && requests.push(`${r.method()} ${r.url()}`);
+      page.on('request', onRequest);
+      const own = '[role="dialog"] input[type="checkbox"]';
+      const save = async (withOwn) => {
+        await clickDataButton(page, 'ai');
+        await page.waitForSelector(own, { timeout: 5000 });
+        assertEq(await page.$eval(own, (e) => e.checked), false, 'notes are off when the dialog opens');
+        const said = await page.$eval('[role="dialog"]', (e) => e.innerText);
+        assert(/twtdash doesn’t send this file anywhere/.test(said), `the dialog does not say that nothing is sent: ${said}`);
+        if (withOwn) {
+          // The dialog moves while it opens.
+          await settle(page);
+          await page.click(own);
+          await page.waitForFunction((s) => document.querySelector(s).checked, { timeout: 3000 }, own);
+        }
+        await page.waitForFunction(() => !document.querySelector('[role="dialog"] button[aria-disabled="true"]'), { timeout: 10_000 });
+        await clickText(page, '[role="dialog"] button', /^Save file$/);
+        const file = await waitFile(dir, /\.txt$/);
+        const text = readFileSync(file, 'utf8');
+        rmSync(file);
+        return text;
+      };
+      const plain = await save(false);
+      assert(!plain.includes('- my '), 'a line of the person’s own in a file without notes');
+      const mine = ['मेरा नोट', 'क्रिकेट', 'पढ़ना है'];
+      for (const x of mine) assert(!plain.includes(x), `“${x}” is in a file without notes`);
+      // Sample posts have no address of their own: by their first words.
+      const start = (b) => b.text.split('\n')[0].replace(/https?:.*/, '').trim().slice(0, 24);
+      assertEq(rows.filter((b) => !plain.includes(start(b))).map(start).join(' | '), '', 'posts that are not in the file');
+      const full = await save(true);
+      for (const x of mine) assert(full.includes(x), `“${x}” is not in a file with notes`);
+
+      // The copy never has them.
+      await page.browser().defaultBrowserContext().overridePermissions(new URL(base).origin, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+      const noted = rows.find((b) => b.note);
+      await setHash(page, `#/library/all?q=${encodeURIComponent(`from:${noted.author.handle}`)}`);
+      await page.waitForSelector(`main [data-id="${noted.id}"]`, { timeout: 10_000 });
+      await dismissToasts(page);
+      await page.click(ariaIn(`main [data-id="${noted.id}"]`, 'moreActions', 'button'));
+      await clickText(page, '[role="menuitem"]', /^\s*Copy for an AI app/);
+      const toast = await waitToast(page, /^Copied 1 post/);
+      assert(/twtdash sent nothing/.test(toast), `the message does not say that nothing was sent: ${toast}`);
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert(copied.includes(start(noted)) && copied.trimEnd().endsWith('My question:'), `copied: ${copied.slice(-200)}`);
+      for (const x of mine) assert(!copied.includes(x), `“${x}” was copied`);
+      page.off('request', onRequest);
+      assertEq(requests.join(), '', 'requests');
+      await setHash(page, '#/settings/data');
+      return { data: { bytes: plain.length } };
     });
 
     await suite.check('re-importing the JSON backup merges without duplicates', async () => {

@@ -197,6 +197,8 @@ export interface HomeMemory {
   visits: number;
   /** Something was searched for from there. */
   searched?: boolean;
+  /** What stands with it right after the first import has been shown: that comes once. */
+  found?: boolean;
 }
 
 /** The first search is offered on this many visits, or until it was used. */
@@ -213,7 +215,7 @@ export function readMemory(day?: string): HomeMemory {
     // A memory from before visits were counted is that of someone who knows the place.
     const visits = Number.isInteger(m?.visits) ? Math.max(0, m!.visits!) : m ? FIRST_VISITS : 0;
     const made = typeof m?.day === 'string' ? m.day : '';
-    return { hidden, day: day ?? made, turn: (day ?? made) === made && Number.isInteger(m?.turn) ? m!.turn! : 0, visits, ...(m?.searched === true && { searched: true }) };
+    return { hidden, day: day ?? made, turn: (day ?? made) === made && Number.isInteger(m?.turn) ? m!.turn! : 0, visits, ...(m?.searched === true && { searched: true }), ...(m?.found === true && { found: true }) };
   } catch {
     return { hidden: [], day: day ?? '', turn: 0, visits: 0 };
   }

@@ -15,7 +15,13 @@ export interface ShelfActions {
   onOpenPost: (r: Resource, id?: string) => void;
   onFind: (r: Resource) => void;
   onSite: (domain: string) => void;
+  /** Keys of the links marked read. */
+  read: ReadonlySet<string>;
+  onRead: (r: Resource) => void;
 }
+
+/** Two people or more is worth saying. One is only whoever posted it. */
+export const sharedByMany = (r: Pick<Resource, 'people'>) => r.people > 1;
 
 function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) => void; onFind: () => void }) {
   const t = useT();
@@ -45,8 +51,11 @@ function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) =>
   );
 }
 
-/** "in 2 posts": one post opens straight in the reading pane, several open a list to pick from. */
-export function PostsButton({ r, actions, className }: { r: Resource; actions: ShelfActions; className?: string }) {
+/**
+ * "in 2 posts": one post opens straight in the reading pane, several open a list to pick from. When several people
+ * shared the link it says so instead, in as many words as there is room for.
+ */
+export function PostsButton({ r, actions, say = 'full', className }: { r: Resource; actions: ShelfActions; say?: 'full' | 'short' | 'number'; className?: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const cls = cn('relative z-10 shrink-0 rounded whitespace-nowrap underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline', className);
@@ -58,11 +67,12 @@ export function PostsButton({ r, actions, className }: { r: Resource; actions: S
       </button>
     );
   }
+  const many = sharedByMany(r) ? t('shelf.sharedBy', { count: r.people }) : undefined;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={cn(cls, 'font-medium text-fg-2')}>
-          {t('shelf.inPosts', { count: r.count })}
+        <button type="button" className={cn(cls, 'font-medium text-fg-2')} title={say === 'full' ? undefined : many} data-people={many ? r.people : undefined}>
+          {!many ? t('shelf.inPosts', { count: r.count }) : say === 'full' ? many : t(say === 'short' ? 'shelf.sharedByShort' : 'shelf.people', { count: r.people })}
           <span className="sr-only">{t('shelf.showPostsSr', { title: r.title })}</span>
         </button>
       </PopoverTrigger>

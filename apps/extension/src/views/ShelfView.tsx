@@ -1,32 +1,39 @@
 import { format } from 'date-fns';
-import { Ellipsis, Library, Search, SearchX, X } from 'lucide-react';
+import { Ellipsis, Library, ListChecks, Search, SearchX, X } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { toast } from 'sonner';
+import { download, writeClipboard } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type ShelfSort } from '@/lib/resources';
 import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
+import { CITE, type CiteFormat } from '@/lib/shelf-cite';
+import { readLinks } from '@/lib/shelf-read';
 import type { Bookmark } from '@/lib/types';
-import { withLibraryAddress } from '@/lib/url-state';
 import { rich, t, useT } from '@/i18n';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
 import { navigate, parseHash, searchLibrary, type Route } from '@/hooks/route';
-import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
+import { announce, inOverlay, isTypingTarget, rangeIds, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
 import { typeLabel, useShelf } from '@/components/ShelfWidget';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { KindStrip } from '@/components/shelf/KindStrip';
+import { LinkBar } from '@/components/shelf/LinkBar';
 import type { ShelfActions } from '@/components/shelf/PostsButton';
-import { OneOfEach, shelfHref, ShelfSection } from '@/components/shelf/ShelfSection';
+import { OneOfEach, peekOf, shelfHref, ShelfSection, showFrom, type Picking, type ShowRead } from '@/components/shelf/ShelfSection';
+import { useReadLinks } from '@/components/shelf/use-read';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays';
 import { Button, EmptyState, Input, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
+import { Segmented } from '@/components/ui/segmented';
 
 type Filter = ResourceType | 'all';
 type ShelfLayout = 'grid' | 'list';
 
-const SORTS: ShelfSort[] = ['shared', 'recent', 'az'];
+const SORTS: ShelfSort[] = ['people', 'recent', 'az'];
+const SHOWN: ShowRead[] = ['all', 'unread', 'read'];
+const NONE: ReadonlySet<string> = new Set();
 
 /* Small per-viewer conveniences */
 
@@ -47,15 +54,17 @@ function writePref(key: string, value: string) {
   }
 }
 
-function downloadText(filename: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+/** What has the focus in a link's place on the page: its title, or its box while links are being picked. */
+function focusLink(key: string) {
+  const slot = document.querySelector(`main [data-link="${CSS.escape(key)}"]`);
+  (slot?.querySelector<HTMLElement>(':scope > [role="checkbox"]') ?? slot?.querySelector<HTMLElement>('h3 a'))?.focus();
+}
+
+/** The first link that is wholly below the bars. */
+function firstLinkInView(order: readonly string[]): string | undefined {
+  const top = document.querySelector('main .top-under-bar.sticky')?.getBoundingClientRect().bottom ?? 0;
+  const seen = [...document.querySelectorAll<HTMLElement>('main [data-link]')].find((el) => el.getBoundingClientRect().top >= top);
+  return seen?.dataset.link ?? order[0];
 }
 
 const NARROW = '(max-width: 899px)';
@@ -118,11 +127,15 @@ export function ShelfView({ route }: { route: Route }) {
   const docked = useReadingPaneDocked();
   const narrow = useNarrow();
   const ready = !lib.loading && !lib.partial;
-  const shelf = useShelf(lib.bookmarks, ready);
+  const links = useShelf(lib.bookmarks, ready);
+  const marks = useReadLinks();
+  const read = marks ?? NONE;
+  const shelf = marks && links;
 
   const filter = filterOf(route.section);
   const [search, setSearch] = useState(route.q ?? '');
-  const [sort, setSortState] = useState<ShelfSort>(() => readPref('twtdash.shelf.sort', SORTS, 'shared'));
+  const [show, setShow] = useState<ShowRead>(() => showFrom(location.hash));
+  const [sort, setSortState] = useState<ShelfSort>(() => readPref('twtdash.shelf.sort', SORTS, 'people'));
   const [layout, setLayoutState] = useState<ShelfLayout>(() => readPref('twtdash.shelf.layout', ['grid', 'list'] as const, 'grid'));
   const [detailIds, setDetailIds] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -132,20 +145,21 @@ export function ShelfView({ route }: { route: Route }) {
   if (opened !== route) {
     setOpened(route);
     setSearch(route.q ?? '');
+    setShow(showFrom(location.hash));
   }
   const typed = search.trim();
   useEffect(() => {
     // Another page, or another kind, is on its way.
     const at = parseHash(location.hash);
     if (at.page !== 'shelf' || filterOf(at.section) !== filter) return;
-    const hash = withLibraryAddress(location.hash, { q: typed, sort: 'saved' });
+    const hash = shelfHref(filter, typed, show);
     if (hash === location.hash) return;
     try {
       history.replaceState(history.state, '', hash);
     } catch {
       /* some browsers limit how often the address may change; the next write catches up */
     }
-  }, [typed, filter]);
+  }, [typed, filter, show]);
 
   const setSort = (s: ShelfSort) => {
     setSortState(s);
@@ -158,7 +172,8 @@ export function ShelfView({ route }: { route: Route }) {
 
   const query = useDeferredValue(typed);
   const sorted = useMemo(() => (shelf ? sortResources(shelf.resources, sort) : []), [shelf, sort]);
-  const matches = useMemo(() => (query ? filterResources(sorted, query) : sorted), [sorted, query]);
+  const listed = useMemo(() => (show === 'all' ? sorted : sorted.filter((r) => read.has(r.key) === (show === 'read'))), [sorted, show, read]);
+  const matches = useMemo(() => (query ? filterResources(listed, query) : listed), [listed, query]);
   const groups = useMemo(() => {
     const m = new Map<ResourceType, Resource[]>();
     for (const r of matches) {
@@ -183,6 +198,88 @@ export function ShelfView({ route }: { route: Route }) {
   const lone = singles.length > 1 ? singles.map((k) => groups.get(k)![0]!) : [];
   const sections = lone.length ? present.filter((k) => !singles.includes(k)) : present;
 
+  /** The links on the page, in reading order. */
+  const order = useMemo(() => {
+    const list = filter !== 'all' ? items : [...sections.flatMap((k) => groups.get(k)!.slice(0, peekOf(k, layout === 'list'))), ...lone];
+    return list.map((r) => r.key);
+  }, [groups, filter, layout]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(NONE);
+  /** Where a range starts, and what was picked before it. */
+  const range = useRef<{ from: string | null; base: ReadonlySet<string> }>({ from: null, base: NONE });
+  const inView = useMemo(() => new Set(items.map((r) => r.key)), [items]);
+  // What is not listed any more is not picked either: the bar acts on links with a visible tick only.
+  if ([...picked].some((k) => !inView.has(k))) setPicked(new Set([...picked].filter((k) => inView.has(k))));
+  const chosen = useMemo(() => items.filter((r) => picked.has(r.key)), [items, picked]);
+
+  const live = useRef({ order, items, picked, selecting, read, show, byKey: shelf?.byKey });
+  live.current = { order, items, picked, selecting, read, show, byKey: shelf?.byKey };
+
+  const pick = useCallback((next: ReadonlySet<string>) => {
+    if (next.size !== live.current.picked.size) announce(t('shelf.selected', { count: next.size }), 250);
+    setPicked(next);
+  }, []);
+  const toggle = useCallback(
+    (key: string, extend: boolean) => {
+      const { picked, order } = live.current;
+      if (extend) {
+        range.current.from ??= key;
+        return pick(new Set([...range.current.base, ...rangeIds(order, range.current.from, key)]));
+      }
+      const next = new Set(picked);
+      if (!next.delete(key)) next.add(key);
+      range.current = { from: key, base: next };
+      pick(next);
+    },
+    [pick],
+  );
+  const setPicking = useCallback((on: boolean) => {
+    setSelecting(on);
+    setPicked(NONE);
+    range.current = { from: null, base: NONE };
+    announce(t(on ? 'shelf.selectOn' : 'library.selectOff'));
+  }, []);
+  const picking = useMemo<Picking>(() => ({ on: selecting, keys: picked, toggle }), [selecting, picked, toggle]);
+
+  /** Where the keyboard goes on, should the link it was on leave the page or change into a box. */
+  const next = useRef<{ key: string; at: number; /** From wherever it is in the list, too. */ back?: boolean } | null>(null);
+  const goOn = useCallback((keys: readonly string[]) => {
+    const { order } = live.current;
+    const on = document.activeElement?.closest<HTMLElement>('main [data-link]')?.dataset.link;
+    if (!on) return;
+    const at = order.indexOf(on);
+    const gone = new Set(keys);
+    const to = gone.has(on) ? (order.slice(at + 1).find((k) => !gone.has(k)) ?? order.slice(0, at).reverse().find((k) => !gone.has(k))) : on;
+    if (to) next.current = { key: to, at: Date.now() };
+  }, []);
+  useEffect(() => {
+    const to = next.current;
+    if (!to || Date.now() - to.at > 2000) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && !a.closest(to.back ? 'main [data-link], [data-sonner-toast]' : '[inert]')) return;
+    next.current = null;
+    focusLink(to.key);
+  }, [order, selecting]);
+
+  /** Marks links by hand. All read already: takes the marks off. */
+  const markRead = useCallback(
+    (keys: readonly string[]) => {
+      const { read, show } = live.current;
+      const value = !keys.every((k) => read.has(k));
+      // In a list of read or unread links they are about to leave.
+      const gone = show !== 'all';
+      if (gone) goOn(keys);
+      void readLinks(keys, value, {
+        gone,
+        onUndone: (back) => {
+          if (back[0]) next.current = { key: back[0], at: Date.now(), back: true };
+        },
+      });
+    },
+    [goOn],
+  );
+
   const detailItems = useMemo(() => detailIds.map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b), [detailIds, lib.byId]);
 
   const actions = useMemo<ShelfActions>(
@@ -196,18 +293,69 @@ export function ShelfView({ route }: { route: Route }) {
         setSearch(`site:${domain}`);
         window.scrollTo({ top: 0 });
       },
+      read,
+      onRead: (r) => markRead([r.key]),
     }),
-    [openDetail],
+    [openDetail, read, markRead],
   );
 
-  // Keyboard: "/" focuses search; Esc closes the post; J/K step through the posts that share the link.
+  // Keyboard, as for posts: J and K go from link to link, R marks read, X selects, Ctrl+A selects all, Esc ends that.
+  // With a post open and no link in focus, J and K step through the posts that share the link; Esc closes the post.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || e.altKey) return;
       const ui = useUi.getState();
       if (ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
-      if (e.key === 'Escape' && ui.activeId) ui.openDetail(null);
-      else if (!keys) return;
+      const { order, items, picked, selecting } = live.current;
+      const on = (e.target instanceof Element && e.target.closest<HTMLElement>('main [data-link]')?.dataset.link) || null;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (e.metaKey || e.ctrlKey) {
+        if (key !== 'a' || e.shiftKey || !items.length || (ui.activeId && !on)) return;
+        e.preventDefault();
+        goOn([]);
+        setSelecting(true);
+        range.current = { from: null, base: NONE };
+        pick(new Set(items.map((r) => r.key)));
+        return;
+      }
+      if (key === 'Escape') {
+        if (ui.activeId) ui.openDetail(null);
+        else if (selecting && !e.repeat) {
+          goOn([]);
+          setPicking(false);
+        }
+        return;
+      }
+      if (!keys) return;
+      if ((key === 'j' || key === 'k') && (on || !ui.activeId)) {
+        const at = on ? order.indexOf(on) : -1;
+        const to = at < 0 ? firstLinkInView(order) : order[at + (key === 'j' ? 1 : -1)];
+        if (!to) return;
+        e.preventDefault();
+        if (e.shiftKey && on) {
+          if (!selecting) setPicking(true);
+          range.current.from ??= on;
+          pick(new Set([...range.current.base, ...rangeIds(order, range.current.from, to)]));
+          next.current = { key: to, at: Date.now() };
+        }
+        focusLink(to);
+      } else if (key === 'r' && (on || (picked.size && !ui.activeId))) {
+        e.preventDefault();
+        if (!e.repeat) markRead(picked.size ? [...picked] : [on!]);
+      } else if (key === 'x' && (on || !ui.activeId)) {
+        e.preventDefault();
+        if (e.repeat) return;
+        goOn([]);
+        if (!on) setPicking(!selecting);
+        else {
+          if (!selecting) setPicking(true);
+          toggle(on, e.shiftKey);
+        }
+      } else if (key === 'o' && on) {
+        const url = live.current.byKey?.get(on)?.url;
+        e.preventDefault();
+        if (url && !e.repeat) window.open(url, '_blank', 'noopener');
+      }
       else if (e.key === '/') {
         e.preventDefault();
         searchRef.current?.focus();
@@ -221,27 +369,40 @@ export function ShelfView({ route }: { route: Route }) {
         }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [detailItems, keys]);
+    // On the document: after the app's own keys (G then R is a place to go), before those of an open post.
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [detailItems, keys, goOn, markRead, pick, setPicking, toggle]);
 
   const selectFilter = useCallback(
     (f: Filter) => {
-      navigate(shelfHref(f, typed));
+      navigate(shelfHref(f, typed, show));
       window.scrollTo({ top: 0 });
     },
-    [typed],
+    [typed, show],
   );
   const clear = () => {
     setSearch('');
+    setShow('all');
     if (filter !== 'all') navigate(shelfHref('all'));
     window.scrollTo({ top: 0 });
   };
 
   const exportList = (list: readonly Resource[], scope?: string, slug?: string) => {
     if (!list.length) return;
-    downloadText(`twtdash-shelf${slug ? '-' + slug : ''}-${format(Date.now(), 'yyyy-MM-dd')}.md`, shelfToMarkdown(list, { scope }));
+    download(`twtdash-shelf${slug ? '-' + slug : ''}-${format(Date.now(), 'yyyy-MM-dd')}.md`, shelfToMarkdown(list, { scope }), 'text/markdown;charset=utf-8');
     toast.success(t('shelf.exported', { count: list.length }), { description: t('shelf.exportedDesc') });
+  };
+
+  const cite = async (as: CiteFormat, how: 'copy' | 'save') => {
+    const { name, ext, mime, build } = CITE[as];
+    const said = { count: chosen.length, format: name };
+    const text = build(chosen);
+    if (how === 'save') {
+      download(`twtdash-citations-${format(Date.now(), 'yyyy-MM-dd')}.${ext}`, text, mime);
+      toast.success(t('shelf.citeSaved', said), { description: t('shelf.citeCheck') });
+    } else if (await writeClipboard(text)) toast.success(t('shelf.citeCopied', said), { description: t('shelf.citeCheck') });
+    else toast.error(t('export.copyFailed'), { description: t('shelf.citeCopyFailed') });
   };
 
   usePaintMark('route:shelf:painted', !!shelf);
@@ -273,16 +434,21 @@ export function ShelfView({ route }: { route: Route }) {
     );
   }
 
-  const filtering = !!query || filter !== 'all';
+  const filtering = !!query || filter !== 'all' || show !== 'all';
   /** Nothing of this kind matches the search, but this many other links do. */
   const elsewhere = query && !items.length ? matches.length : 0;
   /** What the exported file is limited to, for its first line. */
-  const scopeText = [filter !== 'all' ? typeLabel(filter) : '', query ? `“${query}”` : ''].filter(Boolean).join(' · ');
+  const scopeText = [filter !== 'all' ? typeLabel(filter) : '', show !== 'all' ? t(`shelf.show.${show}`) : '', query ? `“${query}”` : ''].filter(Boolean).join(' · ');
   /** No room for the search field in the bar: it gets a row of its own under it. */
   const stacked = narrow || (docked && paneOpen);
 
+  /** The marks alone leave nothing to list. */
+  const byMarks = show !== 'all' && !query && !items.length;
+
+  const readFilter = <Segmented<ShowRead> size={stacked ? 'md' : 'sm'} label={t('shelf.show.label')} value={show} onChange={setShow} options={SHOWN.map((v) => ({ value: v, label: t(`shelf.show.${v}`) }))} />;
+
   const field = (
-    <div className={cn('relative', stacked ? 'w-full' : 'w-[260px]')}>
+    <div className={cn('relative', stacked ? 'min-w-0 flex-1' : 'w-[260px]', stacked && search && 'max-[479px]:basis-full')}>
       <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
       <Input
         ref={searchRef}
@@ -299,7 +465,7 @@ export function ShelfView({ route }: { route: Route }) {
         aria-keyshortcuts={keys ? '/' : undefined}
         title={t('shelf.searchPlaceholder')}
         spellCheck={false}
-        className="h-9 border-transparent bg-tile pr-9 pl-8 hover:bg-tile-hover focus:bg-panel [&::-webkit-search-cancel-button]:hidden"
+        className="h-9 border-transparent bg-tile pr-9 pl-8 text-ellipsis max-sm:placeholder-shown:pr-1 hover:bg-tile-hover focus:bg-panel [&::-webkit-search-cancel-button]:hidden"
       />
       <div className="absolute top-1/2 right-1.5 -translate-y-1/2">
         {search ? (
@@ -322,6 +488,11 @@ export function ShelfView({ route }: { route: Route }) {
           actions={
             <>
               {stacked ? null : field}
+              <Tip label={selecting ? t('library.doneSelecting') : t('shelf.selectLinks')} shortcut={keys ? 'X' : undefined} side="bottom">
+                <Button size="icon" variant={selecting ? 'soft' : 'ghost'} className={cn('size-8', !selecting && 'text-muted')} aria-pressed={selecting} aria-keyshortcuts={keys ? 'X' : undefined} aria-label={t('shelf.selectLinks')} onClick={() => setPicking(!selecting)}>
+                  <ListChecks />
+                </Button>
+              </Tip>
               <Menu>
                 <Tip label={t('shelf.view')} side="bottom">
                   <MenuTrigger asChild>
@@ -364,8 +535,17 @@ export function ShelfView({ route }: { route: Route }) {
 
         {/* One block that stays put: the search field when the bar has no room for it, then the kinds. */}
         <div ref={tellSticky} className="sticky top-under-bar z-10 bg-bg">
-          {stacked ? <div className="pb-1.5">{field}</div> : null}
-          <KindStrip active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: shelfHref(f, typed) }))} />
+          {stacked ? (
+            <div className="flex flex-wrap items-center gap-2 pb-1.5">
+              {/* On a phone, what is typed needs the whole row: the filter then goes under it. */}
+              {field}
+              {readFilter}
+            </div>
+          ) : null}
+          <div className="flex items-center gap-4">
+            <KindStrip wide={stacked} active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: shelfHref(f, typed, show) }))} />
+            {stacked ? null : <div className="-mt-1 flex">{readFilter}</div>}
+          </div>
         </div>
 
         <div aria-live="polite">
@@ -381,13 +561,34 @@ export function ShelfView({ route }: { route: Route }) {
           ) : null}
         </div>
 
+        {/* Before the links in the DOM: a few Tabs away, not hundreds. */}
+        {selecting ? (
+          <LinkBar
+            count={chosen.length}
+            total={items.length}
+            allRead={chosen.length > 0 && chosen.every((r) => read.has(r.key))}
+            onAll={() => {
+              range.current = { from: null, base: NONE };
+              pick(inView);
+            }}
+            onRead={() => markRead(chosen.map((r) => r.key))}
+            onCite={(as, how) => void cite(as, how)}
+            onMarkdown={() => exportList(chosen)}
+            onClose={() => setPicking(false)}
+          />
+        ) : null}
+
         {!items.length ? (
           <EmptyState
             icon={<SearchX />}
-            title={t('shelf.nothingTitle')}
+            title={t(!byMarks ? 'shelf.nothingTitle' : show === 'read' ? 'shelf.noneReadTitle' : 'shelf.allReadTitle')}
             action={
               <>
-                {elsewhere ? (
+                {byMarks ? (
+                  <Button variant="secondary" onClick={() => setShow('all')}>
+                    {t('shelf.showAllLinks')}
+                  </Button>
+                ) : elsewhere ? (
                   <Button variant="secondary" onClick={() => selectFilter('all')}>
                     {t('shelf.showMatches', { count: elsewhere })}
                   </Button>
@@ -404,15 +605,15 @@ export function ShelfView({ route }: { route: Route }) {
               </>
             }
           >
-            {elsewhere ? t('shelf.nothingQuery') : query ? t('shelf.nothingWords') : t('shelf.nothingKind')}
+            {byMarks ? t(show === 'read' ? 'shelf.noneReadBody' : 'shelf.allReadBody') : elsewhere ? t('shelf.nothingQuery') : query ? t('shelf.nothingWords') : t('shelf.nothingKind')}
           </EmptyState>
         ) : (
           <div className="@container pt-4" style={{ '--shelf-top': `calc(var(--spacing-under-bar) + ${stacked ? 90 : 48}px)` } as CSSProperties}>
             <div className="space-y-14">
               {sections.map((k) => (
-                <ShelfSection key={k} type={k} items={groups.get(k)!} compact={layout === 'list'} whole={filter !== 'all'} onAll={() => selectFilter(k)} actions={actions} />
+                <ShelfSection key={k} type={k} items={groups.get(k)!} compact={layout === 'list'} whole={filter !== 'all'} onAll={() => selectFilter(k)} actions={actions} picking={picking} />
               ))}
-              {lone.length ? <OneOfEach items={lone} query={typed} actions={actions} /> : null}
+              {lone.length ? <OneOfEach items={lone} hrefOf={(type) => shelfHref(type, typed, show)} actions={actions} picking={picking} /> : null}
             </div>
           </div>
         )}

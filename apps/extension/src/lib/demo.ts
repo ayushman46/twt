@@ -62,7 +62,7 @@ const SEEDS: Seed[] = [
   { who: 4, text: 'Growing a newsletter to 50k subscribers: the only 4 distribution channels that mattered (and the 9 that didn’t).', link: { url: 'https://example.com/newsletter-growth', title: 'How we grew to 50k subscribers' } },
   { who: 4, text: 'Your first 10 posts are for the algorithm. Your next 100 are for the audience. Consistency beats virality.' },
   { who: 5, text: 'Index funds, an emergency fund and compound interest. That’s 90% of personal finance. The rest is noise and fees.', tags: ['investing'] },
-  { who: 5, text: 'Earnings season cheat sheet: what to actually read in a 10-Q (hint: cash flow, not EPS).', media: ['photo'], tags: ['stocks'] },
+  { who: 5, text: 'Earnings season cheat sheet: what to actually read in a 10-Q (hint: cash flow, not EPS).', extra: ['https://example.com/company-filings'], media: ['photo'], tags: ['stocks'] },
   { who: 5, text: 'Where do you keep your emergency fund?', poll: ['High-yield savings', 'Money market fund', 'T-bills', 'Under the mattress'] },
   { who: 6, text: 'Before you move tokens to a new wallet: send a tiny amount first, wait until it arrives, then send the rest. The second fee is the cheapest insurance in crypto.', tags: ['wallets'] },
   { who: 6, text: 'Ethereum L2 fees are now cheaper than a card swipe. Solana still faster. Bitcoin still Bitcoin.', tags: ['ethereum'] },

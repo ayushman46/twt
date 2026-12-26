@@ -51,6 +51,10 @@ export function progressCard(task: CardTask, o: { paused: boolean; stats: CardSt
   };
 }
 
+/** The first import is in, and there is enough to look through: Home helps with a first search. */
+export const isFirstFind = (task: CardTask, r: { status: string; ended: boolean; stats: CardStats }) =>
+  task.source === 'bookmark' && !task.backfillComplete && r.status === 'done' && r.ended && r.stats.found >= 10;
+
 export function resultCard(
   task: CardTask,
   r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
@@ -160,7 +164,7 @@ export function resultCard(
     };
   }
   const none = r.ended && !stats.found && !stats.unread;
-  const actions: OverlayAction[] = [none && !likes ? { label: ot('overlay.importLikesInstead'), onClick: h.importLikes ?? h.open } : open(stats.added)];
+  const actions: OverlayAction[] = [none && !likes ? { label: ot('overlay.importLikesInstead'), onClick: h.importLikes ?? h.open } : isFirstFind(task, r) ? { label: ot('overlay.searchYours'), onClick: h.open } : open(stats.added)];
   actions.push(...report);
   if (task.ownTab) actions.push({ label: ot('overlay.closeTab'), kind: 'ghost', onClick: h.closeTab });
   if (none) {

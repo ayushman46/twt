@@ -18,8 +18,8 @@ export function storeFlags(env = process.env) {
 
 const EN = fileURLToPath(new URL('../src/i18n/en.ts', import.meta.url));
 
-/** They mention AI, but are about posts: a category, a kind of link, or a post that a backup brought in already sorted. */
-const ABOUT_POSTS = /^(wrapped\.|shelf\.|collectionIcon\.)|^(detail\.source\.ai|detail\.aiSummary|card\.aiSummary)$/;
+/** They mention AI, but are about posts: a category, a kind of link, a post that a backup brought in already sorted, or a file of posts for an AI app the person uses elsewhere. */
+const ABOUT_POSTS = /^(wrapped\.|shelf\.|collectionIcon\.|forAi\.)|^(detail\.source\.ai|detail\.aiSummary|card\.aiSummary)$/;
 const PRO_KEY = /^(settings\.(plan|lic(ense(?!s$)|Status)|pro[A-Z]|update|checkUpdates|perMonth|freeFeature|currency|currentPlan|renews|goToPlan|upToDate|checkNow|useProNow|activat)|update\.)/;
 const AI_KEY = /^(translate|ask\.error\.(?!generic$)|app\.ai|settings\.(ai[A-Z]|nvidia|key[A-Z](?!words)|model|rerun|waitingFor|allOrganized|autoOrganize|writeGists|organiz))/;
 

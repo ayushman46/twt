@@ -31,6 +31,7 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
 import { DetailPanel } from '@/components/DetailPanel';
 import { CollectionDialog, RemovePostsDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
+import { ForAiDialog } from '@/components/ForAiDialog';
 import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
 import { TabBar } from '@/components/TabBar';
@@ -574,6 +575,7 @@ function Shell() {
       <RenameTagDialog />
       <RemovePostsDialog />
       <ShortcutsDialog />
+      <ForAiDialog />
       <Toaster
         position="bottom-right"
         theme={settings.theme === 'system' ? 'system' : settings.theme}

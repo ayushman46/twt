@@ -169,7 +169,7 @@ export const en: Dictionary = {
   },
   sorted: {
     title: "It sorts itself.",
-    body: "Each post goes into a topic, such as AI, programming, design or finance. The sorting runs on your device. When a post lands in the wrong place, move it. You can add topics of your own.",
+    body: "Each post goes into a topic, such as AI, programming, design or finance. It happens on your device. You can move a post, or add topics of your own.",
     alt: "The twtdash library: a sidebar with Home, Unread, Starred, Recall, Shelf and a list of categories, a search bar, and a wall of saved posts, each labelled with its category.",
   },
   use: {
@@ -177,8 +177,8 @@ export const en: Dictionary = {
     items: [
       {
         shot: "shelf",
-        title: "Every link in one place",
-        body: "Shelf collects the papers, articles, code, books and videos inside your saved posts, grouped by type.",
+        title: "A reading list",
+        body: "Shelf lists the links in your saved posts by type, those shared by most people first. Cite them in BibTeX or RIS, without authors.",
         alt: "twtdash Shelf: the links found inside saved posts, grouped under headings such as Articles, each with its title, source and date. Above them are a search box and an “All kinds” menu.",
       },
       {
@@ -187,8 +187,8 @@ export const en: Dictionary = {
         body: "Recall brings back posts you saved and may have forgotten.",
         alt: "twtdash Recall: today’s first saved post shown large, with how long ago it was saved and its picture, under a progress bar that reads 1 of 10.",
       },
-      { title: "Take it with you", body: "Export your library as Markdown, CSV or JSON, for your notes or a spreadsheet." },
-      { title: "Your own notes", body: "Write down why you saved a post, next to the post. Add tags and collections." },
+      { title: "Take it with you", body: "Export to Markdown, CSV or JSON. Or copy posts for an AI app: twtdash itself sends nothing." },
+      { title: "Your own notes", body: "Note why you saved a post. Add tags and collections." },
     ],
   },
   how: {
@@ -232,7 +232,7 @@ export const en: Dictionary = {
         {
           when: "If you turn on AI sorting",
           what: "The posts being sorted: ID, text, author, links and link titles, any quoted post and a short description of the media. Also the names, descriptions and keywords of your categories. twtdash asks before it sends posts you had already saved.",
-          where: "NVIDIA: straight from your browser with your own free key, or through the twtdash API if you hold a license key",
+          where: "NVIDIA, straight from your browser, with your own free key",
         },
         {
           when: "If you use Ask",
@@ -256,7 +256,7 @@ export const en: Dictionary = {
       {
         id: "why",
         q: "X already has bookmark search. Why use this?",
-        text: "twtdash sorts your bookmarks by topic, searches the titles of linked pages along with the posts, keeps your notes and tags, and lets you export your library. If X’s own search is enough for you, you don’t need twtdash.",
+        text: "twtdash sorts your bookmarks by topic, searches linked pages’ titles too, makes a reading list of the links, keeps your notes and tags, and exports your library. If X’s own search is enough for you, you don’t need twtdash.",
       },
       {
         id: "x-account",

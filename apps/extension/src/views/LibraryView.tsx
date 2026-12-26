@@ -45,6 +45,7 @@ import { BulkBar } from '@/components/BulkBar';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { CollectionGlyph } from '@/components/CollectionGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
+import { ForAiMenuItems } from '@/components/ForAiDialog';
 import { exportLabels, runExport } from '@/components/run-export';
 import { askToSort } from '@/lib/send-to-ai';
 import { usePhone } from '@/hooks/media';
@@ -1220,6 +1221,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     ) : null}
                     <MenuSeparator />
                     <MenuLabel>{t('library.exportView')}</MenuLabel>
+                    <ForAiMenuItems posts={cannotAct ? [] : shown} icons />
                     <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => copyMarkdown(shown, exportCtx))}>
                       <ClipboardCopy /> {exportNames.notion}
                     </MenuItem>

@@ -30,7 +30,7 @@ const PAGE = 400;
 const OVERLAP_MS = 10_000;
 
 /** A row as the screens get it. */
-function showable(b: Bookmark): Bookmark {
+export function showable(b: Bookmark): Bookmark {
   // Ids of the user's X accounts: only for syncing, and must not travel in a selection exported for someone else.
   delete b.savedBy;
   // An earlier version may have stored broken parts; shown as empty ones, they can't take a whole screen down.

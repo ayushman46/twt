@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { BRAND } from "@twtdash/shared";
 import { DEMO_POSTS } from "@/components/landing/demo/posts";
-import { markWords, toTerms } from "@/components/landing/demo/search";
+import { indexPosts, markWords, search } from "@/components/landing/demo/search";
 import { categoryNames } from "./i18n/categories";
 import { OG_IMAGE_ALT } from "./site";
 
@@ -54,19 +54,18 @@ async function loadGoogleFont(family: string, text: string, axis = ""): Promise<
 const HEADLINE = ["Find the post", "you saved on X."];
 const SUBTITLE = "Your X bookmarks, sorted by topic and searchable, in your own browser. Free.";
 const QUERY = "2017 attention paper";
-/** What the home page's live search finds for QUERY: this post alone (tests/unit/site.test.mjs). */
-const RESULT = DEMO_POSTS.find((p) => p.id === "045")!;
 const CATEGORIES = categoryNames("en");
+/** What the home page's live search finds: this post alone (tests/unit/site.test.mjs). */
+const { posts: [RESULT], terms: TERMS } = search(DEMO_POSTS, indexPosts(DEMO_POSTS, CATEGORIES), QUERY);
 
 type FontOptions = NonNullable<NonNullable<ConstructorParameters<typeof ImageResponse>[1]>["fonts"]>;
 
 /** Satori has no inline highlighting: lay the words out one by one, and colour the ones that match. */
 function Words({ text, size, color, oneLine = false }: { text: string; size: number; color: string; oneLine?: boolean }) {
-  const terms = toTerms(QUERY);
   return (
     <div style={{ display: "flex", flexWrap: oneLine ? "nowrap" : "wrap", flexShrink: 0, maxWidth: "100%", fontSize: size, lineHeight: 1.45, color }}>
       {text.split(/\s+/).map((word, i) => {
-        const hit = markWords(word, terms).some((run) => run.hit);
+        const hit = markWords(word, TERMS).some((run) => run.hit);
         return (
           <span key={i} style={{ marginRight: size * 0.27, borderRadius: 4, backgroundColor: hit ? C.mark : "transparent" }}>
             {word}

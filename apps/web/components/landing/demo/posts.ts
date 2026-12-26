@@ -476,6 +476,7 @@ export const DEMO_POSTS: DemoPost[] = [
     "tags": [
       "stocks"
     ],
+    "more": "example.com/company-filings…",
     "image": "earnings"
   },
   {

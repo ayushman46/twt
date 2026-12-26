@@ -41,6 +41,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { section: 'general', id: 'single-key', label: 'settings.singleKey', desc: 'settings.singleKeyDesc', words: 'keyboard hotkeys' },
   { section: 'general', id: 'shortcuts', label: 'shortcuts.title', desc: 'settings.shortcutsDesc', words: 'keyboard hotkeys' },
   { section: 'general', id: 'anywhere', label: 'settings.openAnywhere', desc: 'settings.openAnywhereDesc', words: 'keyboard hotkey' },
+  { section: 'general', id: 'address-bar', label: 'settings.addressBar', desc: 'settings.addressBarDesc', words: 'omnibox url keyword tw' },
   { section: 'categories', id: 'resort', label: 'settings.resortTitle', desc: 'settings.resortDesc', words: 'recategorize organise' },
   ...(HAS_AI ? ([{ section: 'categories', id: 'keep-ai', label: 'settings.keepAi', desc: 'settings.keepAiDesc' }] satisfies SettingEntry[]) : []),
   { section: 'categories', id: 'add-category', label: 'settings.addCategory', words: 'new create folder' },
@@ -73,6 +74,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { section: 'data', id: 'export-copy', label: 'settings.copyNotion', desc: 'settings.copyNotionDesc', words: 'export' },
   { section: 'data', id: 'export-md', label: 'settings.markdown', desc: 'settings.markdownDesc', words: 'export' },
   { section: 'data', id: 'export-zip', label: 'settings.obsidian', desc: 'settings.obsidianDesc', words: 'export' },
+  { section: 'data', id: 'export-ai', label: 'forAi.title', desc: 'forAi.desc', words: 'claude chatgpt gemini ai export txt copy' },
   { section: 'data', id: 'storage', label: 'settings.storage', words: 'space size disk' },
   { section: 'data', id: 'delete-all', label: 'settings.deleteEverything', desc: 'settings.deleteEverythingDesc', words: 'erase wipe reset clear' },
   ...(HAS_PRO

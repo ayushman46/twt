@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, Minus, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, ClipboardCopy, Copy, ExternalLink, FolderPlus, Layers, Minus, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
 import { cloneElement, useRef, useState, type KeyboardEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { toast } from 'sonner';
 import { catName, t, useT } from '@/i18n';
@@ -8,6 +8,7 @@ import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
 import { searchLibrary } from '@/hooks/route';
 import { useLibrary } from '@/hooks/library';
+import { copyForAi } from '@/store/for-ai';
 import { useUi } from '@/store/ui';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
@@ -191,6 +192,9 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
         </MenuItem>
         <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
           <Copy /> {t('common.copyLink')}
+        </MenuItem>
+        <MenuItem className={ROW} onSelect={() => void copyForAi([b])}>
+          <ClipboardCopy /> {t('forAi.copy')}
         </MenuItem>
         <AuthorMenuItem b={b} />
         <MenuSeparator />

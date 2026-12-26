@@ -411,6 +411,7 @@ export function ShortcutsDialog() {
           </div>
         ))}
       </div>
+      <p className="mt-4 text-[13px] leading-5 text-muted">{t('shortcuts.shelf')}</p>
     </Dialog>
   );
 }

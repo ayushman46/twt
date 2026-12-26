@@ -14,6 +14,7 @@ import { useRoute } from '@/hooks/route';
 import { useLongPressSelect } from '@/hooks/use-long-press';
 import { useUi } from '@/store/ui';
 import { CategoryMenuItems, CollectionMenuItems, countBy } from './BookmarkMenu';
+import { ForAiMenuItems } from './ForAiDialog';
 import { exportLabels, runExport } from './run-export';
 import { SendToAiDialog } from './SendToAiDialog';
 import { TagCombobox } from './TagCombobox';
@@ -196,6 +197,7 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
   const names = exportLabels(selected);
   const exports = (
     <>
+      <ForAiMenuItems posts={selected} />
       <MenuItem onSelect={() => void runExport(() => copyMarkdown(selected, exportContext))}>{names.notion}</MenuItem>
       <MenuItem onSelect={() => void runExport(() => exportMarkdown(selected, exportContext))}>{names.md}</MenuItem>
       <MenuItem onSelect={() => void runExport(() => exportCsv(selected, exportContext))}>{names.csv}</MenuItem>

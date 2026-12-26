@@ -4,8 +4,8 @@
  * the rest are plain lines. Opening the thing itself is always the title's link, which covers the
  * whole cell; the site and the posts it came from sit above it (z-10).
  */
-import { Copy, Play } from 'lucide-react';
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { Check, CircleCheck, Copy, Play } from 'lucide-react';
+import { memo, useMemo, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { fmtLongDate, fmtShortDate, isoTime } from '@/lib/format';
@@ -17,7 +17,7 @@ import { kindLabel } from '../ShelfWidget';
 import { LazyTip } from '../ui/overlays';
 import { cn } from '../ui/primitives';
 import { bookTitle } from './bookTitle';
-import { PostsButton, type ShelfActions } from './PostsButton';
+import { PostsButton, sharedByMany, type ShelfActions } from './PostsButton';
 
 type ItemProps = { r: Resource; actions: ShelfActions };
 
@@ -29,6 +29,8 @@ export interface KindForm {
   gapY: number;
   /** Cell height in a virtualised list. */
   height: (colWidth: number) => number;
+  /** While selecting, where the box lies on a picture or a tile. Without this it stands before the words, which move aside. */
+  box?: string;
   /** The columns, when they are not simply as many of `min` as fit. */
   grid?: string;
   /** Around the grid, windowed or not. */
@@ -40,9 +42,9 @@ export interface KindForm {
 const CELL = 'group relative isolate h-full min-w-0 rounded-lg has-[h3_a:focus-visible]:outline-2 has-[h3_a:focus-visible]:outline-offset-4 has-[h3_a:focus-visible]:outline-ring';
 
 /** The words that make up a cell's title: a real heading holding a link that stretches over the cell. */
-function Title({ r, className, children }: { r: Resource; className?: string; children?: ReactNode }) {
+function Title({ r, actions, className, children }: ItemProps & { className?: string; children?: ReactNode }) {
   return (
-    <h3 dir="auto" className={cn('text-fg', className)}>
+    <h3 dir="auto" className={cn('text-fg', className, actions.read.has(r.key) && 'text-muted')}>
       <a href={r.url} target="_blank" rel="noreferrer noopener" title={r.title} className="underline-offset-[3px] outline-none group-hover:underline group-hover:decoration-line-strong after:absolute after:inset-0 after:content-['']">
         {children ?? r.title}
       </a>
@@ -57,26 +59,31 @@ const Dot = ({ className }: { className?: string }) => (
 );
 
 /** Where it lives, how many saved posts link to it, when it was last saved (or that post's own date, when no save time is known). */
-function Meta({ r, actions, lead, site = true, siteName, postedDate = true, end, surface = 'bg-bg', className }: ItemProps & { /** In place of the site's plain name. */ siteName?: string; /** Off where "Posted Dec 18, 2023" does not fit: a save time that is not known is then left out. */ postedDate?: boolean; /** What the copy button covers the row with: the cell's own background. */ surface?: string; lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
+function Meta({ r, actions, lead, stack, say, site = true, siteName, postedDate = true, end, surface = 'bg-bg', className }: ItemProps & { /** In place of the site's plain name. */ siteName?: string; /** Off where "Posted Dec 18, 2023" does not fit: a save time that is not known is then left out. */ postedDate?: boolean; /** What the copy button covers the row with: the cell's own background. */ surface?: string; lead?: ReactNode; /** In a narrow column (`@container/text`) the lead has a line of its own: a long date must not squeeze a name. */ stack?: boolean; /** How much room there is for "Shared by 3 people you saved". */ say?: 'full' | 'short' | 'number'; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
   const newest = useLibrary().byId.get(r.postIds[0]!);
+  const read = actions.read.has(r.key);
+  // Next to a name, or to how many people shared it, the site gives way.
+  const yields = !!lead || (sharedByMany(r) && !say);
   return (
-    <div className={cn('relative flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', className)}>
+    <div className={cn('relative flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', stack && 'max-sm:flex-wrap @max-[270px]/text:flex-wrap max-sm:gap-y-0 @max-[270px]/text:gap-y-0', className)}>
       {lead ? (
         <>
-          <span className="min-w-0 truncate">{lead}</span>
-          <Dot />
+          <span data-lead className={cn('min-w-0 truncate', stack && 'max-sm:basis-full @max-[270px]/text:basis-full')}>
+            {lead}
+          </span>
+          <Dot className={stack ? 'max-sm:hidden @max-[270px]/text:hidden' : undefined} />
         </>
       ) : null}
       {site ? (
         <>
           {/* Next to a name, the site gives way first, and on a phone altogether. */}
-          <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className={cn('relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline', lead && 'shrink-[1000] max-sm:hidden')}>
+          <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className={cn('relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline', yields && 'shrink-[1000] max-sm:hidden', stack && 'max-sm:hidden @max-[270px]/text:hidden')}>
             {siteName ?? r.domain}
           </button>
-          <Dot className={lead ? 'max-sm:hidden' : undefined} />
+          <Dot className={cn(yields && 'max-sm:hidden', stack && 'max-sm:hidden @max-[270px]/text:hidden')} />
         </>
       ) : null}
-      <PostsButton r={r} actions={actions} />
+      <PostsButton r={r} actions={actions} say={say} />
       {r.lastSavedKnown || postedDate ? <Dot /> : null}
       {!r.lastSavedKnown ? (
         postedDate && newest ? <PostDate b={newest} className="shrink-0 tabular-nums" /> : null
@@ -85,15 +92,36 @@ function Meta({ r, actions, lead, site = true, siteName, postedDate = true, end,
           {fmtShortDate(r.lastSavedAt)}
         </time>
       )}
+      {read ? (
+        <span data-read title={t('shelf.show.read')} className={cn('shrink-0 pointer-coarse:hidden', end && 'sm:order-first')}>
+          <Check aria-hidden className="size-3.5" />
+          <span className="sr-only">{t('shelf.show.read')}</span>
+        </span>
+      ) : null}
+      {/* A finger has no hover: there the button stands in the row. */}
+      <ReadButton r={r} actions={actions} className="relative z-10 -my-1 hidden shrink-0 pointer-coarse:grid pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']" />
       {/* Over the end of the row, not in it: hidden, it must not take width from the names. */}
-      <span className={cn('absolute right-0 bottom-0 z-10 -mb-0.5 rounded-md transition-opacity duration-150 pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', surface, end && 'sm:static sm:order-first sm:-my-1 sm:shrink-0 sm:bg-transparent')}>
+      <span className={cn('absolute right-0 bottom-0 z-10 -mb-0.5 flex rounded-md transition-opacity duration-150 pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', surface, end && 'sm:static sm:order-first sm:-my-1 sm:shrink-0 sm:bg-transparent')}>
         <LazyTip label={t('common.copyLink')}>
           <button type="button" onClick={() => void copyText(r.url)} aria-label={t('shelf.copyLinkTo', { title: r.title })} className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
             <Copy className="size-3.5" />
           </button>
         </LazyTip>
+        <LazyTip label={t(read ? 'shelf.tipUnread' : 'shelf.tipRead')} shortcut="R">
+          <ReadButton r={r} actions={actions} className="grid" />
+        </LazyTip>
       </span>
     </div>
+  );
+}
+
+/** Marks the link read, or takes the mark off. */
+function ReadButton({ r, actions, className, ...props }: ItemProps & ComponentPropsWithRef<'button'>) {
+  const read = actions.read.has(r.key);
+  return (
+    <button {...props} type="button" data-mark-read aria-label={t(read ? 'shelf.markUnread' : 'shelf.markRead', { title: r.title })} onClick={() => actions.onRead(r)} className={cn('size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg', className)}>
+      <CircleCheck className={cn('size-3.5', read && 'text-fg-2 [&_circle]:fill-current [&_path]:stroke-bg')} />
+    </button>
   );
 }
 
@@ -144,8 +172,8 @@ function VideoItem({ r, actions }: ItemProps) {
           <Play className="size-3 translate-x-px fill-current" />
         </span>
       </div>
-      <Title r={r} className="mt-2.5 line-clamp-2 text-[15px] leading-[21px] font-medium" />
-      <Meta r={r} actions={actions} className="mt-0.5" />
+      <Title r={r} actions={actions} className="mt-2.5 line-clamp-2 text-[15px] leading-[21px] font-medium" />
+      <Meta r={r} actions={actions} say="short" site={!sharedByMany(r)} className="mt-0.5" />
     </article>
   );
 }
@@ -183,14 +211,14 @@ function BookItem({ r: book, actions }: ItemProps) {
     <article className={cn(CELL, 'flex flex-col justify-end')}>
       <div className="relative flex aspect-[2/3] flex-col overflow-hidden rounded-[3px_8px_8px_3px] bg-tile py-4 pr-3 pl-5 transition-colors duration-150 group-hover:bg-tile-hover">
         <span aria-hidden className="absolute inset-y-0 left-2 w-px bg-line-strong" />
-        <Title r={r} className={cn('break-words', quote ? 'line-clamp-7 text-[13px] leading-[19px] text-fg-2' : 'line-clamp-6 text-[15px] leading-5 font-medium')} />
+        <Title r={r} actions={actions} className={cn('break-words', quote ? 'line-clamp-7 text-[13px] leading-[19px] text-fg-2' : 'line-clamp-6 text-[15px] leading-5 font-medium')} />
         <span aria-hidden className="mt-auto truncate pt-2 text-[11px] text-muted">
           {r.domain}
         </span>
       </div>
       {/* The board the row stands on: every book draws it to the end of the row, so its colour has to be solid. */}
       <span aria-hidden data-board className="block h-px w-(--board,100%) bg-[color-mix(in_srgb,var(--fg)_14%,var(--bg))]" />
-      <Meta r={r} actions={actions} site={false} postedDate={false} className="mt-2.5" />
+      <Meta r={r} actions={actions} site={false} postedDate={false} say="number" className="mt-2.5" />
     </article>
   );
 }
@@ -199,9 +227,12 @@ function ArticleItem({ r, actions }: ItemProps) {
   return (
     <article className={cn(CELL, 'flex gap-4')}>
       <div className="min-w-0 flex-1">
-        <Title r={r} className="line-clamp-2 text-lead" />
+        <Title r={r} actions={actions} className="line-clamp-2 text-lead" />
         <Blurb r={r} lines="line-clamp-2" sharerShown />
-        <Meta r={r} actions={actions} lead={sharerNames(r)} className="mt-1.5" />
+        {/* Around the row alone: a container would hold back the title's link, which covers the whole cell. */}
+        <div className="@container/text mt-1.5">
+          <Meta r={r} actions={actions} lead={sharedByMany(r) ? null : sharerNames(r)} stack />
+        </div>
       </div>
       {r.image ? <Img src={r.image} className="mt-1 h-[72px] w-24 shrink-0 rounded-md" /> : null}
     </article>
@@ -211,7 +242,7 @@ function ArticleItem({ r, actions }: ItemProps) {
 function PaperItem({ r, actions }: ItemProps) {
   return (
     <article className={CELL}>
-      <Title r={r} className="line-clamp-2 text-[15px] leading-[22px] font-medium" />
+      <Title r={r} actions={actions} className="line-clamp-2 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-3" />
       <Meta r={r} actions={actions} className="mt-1.5" />
     </article>
@@ -224,7 +255,7 @@ function CourseItem({ r, actions }: ItemProps) {
       <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className="relative z-10 max-w-full self-start truncate rounded text-[12px] leading-5 text-muted underline-offset-[3px] hover:text-fg hover:underline">
         {r.domain}
       </button>
-      <Title r={r} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-medium" />
+      <Title r={r} actions={actions} className="mt-1 line-clamp-2 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-2" />
       <Meta r={r} actions={actions} site={false} surface="bg-tile-hover" className="mt-auto pt-3" />
     </article>
@@ -234,7 +265,7 @@ function CourseItem({ r, actions }: ItemProps) {
 function CodeItem({ r, actions }: ItemProps) {
   return (
     <article className={CELL}>
-      <Title r={r} className="truncate font-mono text-[13px] leading-[22px] font-medium" />
+      <Title r={r} actions={actions} className="truncate font-mono text-[13px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-1" />
       <Meta r={r} actions={actions} className="mt-1" />
     </article>
@@ -244,9 +275,9 @@ function CodeItem({ r, actions }: ItemProps) {
 function ToolItem({ r, actions }: ItemProps) {
   return (
     <article className={CELL}>
-      <Title r={r} className="line-clamp-1 text-[15px] leading-[22px] font-medium" />
+      <Title r={r} actions={actions} className="line-clamp-1 text-[15px] leading-[22px] font-medium" />
       <Blurb r={r} lines="line-clamp-2" />
-      <Meta r={r} actions={actions} className="mt-1.5" />
+      <Meta r={r} actions={actions} say="short" className="mt-1.5" />
     </article>
   );
 }
@@ -256,8 +287,8 @@ function PodcastItem({ r, actions }: ItemProps) {
     <article className={cn(CELL, 'flex items-center gap-4')}>
       {r.image ? <Img src={r.image} className="size-16 shrink-0 rounded-lg" /> : null}
       <div className="min-w-0 flex-1">
-        <Title r={r} className="line-clamp-2 text-[15px] leading-[21px] font-medium" />
-        <Meta r={r} actions={actions} className="mt-0.5" />
+        <Title r={r} actions={actions} className="line-clamp-2 text-[15px] leading-[21px] font-medium" />
+        <Meta r={r} actions={actions} say="short" className="mt-0.5" />
       </div>
     </article>
   );
@@ -268,7 +299,7 @@ function LineItem({ r: link, actions }: ItemProps) {
   const { r, code } = useNamed(link);
   return (
     <article className={cn(CELL, '-mx-2 flex min-h-10 items-center gap-4 px-2 transition-colors duration-150 hover:bg-hover max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-0 max-sm:py-1.5 has-[h3_a:focus-visible]:-outline-offset-2')}>
-      <Title r={r} className="min-w-0 flex-1 truncate text-[15px] leading-[22px]" />
+      <Title r={r} actions={actions} className="min-w-0 flex-1 truncate text-[15px] leading-[22px]" />
       <Meta r={r} actions={actions} siteName={code} end className="shrink-0 sm:max-w-[60%]" />
     </article>
   );
@@ -282,11 +313,14 @@ export function LoneItem({ r: link, actions, kind, href }: ItemProps & { kind: s
       <a href={href} className="relative z-10 max-w-full justify-self-start rounded py-0.5 text-[13px] leading-5 text-muted underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline">
         {kind}
       </a>
-      <Title r={r} className="truncate text-[15px] leading-[22px]" />
+      <Title r={r} actions={actions} className="truncate text-[15px] leading-[22px]" />
       <Meta r={r} actions={actions} siteName={code} end className="min-w-0" />
     </article>
   );
 }
+
+/** An article with a picture leaves less than 270px for words below this: its row of facts takes two lines (`stack`), as on every phone. */
+const STACKED = 270 + 96 + 16;
 
 const line = (peek: number): KindForm => ({ Item: memoItem(LineItem), min: 100_000, gapX: 0, gapY: 0, height: () => (window.innerWidth < 640 ? 56 : 40), peek });
 
@@ -300,22 +334,24 @@ function memoItem(Item: (p: ItemProps) => ReactNode) {
 export const COMPACT: KindForm = line(8);
 
 export const FORMS: Record<ResourceType, KindForm> = {
-  video: { Item: memoItem(VideoItem), min: 220, gapX: 20, gapY: 28, height: (w) => (w * 9) / 16 + 78, peek: 6 },
+  video: { Item: memoItem(VideoItem), min: 220, gapX: 20, gapY: 28, height: (w) => (w * 9) / 16 + 78, box: 'top-2 left-2', peek: 6 },
   book: {
     Item: memoItem(BookItem),
     min: 140,
     gapX: 20,
     gapY: 28,
     height: (w) => w * 1.5 + 33,
+    // In the corner of the cover that has no words.
+    box: 'right-2 bottom-[42px]',
     peek: 10,
     // Two to a phone's row, then as many of a book's width as fit.
     grid: 'grid-cols-[repeat(2,minmax(0,160px))] @sm:grid-cols-[repeat(auto-fill,minmax(140px,160px))] items-end',
     // The boards run to the end of the row and are cut there; 6px on the left is for the focus ring.
     around: '-ml-1.5 overflow-x-clip pl-1.5 [--board:100vw]',
   },
-  article: { Item: memoItem(ArticleItem), min: 340, gapX: 40, gapY: 28, height: () => 126, peek: 6 },
+  article: { Item: memoItem(ArticleItem), min: 340, gapX: 40, gapY: 28, height: (w) => (w < STACKED || window.innerWidth < 640 ? 146 : 126), peek: 6 },
   paper: { Item: memoItem(PaperItem), min: 340, gapX: 40, gapY: 28, height: () => 138, peek: 4 },
-  course: { Item: memoItem(CourseItem), min: 260, gapX: 12, gapY: 12, height: () => 180, peek: 6 },
+  course: { Item: memoItem(CourseItem), min: 260, gapX: 12, gapY: 12, height: () => 180, box: 'top-3 right-3', peek: 6 },
   repo: { Item: memoItem(CodeItem), min: 340, gapX: 40, gapY: 20, height: () => 74, peek: 8 },
   tool: { Item: memoItem(ToolItem), min: 260, gapX: 40, gapY: 24, height: () => 94, peek: 6 },
   podcast: { Item: memoItem(PodcastItem), min: 340, gapX: 40, gapY: 20, height: () => 68, peek: 6 },

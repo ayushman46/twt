@@ -319,6 +319,82 @@ export async function run({ base, suite }) {
       assert(!(await offered()), 'offered on a fourth visit');
     });
 
+    await suite.check('right after the first import: help with one search, once, with words that find something', async () => {
+      const storage = (patch) =>
+        page.evaluate((p) => {
+          const k = '__twtdash_preview_storage';
+          const all = JSON.parse(localStorage.getItem(k) ?? '{}');
+          localStorage.setItem(k, JSON.stringify({ ...all, backfill: p }));
+        }, patch);
+      const fresh = async (startedAt) => {
+        await setHash(page, '#/home');
+        await storage({ bookmark: { startedAt, completedAt: startedAt + 60_000 } });
+        await page.evaluate(() => (localStorage.removeItem('twtdash:home'), localStorage.removeItem('twtdash:recent-searches')));
+        await reload(page);
+        await page.waitForSelector('[data-first-search]');
+      };
+      const helped = async () => !!(await page.$('[data-first-find]'));
+      const HOUR = 3_600_000;
+      await fresh(Date.now() - 90 * 24 * HOUR);
+      assert(!(await helped()), 'offered to a library that has been there for months');
+
+      await fresh(Date.now() - HOUR);
+      await page.waitForSelector('[data-first-find]');
+      const words = await page.$$eval('[data-first-word]', (l) => l.map((e) => e.dataset.firstWord));
+      assert(words.length <= 3, `${words.length} words`);
+      for (const box of await page.$$eval('[data-first-find] button', (l) => l.map((e) => e.offsetHeight))) assert(box >= 28, `a button ${box} px high`);
+      const bad = await axeViolations(page, '[data-first-find]');
+      assert(!bad.length, JSON.stringify(bad));
+      for (const [i, w] of words.entries()) {
+        if (i) await fresh(Date.now() - HOUR);
+        await page.waitForSelector('[data-first-word]');
+        await page.evaluate((x) => [...document.querySelectorAll('[data-first-word]')].find((e) => e.dataset.firstWord === x).click(), w);
+        await page.waitForFunction(() => location.hash.startsWith('#/library/all?q='), { timeout: 5000 });
+        assert((await stableCount(page)) >= 3, `“${w}” finds fewer than three posts`);
+      }
+      if (words.length) {
+        await setHash(page, '#/home');
+        await page.waitForSelector(OPEN);
+        assert(!(await page.$('[data-first-search]')), 'still there after a search');
+      }
+
+      // Put away: all of it, for good, and the focus goes somewhere.
+      await fresh(Date.now() - HOUR);
+      await page.waitForSelector('[data-first-find]');
+      await page.focus('[data-first-find] button');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => !document.querySelector('[data-first-search]'), { timeout: 5000 });
+      assertEq(await page.evaluate(() => document.activeElement?.tagName), 'H1', 'focus after it was put away');
+      await reload(page);
+      await page.waitForSelector(OPEN);
+      assert(!(await page.$('[data-first-search]')), 'back after it was put away');
+
+      // The import ends while someone types: the help comes, and the letters still arrive.
+      await setHash(page, '#/home');
+      const end = Date.now() + 5000;
+      await storage({ bookmark: { startedAt: end, completedAt: end } });
+      await page.evaluate(() => (localStorage.removeItem('twtdash:home'), localStorage.removeItem('twtdash:recent-searches')));
+      await reload(page);
+      await page.focus('[data-first-search] input');
+      await page.keyboard.type('hel');
+      assert(!(await helped()), 'the help came before the import ended');
+      await page.waitForFunction((t) => Date.now() > t && (window.dispatchEvent(new Event('focus')), !!document.querySelector('[data-first-find]')), { timeout: 15_000, polling: 200 }, end);
+      await page.keyboard.type('lo');
+      assertEq(await page.evaluate(() => document.activeElement?.value), 'hello', 'typed while the import ended');
+
+      // Neither used nor put away: the next visit has the plain field again.
+      await fresh(Date.now() - HOUR);
+      await page.waitForSelector('[data-first-find]');
+      await setHash(page, '#/library/all');
+      await setHash(page, '#/home');
+      await page.waitForSelector('[data-first-find]');
+      await reload(page);
+      await page.waitForSelector('[data-first-search]');
+      assert(!(await helped()), 'shown a second time');
+      await page.evaluate(() => localStorage.setItem('twtdash:home', JSON.stringify({ hidden: [], day: '', turn: 0, visits: 3 })));
+      return { data: { words } };
+    });
+
     await suite.check('five recent posts still make a page', async () => {
       const rows = (await idbAll(page, 'bookmarks')).sort((a, b) => b.savedAt - a.savedAt).slice(0, 5);
       await setHash(page, '#/home');

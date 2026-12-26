@@ -32,8 +32,8 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
   await withdrawConsent().catch(() => undefined);
   // A running sync, or a page X is still loading, would write posts straight back.
   await send('wipe/begin', {}).catch(() => wipedAtItem.setValue(Date.now())).catch(() => undefined);
-  await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories, db.dismissed], async () => {
-    await Promise.all([db.bookmarks.clear(), db.collections.clear(), db.syncRuns.clear(), db.recall.clear(), db.categories.clear(), db.dismissed.clear()]);
+  await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories, db.dismissed, db.linkMarks], async () => {
+    await Promise.all([db.bookmarks.clear(), db.collections.clear(), db.syncRuns.clear(), db.recall.clear(), db.categories.clear(), db.dismissed.clear(), db.linkMarks.clear()]);
     // Built-in categories come back with their default names and order.
     await db.categories.bulkAdd(defaultCategories());
   });

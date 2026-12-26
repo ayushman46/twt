@@ -378,15 +378,21 @@ try {
     }, { what: 'the dashboard to say Synced', timeout: 15_000 });
     if (/interrupted|import not finished|Resume import/.test(done.text)) throw new Error('dashboard still talks about an interrupted import');
     const card = await overlayText(xTabs()[0]);
-    if (card?.state !== 'done' || !/All bookmarks synced/.test(card.text) || !new RegExp(`See ${firstSync.added} new bookmarks`).test(card.text)) throw new Error(`the card on X should say "All bookmarks synced" and offer "See ${firstSync.added} new bookmarks": ${JSON.stringify(card)}`);
+    if (card?.state !== 'done' || !/All bookmarks synced/.test(card.text) || !/Search your bookmarks/.test(card.text)) throw new Error(`the card on X should say "All bookmarks synced" and offer "Search your bookmarks": ${JSON.stringify(card)}`);
     if (/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(card.text)) throw new Error(`emoji in the on-page card: ${card.text}`);
+    // Home, where that button leads, helps with a first search.
+    await dash.waitForSelector('[data-first-find]', { timeout: 10_000 }).catch(() => {
+      throw new Error('Home does not help with a first search after the first import');
+    });
     const pages = sim.state.requests.slice(before).filter((r) => r.includes('/Bookmarks')).length;
     return { data: { stored: rows.length, pages, found: firstSync.found, added: firstSync.added, resumedFrom: imported, seconds: Math.round((Date.now() - since) / 1000) } };
   }, { timeout: 260_000 });
 
   await suite.check('"See N new bookmarks" opens the whole library with the search cleared', async () => {
+    // Any open dashboard may answer the button, and the one opened by the installation can still be there.
+    for (const p of await browser.pages()) if (p !== dash && p.url().includes('/dashboard.html')) await p.close();
     await dash.evaluate(() => (location.hash = '#/library/all?q=zzzznomatch'));
-    await until(() => dash.evaluate(() => document.querySelectorAll('main [data-id]').length === 0 && !!document.querySelector('main input')), { what: 'a search with no results', timeout: 15_000 });
+    await until(() => dash.evaluate(() => document.querySelectorAll('main [data-id]').length === 0 && [...document.querySelectorAll('main input')].some((i) => i.value === 'zzzznomatch')), { what: 'a search with no results', timeout: 15_000 });
     // What the button on X sends.
     await sendMsg(dash, { type: 'open/dashboard', hash: '#/library/all?q=&sort=saved' });
     await dash.waitForSelector('main [data-id]', { timeout: 15_000 });

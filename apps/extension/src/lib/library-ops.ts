@@ -65,7 +65,7 @@ let last: Promise<unknown> = Promise.resolve();
 /** Jobs not finished. With more than one, a change that already shows waits behind another: closing the page would lose it. */
 let open = 0;
 const waits = (e: BeforeUnloadEvent) => e.preventDefault();
-function inOrder<T>(job: () => Promise<T>): Promise<T> {
+export function inOrder<T>(job: () => Promise<T>): Promise<T> {
   if (++open === 2) globalThis.addEventListener?.('beforeunload', waits);
   const run = last.then(job).finally(() => {
     if (--open === 1) globalThis.removeEventListener?.('beforeunload', waits);
@@ -77,7 +77,7 @@ function inOrder<T>(job: () => Promise<T>): Promise<T> {
 /** The "… · Undo" toast of each undoable action still on screen, by undo entry id. */
 const undoToasts = new Map<number, string | number>();
 
-function record(label: string, touched: string[], run: () => Promise<number>, opts: { toast: boolean; description?: string }) {
+export function record(label: string, touched: string[], run: () => Promise<number>, opts: { toast: boolean; description?: string }) {
   const entry = pushUndo({ label, ids: touched, run });
   if (opts.toast) {
     const toastId = toast.success(label, {

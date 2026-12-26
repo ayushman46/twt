@@ -1,9 +1,10 @@
 /** Shelf: links grouped by kind, the strip of kinds, search, sort and layout, posts behind a link, export, large libraries. */
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch } from '../lib/browser.mjs';
-import { SHOTS_DIR } from '../lib/env.mjs';
+import { allowDownloads, launch } from '../lib/browser.mjs';
+import { DOWNLOADS_DIR, SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clickText, clippedText, hash, openApp, overflowReport, readCount, setHash, settle, waitCount } from '../lib/ui.mjs';
+import { axeViolations, clickText, clickToastAction, clippedText, hash, idbAll, idbPut, openApp, idbClear, overflowReport, readCount, setHash, settle, waitCount, waitIdb } from '../lib/ui.mjs';
 import { newPage } from '../lib/browser.mjs';
 import { demoPage } from './shared.mjs';
 
@@ -271,12 +272,33 @@ export async function run({ base, suite }) {
       suite.untrack(c);
     });
 
+    await suite.check('320: what is typed in the search can be read, with the filter still there', async () => {
+      const c = await demoPage(browser, suite, base, { viewport: { width: 320, height: 640 }, hash: '#/shelf' });
+      const { page: p } = c;
+      await p.waitForSelector('main section h2');
+      await p.focus('main input[type="search"]');
+      await p.keyboard.type('sqlite');
+      await waitCount(p, (n) => n > 0 && n < total);
+      const at = await p.evaluate(() => {
+        const i = document.querySelector('main input[type="search"]');
+        const f = document.querySelector('main [aria-label="Show read or unread links"]').getBoundingClientRect();
+        return { /* Of a search field, Chrome gives this without the padding. */ room: i.clientWidth, left: f.left, right: f.right };
+      });
+      assert(at.room >= 150, `${at.room}px for the words`);
+      assert(at.left >= 0 && at.right <= 320, JSON.stringify(at));
+      const o = await overflowReport(p);
+      assert(!o.overflow, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);
+      await p.close();
+      suite.untrack(c);
+      return { note: `${at.room}px` };
+    });
+
     await suite.check('going back with Shift+Tab, a link never hides under the bar and the strip; the room is given back on leaving', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/shelf' });
       const { page: p } = c;
       await p.waitForSelector('main section h2');
       const extra = () => p.evaluate(() => document.documentElement.style.getPropertyValue('--sticky-extra'));
-      assertEq(await extra(), `${await p.$eval(STRIP, (n) => n.parentElement.offsetHeight)}px`, '--sticky-extra');
+      assertEq(await extra(), `${await p.$eval(STRIP, (n) => n.closest('.sticky').offsetHeight)}px`, '--sticky-extra');
       await p.evaluate(() => [...document.querySelectorAll('main section article a')].at(-1).focus());
       await p.keyboard.down('Shift');
       let worst = Infinity;
@@ -284,7 +306,7 @@ export async function run({ base, suite }) {
         await p.keyboard.press('Tab');
         const room = await p.evaluate((s) => {
           const e = document.activeElement;
-          return e.closest('main section') ? e.getBoundingClientRect().top - document.querySelector(s).parentElement.getBoundingClientRect().bottom : null;
+          return e.closest('main section') ? e.getBoundingClientRect().top - document.querySelector(s).closest('.sticky').getBoundingClientRect().bottom : null;
         }, STRIP);
         if (room !== null) worst = Math.min(worst, room);
       }
@@ -296,6 +318,212 @@ export async function run({ base, suite }) {
       await p.close();
       suite.untrack(c);
       return { note: `${Math.round(worst)}px at the closest` };
+    });
+
+    await suite.check('several people come first, said as a count; one person is not dressed up', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/papers' });
+      const { page: p } = c;
+      await p.waitForSelector('main [data-people]');
+      for (const kind of ['papers', 'videos', 'articles', 'tools']) {
+        await setHash(p, `#/shelf/${kind}`);
+        await settle(p);
+        const n = await p.$$eval('main section [data-link]', (l) => l.map((x) => Number(x.querySelector('[data-people]')?.dataset.people ?? 1)));
+        assertEq(n.join(), [...n].sort((a, b) => b - a).join(), `${kind}: order`);
+        assert(!(await p.$('[data-people="1"], [data-people="0"]')), `${kind}: one person counted`);
+      }
+      await setHash(p, '#/shelf/papers');
+      await settle(p);
+      const said = await p.$eval('main [data-people]', (b) => ({ text: b.textContent, n: b.dataset.people }));
+      assert(said.text.startsWith(`Shared by ${said.n} people you saved`), said.text);
+      await p.click('main [data-people]');
+      await p.waitForSelector('[role="dialog"]');
+      await p.close();
+      suite.untrack(c);
+      return { note: `${said.n} people` };
+    });
+
+    const focused = (p) => p.evaluate(() => document.activeElement?.closest('[data-link]')?.dataset.link ?? null);
+    const readIn = (rows) => rows.filter((m) => m.read).map((m) => m.id);
+
+    await suite.check('read: R marks the link in focus, the filter follows, the focus goes on, Undo brings it back', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/articles' });
+      const { page: p } = c;
+      await p.waitForSelector('main [data-link]');
+      await idbClear(p, 'linkMarks');
+      const all = await readCount(p);
+      const postsRead = (await idbAll(p, 'bookmarks')).filter((b) => b.read).length;
+      await p.keyboard.press('j');
+      const first = await focused(p);
+      await p.keyboard.press('r');
+      await waitIdb(p, 'linkMarks', (r) => readIn(r).join() === first);
+      await p.waitForSelector(`[data-link="${first}"] [data-read]`);
+      assertEq((await idbAll(p, 'bookmarks')).filter((b) => b.read).length, postsRead, 'posts marked read with it');
+      const pick = (t) => clickText(p, 'main [aria-label="Show read or unread links"] button', new RegExp(`^${t}$`));
+      await pick('Unread');
+      await waitCount(p, (n) => n === all - 1);
+      assertEq(await hash(p), '#/shelf/articles?show=unread', 'address');
+      assert(!(await p.$(`[data-link="${first}"]`)), 'a read link is listed as unread');
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-link]');
+      await waitCount(p, (n) => n === all - 1);
+      // The kinds keep the filter.
+      const hrefs = await p.$$eval(`${STRIP} a`, (a) => a.map((x) => x.getAttribute('href')));
+      assert(hrefs.every((h) => h.endsWith('show=unread')), hrefs.join(' '));
+      await p.evaluate(() => document.activeElement?.blur());
+      await p.keyboard.press('j');
+      const second = await focused(p);
+      await p.keyboard.press('r');
+      await waitCount(p, (n) => n === all - 2);
+      await p.waitForFunction((k) => { const on = document.activeElement?.closest('[data-link]')?.dataset.link; return on && on !== k; }, { timeout: 3000 }, second);
+      await p.keyboard.press('z');
+      await waitCount(p, (n) => n === all - 1);
+      await p.waitForFunction((k) => document.activeElement?.closest('[data-link]')?.dataset.link === k, { timeout: 3000 }, second);
+      await p.keyboard.press('r');
+      await waitCount(p, (n) => n === all - 2);
+      await clickToastAction(p);
+      await waitCount(p, (n) => n === all - 1);
+      await pick('Read');
+      await waitCount(p, (n) => n === 1);
+      assertEq(await p.$eval('main [data-link]', (x) => x.dataset.link), first, 'the read one');
+      await p.hover(`[data-link="${first}"]`);
+      await p.$eval(`[data-link="${first}"] .pointer-coarse\\:hidden [data-mark-read]`, (b) => b.click());
+      await waitCount(p, (n) => n === 0);
+      const empty = await p.$eval('main', (m) => m.textContent);
+      assert(empty.includes('No links marked read yet'), 'what is empty is not said');
+      await clickText(p, 'main button', /^Show all links$/);
+      await waitCount(p, (n) => n === all);
+      // Opening a link is not reading it.
+      assertEq(readIn(await idbAll(p, 'linkMarks')).length, 0, 'marks left');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('J and K go from link to link; G then R still goes to Recall', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf' });
+      const { page: p } = c;
+      await p.waitForSelector('main [data-link]');
+      await idbClear(p, 'linkMarks');
+      await p.keyboard.press('j');
+      const a = await focused(p);
+      await p.keyboard.press('j');
+      const b = await focused(p);
+      assert(a && b && a !== b, `${a} ${b}`);
+      await p.keyboard.press('k');
+      assertEq(await focused(p), a, 'K goes back');
+      await p.keyboard.press('g');
+      await p.keyboard.press('r');
+      await p.waitForFunction(() => location.hash.startsWith('#/recall'), { timeout: 3000 });
+      assertEq((await idbAll(p, 'linkMarks')).length, 0, 'marked by G R');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('select, copy as BibTeX, save as RIS: only what is known, no author', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/papers' });
+      const { page: p } = c;
+      await idbClear(p, 'linkMarks');
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-link]');
+      const total = await readCount(p);
+      await p.evaluate(() => {
+        window.__copied = null;
+        navigator.clipboard.writeText = async (x) => void (window.__copied = x);
+      });
+      await p.keyboard.press('j');
+      await p.keyboard.press('x');
+      await p.waitForSelector('main [data-link] > [role="checkbox"][aria-checked="true"]');
+      const said = () => p.$eval('[data-bulk-count]', (x) => x.textContent);
+      assertEq(await said(), '1 link selected', 'one');
+      await p.keyboard.down('Shift');
+      await p.keyboard.press('j');
+      await p.keyboard.up('Shift');
+      await p.waitForFunction(() => document.querySelector('[data-bulk-count]')?.textContent === '2 links selected', { timeout: 3000 });
+      await p.keyboard.down('Control');
+      await p.keyboard.press('a');
+      await p.keyboard.up('Control');
+      await p.waitForFunction((n) => document.querySelector('[data-bulk-count]')?.textContent === `${n} links selected`, { timeout: 3000 }, total);
+      const v = await axeViolations(p, 'main');
+      assertEq(v.length, 0, JSON.stringify(v).slice(0, 600));
+      await clickText(p, '[data-bulk] button', /^Cite$/);
+      await clickText(p, '[role="menuitem"]', /^Copy as BibTeX$/);
+      await p.waitForFunction(() => window.__copied, { timeout: 3000 });
+      const bib = await p.evaluate(() => window.__copied);
+      assertEq(bib.match(/^@misc\{/gm)?.length, total, 'entries');
+      assert(/eprint = \{1706\.03762\}/.test(bib) && /year = \{2017\}/.test(bib), bib.slice(0, 400));
+      assert(!/author/i.test(bib), 'an author in BibTeX');
+      const dir = join(DOWNLOADS_DIR, 'cite');
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      await allowDownloads(p, dir);
+      await clickText(p, '[data-bulk] button', /^Cite$/);
+      await clickText(p, '[role="menuitem"]', /^Save as RIS/);
+      let name;
+      for (let i = 0; i < 50 && !name; i++) {
+        await sleep(100);
+        name = readdirSync(dir).find((f) => f.endsWith('.ris'));
+      }
+      assert(name, `no file: ${readdirSync(dir)}`);
+      const ris = readFileSync(join(dir, name), 'utf8');
+      assertEq(ris.match(/^TY  - ELEC\r$/gm)?.length, total, 'records');
+      assert(!/^A[U1-4]  - /m.test(ris), 'an author in RIS');
+      await clickText(p, '[data-bulk] button', /^Mark read$/);
+      await waitIdb(p, 'linkMarks', (r) => readIn(r).length === total);
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
+      await p.keyboard.press('z');
+      await waitIdb(p, 'linkMarks', (r) => r.length === total && !readIn(r).length);
+      await p.close();
+      suite.untrack(c);
+      return { note: `${total} papers, ${name}` };
+    });
+
+    await suite.check('while selecting, the boxes scroll away under the bar, not over it', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf' });
+      const { page: p } = c;
+      await p.waitForSelector('main [data-link]');
+      await p.click('main button[aria-label="Select links"]');
+      await p.waitForSelector('main [role="checkbox"]');
+      let seen = 0;
+      for (let y = 100; y <= 400; y += 20) {
+        await p.evaluate((to) => window.scrollTo(0, to), y);
+        await settle(p);
+        const r = await p.evaluate((s) => {
+          const end = document.querySelector(s).closest('.sticky').getBoundingClientRect().bottom;
+          const under = [...document.querySelectorAll('main [role="checkbox"]')].map((b) => b.firstElementChild.getBoundingClientRect()).filter((b) => b.top > 0 && b.bottom < end);
+          return { n: under.length, over: under.filter((b) => document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('[data-link]')).length };
+        }, STRIP);
+        seen += r.n;
+        assertEq(r.over, 0, `boxes over the bar at ${y}`);
+      }
+      assert(seen > 0, 'no box went under the bar');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('360: a long date does not squeeze who shared an article', async () => {
+      const c = await demoPage(browser, suite, base, { viewport: 'mobile', hash: '#/shelf/articles' });
+      const { page: p } = c;
+      await p.waitForSelector('main [data-link]');
+      // Dates of the long kind: a time of saving that is not known.
+      const posts = await idbAll(p, 'bookmarks');
+      await idbPut(p, 'bookmarks', posts.map((b, i) => ({ ...b, createdAt: Date.UTC(2023, 11, 18), savedAtGuess: true, author: { ...b.author, name: i % 2 ? b.author.name : 'Alexandra Konstantinopoulos' } })));
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-lead]');
+      await settle(p);
+      const rows = await p.$$eval('main [data-lead]', (l) =>
+        l.map((x) => ({ text: x.textContent, w: x.clientWidth, need: x.scrollWidth, date: x.parentElement.querySelector('time')?.textContent, room: x.parentElement.clientWidth })),
+      );
+      const bad = rows.filter((r) => r.need > r.w && r.w < r.room - 1);
+      assertEq(bad.length, 0, JSON.stringify(bad.slice(0, 3)));
+      const cells = await p.$$eval('main [data-link]', (l) => l.map((x) => x.getBoundingClientRect()).every((r, i, a) => !i || r.top >= a[i - 1].bottom - 1));
+      assert(cells, 'articles overlap');
+      const o = await overflowReport(p);
+      assert(!o.overflow, `overflow: ${JSON.stringify(o.offenders)}`);
+      await p.screenshot({ path: join(SHOTS_DIR, 'shelf-360-dates.png') });
+      assert(rows.some((r) => /^Posted /.test(r.date)), `no long date: ${rows.map((r) => r.date).slice(0, 4)}`);
+      await p.close();
+      suite.untrack(c);
+      return { note: `${rows.length} rows` };
     });
 
     await suite.check(

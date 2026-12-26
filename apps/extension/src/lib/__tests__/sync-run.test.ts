@@ -241,3 +241,11 @@ describe('a run whose page is gone (sync-stuck-running)', () => {
     expect(await bg.call({ type: 'sync/focus' })).toEqual({ ok: true });
   });
 });
+
+it('a full resync of a library from before imports were tracked does not make it a new one', async () => {
+  const old = Date.now() - 400 * 86_400_000;
+  await db.syncRuns.put({ id: 'run_old', source: 'bookmark', mode: 'full', startedAt: old, finishedAt: old, found: 1, added: 1, status: 'done' });
+  const r = await runSync(bg, range(0, 60), { mode: 'full' });
+  expect(r.state).toMatchObject({ status: 'done', ended: true });
+  expect((await backfillItem.getValue()).bookmark!.startedAt).toBe(old);
+});

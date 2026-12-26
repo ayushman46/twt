@@ -7,7 +7,7 @@ import { catName, t } from '@/i18n/core';
 import { isLanguagePref } from '@/i18n/codes';
 import { fmtDate, isValidTime, isXMedia } from './format';
 import { HAS_AI, HAS_UPDATE_CHECK } from './build';
-import { db, defaultCategories, type Dismissed } from './db';
+import { db, defaultCategories, type Dismissed, type LinkMark } from './db';
 import { demoPicture } from './demo-images';
 import { isFolderMark, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
@@ -46,6 +46,8 @@ export interface twtdashBackup {
   settings?: BackupSettings;
   /** Posts and X folders removed here but still on X, so a sync after a restore leaves them out (full backups only). */
   dismissed?: Dismissed[];
+  /** Links marked read on the Shelf (full backups only). */
+  linkMarks?: LinkMark[];
 }
 
 /** What a scoped export is about: names the file and titles the Markdown. */
@@ -58,7 +60,7 @@ export interface ExportContext {
   silent?: boolean;
 }
 
-function download(filename: string, content: BlobPart, type: string) {
+export function download(filename: string, content: BlobPart, type: string) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -140,6 +142,7 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
     rest.recallPrefs = normalizePrefs(await recallPrefsItem.getValue().catch(() => null));
     rest.settings = backupSettings(await getSettings());
     rest.dismissed = await db.dismissed.toArray();
+    rest.linkMarks = await db.linkMarks.toArray();
   }
   // Posts last: a copy that gets cut short then still holds the collections and categories they belong to.
   const backup: twtdashBackup = { ...rest, bookmarks };
@@ -174,7 +177,7 @@ const webImages = (b: Bookmark) => b.media.filter((m) => isWebUrl(m.url) && isXM
 type Cleaner = (url: string) => string;
 
 /** Drops what Shelf knows as tracking (utm_*, fbclid, si, ref…); loaded only when exporting. */
-async function linkCleaner(): Promise<Cleaner> {
+export async function linkCleaner(): Promise<Cleaner> {
   try {
     return (await import('./resources')).stripTracking;
   } catch {
@@ -250,7 +253,7 @@ const escapeMd = (s: string, special: RegExp) =>
  * Text someone else wrote, as text: no links, pictures, HTML, code blocks or note embeds (Obsidian plugins run some
  * of those). Addresses stay as they are, so they still work; one ends at a backslash, which would undo the next escape.
  */
-function mdText(s: string): string {
+export function mdText(s: string): string {
   return escapeMd(s, /[\\`[\]<]|~{3,}/g);
 }
 /**
@@ -262,7 +265,7 @@ const mdPlain = (s: string) => escapeMd(s, STYLED);
 /** The same for a name, on one line. */
 const mdLine = (s: string) => mdPlain(s.replace(/\s+/g, ' ').trim()).replace(/^\*/, '\\*');
 /** An address, without the characters that would end it or start something else. */
-const mdUrl = (s: string) => s.replace(/[\s<>[\]`\\]/g, encodeURIComponent);
+export const mdUrl = (s: string) => s.replace(/[\s<>[\]`\\]/g, encodeURIComponent);
 
 /**
  * Quote a post: every line prefixed. A line that would turn into a heading, a nested quote or a
@@ -351,7 +354,7 @@ export async function exportMarkdown(list?: Bookmark[], ctx?: ExportContext) {
 }
 
 /** The clipboard API first; where the browser refuses it (page not focused, an older browser), the classic copy command. */
-async function writeClipboard(text: string): Promise<boolean> {
+export async function writeClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -502,7 +505,7 @@ export interface ImportResult {
   removed: number;
 }
 
-const PARTS = ['bookmarks', 'collections', 'categories', 'recall', 'dismissed'] as const;
+const PARTS = ['bookmarks', 'collections', 'categories', 'recall', 'dismissed', 'linkMarks'] as const;
 /** What in a damaged file cannot be read. */
 export type BackupDamage = Record<(typeof PARTS)[number], number> & {
   /** Links of the unreadable posts, where at least that survived. */
@@ -754,6 +757,12 @@ function readDismissed(v: unknown): Dismissed {
   const out: Dismissed = { id, sources, at: Math.min(need(d.at, isTime), now) };
   if (isStr(d.sortIndex) && placeOf(d.sortIndex, now - 86_400_000) !== undefined) out.sortIndex = d.sortIndex;
   return out;
+}
+
+function readLinkMark(v: unknown): LinkMark {
+  const m = need(v, isRow);
+  // The later of two marks counts: one from the future would win for good.
+  return { id: need(m.id, isId), read: need(m.read, isFlag), at: Math.min(need(m.at, isTime), Date.now()) };
 }
 
 const RECALL_STATES = ['new', 'learning', 'review', 'done'] as const;
@@ -1116,16 +1125,18 @@ interface LibraryChanges {
   categories: Change<Category>[];
   recall: Change<RecallCard>[];
   dismissed: Change<Dismissed>[];
+  linkMarks: Change<LinkMark>[];
 }
 
 async function undoLibrary(c: LibraryChanges): Promise<number> {
-  const count = await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed], async () => {
+  const count = await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed, db.linkMarks], async () => {
     // The new time makes open pages notice.
     const updatedAt = await changeTime();
     let n = await putBack(db.bookmarks, c.posts.map(({ before, after }) => ({ after, before: before && { ...before, updatedAt } })), (row, after) => row.updatedAt === after.updatedAt);
     n += await putBack(db.collections, c.collections, same, new Set(await db.bookmarks.orderBy('collections').uniqueKeys()));
     n += await putBack(db.categories, c.categories, same, new Set(await db.bookmarks.orderBy('category').uniqueKeys()));
     n += await putBack(db.recall, c.recall, same);
+    n += await putBack(db.linkMarks, c.linkMarks, same);
     return n + (await putBack(db.dismissed, c.dismissed, same));
   });
   invalidateCategories();
@@ -1159,12 +1170,14 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   const cats = readRows(data.categories, readCategory);
   const recallRows = readRows(data.recall, readRecallCard);
   const removed = readRows(data.dismissed, readDismissed);
+  const marks = readRows(data.linkMarks, readLinkMark);
   const damage: BackupDamage = {
     bookmarks: posts.damaged,
     collections: cols.damaged,
     categories: cats.damaged,
     recall: recallRows.damaged,
     dismissed: removed.damaged,
+    linkMarks: marks.damaged,
     links: posts.damaged ? data.bookmarks.filter((b) => isRow(b) && isWebUrl(b.url) && !attempt(() => readBookmark(b))).map((b) => b.url as string) : [],
     cut,
   };
@@ -1226,7 +1239,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
       });
       await updateSettings((s) => ({ ...patch.prefs, ai: { ...s.ai, ...patch.ai } }));
     }
-    const { changes, ...library } = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, shared ? [] : removed.rows, shared);
+    const { changes, ...library } = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, shared ? [] : removed.rows, shared ? [] : marks.rows, shared);
     invalidateCategories();
     let undoId: number | undefined;
     if (undo.length || Object.values(changes).some((c) => c.length)) {
@@ -1249,14 +1262,14 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   }
 }
 
-function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[], removed: Dismissed[], shared: boolean): Promise<Omit<ImportResult, 'settings' | 'undoId'> & { changes: LibraryChanges }> {
-  return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed], async () => {
+function writeLibrary(posts: Bookmark[], collections: Collection[], categories: Category[], cards: RecallCard[], removed: Dismissed[], marks: LinkMark[], shared: boolean): Promise<Omit<ImportResult, 'settings' | 'undoId'> & { changes: LibraryChanges }> {
+  return db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed, db.linkMarks], async () => {
     /** What a write changes, for Undo. */
     const changed = <T extends { id: string }>(before: readonly (T | undefined)[], after: readonly T[]): Change<T>[] => {
       const was = new Map(before.flatMap((r) => (r ? [[r.id, r] as const] : [])));
       return after.map((r) => ({ before: was.get(r.id), after: r })).filter((c) => !c.before || !same(c.before, c.after));
     };
-    const changes: LibraryChanges = { posts: [], collections: [], categories: [], recall: [], dismissed: [] };
+    const changes: LibraryChanges = { posts: [], collections: [], categories: [], recall: [], dismissed: [], linkMarks: [] };
     const myCols = await db.collections.toArray();
     const cols = mergeCollections(myCols, collections);
     await db.collections.bulkPut(cols.put);
@@ -1301,6 +1314,16 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       const news = removed.filter((_, i) => !here[i] && !known[i]);
       await db.dismissed.bulkPut(news);
       changes.dismissed = changed([], news);
+    }
+
+    if (marks.length) {
+      // The last word on each link, whichever side it was said on.
+      const latest = new Map<string, LinkMark>();
+      for (const m of marks) if (m.at >= (latest.get(m.id)?.at ?? -Infinity)) latest.set(m.id, m);
+      const mine = await db.linkMarks.bulkGet([...latest.keys()]);
+      const take = [...latest.values()].filter((m, i) => m.at > (mine[i]?.at ?? -Infinity));
+      await db.linkMarks.bulkPut(take);
+      changes.linkMarks = changed(mine, take);
     }
 
     let recall = 0;

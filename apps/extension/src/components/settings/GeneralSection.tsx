@@ -130,6 +130,7 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
             </Button>
           </Row>
           <Row id="anywhere" label={t('settings.openAnywhere')} description={t('settings.openAnywhereDesc')} />
+          <Row id="address-bar" label={t('settings.addressBar')} description={t('settings.addressBarDesc')} />
         </Group>
       </div>
     </Section>

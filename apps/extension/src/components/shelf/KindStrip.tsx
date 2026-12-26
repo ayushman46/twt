@@ -12,14 +12,14 @@ export interface StripKind {
 }
 
 /** The kinds on the shelf in one row of links, the shown one filled. Scrolls sideways when they do not fit. */
-export function KindStrip({ kinds, active, onPick }: { kinds: readonly StripKind[]; active: string; onPick: () => void }) {
+export function KindStrip({ kinds, active, wide, onPick }: { /** Nothing beside it: it runs to both edges of the page. */ wide?: boolean; kinds: readonly StripKind[]; active: string; onPick: () => void }) {
   const t = useT();
   const pick = (e: MouseEvent) => {
     if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onPick();
   };
 
   return (
-    <nav aria-label={t('shelf.filterByType')} className="-mx-5 sm:-mx-8">
+    <nav aria-label={t('shelf.filterByType')} className={cn('-ml-5 min-w-0 flex-1 sm:-ml-8', wide && '-mr-5 sm:-mr-8')}>
       <ScrollStrip className="px-2.5 pt-1.5 pb-2.5 sm:px-[22px]">
       {kinds.map((k) => {
         const on = k.id === active;

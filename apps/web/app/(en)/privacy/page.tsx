@@ -69,8 +69,8 @@ export default function PrivacyPage() {
       <h2 id="who-we-are">Who we are</h2>
       <p>
         &ldquo;{BRAND.name}&rdquo;, &ldquo;we&rdquo; and &ldquo;us&rdquo; refer to{" "}
-        {PUBLISHER_NAME ? <>{PUBLISHER_NAME}, the publisher of</> : "the makers of"} the twtdash browser extension and the
-        hosted AI for license holders at <a href={SITE_URL}>{SITE_URL.replace(/^https?:\/\//, "")}</a>. You can reach us about anything
+        {PUBLISHER_NAME ? <>{PUBLISHER_NAME}, the publisher of</> : "the makers of"} the twtdash browser extension, and of
+        the website and API at <a href={SITE_URL}>{SITE_URL.replace(/^https?:\/\//, "")}</a>. You can reach us about anything
         in this policy at {mail}.{contactNote("en")}
       </p>
 
@@ -107,12 +107,12 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>What you add in twtdash</strong> — categories (including custom categories and their keywords),
-          collections, tags, private notes, and star, archive and read states. twtdash also keeps your Recall progress, your
+          collections, tags, private notes, star, archive and read states, and which links on the Shelf you marked as read. twtdash also keeps your Recall progress, your
           sync history and your last 20 Ask questions with their answers.
         </li>
         <li>
-          <strong>Settings</strong> — your preferences and, in the version from this website, your own NVIDIA API key if you
-          add one. If you hold <a href="#licensing-and-payments">a Pro license</a>, also your license key and its details.
+          <strong>Settings</strong> — your preferences, whether the hint for your first search was shown and, in the version from this website, your own NVIDIA API key if you
+          add one. If you added <a href="#license-keys">a license key in an older version</a>, also that key and its details.
         </li>
       </ul>
       <p>
@@ -129,7 +129,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         You can export your library at any time as JSON, CSV or Markdown, and import a JSON backup. A full JSON backup holds
-        your notes and your X account number too, so think before you share one. It never holds your API key or license key.
+        your notes, the links you marked as read and your X account number too, so think before you share one. It never holds your API key or license key.
         Removing the extension
         deletes its local data from your browser, so export a backup first if you want to keep it.
       </p>
@@ -168,7 +168,6 @@ export default function PrivacyPage() {
       <ul>
         <li>Your browser installs updates itself. This version doesn&apos;t ask our website for new versions.</li>
         <li>It has no AI features, so it sends no posts or questions to an AI service. Sorting happens on your device.</li>
-        <li>It has no license keys, so there is no license to check.</li>
       </ul>
       <h3>Downloaded from this website</h3>
       <ul>
@@ -242,6 +241,14 @@ export default function PrivacyPage() {
         don&apos;t suit you, leave AI off: everything else in twtdash works without it.
       </p>
 
+      <h2 id="ai-apps">Posts you copy or save for an AI app</h2>
+      <p>
+        This is in both versions and works without the AI features above. When you copy posts or save a file for an AI app, such as
+        Claude or ChatGPT, twtdash makes it in your browser and sends nothing. What you then paste or upload goes to the company
+        behind that app. Your notes, tags and collections are included only if you choose so when saving a file.
+        The names of the posts&apos; categories are always included.
+      </p>
+
       <h2 id="voice-search">Voice search</h2>
       <p>
         Voice search is optional and uses your browser&apos;s built-in speech recognition. Your browser asks for microphone
@@ -249,6 +256,13 @@ export default function PrivacyPage() {
         in Chrome and Edge that service is run by the browser maker (Google or Microsoft) under its own privacy terms, and it
         needs an internet connection. twtdash only receives the resulting text, uses it as your search, and doesn&apos;t
         store or send your audio.
+      </p>
+
+      <h2 id="address-bar">Search from the address bar</h2>
+      <p>
+        When you type <code>tw</code>, a space and some words in the address bar, twtdash searches your library inside your browser
+        and gives matching posts to the browser to show as suggestions; nothing is sent to twtdash. What the browser itself does with
+        text you type in its address bar depends on the browser and its settings.
       </p>
 
       <h2 id="update-check">Update check</h2>
@@ -269,38 +283,39 @@ export default function PrivacyPage() {
         <strong>Check for updates once a day</strong> in Settings → About.
       </p>
 
-      <h2 id="licensing-and-payments">Pro licenses and payments</h2>
+      <h2 id="license-keys">License keys in older versions</h2>
       <p>
-        This section applies only to people who hold a license key for twtdash Pro and use it in the version from this website.
+        twtdash is free: it has no paid plan, and since version 1.2.5 it neither asks for a license key nor sends one anywhere.
+        A key you added before stays in this browser&apos;s storage, unused, until you press &ldquo;Delete everything&rdquo; and
+        choose to remove your settings too, or remove the extension.
       </p>
+      <p>Version 1.2.4 and earlier have a setting for a twtdash Pro license key. If you use one there:</p>
       <ul>
         <li>
-          <strong>Payment.</strong> <a href="https://www.lemonsqueezy.com/">LemonSqueezy</a> is the merchant of record and
-          processes your payment and billing details under its own privacy policy. We never see your full card details.
+          <strong>Checking the key.</strong> When you add the key, and about once a day after that, the extension (via the
+          twtdash API) sends it, a device label (for example &ldquo;Chrome on macOS&rdquo;) and, after activation, the device
+          instance ID to <a href="https://www.lemonsqueezy.com/">LemonSqueezy</a>, the company that checks these keys, which
+          handles them under its own privacy policy. LemonSqueezy returns the status, plan, expiry date and the customer name and
+          email address on the purchase. Our API passes these on and the extension stores them locally.
         </li>
         <li>
-          <strong>License.</strong> When you activate or check a license, the extension (via the twtdash API) sends your license
-          key, a device label (for example &ldquo;Chrome on macOS&rdquo;) and, after activation, the device instance ID to
-          LemonSqueezy. LemonSqueezy returns the status, plan, expiry date and the customer name and email address on the
-          purchase. Our API passes these on and the extension stores them locally to show your plan.
+          <strong>What our API remembers.</strong> It doesn&apos;t keep or log the key itself, and it doesn&apos;t keep your name
+          or your email address. It remembers the status, plan and expiry date of a valid license for up to six hours, and a
+          refusal for about 30 seconds, under a one-way hash of the key and device ID. To stop people guessing keys, it also
+          counts license checks for up to ten minutes, under a code made from your network address with a secret key that only
+          our server has, never the address itself.
         </li>
         <li>
-          <strong>What our API remembers.</strong> It doesn&apos;t keep the key itself, your name or your email address. It
-          remembers the status, plan and expiry date of a valid license for up to six hours, and a refusal for about 30 seconds,
-          under a one-way hash of the key and device ID. To stop people guessing keys, it also counts license checks for up to
-          ten minutes, under a code made from your network address with a secret key that only our server has, never the address
-          itself.
-        </li>
-        <li>
-          <strong>Hosted AI.</strong> The extension sends the things listed under{" "}
-          <a href="#ai-features">Optional AI features</a> to the twtdash API, with your license key and device instance ID. Our
-          API forwards the content to NVIDIA&apos;s API, without your license key, and returns the result. NVIDIA handles it
-          under its own terms. We don&apos;t store or log your posts, questions or translations, and we don&apos;t log your
-          license key. We keep the result of a sorting request (categories, tags and gists) for up to{" "}
-          <strong>ten minutes</strong>, so that a retry after a dropped connection gets the same answer, and counts of requests
-          and posts for about a day, under a one-way hash of your license key, to enforce fair-use limits.
+          <strong>AI through our API.</strong> If you use AI with the key, the things listed under{" "}
+          <a href="#ai-features">Optional AI features</a> go to the twtdash API with your license key and device instance ID.
+          Our API forwards the content to NVIDIA&apos;s API, without your license key, and returns the result. NVIDIA handles it
+          under its own terms. We don&apos;t store or log your posts, questions or translations. We keep the result of a sorting
+          request (categories, tags and gists) for up to <strong>ten minutes</strong>, so that a retry after a dropped
+          connection gets the same answer, and counts of requests and posts for about a day, under a one-way hash of your
+          license key, to enforce fair-use limits.
         </li>
       </ul>
+      <p>To stop all of this, update twtdash or remove the key in its settings.</p>
 
       <h2 id="what-we-dont-do">What we don&apos;t do</h2>
       <ul>
@@ -322,8 +337,8 @@ export default function PrivacyPage() {
           in your own browser, and helping you sort, search and reread them.
         </li>
         <li>
-          We transfer data only when a feature you have turned on needs it (posts to NVIDIA for AI, or a license key to
-          LemonSqueezy), to comply with applicable law, or to protect against malware, spam, phishing or other fraud or abuse.
+          We transfer data only when a feature you have turned on needs it (posts to NVIDIA for AI or, in version 1.2.4 and
+          earlier, a license key to LemonSqueezy), to comply with applicable law, or to protect against malware, spam, phishing or other fraud or abuse.
         </li>
         <li>We do not use or transfer data for personalized advertising, and we do not sell it.</li>
         <li>
@@ -361,8 +376,8 @@ export default function PrivacyPage() {
         Your library stays on your device until you delete it in twtdash or remove the extension. We don&apos;t hold a copy
         to delete. &ldquo;Delete everything&rdquo; in Settings → Data &amp; export removes your posts, notes, X handle and account
         number; it keeps your settings and keys unless you choose to remove them too. What NVIDIA received is kept under{" "}
-        <a href="#ai-provider">its own terms</a>. For Pro, posts and questions are discarded once our API has answered, sorting
-        results within ten minutes, and LemonSqueezy keeps billing records as required for tax and accounting. {CONTACT.kind === "issues"
+        <a href="#ai-provider">its own terms</a>. If you use AI with a <a href="#license-keys">license key in an older version</a>, posts and
+        questions are discarded once our API has answered, and sorting results within ten minutes. {CONTACT.kind === "issues"
           ? "Support happens on GitHub Issues: what you post there stays public until it is edited or deleted on GitHub."
           : "Support messages are kept for as long as needed to help you, then deleted."}
       </p>
@@ -372,7 +387,7 @@ export default function PrivacyPage() {
         Depending on where you live (for example under the GDPR or CCPA), you may have the right to access, correct, delete
         or export personal data, and to object to or restrict its processing. Because your library is stored only on your
         device, you can exercise most of these rights directly in twtdash — export or delete anything at any time. For
-        anything we or LemonSqueezy hold about you, such as purchase records, contact {mail} and we&apos;ll respond within 30
+        anything we hold about you, such as support messages, or LemonSqueezy holds about a license key, contact {mail} and we&apos;ll respond within 30
         days. You may also lodge a complaint with your local data-protection authority. If you&apos;re in India, see{" "}
         <a href="#dpdp">your rights under the DPDP Act</a> below.
       </p>
@@ -392,7 +407,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Withdraw consent:</strong> stop optional processing at any time — for example, turn AI off in Settings →
-          AI features, or remove your license key. This doesn&apos;t undo what was done before you withdrew.
+          AI features or, in an older version, remove your license key. This doesn&apos;t undo what was done before you withdrew.
         </li>
         <li>
           <strong>Grievance redressal:</strong> complain to us about how we handle your data and get an answer.
@@ -405,9 +420,9 @@ export default function PrivacyPage() {
       <h3>How to make a request</h3>
       <p>
         Most of your data never reaches us: it&apos;s on your device, and you can see, export or delete it yourself in
-        twtdash (Settings → Data &amp; export). For anything we or our payment provider hold, such as purchase records or
-        support messages, write to {mail} and say what you&apos;d like us to do. We may ask you to confirm you&apos;re the
-        person the data is about, for example by writing from the email address on your purchase. We&apos;ll respond within
+        twtdash (Settings → Data &amp; export). For anything we hold, such as support messages, or LemonSqueezy holds about a
+        license key, write to {mail} and say what you&apos;d like us to do. We may ask you to confirm you&apos;re the
+        person the data is about. We&apos;ll respond within
         30 days.{contactNote("en")}
       </p>
       <h3>Grievance contact</h3>
@@ -427,7 +442,7 @@ export default function PrivacyPage() {
       <h2 id="security">Security</h2>
       <p>
         All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers and, in the version from this website,
-        to this website for the update check, to NVIDIA if you turn AI on, and to our API and LemonSqueezy for Pro.
+        to this website for the update check, to NVIDIA if you turn AI on, and, if you use a license key in version 1.2.4 or earlier, to our API and LemonSqueezy.
       </p>
       <p>
         twtdash doesn&apos;t add encryption of its own to what it stores on your device: that covers your library, your X handle

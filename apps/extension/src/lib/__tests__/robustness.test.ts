@@ -1070,7 +1070,7 @@ describe('resources: property checks on random libraries', () => {
         for (let i = 1; i < shelf.resources.length; i++) expect(shelf.resources[i - 1]!.lastSavedAt).toBeGreaterThanOrEqual(shelf.resources[i]!.lastSavedAt);
         expect(badValues(shelf.resources.map((r) => ({ ...r, ms: undefined })))).toEqual([]);
 
-        for (const sort of ['shared', 'recent', 'az'] as ShelfSort[]) {
+        for (const sort of ['people', 'recent', 'az'] as ShelfSort[]) {
           const sorted = sortResources(shelf.resources, sort);
           expect(sorted.map((r) => r.key).sort()).toEqual(shelf.resources.map((r) => r.key).sort());
         }

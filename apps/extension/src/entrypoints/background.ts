@@ -1,6 +1,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { restoreBookmarks } from '@/lib/actions';
+import { listenToAddressBar } from '@/lib/address-bar';
 import type { CaptureStamp } from '@/lib/bridge-protocol';
 import { HAS_AI } from '@/lib/build';
 import { isFolderId, isPostId, readFolders, readTimelineTweets, readTweet } from '@/lib/captured';
@@ -64,6 +65,8 @@ export default defineBackground(() => {
   browser.commands?.onCommand.addListener((command) => {
     if (command === 'open-dashboard') void openDashboard();
   });
+
+  listenToAddressBar(openFromBar);
 
   browser.tabs.onRemoved.addListener(async (tabId) => {
     const s = await syncStateItem.getValue();
@@ -585,7 +588,7 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     const info = (await backfillItem.getValue())[s.source];
     // Only a run that joined up with older coverage, or read everything, moves the frontier.
     const patch: BackfillInfo = { frontier: advanceFrontier(info?.frontier, frontier) };
-    if (reachedEnd) Object.assign(patch, { startedAt: info?.startedAt ?? s.startedAt, completedAt: finishedAt });
+    if (reachedEnd) Object.assign(patch, { startedAt: info?.startedAt ?? info?.completedAt ?? s.startedAt, completedAt: finishedAt });
     if (reachedEnd || info?.completedAt) await patchBackfill(s.source, patch);
   }
   // Only for the failure that every screen explains, with a way to cancel; a missing profile link is not one.
@@ -611,6 +614,13 @@ async function openDashboard(hash = '') {
     if (await focusTab(tabId)) return;
   }
   await browser.tabs.create({ url });
+}
+
+/** From the address bar: in this tab, or as the keys pressed with Enter ask, in another one. */
+async function openFromBar(hash: string, where: 'here' | 'newTab' | 'behind') {
+  const url = browser.runtime.getURL(DASHBOARD_PATH) + hash;
+  if (where === 'here' && (await browser.tabs.update({ url }).catch(() => null))) return;
+  await browser.tabs.create({ url, active: where !== 'behind' });
 }
 
 async function refreshBadge() {

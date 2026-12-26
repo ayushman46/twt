@@ -6,17 +6,19 @@ import { ACTION_TOAST_MS } from '@/lib/library-ops';
 import { fmtWeekdayDate } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { dayKey, useClock } from '@/lib/recall';
-import type { Settings } from '@/lib/storage';
+import { isSyncActive, type Settings } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { pushUndo, takeUndo } from '@/lib/undo';
 import { withLibraryAddress } from '@/lib/url-state';
 import { useLibrary } from '@/hooks/library';
+import { useSyncSnapshot } from '@/hooks/sync';
 import { usePostKeys } from '@/hooks/post-keys';
 import { searchLibrary } from '@/hooks/route';
 import { announce, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
 import { FIRST_VISITS, featuredOrder, plainText, runnersUp } from '@/components/home/featured';
 import { FeaturedPost } from '@/components/home/FeaturedPost';
+import { firstWords, justImported } from '@/components/home/first-find';
 import { FirstSearch } from '@/components/home/FirstSearch';
 import { hideFromHome, homeChoice, homeMemory, onDay, subscribeHome, updateHome } from '@/components/home/memory';
 import { NewestList } from '@/components/home/NewestList';
@@ -41,6 +43,8 @@ const NO_POSTS: Bookmark[] = [];
 const WORTH_SEARCHING = 10;
 /** This page load has been counted as a visit. */
 let counted = false;
+/** The help with the first search is on this page: it stays, also after a look at another screen, until it is used or put away. */
+let finding = false;
 /** Searches of the last days, kept by the library: whoever has one knows how to search. */
 const hasSearched = () => {
   try {
@@ -88,7 +92,19 @@ export function HomeView({ settings }: { settings: Settings }) {
   // page down, nor may the field go from under the hand. (The first part of a large library is more than ten.)
   const offered = useRef<boolean | undefined>(undefined);
   if (offered.current === undefined && !lib.loading) offered.current = !stored.searched && stored.visits < FIRST_VISITS && lib.counts.all >= WORTH_SEARCHING && !hasSearched();
-  const searchable = !!offered.current && lib.counts.all > 0;
+  // The import that has just ended brings the help with it, also to a Home that was open meanwhile.
+  const { loaded, state, backfill } = useSyncSnapshot();
+  const due = !finding && loaded && !stored.found && !stored.searched && stored.visits < FIRST_VISITS && !isSyncActive(state) && justImported(backfill.bookmark, now) && !hasSearched();
+  if (due && !lib.loading && lib.counts.all >= WORTH_SEARCHING) finding = true;
+  // Used, put away here or in another tab, or gone with the library.
+  if (stored.searched) finding = false;
+  const helping = finding && lib.counts.all > 0;
+  useEffect(() => {
+    if (helping && !homeMemory().found) updateHome(() => ({ found: true }));
+  }, [helping]);
+  const words = useMemo(() => (helping && ready ? firstWords(lib.bookmarks) : undefined), [helping, ready, lib.bookmarks]);
+  const searched = () => updateHome(() => ({ searched: true }));
+  const searchable = (helping || (!!offered.current && !stored.searched)) && lib.counts.all > 0;
   // It was here on the last visit: its room is kept until the posts are read.
   const [expected] = useState(() => !stored.searched && stored.visits > 0 && stored.visits < FIRST_VISITS && !hasSearched());
   useEffect(() => {
@@ -157,6 +173,14 @@ export function HomeView({ settings }: { settings: Settings }) {
   // The only post there is leads the page: no list under it, and none that shows up while the lead is being chosen.
   const listed = lib.loading || !lib.counts.all || (newest.length > 0 && (settled || lib.counts.all > 1));
 
+  const putAway = () => {
+    searched();
+    // The button that had the focus is gone.
+    const title = document.querySelector<HTMLElement>('main h1');
+    title?.setAttribute('tabindex', '-1');
+    title?.focus({ preventScroll: true });
+  };
+
   usePaintMark('route:home:painted', !lib.loading);
 
   if (!lib.loading && !lib.counts.total) return <WelcomeView embedded settings={settings} />;
@@ -216,7 +240,7 @@ export function HomeView({ settings }: { settings: Settings }) {
           }
         />
         <SyncNotice />
-        {searchable ? <FirstSearch count={lib.counts.all} ready={ready} onSearch={() => updateHome(() => ({ searched: true }))} /> : expected && lib.loading ? <div aria-hidden className="mt-5 h-11" /> : null}
+        {searchable ? <FirstSearch count={lib.counts.all} ready={ready} onSearch={searched} find={helping ? { words, onClose: putAway } : undefined} /> : lib.loading && (due || expected) ? <div aria-hidden className={cn('mt-5', due ? 'h-45 max-sm:h-58' : 'h-11')} /> : null}
 
         {/* The order here is the order on a phone and for the keyboard; globals.css puts the four parts on the grid. */}
         {/* In one column the lead is as tall as its post: what follows is not shown until that is known, or it would move. */}

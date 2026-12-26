@@ -34,7 +34,10 @@ describe('sync card on x.com', () => {
   it('says "up to date" only when the end was reached, or a quick sync met known posts after a complete import', () => {
     const full = resultCard(FIRST, { status: 'done', ended: true, stats: { found: 86, added: 86 } }, H);
     expect(full).toMatchObject({ state: 'done', title: 'All bookmarks synced', subtitle: '86 new bookmarks added and sorted.' });
-    expect(labels(full)).toEqual(['See 86 new bookmarks', 'Close tab']);
+    // The first import leads to Home, which helps with a first search.
+    expect(labels(full)).toEqual(['Search your bookmarks', 'Close tab']);
+    expect(labels(resultCard(FIRST, { status: 'done', ended: true, stats: { found: 9, added: 9 } }, H))[0]).toBe('See 9 new bookmarks');
+    expect(labels(resultCard({ ...FIRST, source: 'like' }, { status: 'done', ended: true, stats: { found: 86, added: 86 } }, H))[0]).toBe('See 86 new likes');
     const quick = resultCard(LATER, { status: 'done', ended: false, stats: { found: 40, added: 0 } }, H);
     expect(quick).toMatchObject({ state: 'done', subtitle: 'Your library is up to date.' });
     expect(labels(quick)).toEqual(['Open dashboard']);

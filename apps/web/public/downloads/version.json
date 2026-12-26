@@ -1,14 +1,14 @@
 {
-  "version": "1.2.5",
-  "released": "2026-12-26",
-  "notes": "Sync now supports X's rebuilt site as well as the old one, and says what it found and where it stopped. So far that is tested on copies of X, not on every account. Search now finds other forms of a word and forgives typing mistakes. AI always says how many posts go where before it sends any. twtdash is free, with a new look on tablets and phones and over 100 fixes.",
-  "notesHi": "सिंक अब X की नई और पुरानी, दोनों साइट के लिए बना है, और बताता है कि क्या मिला और वह कहां रुका। अभी इसकी जांच X की नकल पर हुई है, हर अकाउंट पर नहीं। सर्च अब शब्द के दूसरे रूप भी ढूंढता है और टाइपिंग की गलतियां संभाल लेता है। AI को कुछ भी भेजने से पहले twtdash बताता है कि कितनी पोस्ट कहां जाएंगी। twtdash मुफ़्त है, टैबलेट और फ़ोन पर नया रूप है, और 100 से ज़्यादा सुधार हैं।",
+  "version": "1.3.0",
+  "released": "2026-12-27",
+  "notes": "Shelf is now a reading list: links shared by the most people you saved come first, you can mark them as read, and cite them in BibTeX or RIS. Copy posts for an AI app, or save them as a file: twtdash itself sends nothing. In Chrome, type tw and a space in the address bar to search your saved posts.",
+  "notesHi": "शेल्फ़ अब पढ़ने की सूची है: जिन लिंक को आपके सेव किए सबसे ज़्यादा लोगों ने शेयर किया, वे सबसे ऊपर। उन्हें पढ़ा हुआ मार्क करें, और BibTeX या RIS में साइट करें। पोस्ट किसी AI ऐप के लिए कॉपी करें या फ़ाइल में सेव करें: twtdash ख़ुद कुछ नहीं भेजता। Chrome के एड्रेस बार में tw और स्पेस लिखकर अपनी सेव की हुई पोस्ट खोजें।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "9b486673bd518363df8cd2a89451182fd7053e0c56d6a4120af143e979f9119f",
-    "firefox": "f9e9430d5bfc585176443ab67a59470a34d966b80a3704c02cb86ee3d32bc2a6"
+    "chrome": "2c7c0c2944680308473c9c94dbb2bf6edd507953efe0c3a30751eec78bc4f238",
+    "firefox": "39254b10fca669dd0fb94af236e9b65f24a1939678ffedc1fcc52657fff74a60"
   }
 }

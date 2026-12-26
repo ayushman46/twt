@@ -1065,7 +1065,6 @@ const messages: Messages = {
   'shelf.searchLibrary': 'ലൈബ്രറിയിൽ “{query}” തിരയുക',
   'shelf.searchPlaceholder': 'പേരോ സൈറ്റോ ആളോ പോസ്റ്റിലെ വാക്കോ വെച്ച് ലിങ്ക് തിരയുക',
   'shelf.searchLabel': 'നിങ്ങളുടെ ഷെൽഫിൽ തിരയുക',
-  'shelf.sort.shared': 'കൂടുതൽ തവണ സേവ് ചെയ്തവ',
   'shelf.sort.recent': 'പുതുതായി സേവ് ചെയ്തവ',
   'shelf.sort.az': 'A–Z',
   'shelf.layout': 'ലേഔട്ട്',

@@ -16,7 +16,7 @@ import { LIKES_PATH, listPath, loginPath, profileLikesPath, routeKind, routePatt
 import { forgetHeard, heard, type LoadedPage } from './heard';
 import { findRetryButton, findViewerHandle, isHeldUp, isLoggedOut, scrapeTweet, siteVersion } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
-import { progressCard, resultCard } from './views';
+import { isFirstFind, progressCard, resultCard } from './views';
 
 export default defineContentScript({
   matches: ['https://x.com/*', 'https://twitter.com/*'],
@@ -523,8 +523,8 @@ class SyncRunner {
             o.hideSync();
             void send('sync/start', { source: 'like', mode: 'full' }).catch(() => undefined);
           },
-          // The library, search cleared, newest saves first.
-          open: () => void send('open/dashboard', { hash: this.likes ? LIBRARY_NEW_HASH.replace('/all', '/likes') : LIBRARY_NEW_HASH }).catch(() => undefined),
+          // The library, search cleared, newest saves first; after the first import Home, which helps with a first search.
+          open: () => void send('open/dashboard', { hash: isFirstFind(this.task, { status, ended, stats: this.stats }) ? '#/home' : this.likes ? LIBRARY_NEW_HASH.replace('/all', '/likes') : LIBRARY_NEW_HASH }).catch(() => undefined),
           openReport: () => void send('open/dashboard', { hash: '#/settings/sync?at=recent-syncs' }).catch(() => undefined),
           closeTab: () => void send('sync/closeTab', {}).catch(() => undefined),
           close,

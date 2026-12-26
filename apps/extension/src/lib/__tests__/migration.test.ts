@@ -5,7 +5,7 @@
  */
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const V1 = {
   bookmarks: 'id, savedAt, createdAt, author.handle, category, *tags, *collections, *sources, *facets, starred, archived, read',
@@ -61,7 +61,7 @@ describe('database upgrade from version 3 (the last release)', () => {
 
     const { db } = await import('../db');
     await db.open();
-    expect(db.verno).toBe(4);
+    expect(db.verno).toBe(5);
     expect(await db.bookmarks.toArray()).toEqual([...rows].sort((a, b) => (a.id < b.id ? -1 : 1)));
     expect(await db.recall.count()).toBe(1);
     expect(await db.syncRuns.count()).toBe(1);
@@ -73,6 +73,41 @@ describe('database upgrade from version 3 (the last release)', () => {
     db.close();
     await Dexie.delete('twtdash');
   });
+});
+
+describe('database upgrade from version 4 (1.2.5)', () => {
+  it('keeps 20,000 posts and all else as they were, and adds an empty table for read links', async () => {
+    const old = new Dexie('twtdash');
+    old.version(1).stores(V1);
+    old.version(2).stores({ bookmarks: V2_BOOKMARKS });
+    old.version(3).stores({ recall: 'id, due, state' });
+    old.version(4).stores({ dismissed: 'id' });
+    await old.open();
+    const rows = Array.from({ length: 20_000 }, (_, i) => oldBookmark(i));
+    const gone = { id: '5', sources: ['bookmark'], at: 9 };
+    await old.table('bookmarks').bulkAdd(rows);
+    await old.table('recall').add({ id: rows[0]!.id, due: 5, state: 'review' });
+    await old.table('dismissed').add(gone);
+    old.close();
+
+    vi.resetModules();
+    const { db } = await import('../db');
+    await db.open();
+    expect(db.verno).toBe(5);
+    const after = await db.bookmarks.toArray();
+    expect(after).toHaveLength(rows.length);
+    // Ids sort as they were made. One comparison, as a list of 20,000 is slow to compare deeply.
+    expect(JSON.stringify(after) === JSON.stringify(rows)).toBe(true);
+    expect(await db.bookmarks.where('author.handle').equals('alpha').count()).toBe(10_000);
+    expect(await db.recall.count()).toBe(1);
+    expect(await db.dismissed.toArray()).toEqual([gone]);
+    expect(await db.linkMarks.count()).toBe(0);
+    await db.linkMarks.put({ id: 'arxiv:1706.03762', read: 1, at: 1 });
+    expect(await db.linkMarks.count()).toBe(1);
+    db.close();
+    await Dexie.delete('twtdash');
+    vi.resetModules();
+  }, 120_000);
 });
 
 describe('database upgrade from version 2', () => {
