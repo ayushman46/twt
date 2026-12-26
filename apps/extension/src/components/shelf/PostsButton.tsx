@@ -23,7 +23,7 @@ function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) =>
   const posts = useMemo(() => r.postIds.slice(0, 50).map((id) => lib.byId.get(id)).filter((b): b is Bookmark => !!b), [r, lib.byId]);
   return (
     <PopoverContent align="start" aria-label={t('shelf.savedIn', { count: r.count })} className="w-[min(360px,calc(100vw-24px))] p-1.5" onKeyDown={(e) => e.stopPropagation()}>
-      <div className="px-2.5 pt-1.5 pb-2 text-[12px] text-muted">{t('shelf.savedIn', { count: r.count })}</div>
+      <div className="px-2.5 pt-1.5 pb-2 text-[12px] text-muted max-md:hidden">{t('shelf.savedIn', { count: r.count })}</div>
       <div className="max-h-[320px] overflow-y-auto">
         {posts.map((b) => (
           <button key={b.id} type="button" onClick={() => onPick(b.id)} className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active focus-visible:-outline-offset-2">

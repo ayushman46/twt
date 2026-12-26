@@ -4,11 +4,13 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setArchived, setStarred } from '../actions';
 import { db, defaultCategories, ensureCategories } from '../db';
 import { buildCsv, buildMarkdown, buildVault, exportJson, importJson } from '../export';
-import { invalidateCategories, loadCategories } from '../ingest';
+import { ingestTweets, invalidateCategories } from '../ingest';
 import { DEFAULT_RECALL_PREFS, EMPTY_STATS, recallPrefsItem, recallStatsItem } from '../recall';
 import { SearchIndex } from '../scan-search';
+import { storeNote } from '../store-note';
 import { DEFAULT_SETTINGS, getSettings, settingsItem } from '../storage';
 import type { Bookmark, Category, Collection, RecallCard } from '../types';
 import { zipStore } from '../zip';
@@ -157,6 +159,83 @@ describe('restoring over a library that has moved on', () => {
     expect((await recallPrefsItem.getValue()).categories).toEqual(['dev']);
   });
 
+  it('keeps both notes when neither is the older version of the other, once', async () => {
+    await db.bookmarks.bulkPut([post('1', { note: 'new laptop', capturedAt: T0 + DAY, updatedAt: T0 + DAY }), post('2', { note: 'draft' }), post('3', { note: 'mine' })]);
+    const data = file({ bookmarks: [post('1', { note: 'old laptop' }), post('2', { note: 'draft, finished', updatedAt: T0 + DAY }), post('3', { note: 'other', updatedAt: T0 + DAY })] });
+    await restore(data);
+    const notes = async () => (await db.bookmarks.toArray()).map((b) => b.note);
+    expect(await notes()).toEqual(['new laptop\n\nold laptop', 'draft, finished', 'mine\n\nother']);
+    const { updatedAt } = await get('1');
+    await restore(data);
+    expect(await notes()).toEqual(['new laptop\n\nold laptop', 'draft, finished', 'mine\n\nother']);
+    expect((await get('1')).updatedAt).toBe(updatedAt);
+  });
+
+  /** The same library on two devices; the other one then changes it, and its backup comes here. */
+  const elsewhere = async (change: () => Promise<unknown>) => {
+    const here = await db.bookmarks.toArray();
+    await change();
+    const text = await backupText();
+    await db.bookmarks.clear();
+    await db.bookmarks.bulkPut(here);
+    return text;
+  };
+
+  it('a sync or a restore here does not hide what was starred and noted on another device', async () => {
+    await restore(file({ bookmarks: [post('1'), post('2')] })); // stamps both rows
+    const text = await elsewhere(async () => {
+      await setStarred(['1', '2'], true);
+      await storeNote('1', 'from the other device');
+    });
+    const { text: words, lang, url, createdAt, author, metrics, media, links, hashtags, mentions, isReply, isNote } = post('1');
+    await ingestTweets([{ tweet: { id: '1', text: words, lang, url, createdAt, author, metrics: { ...metrics, likes: 99 }, media, links, hashtags, mentions, isReply, isNote } }], { source: 'bookmark' });
+    await db.bookmarks.update('2', { updatedAt: Date.now() + 60_000 });
+    await restore(text);
+    expect(await get('1')).toMatchObject({ starred: 1, note: 'from the other device', metrics: { likes: 99 } });
+    expect(await get('2')).toMatchObject({ starred: 1 });
+  });
+
+  it('two devices that restore each other end up with the marks and notes of both', async () => {
+    await db.bookmarks.put(post('1'));
+    const there = await elsewhere(async () => {
+      await setStarred(['1'], true);
+      await storeNote('1', 'theirs');
+    });
+    const other = JSON.parse(there).bookmarks as Bookmark[];
+    await db.bookmarks.update('1', { note: 'mine', archived: 1, editedAt: other[0]!.editedAt! - 1 });
+    await restore(there);
+    const both = { starred: 1, archived: 1, note: 'mine\n\ntheirs' };
+    expect(await get('1')).toMatchObject(both);
+    const back = await backupText();
+    await db.bookmarks.clear();
+    await db.bookmarks.bulkPut(other);
+    await restore(back);
+    expect(await get('1')).toMatchObject(both);
+  });
+
+  it('what was changed here last still stands, also over a backup synced after it', async () => {
+    await db.bookmarks.put(post('1'));
+    const text = await elsewhere(() => setStarred(['1'], true));
+    const data = JSON.parse(text);
+    data.bookmarks[0].updatedAt += DAY;
+    await setStarred(['1'], true);
+    await db.bookmarks.update('1', { editedAt: data.bookmarks[0].editedAt + 1, starred: 0 });
+    await restore(data);
+    expect((await get('1')).starred).toBe(0);
+  });
+
+  it('does not bring back "Not useful" for a post taken out of the archive since', async () => {
+    const cards = ['1', '2', '3'].map((id): RecallCard => ({ id, due: T0, interval: 0, ease: 2.5, reps: 1, lapses: 0, state: 'done', lastRating: id === '2' ? 'mastered' : 'notUseful', lastReviewedAt: T0 }));
+    await db.bookmarks.bulkPut([post('1', { archived: 1 }), post('2', { archived: 1 })]);
+    await db.recall.bulkPut(cards.slice(0, 2));
+    const old = file({ bookmarks: ['1', '2', '3'].map((id) => post(id, { archived: 1 })), recall: cards });
+    await setArchived(['1', '2'], false);
+    await db.recall.clear();
+    await restore(old);
+    expect((await get('1')).archived).toBe(0);
+    expect((await db.recall.toArray()).map((c) => c.id)).toEqual(['2', '3']);
+  });
+
   it('writes nothing for posts the backup does not change', async () => {
     await db.bookmarks.put(post('1', { updatedAt: T0 + DAY }));
     expect(await restore(file({ bookmarks: [post('1')] }))).toMatchObject({ added: 0, updated: 1 });
@@ -182,17 +261,36 @@ describe('X bookmark folders', () => {
   });
 });
 
+describe('Recall options', () => {
+  const prefs = async (theirs: Record<string, unknown>) => {
+    await restore(file({ recallPrefs: theirs }));
+    return recallPrefsItem.getValue();
+  };
+
+  it('"Hide the post until I ask" turned off comes along; a backup from before it, or of a mind to hide, changes nothing', async () => {
+    expect((await prefs({ cardsPerDay: 5, categories: [] })).hideFirst).toBe(true);
+    expect((await prefs({ ...DEFAULT_RECALL_PREFS, hideFirst: false })).hideFirst).toBe(false);
+    expect((await prefs({ ...DEFAULT_RECALL_PREFS, hideFirst: true })).hideFirst).toBe(false);
+  });
+
+  it('"everything" comes along where nothing was chosen, and never over categories picked here', async () => {
+    expect((await prefs({ cardsPerDay: 5, categories: [] })).everything).toBe(false);
+    expect((await prefs({ ...DEFAULT_RECALL_PREFS, everything: true })).everything).toBe(true);
+    await recallPrefsItem.setValue({ ...DEFAULT_RECALL_PREFS, categories: ['dev'], everything: false });
+    expect(await prefs({ ...DEFAULT_RECALL_PREFS, everything: true })).toMatchObject({ categories: ['dev'], everything: false });
+  });
+});
+
 describe('categories', () => {
   const edited = () => defaultCategories().map((c) => (c.id === 'ai' ? { ...c, name: 'LLMs', keywords: 'sarvam, krutrim' } : c.id === 'crypto' ? { ...c, enabled: false } : c));
 
   it('restores edited built-in categories and their order on a new device', async () => {
     const list = edited();
     [list[0]!.order, list[3]!.order] = [list[3]!.order, list[0]!.order];
-    await loadCategories(); // the cached copy must not outlive the restore
     await restore(file({ categories: list }));
     const rows = await db.categories.orderBy('order').toArray();
     expect(rows).toEqual([...list].sort((a, b) => a.order - b.order));
-    expect((await loadCategories()).find((c) => c.id === 'ai')!.name).toBe('LLMs');
+    expect((await db.categories.get('ai'))!.name).toBe('LLMs');
   });
 
   it('keeps what was edited here, built-in or custom', async () => {
@@ -290,7 +388,7 @@ describe('files that cannot be trusted', () => {
       throw new Error('QuotaExceededError');
     });
     const err = await restore(file({ bookmarks: [post('1')], collections: [col('c', 'C')], recall: [card], settings: { theme: 'dark' }, recallStats: { totalReviews: 9 } })).catch((e: unknown) => e);
-    expect((err as Error).message).toBe('Import failed');
+    expect((err as Error).message).toMatch(/couldn’t save it, so your library was not changed/);
     expect(await snapshot()).toEqual(before);
   });
 

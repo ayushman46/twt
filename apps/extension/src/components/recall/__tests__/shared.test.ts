@@ -1,8 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import type { Bookmark } from '@/lib/types';
-import { spokenText } from '../shared';
+import { DAY_MS, NEVER } from '@/lib/recall';
+import type { Bookmark, RecallCard } from '@/lib/types';
+import { endGroups, spokenText, swipeAnswers } from '../shared';
 
 const post = (patch: Partial<Bookmark>) => ({ text: '', media: [], ...patch }) as unknown as Bookmark;
+
+describe('swipeAnswers', () => {
+  it('takes a long pull at any speed and a flick from 32 pixels, the way it went', () => {
+    expect(swipeAnswers(96, 0)).toBe(true);
+    expect(swipeAnswers(-96, 0)).toBe(true);
+    expect(swipeAnswers(95, 0.49)).toBe(false);
+    expect(swipeAnswers(32, 0.5)).toBe(true);
+    expect(swipeAnswers(-32, -0.5)).toBe(true);
+    expect(swipeAnswers(31, 3)).toBe(false);
+    // Pulled right, let go on the way back.
+    expect(swipeAnswers(60, -1)).toBe(false);
+  });
+});
+
+describe('endGroups', () => {
+  const NOW = new Date(2026, 9, 24, 10).getTime();
+  const TODAY = '2026-10-24';
+  const row = (id: string, card?: Partial<RecallCard>, b: Partial<Bookmark> = {}) => ({ id, b: { id, archived: 0, ...b } as Bookmark, card: card as RecallCard });
+
+  it('sorts the day by what happens next, keeps the order of answers, and leaves out empty groups', () => {
+    const rows = [
+      row('good', { state: 'learning', lastRating: 'good', due: NOW + 3 * DAY_MS }),
+      row('done', { state: 'done', lastRating: 'mastered', due: NEVER }),
+      row('far', { state: 'review', lastRating: 'good', due: NOW + 14 * DAY_MS }),
+      row('again', { state: 'learning', lastRating: 'again', due: NOW + DAY_MS }),
+      row('no', { state: 'done', lastRating: 'notUseful', due: NEVER }, { archived: 1 }),
+    ];
+    expect(endGroups(rows, TODAY).map((g) => [g.id, g.posts.map((b) => b.id)])).toEqual([['soon', ['good', 'again']], ['later', ['far']], ['done', ['done']], ['archived', ['no']]]);
+    expect(endGroups([rows[2]!], TODAY).map((g) => g.id)).toEqual(['later']);
+    expect(endGroups([], TODAY)).toEqual([]);
+  });
+});
 
 describe('spokenText', () => {
   it('a text of links run together does not hang the page', () => {

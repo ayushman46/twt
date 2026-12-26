@@ -11,6 +11,13 @@ export const name = 'ai';
 const ORGANIZE = 'main [data-setting="organize"]';
 
 /** Settings > AI with every request answered after `ms`; window.__sort counts them. */
+/** In the middle of the screen: at its foot a phone has its tab bar. */
+async function flip(page) {
+  const row = 'main [data-setting="auto-organize"] [role="switch"]';
+  await page.$eval(row, (e) => e.scrollIntoView({ block: 'center' }));
+  await page.click(row);
+}
+
 async function sortPage(browser, suite, base, opts = {}) {
   const ctx = await aiPage(browser, suite, base, opts);
   await ctx.page.evaluate((ms) => {
@@ -74,7 +81,7 @@ export async function run({ base, suite }) {
       });
     }
 
-    await suite.check('Stop: ends the run, says what was done, and the cursor moves to Organize now', async () => {
+    await suite.check('Stop: ends the run, says what was done, and the cursor moves to Sort now', async () => {
       const ctx = await sortPage(browser, suite, base);
       const { page } = ctx;
       await start(page);
@@ -84,7 +91,7 @@ export async function run({ base, suite }) {
       await clickText(page, `${ORGANIZE} button`, /^Stop$/);
       await page.waitForFunction(() => /AI sorting stopped after \d+ posts/.test(document.querySelector('[data-sonner-toast]')?.textContent ?? ''), { timeout: 3000 });
       await ended(page, before);
-      assertEq(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Organize now', 'focus after Stop');
+      assertEq(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Sort now', 'focus after Stop');
       const kept = (await idbAll(page, 'bookmarks')).filter((b) => b.aiAt > Date.now() - 60_000).length;
       assert(kept >= 20, `finished batches kept: ${kept}`);
       await page.evaluate(() => localStorage.clear());
@@ -131,7 +138,7 @@ export async function run({ base, suite }) {
         const ctx = await sortPage(browser, suite, base, { theme, language, ...(viewport ? { viewport } : {}) });
         const { page } = ctx;
         const answer = async (n) => {
-          await page.click('main [data-setting="auto-organize"] [role="switch"]');
+          await flip(page);
           await page.waitForSelector('[role="dialog"]', { timeout: 5000 });
           await settle(page);
           const text = await page.$eval('[role="dialog"]', (e) => e.innerText);
@@ -147,7 +154,7 @@ export async function run({ base, suite }) {
         assertEq((await sort(page)).sent, 0, 'sent after "Only new posts"');
         // Turned off and on again, it asks again; this time the answer is yes.
         await page.evaluate(() => localStorage.setItem('twtdash:ai-scope', JSON.stringify({ for: 'byok' })));
-        await page.click('main [data-setting="auto-organize"] [role="switch"]');
+        await flip(page);
         await page.reload();
         await sleep(500);
         await page.evaluate(() => { const real = window.fetch; window.__sort = { sent: 0 }; window.fetch = (u, i) => (String(u?.url ?? u).includes('nvidia') ? (window.__sort.sent++, new Promise(() => {})) : real(u, i)); });

@@ -16,6 +16,7 @@
  * A value that cannot be read ("after:yesterday", "has:vidoe") filters nothing and is listed in `warnings`.
  */
 import { foldText, foldLine, hasPhrase, hasTerm, postText, tokenize } from './search-text';
+import { savedTimeKnown } from './saved-time';
 import type { Bookmark, Category, Collection, Facet } from './types';
 
 export { foldText } from './search-text';
@@ -27,11 +28,16 @@ export interface Scope {
   value?: string;
 }
 
-export type SortKey = 'relevance' | 'saved' | 'saved-asc' | 'newest' | 'oldest' | 'likes' | 'likes-asc' | 'views' | 'views-asc' | 'author' | 'author-desc';
+/**
+ * `saved` is the order of a library nobody has sorted: with words to look for, the best matches come first instead.
+ * `saved-desc` is the same order asked for while searching, so it stays with words too.
+ */
+export type SortKey = 'relevance' | 'saved' | 'saved-desc' | 'saved-asc' | 'newest' | 'oldest' | 'likes' | 'likes-asc' | 'views' | 'views-asc' | 'author' | 'author-desc';
 
 export const SORT_LABELS: Record<SortKey, string> = {
   relevance: 'Best match',
   saved: 'Recently saved',
+  'saved-desc': 'Recently saved',
   'saved-asc': 'Oldest saved',
   newest: 'Newest posts',
   oldest: 'Oldest posts',
@@ -45,6 +51,12 @@ export const SORT_LABELS: Record<SortKey, string> = {
 
 /** Orders offered in the Sort menu. The rest are reached from the table's column headers (and shown in the menu while active). */
 export const SORT_MENU: SortKey[] = ['relevance', 'saved', 'saved-asc', 'newest', 'oldest', 'likes', 'views'];
+
+/** The order a list is really in, with or without words to look for. */
+export const orderInUse = (sort: SortKey, words: boolean): SortKey => (sort === 'saved-desc' ? 'saved' : words && sort === 'saved' ? 'relevance' : !words && sort === 'relevance' ? 'saved' : sort);
+
+/** What to keep when the reader picks this order. */
+export const pickedOrder = (sort: SortKey, words: boolean): SortKey => (words && sort === 'saved' ? 'saved-desc' : sort);
 
 export function isSortKey(v: unknown): v is SortKey {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(SORT_LABELS, v);
@@ -60,13 +72,14 @@ export interface AuthorTerm {
 /** Part of a query that could not be used as written. */
 export interface QueryWarning {
   /**
-   * unknown-operator: `form:dan`; searched for as plain words.
+   * unknown-operator: `form:dan`; searched for as plain words (`-form:dan`: hidden as plain words).
    * missing-value: `from: dan`; the operator has nothing after its colon.
    * unknown-value: `has:vidoe`; ignored.
    * bad-date / bad-number: `after:yesterday`, `min_likes:lots`; ignored.
-   * unknown-name: no category or collection is called that (only from `queryWarnings`).
+   * bad-lang: `lang:english`; ignored.
+   * unknown-name: no category, collection or tag is called that (only from `queryWarnings`).
    */
-  reason: 'unknown-operator' | 'missing-value' | 'unknown-value' | 'bad-date' | 'bad-number' | 'unknown-name';
+  reason: 'unknown-operator' | 'missing-value' | 'unknown-value' | 'bad-date' | 'bad-number' | 'bad-lang' | 'unknown-name';
   /** The token as typed (`-has:vidoe`) and where it starts in the query. */
   token: string;
   index: number;
@@ -98,6 +111,8 @@ export interface ParsedQuery {
   cats: string[];
   notCats: string[];
   tags: string[];
+  /** Those of `tags` that were quoted (`tag:"ai"`): that tag only, not every tag that starts with it. */
+  tagsExact: string[];
   notTags: string[];
   collections: string[];
   notCollections: string[];
@@ -158,6 +173,8 @@ export function parseDate(v: string): number | undefined {
     // 31 February rolls over into March.
     return y >= 1000 && date.getMonth() === m - 1 && date.getDate() === d ? date.getTime() : undefined;
   }
+  // 03/04/2025 is 4 March in one country and 3 April in the next: ask for a date that can't be misread.
+  if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(v)) return undefined;
   // Without a year the engine guesses one ("may 5" is 2001).
   const t = /\d{4}/.test(v) ? Date.parse(v) : NaN;
   return Number.isFinite(t) ? t : undefined;
@@ -197,12 +214,104 @@ type TokenKind = 'word' | 'op' | 'or' | 'none';
 function tokenKind(m: RegExpExecArray): TokenKind {
   if (m[2]) {
     if (!(m[4] ?? m[3] ?? '').trim()) return 'none';
-    return OPERATOR_KEYS.has(m[2].toLowerCase()) ? 'op' : 'word';
+    // `-re:invent` hides words, as `-word` does.
+    return m[1] || OPERATOR_KEYS.has(m[2].toLowerCase()) ? 'op' : 'word';
   }
   if (m[6] !== undefined) return m[6].trim() ? 'op' : 'none';
   const w = m[7] ?? '';
   if (isOr(w)) return 'or';
   return w.startsWith('-') && w.length > 1 ? 'op' : 'word';
+}
+
+/** What each spelling of an operator means. Used where filters are shown and changed one by one. */
+const CANONICAL: Record<string, FilterKey> = {
+  from: 'from', by: 'from', author: 'from', cat: 'cat', category: 'cat', tag: 'tag', in: 'in', collection: 'in', has: 'has', is: 'is', lang: 'lang',
+  domain: 'domain', url: 'domain', site: 'domain', after: 'after', since: 'after', before: 'before', until: 'before', saved: 'saved', saved_after: 'saved',
+  min_likes: 'min_likes', minlikes: 'min_likes', likes: 'min_likes', min_views: 'min_views', minviews: 'min_views', views: 'min_views',
+};
+export type FilterKey = 'from' | 'cat' | 'tag' | 'in' | 'has' | 'is' | 'lang' | 'domain' | 'after' | 'before' | 'saved' | 'min_likes' | 'min_views';
+
+/** One operator of a search, and where it stands in the text. */
+export interface QueryFilter {
+  key: FilterKey;
+  value: string;
+  neg: boolean;
+  quoted: boolean;
+  /** One side of an OR. */
+  either: boolean;
+  start: number;
+  end: number;
+}
+
+interface Span {
+  kind: TokenKind;
+  start: number;
+  end: number;
+  m: RegExpExecArray;
+}
+
+function spans(raw: string): Span[] {
+  const out: Span[] = [];
+  let m: RegExpExecArray | null;
+  TOKEN_RE.lastIndex = 0;
+  while ((m = TOKEN_RE.exec(raw))) out.push({ kind: tokenKind(m), start: m.index, end: m.index + m[0].length, m });
+  return out;
+}
+
+/** The operators of a search in the order they were typed. */
+export function queryFilters(raw: string): QueryFilter[] {
+  const list = spans(raw);
+  return list.flatMap(({ kind, start, end, m }, i): QueryFilter[] => {
+    const key = m[2] && CANONICAL[m[2].toLowerCase()];
+    if (kind !== 'op' || !key) return [];
+    const either = (list[i - 1]?.kind === 'or' && i > 1) || (list[i + 1]?.kind === 'or' && i + 2 < list.length);
+    return [{ key, value: (m[4] ?? m[3] ?? '').trim(), neg: m[1] === '-', quoted: m[4] !== undefined, either, start, end }];
+  });
+}
+
+/** The search without this one operator; an OR that would join nothing goes with it. */
+export function withoutFilter(raw: string, f: Pick<QueryFilter, 'start' | 'end'>): string {
+  const list = spans(raw);
+  const i = list.findIndex((s) => s.start === f.start && s.end === f.end);
+  if (i < 0) return raw;
+  const from = list[i - 1]?.kind === 'or' ? list[i - 1]!.start : f.start;
+  const to = from === f.start && list[i + 1]?.kind === 'or' ? list[i + 1]!.end : f.end;
+  // What stands before it is left as it is, so other filters found in the same text keep their place.
+  return [raw.slice(0, from).trimEnd(), raw.slice(to).trim()].filter(Boolean).join(' ');
+}
+
+/** The search with one more operator. Two people or categories mean either of them, two tags or collections mean both. */
+export function withFilter(raw: string, key: FilterKey, value: string, { neg = false, exact = false } = {}): string {
+  const clean = value.replace(/"/g, '');
+  const token = `${neg ? '-' : ''}${key}:${exact || /\s/.test(clean) ? `"${clean}"` : clean}`;
+  // A quote still open would take the new filter in as more of its words.
+  const open = (raw.match(/"/g)?.length ?? 0) % 2 ? '"' : '';
+  return `${raw.trim()}${open} ${token}`.trim();
+}
+
+/** Operators whose value is read from its beginning: half a name in open quotes already finds what it will be. */
+const BY_PREFIX = new Set<FilterKey>(['cat', 'in']);
+
+/**
+ * The search to filter by while it is being typed. An operator at the very end that has no value yet (`from:`, `-tag:`,
+ * `from:"maya ch` with the quote still open, `lang:h`) or a lone `-` is left out, so the posts do not vanish between two keys.
+ * What it means is not decided here: `parseQuery` still reads the whole text, for the note under the field.
+ */
+export function withoutUnfinished(raw: string): string {
+  const list = spans(raw);
+  // A quote that was opened after a colon and not closed takes the rest of the text with it.
+  const open = list.find(({ m }) => m[2] && m[4] === undefined && m[3]!.startsWith('"') && CANONICAL[m[2].toLowerCase()]);
+  if (open) {
+    const key = CANONICAL[open.m[2]!.toLowerCase()]!;
+    const value = raw.slice(raw.indexOf('"', open.start) + 1).trim();
+    const head = raw.slice(0, open.start);
+    return (BY_PREFIX.has(key) && value.length > 1 ? `${head}${open.m[1]}${key}:"${value}"` : head).trimEnd();
+  }
+  const last = list.at(-1);
+  if (!last || raw.slice(last.end).trim()) return raw;
+  const bare = last.m[7] !== undefined && /^-?([a-z_]+):$/i.exec(last.m[7])?.[1]?.toLowerCase();
+  const short = last.kind === 'op' && last.end === raw.length && last.m[2]?.toLowerCase() === 'lang' && (last.m[4] ?? last.m[3]!).length < 2;
+  return (bare && CANONICAL[bare]) || short || last.m[7] === '-' ? raw.slice(0, last.start).trimEnd() : raw;
 }
 
 function emptyQuery(raw: string): ParsedQuery {
@@ -219,6 +328,7 @@ function emptyQuery(raw: string): ParsedQuery {
     cats: [],
     notCats: [],
     tags: [],
+    tagsExact: [],
     notTags: [],
     collections: [],
     notCollections: [],
@@ -252,6 +362,10 @@ export function oneEditApart(a: string, b: string): boolean {
 }
 
 const closest = (v: string, known: Iterable<string>) => (v.length > 2 ? [...known].find((k) => oneEditApart(v, k)) : undefined);
+
+/** X still marks these languages with codes that were replaced long ago. */
+const OLD_LANGS: Record<string, string> = { in: 'id', iw: 'he' };
+const langCode = (code: string) => OLD_LANGS[code] ?? code;
 
 /** Add one token to `q`; free-text words go to `words`. */
 function applyToken(q: ParsedQuery, words: string[], m: RegExpExecArray): void {
@@ -290,9 +404,12 @@ function applyToken(q: ParsedQuery, words: string[], m: RegExpExecArray): void {
       case 'category':
         (neg ? q.notCats : q.cats).push(v);
         break;
-      case 'tag':
-        (neg ? q.notTags : q.tags).push(v.replace(/^#/, ''));
+      case 'tag': {
+        const tag = v.replace(/^#/, '');
+        (neg ? q.notTags : q.tags).push(tag);
+        if (!neg && m[4] !== undefined) q.tagsExact.push(tag);
         break;
+      }
       case 'in':
       case 'collection':
         (neg ? q.notCollections : q.collections).push(v);
@@ -304,13 +421,17 @@ function applyToken(q: ParsedQuery, words: string[], m: RegExpExecArray): void {
         check(neg ? q.notIs : q.is, isIsValue, IS_VALUES);
         break;
       case 'lang':
-        (neg ? q.notLang : q.lang).push(v);
+        if (!/^[a-z]{2,3}([-_][a-z]{2,4})?$/.test(v)) return warn('bad-lang');
+        (neg ? q.notLang : q.lang).push(langCode(v));
         break;
       case 'domain':
       case 'url':
-      case 'site':
-        (neg ? q.notDomains : q.domains).push(v.replace(/^https?:\/\//, '').replace(/^www\./, ''));
+      case 'site': {
+        const address = v.replace(/^https?:\/\//, '').replace(/^www\./, '');
+        // Only "https://" so far: every domain begins with nothing, so -domain: would hide every post with a link.
+        if (address) (neg ? q.notDomains : q.domains).push(address);
         break;
+      }
       case 'after':
       case 'since':
         setNumber('after', parseDate(value));
@@ -335,7 +456,11 @@ function applyToken(q: ParsedQuery, words: string[], m: RegExpExecArray): void {
         break;
       default:
         // Unknown operator: treat as plain text ("http:" etc.)
-        words.push(m[0]);
+        if (neg) {
+          const hidden = `${key}:${v}`;
+          q.exclude.push(hidden);
+          if (m[4] !== undefined || tokenize(hidden).length > 1) q.excludeExact.push(hidden);
+        } else words.push(m[0]);
         if (!value.startsWith('//')) {
           const near = closest(key, OPERATOR_KEYS);
           warn('unknown-operator', near && `${near}:${m[3]}`);
@@ -496,20 +621,30 @@ function resolveExact(value: string, list: Collection[]): Collection | undefined
 }
 
 /** Everything in the query that could not be used as written, in the order it was typed. */
-export function queryWarnings(q: ParsedQuery, ctx: Pick<FilterContext, 'categories' | 'collections'>): QueryWarning[] {
+export function queryWarnings(q: ParsedQuery, ctx: Pick<FilterContext, 'categories' | 'collections'> & { /** Every tag in use. Without them `tag:` is not checked. */ tags?: readonly string[] }): QueryWarning[] {
   const out = [...q.warnings];
+  const quoted = (name: string) => (/\s/.test(name) ? `"${name}"` : name);
   TOKEN_RE.lastIndex = 0;
   for (let m = TOKEN_RE.exec(q.raw); m; m = TOKEN_RE.exec(q.raw)) {
     const key = m[2]?.toLowerCase();
     const value = (m[4] ?? m[3] ?? '').trim();
     if (!key || !value) continue;
+    if (key === 'tag' && ctx.tags) {
+      const typed = foldText(value.replace(/^#/, ''));
+      const whole = !!m[1] || m[4] !== undefined;
+      const names = ctx.tags.map(foldText);
+      if (!typed || names.some((n) => (whole ? n === typed : n.startsWith(typed)))) continue;
+      const near = typed.length > 2 ? ctx.tags[names.findIndex((n) => oneEditApart(typed, n))] : undefined;
+      out.push({ reason: 'unknown-name', token: m[0], index: m.index, key, value, ...(near ? { suggestion: `${m[1]}tag:${quoted(near)}` } : null), atEnd: m.index + m[0].length === q.raw.length });
+      continue;
+    }
     const isCat = key === 'cat' || key === 'category';
     if (!isCat && key !== 'in' && key !== 'collection') continue;
     const known = isCat ? resolveByName(value, ctx.categories) : m[1] ? resolveExact(value, ctx.collections) : resolveByName(value, ctx.collections);
     if (known) continue;
     const names = isCat ? ctx.categories : ctx.collections;
     const near = names.find((c) => oneEditApart(nameKey(value), nameKey(c.name))) ?? names.find((c) => oneEditApart(value.toLowerCase(), c.id.toLowerCase()));
-    const named = near && (/\s/.test(near.name) ? `"${near.name}"` : near.name);
+    const named = near && quoted(near.name);
     out.push({ reason: 'unknown-name', token: m[0], index: m.index, key, value, ...(named ? { suggestion: `${m[1]}${key}:${named}` } : null), atEnd: m.index + m[0].length === q.raw.length });
   }
   return out.sort((a, b) => a.index - b.index);
@@ -583,28 +718,33 @@ const IS_VALUES = [...IS_CHECKS.keys()];
 const isHasValue = (v: string) => HAS_CHECKS.has(v);
 const isIsValue = (v: string) => IS_CHECKS.has(v);
 
-export function matchesScope(b: Bookmark, scope: Scope): boolean {
+/** Does the search ask for archived posts (`is:archived`, also as one side of an OR)? Views that leave them out must then let them in. */
+export const asksForArchived = (q: ParsedQuery): boolean => q.is.includes('archived') || q.any.some((group) => group.some(asksForArchived));
+
+/** Is the post part of this view? With `withArchived` also when it is only missing there because it is archived. */
+export function matchesScope(b: Bookmark, scope: Scope, withArchived = false): boolean {
+  const listed = withArchived || b.archived === 0;
   switch (scope.kind) {
     case 'all':
-      return b.archived === 0;
+      return listed;
     case 'unread':
-      return b.archived === 0 && b.read === 0;
+      return listed && b.read === 0;
     case 'starred':
       return b.starred === 1;
     case 'archived':
       return b.archived === 1;
     case 'category':
-      return b.archived === 0 && b.category === scope.value;
+      return listed && b.category === scope.value;
     case 'collection':
       return b.collections.includes(scope.value ?? '');
     case 'tag':
-      return b.archived === 0 && b.tags.includes(scope.value ?? '');
+      return listed && b.tags.includes(scope.value ?? '');
     case 'author':
       return b.author.handle.toLowerCase() === (scope.value ?? '').toLowerCase();
     case 'facet':
-      return b.archived === 0 && b.facets.includes(scope.value as Facet);
+      return listed && b.facets.includes(scope.value as Facet);
     case 'likes':
-      return b.archived === 0 && b.sources.includes('like');
+      return listed && b.sources.includes('like');
   }
 }
 
@@ -613,17 +753,39 @@ type Predicate = (b: Bookmark) => boolean;
 /** Cards show a shortened link, so something that looks like an address is looked for in the full one too. */
 const inUrls = (b: Bookmark, term: string) => /[./]/.test(term) && b.links.some((l) => foldText(l.url).includes(term));
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Is one of the post's addresses, or its card's, like this? */
+const someUrl = (b: Bookmark, re: RegExp) => b.links.some((l) => re.test(l.url)) || (!!b.card && re.test(b.card.url));
+
+/** From the start of the domain or of one of its parts: "x.com" is not netflix.com. */
+export const sameDomain = (domain: string, d: string) => domain.startsWith(d) || domain.includes(`.${d}`);
+
+/** `domain:github.com`, or a pasted address: `url:https://github.com/vercel/next.js` finds links to that page and to what lies below it. */
+function domainTest(value: string): Predicate {
+  const cut = value.search(/[/?#]/);
+  const d = (cut > 0 ? value.slice(0, cut) : value).replace(/:\d+$/, '');
+  const path = cut > 0 ? value.slice(cut).replace(/\/+$/, '') : '';
+  if (path) {
+    const re = new RegExp(`^(?:https?://)?(?:[^/?#]*\\.)?${escapeRe(d)}(?::\\d+)?${escapeRe(path)}(?=$|[/?#&])`, 'i');
+    return (b) => someUrl(b, re);
+  }
+  return (b) => b.links.some((l) => sameDomain(l.domain, d)) || sameDomain(b.card?.domain ?? '', d);
+}
+
 /** `"system design"`: those words, whole and side by side, in one of the fields word search reads. */
 function phraseTest(phrase: string): Predicate {
   const p = foldLine(phrase);
-  return (b) => hasPhrase(postText(b).all, p) || inUrls(b, p);
+  // The id of a video or a post can stand in the address alone, which a card shows cut short. It is a whole part of it: "design" is not /web-design.
+  const id = p && !p.includes(' ') ? new RegExp(`[/=]${escapeRe(p)}(?=$|[/?#&])`, 'i') : null;
+  return (b) => hasPhrase(postText(b).all, p) || inUrls(b, p) || (!!id && someUrl(b, id));
 }
 
 /** `-word`: whatever searching for the word as typed finds. Its other spellings and its category's name do not count. */
 function excludeTest(word: string): Predicate | null {
   const terms = tokenize(word);
   if (!terms.length) return null;
-  return (b) => terms.some((t) => hasTerm(postText(b), t) || inUrls(b, t));
+  return (b) => terms.every((t) => hasTerm(postText(b), t) || inUrls(b, t));
 }
 
 /** One alternative of an OR group: its operator (if any) and its free text (if any) must both hold. */
@@ -654,14 +816,14 @@ function compileOperators(q: ParsedQuery, ctx: FilterContext): Predicate {
   // A post is in every collection named (so an unknown one leaves nothing), but in any of the categories.
   if (cols.length < q.collections.length || (q.cats.length && !cats.length)) return () => false;
 
-  const tags = q.tags.map(foldText);
+  const tags = q.tags.filter((t) => !q.tagsExact.includes(t)).map(foldText);
+  const tagsExact = q.tagsExact.map(foldText);
   const notTags = q.notTags.map(foldText);
   const exact = new Set(q.excludeExact);
   const phrases = q.phrases.map(phraseTest);
   const exclude = q.exclude.map((x) => (exact.has(x) ? phraseTest(x) : excludeTest(x))).filter((t): t is Predicate => !!t);
-  // From the start of the domain or of one of its parts: "x.com" is not netflix.com.
-  const sameDomain = (domain: string, d: string) => domain.startsWith(d) || domain.includes(`.${d}`);
-  const onDomain = (b: Bookmark, d: string) => b.links.some((l) => sameDomain(l.domain, d)) || sameDomain(b.card?.domain ?? '', d);
+  const domains = q.domains.map(domainTest);
+  const notDomains = q.notDomains.map(domainTest);
   const groups = q.any.map((group) => group.map((alt) => compileAlternative(alt, ctx)));
 
   return (b) => {
@@ -671,6 +833,7 @@ function compileOperators(q: ParsedQuery, ctx: FilterContext): Predicate {
     if (cats.length && !cats.includes(b.category)) return false;
     if (notCats.length && notCats.includes(b.category)) return false;
     if (tags.length && !tags.every((t) => b.tags.some((bt) => foldText(bt).startsWith(t)))) return false;
+    if (tagsExact.length && !tagsExact.every((t) => b.tags.some((bt) => foldText(bt) === t))) return false;
     if (notTags.length && notTags.some((t) => b.tags.some((bt) => foldText(bt) === t))) return false;
     if (cols.length && !cols.every((c) => b.collections.includes(c))) return false;
     if (notCols.length && notCols.some((c) => b.collections.includes(c))) return false;
@@ -678,18 +841,19 @@ function compileOperators(q: ParsedQuery, ctx: FilterContext): Predicate {
     if (q.notHas.length && q.notHas.some((h) => HAS_CHECKS.get(h)?.(b))) return false;
     if (q.is.length && !q.is.every((v) => IS_CHECKS.get(v)?.(b) ?? true)) return false;
     if (q.notIs.length && q.notIs.some((v) => IS_CHECKS.get(v)?.(b))) return false;
-    if (q.lang.length && !q.lang.includes(b.lang)) return false;
-    if (q.notLang.length && q.notLang.includes(b.lang)) return false;
-    if (q.domains.length && !q.domains.every((d) => onDomain(b, d))) return false;
-    if (q.notDomains.length && q.notDomains.some((d) => onDomain(b, d))) return false;
+    if (q.lang.length && !q.lang.includes(langCode(b.lang))) return false;
+    if (q.notLang.length && q.notLang.includes(langCode(b.lang))) return false;
+    if (domains.length && !domains.every((test) => test(b))) return false;
+    if (notDomains.length && notDomains.some((test) => test(b))) return false;
     if (q.after !== undefined && b.createdAt < q.after) return false;
     if (q.before !== undefined && b.createdAt > q.before) return false;
-    if (q.saved !== undefined && b.savedAt < q.saved) return false;
+    // A post whose saved date is not known is not in a dated range.
+    if (q.saved !== undefined && (b.savedAt < q.saved || !savedTimeKnown(b))) return false;
     if (q.minLikes !== undefined && b.metrics.likes < q.minLikes) return false;
     if (q.minViews !== undefined && b.metrics.views < q.minViews) return false;
     if (q.notAfter !== undefined && b.createdAt >= q.notAfter) return false;
     if (q.notBefore !== undefined && b.createdAt <= q.notBefore) return false;
-    if (q.notSaved !== undefined && b.savedAt >= q.notSaved) return false;
+    if (q.notSaved !== undefined && b.savedAt >= q.notSaved && savedTimeKnown(b)) return false;
     if (q.notMinLikes !== undefined && b.metrics.likes >= q.notMinLikes) return false;
     if (q.notMinViews !== undefined && b.metrics.views >= q.notMinViews) return false;
     if (phrases.length && !phrases.every((test) => test(b))) return false;
@@ -711,6 +875,7 @@ export function sortBookmarks(list: Bookmark[], sort: SortKey, scores?: Map<stri
       if (scores) return arr.sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || b.savedAt - a.savedAt);
       return arr.sort((a, b) => b.savedAt - a.savedAt);
     case 'saved':
+    case 'saved-desc':
       return arr.sort((a, b) => b.savedAt - a.savedAt);
     case 'saved-asc':
       return arr.sort((a, b) => a.savedAt - b.savedAt);
@@ -752,7 +917,7 @@ export const OPERATOR_HELP: Array<{ op: string; example: string; description: st
   { op: 'saved:', example: 'saved:7d', description: 'Saved in the last 7d, 3m, 1y (or since a date)' },
   { op: 'min_likes:', example: 'min_likes:1k', description: 'At least N likes' },
   { op: 'domain:', example: 'domain:github.com', description: 'Links to a site' },
-  { op: 'lang:', example: 'lang:en', description: 'Post language' },
+  { op: 'lang:', example: 'lang:en', description: 'Language of the post, as a code: en, es, ja' },
   { op: '-word', example: '-crypto', description: 'Exclude a word' },
   { op: '"\u2026"', example: '"system design"', description: 'Exact phrase' },
 ];

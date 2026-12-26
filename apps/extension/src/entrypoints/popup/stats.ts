@@ -28,6 +28,15 @@ export interface PopupStats {
   top: TopCategory[];
   /** The posts saved last, newest first, archived ones left out. */
   recent: RecentPost[];
+  /** Today's Recall; missing when there is nothing to go over. */
+  recall?: PopupRecall;
+}
+
+export interface PopupRecall {
+  /** The local day it was counted for. */
+  day: string;
+  /** Cards left, 0 when today's are done. Not known yet: counted on another day. */
+  left?: number;
 }
 
 /** Just enough of a post to recognise it. It is kept in localStorage with the numbers, and goes with them on "Delete everything". */
@@ -81,18 +90,26 @@ function validRecent(v: unknown): RecentPost[] {
     .map(({ id, text, name, lang, savedAt }) => ({ id, text: firstWords(text), name, lang, savedAt }));
 }
 
+/** The library with this post open beside it. The dashboard takes the post out of the address again (lib/post-history). */
+export const recentHash = (p: Pick<RecentPost, 'id'>) => `#/library/all?post=${encodeURIComponent(p.id)}`;
+
+const today = () => new Date().toDateString();
+
+/** Yesterday's count says that there is a row, not what is in it: the row keeps its place while today's is counted. */
+function validRecall(v: unknown): PopupRecall | undefined {
+  const { day, left } = (v ?? {}) as Partial<PopupRecall>;
+  if (typeof day !== 'string') return undefined;
+  return day === today() && isCount(left) ? { day, left } : { day: today() };
+}
+
 /**
- * The library with a search that finds this post. The dashboard has no address for a single post, so its own
- * first words are looked for: enough of them that hardly any other post has them all.
+ * The same number as on Home and in the sidebar. Only counted: making today's plan is up to the Recall screen.
+ * Loaded after the popup is drawn, which would otherwise wait for all of Recall's code.
  */
-export function recentHash(p: Pick<RecentPost, 'text' | 'name'>): string {
-  const words = (p.text.length === RECENT_CHARS ? p.text.replace(/\S+$/, '') : p.text)
-    .replace(/https?:\/\/\S+/g, ' ')
-    .toLowerCase()
-    .match(/[\p{L}\p{M}\p{N}]+/gu);
-  const author = p.name.replace(/"/g, '').trim();
-  const q = words && words.length > 2 ? words.slice(0, 8).join(' ') : [author ? `from:"${author}"` : '', ...(words ?? [])].filter(Boolean).join(' ');
-  return q ? `#/library/all?q=${encodeURIComponent(q)}` : '#/library/all';
+async function countRecall(): Promise<PopupRecall | undefined> {
+  const { getRecallSummary } = await import('@/lib/recall');
+  const s = await getRecallSummary();
+  return s.dueToday || s.doneToday ? { day: today(), left: s.dueToday } : undefined;
 }
 
 /** What the last popup counted, or null when there is nothing usable. */
@@ -100,14 +117,15 @@ export function cachedStats(): PopupStats | null {
   const v = readLocal<PopupStats>(POPUP_STATS_KEY);
   if (!isCount(v.total) || !isCount(v.library) || !isCount(v.unread) || !isCount(v.starred) || !Array.isArray(v.top)) return null;
   const top = v.top.filter((x): x is TopCategory => !!x && typeof x.id === 'string' && typeof x.name === 'string' && isCount(x.count)).slice(0, TOP);
-  return { total: v.total, library: v.library, samples: isCount(v.samples) ? v.samples : 0, unread: v.unread, starred: v.starred, top, recent: validRecent(v.recent) };
+  return { total: v.total, library: v.library, samples: isCount(v.samples) ? v.samples : 0, unread: v.unread, starred: v.starred, top, recent: validRecent(v.recent), recall: validRecall(v.recall) };
 }
 
 /**
- * Index-only counts; the only posts read are the three saved last. `publish` gets the totals as soon as they are known, then the categories.
+ * Index-only counts; the only posts read are the three saved last. `publish` gets the totals as soon as they are known, then the
+ * categories, then Recall (`withRecall`: not while a sync is writing, when the popup has no room for it anyway).
  * One read transaction for all of it: during a sync every separate read would wait its turn behind another write.
  */
-export async function countStats(previous: PopupStats | null, publish: (s: PopupStats) => void): Promise<PopupStats> {
+export async function countStats(previous: PopupStats | null, publish: (s: PopupStats) => void, withRecall = true): Promise<PopupStats> {
   const stats = await db.transaction('r', [db.bookmarks, db.categories], async () => {
     const posts = db.bookmarks;
     const [total, library, samples, archived, unreadAll, starredAll] = await Promise.all([
@@ -125,7 +143,7 @@ export async function countStats(previous: PopupStats | null, publish: (s: Popup
       const kept = async (index: 'read' | 'starred', value: 0 | 1) => (await posts.where(index).equals(value).primaryKeys()).filter((id) => !gone.has(id)).length;
       [unread, starred] = await Promise.all([kept('read', 0), kept('starred', 1)]);
     }
-    const totals: PopupStats = { total, library, samples, unread, starred, top: total ? (previous?.top ?? []) : [], recent: total ? (previous?.recent ?? []) : [] };
+    const totals: PopupStats = { total, library, samples, unread, starred, top: total ? (previous?.top ?? []) : [], recent: total ? (previous?.recent ?? []) : [], recall: total ? previous?.recall : undefined };
     publish(totals);
     if (!total) return totals;
     // Ids first, so that archived posts are never read to be thrown away.
@@ -142,8 +160,13 @@ export async function countStats(previous: PopupStats | null, publish: (s: Popup
     return { ...totals, top, recent };
   });
   publish(stats);
+  // Kept at once: the popup may be closed before Recall has been counted.
   writeLocal(POPUP_STATS_KEY, stats);
-  return stats;
+  if (!withRecall || !stats.total) return stats;
+  const all = { ...stats, recall: await countRecall().catch(() => undefined) };
+  publish(all);
+  writeLocal(POPUP_STATS_KEY, all);
+  return all;
 }
 
 /** Null only until the very first count of this browser is in. `syncing`: keep counting while posts arrive. */
@@ -155,7 +178,7 @@ export function usePopupStats(syncing: boolean): PopupStats | null {
     let last = cachedStats();
     const count = async () => {
       try {
-        last = await countStats(last, (s) => live && setStats(s));
+        last = await countStats(last, (s) => live && setStats(s), !syncing);
       } catch {
         /* the database is busy or gone: what is on screen stays */
       }

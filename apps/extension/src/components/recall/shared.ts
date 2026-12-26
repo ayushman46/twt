@@ -1,5 +1,5 @@
 import { t, type MessageKey } from '@/i18n';
-import { countdownParts, type RatingHint, type RecallRating } from '@/lib/recall';
+import { addDays, countdownParts, dayStart, type RatingHint, type RecallRating } from '@/lib/recall';
 import type { Bookmark, RecallCard } from '@/lib/types';
 
 /** One post of today's session: the live bookmark and its schedule. */
@@ -9,6 +9,28 @@ export interface RecallRow {
   card?: RecallCard;
 }
 export type PlayableRow = RecallRow & { b: Bookmark };
+
+export type EndGroup = 'soon' | 'later' | 'done' | 'archived';
+
+/** Today's posts by what happens to them next, in the order they were answered. "Soon" is within a week. Empty groups are left out. */
+export function endGroups(rows: readonly PlayableRow[], today: string): Array<{ id: EndGroup; posts: Bookmark[] }> {
+  const week = dayStart(addDays(today, 8));
+  const of = ({ b, card }: PlayableRow): EndGroup => {
+    if (b.archived || card?.lastRating === 'notUseful') return 'archived';
+    if (card?.state === 'done') return 'done';
+    return card && card.due >= week ? 'later' : 'soon';
+  };
+  return (['soon', 'later', 'done', 'archived'] as const).map((id) => ({ id, posts: rows.filter((r) => of(r) === id).map((r) => r.b) })).filter((g) => g.posts.length);
+}
+
+/** Pixels after which letting go answers, however slowly. */
+export const SWIPE_AT = 96;
+/** A flick: this far, at this many pixels per millisecond, the way it went. */
+const FLICK_AT = 32;
+const FLICK_SPEED = 0.5;
+
+/** Does letting go here answer the post? `speed` is signed like `dx`. */
+export const swipeAnswers = (dx: number, speed: number) => Math.abs(dx) >= SWIPE_AT || (Math.abs(dx) >= FLICK_AT && speed * Math.sign(dx) >= FLICK_SPEED);
 
 export interface Outlook {
   tomorrow: number;

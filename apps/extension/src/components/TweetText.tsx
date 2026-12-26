@@ -10,6 +10,9 @@ function escapeRe(s: string) {
 }
 
 const LETTER = '[\\p{L}\\p{N}_]';
+/** Search takes these for one another (`foldText`), so a mark does too. */
+const HYPHEN = /[-\u2010\u2011\u2212]/g;
+const termRe = (w: string) => escapeRe(w).replace(HYPHEN, '[-\\u2010\\u2011\\u2212]');
 
 /**
  * What to mark for these search words. A Latin word or a number is marked where a word begins ("fund" in "funding"
@@ -19,7 +22,7 @@ const LETTER = '[\\p{L}\\p{N}_]';
 export function highlightRegex(terms: string[] | undefined): RegExp | null {
   const words = (terms ?? []).map((x) => x.trim()).filter((x) => x.length > 1);
   if (!words.length) return null;
-  const parts = words.sort((a, b) => b.length - a.length).map((w) => (/^[\p{Script=Latin}0-9]/u.test(w) ? `(?<!${LETTER})${escapeRe(w)}${w.length <= 3 ? `(?!${LETTER})` : ''}` : escapeRe(w)));
+  const parts = words.sort((a, b) => b.length - a.length).map((w) => (/^[\p{Script=Latin}0-9]/u.test(w) ? `(?<!${LETTER})${termRe(w)}${w.length <= 3 ? `(?!${LETTER})` : ''}` : termRe(w)));
   return new RegExp(`(${parts.join('|')})`, 'giu');
 }
 
@@ -36,16 +39,31 @@ export function Highlight({ text, re }: { text: string; re: RegExp | null }) {
 /** About how much of a post stands before the word that was looked for. */
 const LEAD_IN = 60;
 
-/** A post on one line for a list of results, starting shortly before the first match so that the match is in view. */
-export function excerpt(text: string, re: RegExp | null, max = 280): string {
+/** A post on one line for a list of results, starting shortly before the first match so that the match is in view. `lead`: how much may stand before it. */
+export function excerpt(text: string, re: RegExp | null, max = 280, lead = LEAD_IN): string {
   const line = text.replace(/\s+/g, ' ').trim();
   const at = re ? line.search(re) : -1;
-  if (at <= LEAD_IN) return line.slice(0, max);
+  if (at <= lead) return line.slice(0, max);
   // Begin with a whole word; in a script without spaces, with a whole character.
-  const space = line.indexOf(' ', at - LEAD_IN);
-  let from = space >= 0 && space < at ? space + 1 : at - LEAD_IN;
+  const space = line.indexOf(' ', at - lead);
+  let from = space >= 0 && space < at ? space + 1 : at - lead;
   if (/[\udc00-\udfff]/.test(line[from]!)) from++;
   return `… ${line.slice(from, from + max)}`;
+}
+
+const CLOSING = /[.,;:!?']*([)\]])/y;
+
+/** The address that starts with `url` at `at`, with the brackets at its end that belong to it: "…/Raft_(algorithm)" and "…/Apple_(Inc.)", but not the last one of "(see …/x)". */
+function wholeUrl(text: string, at: number, url: string): string {
+  let out = url;
+  for (;;) {
+    CLOSING.lastIndex = at + out.length;
+    const m = CLOSING.exec(text);
+    if (!m) return out;
+    const close = m[1]!;
+    if (out.split(close === ')' ? '(' : '[').length <= out.split(close).length) return out;
+    out += m[0];
+  }
 }
 
 function displayUrl(url: string): string {
@@ -60,7 +78,7 @@ export function cutAtWord(text: string, max: number): string {
   const space = /\s/.test(text[max]!) ? max : head.search(/\s\S*$/);
   // An address, or a script without spaces: cut between characters, never inside one.
   const at = space > 0 && max - space <= 30 ? space : /[\ud800-\udbff]$/.test(head) ? max - 1 : max;
-  return `${head.slice(0, at).replace(/[\s,;:–—-]+$/, '')}…`;
+  return `${head.slice(0, at).replace(/[\s.,;:–—-]+$/, '')}…`;
 }
 
 /** What a post says, for a screen reader: one line of at most `max` characters, each address as its site's name. */
@@ -74,6 +92,9 @@ interface TweetTextProps {
   text: string;
   highlight?: string[];
   className?: string;
+  /** Addresses in full, so that copied text has whole ones. */
+  fullLinks?: boolean;
+  /** Without it, hashtags are plain text: there is nothing for them to do. */
   onHashtag?: (tag: string) => void;
   onMention?: (handle: string) => void;
   /** The post's language from X ("und" when unknown), so screen readers use the right voice. */
@@ -87,7 +108,12 @@ export function postLang(lang: string | undefined): string | undefined {
   return /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : undefined;
 }
 
-export function TweetText({ text, highlight, className, onHashtag, onMention, lang }: TweetTextProps) {
+/** Written from right to left. */
+const RTL = /^(ar|he|iw|fa|ur|ps|sd|ug|yi|ckb|dv)(-|$)/;
+/** The `dir` of a post's own words. "auto" goes by the first letter, and an Arabic post may open with a Latin name. */
+export const postDir = (lang: string | undefined): 'rtl' | 'auto' => (lang && RTL.test(lang) ? 'rtl' : 'auto');
+
+export function TweetText({ text, highlight, className, fullLinks, onHashtag, onMention, lang }: TweetTextProps) {
   const re = useMemo(() => highlightRegex(highlight), [highlight]);
   const nodes = useMemo(() => {
     const out: ReactNode[] = [];
@@ -98,11 +124,13 @@ export function TweetText({ text, highlight, className, onHashtag, onMention, la
     const stop = (e: MouseEvent) => e.stopPropagation();
     while ((m = TOKEN_RE.exec(text))) {
       if (m.index > last) out.push(<Highlight key={i++} text={text.slice(last, m.index)} re={re} />);
-      const [token] = m;
+      let [token] = m;
       if (m[1]) {
+        token = wholeUrl(text, m.index, token);
+        TOKEN_RE.lastIndex = m.index + token.length;
         out.push(
           <a key={i++} href={token} target="_blank" rel="noreferrer noopener" onClick={stop} className="text-accent hover:underline" title={token}>
-            <Highlight text={displayUrl(token)} re={re} />
+            <Highlight text={fullLinks ? token : displayUrl(token)} re={re} />
           </a>,
         );
       } else if (m[2]) {
@@ -115,7 +143,8 @@ export function TweetText({ text, highlight, className, onHashtag, onMention, la
             rel="noreferrer noopener"
             onClick={(e) => {
               e.stopPropagation();
-              if (onMention) {
+              // Ctrl, Cmd or Shift with a click opens the profile, as with any link.
+              if (onMention && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 onMention(handle);
               }
@@ -125,6 +154,8 @@ export function TweetText({ text, highlight, className, onHashtag, onMention, la
             <Highlight text={token} re={re} />
           </a>,
         );
+      } else if (!onHashtag) {
+        out.push(<Highlight key={i++} text={token} re={re} />);
       } else {
         out.push(
           <button
@@ -132,7 +163,7 @@ export function TweetText({ text, highlight, className, onHashtag, onMention, la
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onHashtag?.(token);
+              onHashtag(token);
             }}
             className="cursor-pointer text-accent hover:underline"
           >
@@ -144,10 +175,10 @@ export function TweetText({ text, highlight, className, onHashtag, onMention, la
     }
     if (last < text.length) out.push(<Highlight key={i++} text={text.slice(last)} re={re} />);
     return out;
-  }, [text, re, onHashtag, onMention]);
+  }, [text, re, fullLinks, onHashtag, onMention]);
 
   return (
-    <div lang={postLang(lang)} dir="auto" className={cn('break-words whitespace-pre-wrap', className)}>
+    <div lang={postLang(lang)} dir={postDir(lang)} className={cn('break-words whitespace-pre-wrap', className)}>
       {nodes}
     </div>
   );

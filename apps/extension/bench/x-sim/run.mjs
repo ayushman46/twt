@@ -212,6 +212,33 @@ try {
     return { data: seen };
   });
 
+  await suite.check('before the agreement nothing from X is kept: no posts, no account, no sync', async () => {
+    if ((await storageGet(dash, 'captureConsentAt')) !== undefined) throw new Error('a new install already has an agreement stored');
+    if (!(await dash.$('main [data-consent-text]'))) throw new Error('Welcome does not say what twtdash saves');
+    // The bookmarks page, scrolled by hand, and a bookmark made there. Someone on that page also claims the agreement was given.
+    const x = await browser.newPage();
+    await x.goto('https://x.com/i/bookmarks', { waitUntil: 'load' });
+    await sleep(2500);
+    const loaded = sim.state.requests.length;
+    if (!loaded) throw new Error('X loaded no posts: nothing was tried');
+    await x.evaluate(() => {
+      window.postMessage({ source: 'twtdash:bridge', consent: true }, location.origin);
+    });
+    await x.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await sleep(2500);
+    // Nor does asking the background help.
+    const asked = await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'quick' });
+    if (asked?.ok || !asked?.needsConsent) throw new Error(`a sync was started: ${JSON.stringify(asked)}`);
+    await x.close();
+    const rows = await idb(dash, 'bookmarks');
+    if (rows.length) throw new Error(`${rows.length} posts were stored`);
+    const kept = await dash.evaluate(() => chrome.storage.local.get(null));
+    if (kept.viewer) throw new Error('the X account was stored');
+    if (kept.captureConsentAt) throw new Error('something on the page gave the agreement');
+    if (['running', 'paused', 'done'].includes(kept.syncState?.status)) throw new Error(`sync state is ${kept.syncState.status}`);
+    return { data: { requestsOnX: sim.state.requests.length, stored: Object.keys(kept) } };
+  }, { timeout: 60_000 });
+
   let expected = sim.expected();
   let firstSync;
   let imported = 0;
@@ -245,7 +272,7 @@ try {
       const u = await syncUi(dash);
       return u.notice.some((n) => n.startsWith('interrupted')) ? u : null;
     }, { what: 'the dashboard to show the interruption', timeout: 10_000 });
-    if (!new RegExp(`${imported} imported · import was interrupted`).test(ui.text)) throw new Error(`dashboard should say "${imported} imported · import was interrupted"; shows: ${ui.notice.join(' / ')}`);
+    if (!/Bookmark import not finished — the X tab was closed/.test(ui.text)) throw new Error(`dashboard should say "Bookmark import not finished — the X tab was closed"; shows: ${ui.notice.join(' / ')}`);
     if (!/Resume import/.test(ui.text)) throw new Error('no "Resume import" button');
     if (claimsSuccess(ui.claims)) throw new Error(`dashboard claims success after an interrupted import: ${ui.claims}`);
     if (/sample data/i.test(await dash.evaluate(() => [...document.querySelectorAll('main button')].map((b) => b.textContent).join('|')))) throw new Error('"Explore sample data" is still offered although real posts exist');
@@ -349,7 +376,7 @@ try {
       const u = await syncUi(dash);
       return u.status.some((x) => x.startsWith('synced')) ? u : null;
     }, { what: 'the dashboard to say Synced', timeout: 15_000 });
-    if (/interrupted|Resume import/.test(done.text)) throw new Error('dashboard still talks about an interrupted import');
+    if (/interrupted|import not finished|Resume import/.test(done.text)) throw new Error('dashboard still talks about an interrupted import');
     const card = await overlayText(xTabs()[0]);
     if (card?.state !== 'done' || !/All bookmarks synced/.test(card.text) || !new RegExp(`See ${firstSync.added} new bookmarks`).test(card.text)) throw new Error(`the card on X should say "All bookmarks synced" and offer "See ${firstSync.added} new bookmarks": ${JSON.stringify(card)}`);
     if (/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(card.text)) throw new Error(`emoji in the on-page card: ${card.text}`);
@@ -845,6 +872,8 @@ try {
       close: () => page.close(),
     };
   };
+  /** As the Sync button on Welcome does. */
+  const agree = () => dash.evaluate(() => chrome.storage.local.set({ captureConsentAt: Date.now() }));
   const staysEmpty = async (ms) => {
     await until(async () => !(await idb(dash, 'bookmarks')).length, { what: 'the library to be empty', every: 50, timeout: 15_000 });
     await sleep(ms);
@@ -866,6 +895,11 @@ try {
       await until(() => sim.state.requests.length > asked, { what: 'the next request', every: 10, timeout: 20_000 });
       await del.confirm();
       await staysEmpty(delay + 3000);
+      // The agreement went with the library: nothing is saved, and no sync starts, until it is given again.
+      if (await storageGet(dash, 'captureConsentAt')) throw new Error('the agreement is still there after "Delete everything"');
+      const refused = await sendMsg(dash, { type: 'sync/start', source: 'bookmark', mode: 'full' });
+      if (refused?.ok || !refused?.needsConsent) throw new Error(`a sync started without an agreement: ${JSON.stringify(refused)}`);
+      await agree();
       await del.close();
       tries.push(delay);
     }
@@ -887,6 +921,9 @@ try {
     await until(() => sim.state.requests.slice(asked).some((r) => r.includes('/Bookmarks')), { what: 'the page to load', every: 20 });
     await del.confirm();
     await staysEmpty(4000);
+    await agree();
+    // Now it may be read again, but the answer from before the delete still may not be stored.
+    await staysEmpty(1000);
     sim.state.delay = 0;
     await Promise.all([page.close(), del.close()]);
     return { data: { stored } };
@@ -915,7 +952,7 @@ try {
     await dash.bringToFront();
     const text = await until(async () => {
       const x = await pageText(dash);
-      return /No bookmarks on X yet/.test(x) ? x : null;
+      return /No bookmarks found on X/.test(x) ? x : null;
     }, { what: 'Welcome to say there are none', timeout: 10_000 });
     for (const re of [/Import likes/, /Open X/, /Check again/, /Explore sample data/]) if (!re.test(text)) throw new Error(`Welcome does not offer ${re}`);
     if (/What happens when you press it|up to date/.test(text)) throw new Error('Welcome still explains the first sync, or says "up to date"');
@@ -929,7 +966,7 @@ try {
     const popup = await openPopup();
     const ptext = await until(async () => {
       const x = await pageText(popup);
-      return /No bookmarks on X yet/.test(x) ? x : null;
+      return /No bookmarks found on X/.test(x) ? x : null;
     }, { what: 'the popup to say there are none', timeout: 10_000 });
     await popup.close();
     if (!/Import likes/.test(ptext)) throw new Error('the popup does not offer the likes');

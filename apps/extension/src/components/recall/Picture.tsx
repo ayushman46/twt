@@ -1,8 +1,11 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { mediaUrl } from '@/lib/format';
 import type { Bookmark, LinkCard, Media } from '@/lib/types';
+import { ExternalLink } from 'lucide-react';
+import { useT } from '@/i18n';
 import { MediaGrid } from '../Media';
 import { LinkPreview } from '../TweetParts';
+import { Kbd } from '../ui/primitives';
 import { usePictureRoom } from './room';
 
 interface Size {
@@ -68,13 +71,18 @@ export function PostPictures({ media }: { media: Media[] }) {
 
 /** The shape link pictures usually have, until theirs is known. */
 const LINK_SHAPE = 1.91;
+/** What a link says is in its name: the picture only helps to recognise it. */
+const linkTallest = () => (window.innerWidth < 640 ? 160 : 240);
+/** Its name as large as the text of a note: it is what there is to read. (LinkPreview draws it for tiles.) */
+const LINK_NAME = '[&_a>span:last-child]:text-[15px] [&_a>span:last-child]:leading-[23px]';
 /** Between a link's picture and its name. */
 const GAP = 10;
 
 /** A link with its whole picture, framed like the post's own. The name under it stays where it is when the picture arrives. */
-export function LinkPicture({ card, noImage }: { card: LinkCard; noImage: boolean }) {
+export function LinkPicture({ card, noImage, keys }: { card: LinkCard; noImage: boolean; keys: boolean }) {
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
-  const { room, width } = usePictureRoom(box, GAP);
+  const { room, width } = usePictureRoom(box, GAP, linkTallest);
   const [known] = useState(() => (card.image ? sizes.get(linkSrc(card)) : undefined));
   const [loaded, setLoaded] = useState<Size>();
   const size = known ?? loaded;
@@ -86,7 +94,7 @@ export function LinkPicture({ card, noImage }: { card: LinkCard; noImage: boolea
     <div
       ref={box}
       data-recall-picture
-      className={LINK_FRAME}
+      className={`${LINK_FRAME} ${LINK_NAME}`}
       style={{ '--shape': String(shape), '--wide': `${wide}px`, '--gap': `${gap}px` } as CSSProperties}
       onLoadCapture={(e) => {
         const s = e.target instanceof HTMLImageElement ? sizeOf(e.target) : undefined;
@@ -96,6 +104,17 @@ export function LinkPicture({ card, noImage }: { card: LinkCard; noImage: boolea
       }}
     >
       <LinkPreview card={card} noImage={noImage} fit={room} />
+      <a
+        href={card.url}
+        target="_blank"
+        rel="noreferrer noopener"
+        data-recall-link
+        aria-keyshortcuts={keys ? 'L' : undefined}
+        className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-panel px-3 text-[13px] font-medium text-fg transition-colors duration-[120ms] ease-out hover:bg-panel-2 active:bg-panel-3 max-sm:h-11 max-sm:px-4"
+      >
+        <ExternalLink aria-hidden className="size-4" /> {t('recall.openLink')}
+        <span className="sr-only">: {card.domain}</span> {keys ? <Kbd className="ml-0.5 hidden sm:inline-flex">L</Kbd> : null}
+      </a>
     </div>
   );
 }

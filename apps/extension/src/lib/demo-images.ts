@@ -4,7 +4,7 @@
  */
 import { db } from './db';
 
-/** "<post>-<n>": the n-th photo of a post in demo.ts. "card-<post>": its link preview. "in-…": demo-india.ts. */
+/** "<post>-<n>": the n-th photo of a post in demo.ts. "card-<post>": its link preview. "in-…": see below. */
 export const DEMO_PICTURES: Record<string, string> = {
   'card-0': 'evals',
   '7-0': 'type',
@@ -27,6 +27,7 @@ export const DEMO_PICTURES: Record<string, string> = {
   'card-43': 'code',
   'card-45': 'channels',
   'card-46': 'dashboard',
+  // Of posts that are sample posts no more: libraries made before December 2026 still show these three.
   'in-9-0': 'chai',
   'in-9-1': 'spices',
   'in-11-0': 'record',

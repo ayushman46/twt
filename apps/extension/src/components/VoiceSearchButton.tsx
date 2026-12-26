@@ -1,4 +1,4 @@
-import { Languages, Mic } from 'lucide-react';
+import { ChevronDown, Mic } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { getLocale, t, useLocale, useT } from '@/i18n';
@@ -20,7 +20,7 @@ export interface VoiceLanguage {
 }
 
 export const VOICE_LANGUAGES: VoiceLanguage[] = [
-  { code: 'en-IN', name: 'English (India)', native: 'English', short: 'EN' },
+  { code: 'en-IN', name: 'English', native: 'English', short: 'EN' },
   { code: 'hi-IN', name: 'Hindi', native: 'हिन्दी', short: 'हि' },
   { code: 'bn-IN', name: 'Bengali', native: 'বাংলা', short: 'বা' },
   { code: 'ta-IN', name: 'Tamil', native: 'தமிழ்', short: 'த' },
@@ -34,6 +34,17 @@ export const VOICE_LANGUAGES: VoiceLanguage[] = [
 ];
 
 const STORAGE_KEY = 'twtdash:voice-lang';
+
+const ENGLISH = ['en-US', 'en-GB', 'en-AU', 'en-CA', 'en-IN', 'en-NZ', 'en-ZA'];
+/** What the speech service is told: for English, the reader's own kind of it. A browser may say "en-DE", which no service knows. */
+export function speechLang(code: string, languages: readonly string[]): string {
+  if (code !== 'en-IN') return code;
+  for (const l of languages) {
+    const own = ENGLISH.find((e) => e.toLowerCase() === l.toLowerCase());
+    if (own) return own;
+  }
+  return 'en-US';
+}
 
 interface RecognitionResultList {
   length: number;
@@ -183,7 +194,24 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
   const code = lang && VOICE_LANGUAGES.some((l) => l.code === lang) ? lang : picked;
   const language = VOICE_LANGUAGES.find((l) => l.code === code) ?? VOICE_LANGUAGES[0]!;
 
-  useEffect(() => () => recRef.current?.abort(), []);
+  /** No dictation may begin: the question was sent, or the button is gone. */
+  const offRef = useRef(disabled);
+  offRef.current = disabled;
+
+  useEffect(
+    () => () => {
+      offRef.current = true;
+      recRef.current?.abort();
+    },
+    [],
+  );
+  // What was said has been sent: the rest of it must not come back into the field.
+  useEffect(() => {
+    const rec = recRef.current;
+    if (!disabled || !rec) return;
+    rec.onresult = null;
+    rec.abort();
+  }, [disabled]);
   useEffect(() => {
     listeningRef.current?.(listening);
   }, [listening]);
@@ -206,9 +234,10 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
     setStarting(true);
     const ok = await ensureMicrophone();
     setStarting(false);
-    if (!ok) return;
+    // The microphone prompt can stay open for a while.
+    if (!ok || offRef.current) return;
     const rec = new Recognition();
-    rec.lang = language.code;
+    rec.lang = speechLang(language.code, navigator.languages ?? [navigator.language]);
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
@@ -242,43 +271,45 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
           type="button"
           onClick={() => (listening ? stop() : void start())}
           disabled={disabled || starting}
-          aria-pressed={listening}
           aria-label={listening ? t('voice.stop') : t('voice.inputIn', { language: langName(language) })}
           className={cn(
-            'grid size-8 shrink-0 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
-            listening ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
+            'touch-44 grid size-8 shrink-0 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
+            listening ? 'bg-accent-soft text-accent forced-colors:[forced-color-adjust:none] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
           )}
         >
           {listening ? <Mic strokeWidth={1.75} className="animate-pulse" /> : <Mic strokeWidth={1.75} />}
         </button>
       </Tip>
-      <Menu>
-        <Tip label={t('voice.languageIs', { language: langName(language) })}>
-          <MenuTrigger asChild>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={t('voice.languageIs', { language: langName(language) })}
-              className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-hover hover:text-fg active:scale-[0.96] active:bg-active disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-panel-2 data-[state=open]:text-fg"
-            >
-              <Languages className="size-4" strokeWidth={1.75} />
-            </button>
-          </MenuTrigger>
-        </Tip>
-        <MenuContent align="start" className="w-60">
-          <MenuLabel>{t('voice.language')}</MenuLabel>
-          <MenuRadioGroup value={code} onValueChange={choose}>
-            {VOICE_LANGUAGES.map((l) => (
-              <MenuRadioItem key={l.code} value={l.code}>
-                <span className="font-medium" lang={l.code}>
-                  {l.native}
-                </span>
-                {l.native !== l.name ? <span className="text-[12px] text-muted">{l.name}</span> : null}
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        </MenuContent>
-      </Menu>
+      {/* The mic's own menu. In a span: what a toolbar says about the size of its buttons is for the mic. */}
+      <span className="-ml-0.5 flex">
+        <Menu>
+          <Tip label={t('voice.languageIs', { language: langName(language) })}>
+            <MenuTrigger asChild>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={t('voice.languageIs', { language: langName(language) })}
+                className="relative z-10 grid h-8 w-6 shrink-0 place-items-center rounded-md text-muted transition-[background-color,color] duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-active data-[state=open]:text-fg pointer-coarse:h-11 pointer-coarse:w-8"
+              >
+                <ChevronDown className="size-3.5" />
+              </button>
+            </MenuTrigger>
+          </Tip>
+          <MenuContent align="start" className="w-60">
+            <MenuLabel>{t('voice.language')}</MenuLabel>
+            <MenuRadioGroup value={code} onValueChange={choose}>
+              {VOICE_LANGUAGES.map((l) => (
+                <MenuRadioItem key={l.code} value={l.code}>
+                  <span className="font-medium" lang={l.code}>
+                    {l.native}
+                  </span>
+                  {l.native !== l.name ? <span className="text-[12px] text-muted">{l.name}</span> : null}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuContent>
+        </Menu>
+      </span>
     </div>
   );
 }

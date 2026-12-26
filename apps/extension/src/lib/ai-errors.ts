@@ -4,6 +4,7 @@
  * is never shown: it is English and technical.
  */
 import { AiCallError, parseRetryAfter } from '@twtdash/shared';
+import { HAS_PRO } from './build';
 import { t, type MessageKey, type Vars } from '@/i18n/core';
 import { AiError, type AiErrorCode } from './ai-config';
 import type { AiProvider } from './storage';
@@ -22,7 +23,7 @@ export class AskError extends AiError {
 }
 
 /** The browser was asked for access, and it was refused or taken back. */
-export const accessError = (provider: AiProvider) => new AskError(provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission', undefined, 'config');
+export const accessError = (provider: AiProvider) => new AskError(HAS_PRO && provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission', undefined, 'config');
 
 /** A wait this long is the daily allowance, not a busy minute. */
 const DAILY_LIMIT_MS = 15 * 60_000;
@@ -43,18 +44,18 @@ export function toAskError(err: unknown, model: string, provider: 'byok' | 'pro'
   switch (err.kind) {
     case 'network':
       return /too long/.test(err.message)
-        ? new AskError(provider === 'byok' ? 'ask.error.slowNvidia' : 'ask.error.slowPro', undefined, 'network', true)
-        : new AskError('ask.error.unreachable', { service: provider === 'pro' ? 'twtdash' : 'NVIDIA' }, 'network', true);
+        ? new AskError(!HAS_PRO || provider === 'byok' ? 'ask.error.slowNvidia' : 'ask.error.slowPro', undefined, 'network', true)
+        : new AskError('ask.error.unreachable', { service: HAS_PRO && provider === 'pro' ? 'twtdash' : 'NVIDIA' }, 'network', true);
     case 'refusal':
       return new AskError(what === 'answer' ? 'ask.error.refusal' : 'ask.error.refusalTranslate', undefined, 'refusal');
     case 'truncated':
       return new AskError('ask.error.truncated', undefined, 'other', true);
     case 'invalid_output':
-      return new AskError(provider === 'byok' ? 'ask.error.emptyNvidia' : 'ask.error.emptyPro', undefined, 'other', true);
+      return new AskError(!HAS_PRO || provider === 'byok' ? 'ask.error.emptyNvidia' : 'ask.error.emptyPro', undefined, 'other', true);
     case 'http':
       break;
   }
-  if (provider === 'pro') return proHttpError(err);
+  if (HAS_PRO && provider === 'pro') return proHttpError(err);
   const wait = parseRetryAfter(err.retryAfter);
   switch (err.status) {
     // NVIDIA answers a bad or revoked key with 403 "Authorization failed".

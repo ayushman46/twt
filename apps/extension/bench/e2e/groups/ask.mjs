@@ -77,7 +77,7 @@ export async function run({ base, suite }) {
       await off.page.waitForSelector(FIELD);
       const text = await off.page.$eval('main', (m) => m.innerText);
       assert(/see the saved posts that fit best/.test(text) && /runs in your browser/.test(text), text.slice(0, 400));
-      assert(!/Answers come only|every claim/.test(text), 'promises written answers');
+      assert(!/Answers are written|links to the posts they used/.test(text), 'promises written answers');
       const asks = await off.page.$$eval('main ul button', (l) => l.map((b) => b.innerText.trim()));
       assert(asks.length >= 4, `suggestions: ${asks.join(' | ')}`);
       for (const q of asks) assert(/^(What did I save (about .+|this week)\?|Posts from @\w+)$/.test(q), `suggests: ${q}`);
@@ -227,6 +227,43 @@ export async function run({ base, suite }) {
       await clickText(off.page, 'main header button', /^New chat$/);
       await off.page.waitForFunction(() => !document.querySelector('main [data-turn]'), { timeout: 4000 });
     });
+    await suite.check('without AI: matched words are marked; unread only can be taken off', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', theme: 'light', label: 'ask:marks' });
+      const { page: p } = c;
+      await p.waitForSelector(FIELD);
+      await askFor(p, 'postgres index');
+      await waitTurn(p, 'done', 1);
+      const marks = await p.$$eval('main [data-turn] [data-hit]', (e) => e.map((x) => ({ t: x.textContent.toLowerCase(), w: getComputedStyle(x).fontWeight })));
+      assert(marks.length && marks.every((m) => /postgres|ind(ex|ic)/.test(m.t) && m.w === '500'), JSON.stringify(marks));
+      await askFor(p, 'postgres posts I haven’t read');
+      await waitTurn(p, 'done', 2);
+      const chip = 'main [data-turn] button[aria-label^="Unread only"]';
+      const read = new Set((await idbAll(p, 'bookmarks')).filter((b) => b.read && !b.imported).map((b) => b.id));
+      const shown = await p.$$eval('main [data-turn]', (a) => [...a.at(-1).querySelectorAll('[data-id]')].map((x) => x.dataset.id));
+      assert(shown.every((id) => !read.has(id)), 'a read post is listed');
+      await p.click(chip);
+      await p.waitForFunction((s) => !document.querySelector(s), { timeout: 5000 }, chip);
+      await waitTurn(p, 'done', 2);
+      await p.close();
+      suite.untrack(c);
+    });
+    await suite.check('1440x700: a line over the question field only while the conversation goes on under it', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/ask', theme: 'light', label: 'ask:line' });
+      const { page: p } = c;
+      await p.setViewport({ width: 1440, height: 700 });
+      await p.waitForSelector(FIELD);
+      for (const [i, q] of ['What did I save about AI?', 'postgres index'].entries()) {
+        await askFor(p, q);
+        await waitTurn(p, 'done', i + 1);
+      }
+      const over = (want) => p.waitForFunction((w) => !!document.querySelector('main .sticky[data-over]') === w, { timeout: 3000 }, want);
+      await p.evaluate(() => window.scrollTo(0, 0));
+      await over(true);
+      await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await over(false);
+      await p.close();
+      suite.untrack(c);
+    });
     await suite.check('without AI: "Show all" opens the rest of the matches in place, as many as it says', async () => {
       // More matches than the first eight open right here, exactly as many as the button says; no trip to a stricter search.
       await askFor(off.page, 'How do I learn data engineering?');
@@ -271,8 +308,8 @@ export async function run({ base, suite }) {
         await waitTurn(off.page, 'done', ++n);
         return off.page.$$eval('main [data-turn]', (a) => ({ text: a.at(-1).innerText, ids: [...a.at(-1).querySelectorAll('[data-id]')].map((x) => x.dataset.id) }));
       };
-      const cricket = await answer('cricket');
-      assert(cricket.ids.length > 0, 'no cricket post');
+      const first = await answer('telescope');
+      assert(first.ids.length > 0, 'no telescope post');
       const it = await answer('IT');
       for (const id of it.ids) assert(/\bIT\b/.test(saved.get(id).text), `"IT" lists: ${saved.get(id).text.slice(0, 80)}`);
       if (!it.ids.length) assert(/Nothing in your saved posts/.test(it.text), it.text.slice(0, 200));
@@ -343,7 +380,7 @@ export async function run({ base, suite }) {
     await suite.check('with AI, before a question: what is never sent', async () => {
       const text = await page.$eval('main', (m) => m.innerText);
       assert(/private notes, tags and collection names are never added to what is sent/i.test(text), 'privacy line missing');
-      assert(/every claim links to the post/.test(text), 'start text');
+      assert(/numbered links to the posts they used\. They can be wrong/.test(text) && !/every claim/.test(text), 'start text');
     });
 
     await suite.check('an answer streams in, with citations that open the post; the field moves to the bottom', async () => {
@@ -489,6 +526,16 @@ export async function run({ base, suite }) {
         await askFor(c.page, `Posts from @${handle}`);
         await waitTurn(c.page, 'done', 2);
         assert(!/50 found/.test(await c.page.$$eval('main [data-turn]', (a) => a.at(-1).innerText)), `says 50 of ${n} is all there is`);
+        // It is under a long list, behind the field at the bottom of the window: brought out from there first, as a reader does.
+        await c.page.waitForFunction((label) => {
+          const el = [...document.querySelectorAll('main [data-turn] button')].find((x) => x.textContent.trim() === label);
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          const clear = window.__y === r.top && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          if (!clear) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          window.__y = el.getBoundingClientRect().top;
+          return clear;
+        }, { polling: 300 }, `More from @${handle}`);
         await clickText(c.page, 'main [data-turn] button', new RegExp(`^More from @${handle}$`));
         await c.page.waitForFunction((h) => location.hash.startsWith('#/library') && decodeURIComponent(location.hash).includes(`from:"${h}"`), {}, handle);
         await c.page.close();

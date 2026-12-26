@@ -94,7 +94,7 @@ describe('only an earned success is one', () => {
     await imported();
     const before = await lastSyncItem.getValue();
     const r = await runSync(bg, range(0, 300), { setup: (x) => (x.unreadable = true) });
-    expect(r.state).toMatchObject({ status: 'error', reason: 'loadFailed' });
+    expect(r.state).toMatchObject({ status: 'error', reason: 'xChanged' });
     expect(await lastSyncItem.getValue()).toEqual(before);
   });
 

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { dropBottomBar, setBottomBar } from '@/lib/scroll-room';
 
 /** Sonner's own numbers: 356px wide at the right edge, the whole width up to 600px. */
 const TOAST_WIDTH = 356;
@@ -20,6 +21,7 @@ export function useToastRoom(on: boolean) {
     const root = document.documentElement;
     let raf = 0;
     let set = 0;
+    const by = {};
     const sizes = new ResizeObserver(() => schedule());
     const measure = () => {
       raf = 0;
@@ -37,8 +39,7 @@ export function useToastRoom(on: boolean) {
       bottom = Math.round(Math.min(bottom, h - TOAST_HEIGHT));
       if (bottom === set) return;
       set = bottom;
-      if (bottom > rest) root.style.setProperty('--toast-bottom', `${bottom}px`);
-      else root.style.removeProperty('--toast-bottom');
+      setBottomBar(by, bottom > rest ? bottom : undefined);
     };
     const schedule = () => {
       raf ||= requestAnimationFrame(measure);
@@ -55,7 +56,7 @@ export function useToastRoom(on: boolean) {
       parts.disconnect();
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
-      root.style.removeProperty('--toast-bottom');
+      dropBottomBar(by);
     };
   }, [on]);
 }

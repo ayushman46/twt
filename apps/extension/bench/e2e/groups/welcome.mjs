@@ -18,7 +18,6 @@ const EMPTY_ROUTES = [
   '#/settings/ai',
   '#/settings/sync',
   '#/settings/data',
-  '#/settings/plan',
   '#/settings/about',
   '#/recall',
   '#/shelf',
@@ -28,7 +27,7 @@ const EMPTY_ROUTES = [
 
 /** Reload into a state the background would have written: what is given replaces what is stored. */
 async function withState(page, base, state, hash) {
-  await page.evaluate((s) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}'), viewer: null, ...s })), state);
+  await page.evaluate((s) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}'), viewer: null, captureConsentAt: 1, ...s })), state);
   // A new address each time: the same one would only change the hash, not load the page.
   await openApp(page, base, { query: `state=${Date.now()}`, hash });
 }
@@ -45,6 +44,8 @@ const synced = (ago, found, source = 'bookmark') => ({
   lastSync: { bookmark: null, like: null, [source]: Date.now() - ago },
   backfill: { [source]: { startedAt: Date.now() - ago - 5000, completedAt: Date.now() - ago } },
 });
+/** What the preview has stored under `key`. */
+const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}')[k] ?? null, key);
 const mainText = (page) => page.$eval('main', (m) => m.innerText);
 const buttons = (page) => page.$$eval('main button', (l) => l.filter((b) => b.offsetParent).map((b) => b.innerText.trim()));
 const inked = (page) => page.$$eval('main button', (l) => l.filter((b) => b.offsetParent && b.classList.contains('btn-brand')).map((b) => b.innerText.trim()));
@@ -112,6 +113,7 @@ export async function run({ base, suite }) {
           assertEq(await page.$$eval('[data-sonner-toast]', (l) => l.length), 0, 'messages over the page');
           const w = await isWelcome(page);
           assert(!w.fileInput, 'still on the welcome screen after loading samples');
+          assertEq(await stored(page, 'captureConsentAt'), null, 'sample data counts as an agreement');
           return { data: { demoPosts: rows.length } };
         });
 
@@ -161,13 +163,86 @@ export async function run({ base, suite }) {
       assert(/never asks for your X password/i.test(w.text), 'the password promise is missing');
       assert(w.buttons <= 1, `${w.buttons} filled buttons`);
     });
+    await suite.check('says what is saved beside the button, in English and Hindi; other Sync buttons lead there; pressing it agrees', async () => {
+      const { page } = sync;
+      const SAYS = {
+        en: [/reads the posts X loads in this browser/, /which X account is signed in/, /saved in this browser, and nowhere else/, 'Sync bookmarks'],
+        hi: [/X की लोड की हुई पोस्ट पढ़ता है/, /कौन-सा X अकाउंट साइन इन है/, /सिर्फ़ इसी ब्राउज़र में सेव होते हैं/, 'बुकमार्क सिंक करें'],
+      };
+      for (const l of ['hi', 'en']) {
+        await openApp(page, base, { hash: '#/settings/general' });
+        await page.select('#settings-language', l);
+        await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), {}, l);
+        for (const hash of ['#/home', '#/welcome']) {
+          await openApp(page, base, { hash });
+          const text = await page.$eval('main [data-consent-text]', (e) => e.innerText);
+          const button = SAYS[l].at(-1);
+          for (const re of SAYS[l].slice(0, -1)) assert(re.test(text), `${l}: the text says "${text}"`);
+          assert(text.includes(button), `${l}: the text does not name the button`);
+          assertEq((await inked(page)).join(), button, `${l}: filled buttons`);
+          assertEq(await page.$eval('main .btn-brand', (b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.hasAttribute('data-consent-text')), true, 'the button is not described by the text');
+        }
+      }
+      // Saving likes left on from before starts again too: then the text names them.
+      const likes = async (on) => {
+        await openApp(page, base, { hash: '#/settings/sync' });
+        await page.click('main [data-setting="capture-likes"] [role="switch"]');
+        await page.waitForFunction((v) => JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}').settings?.captureLikes === v, { timeout: 5000 }, on);
+      };
+      await likes(true);
+      for (const [l, re] of [['hi', /बुकमार्क और लाइक सेव.*बुकमार्क या लाइक की हुई पोस्ट/s], ['en', /bookmark or like\..*you bookmark or like, your X handle/s]]) {
+        await openApp(page, base, { hash: '#/settings/general' });
+        await page.select('#settings-language', l);
+        await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), {}, l);
+        await openApp(page, base, { hash: '#/welcome' });
+        const text = await page.$eval('main [data-consent-text]', (e) => e.innerText);
+        assert(re.test(text), `${l}, saving likes on: the text says "${text}"`);
+      }
+      await likes(false);
+      await openApp(page, base, { hash: '#/welcome' });
+      assert(!/\blikes?\b/i.test(await page.$eval('main [data-consent-text]', (e) => e.innerText)), 'names likes though they are not saved');
+      // Sync anywhere else: no sync, but the text.
+      await openApp(page, base, { hash: '#/settings/sync' });
+      await clickText(page, 'main [data-setting="sync-quick"] button', /^Sync bookmarks$/);
+      await page.waitForFunction(() => location.hash === '#/welcome' && document.querySelector('main [data-consent-text]'), { timeout: 5000 });
+      assertEq(await stored(page, 'captureConsentAt'), null, 'agreed without pressing the button beside the text');
+      await clickText(page, 'main button', /^Sync bookmarks$/);
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}').captureConsentAt > 0, { timeout: 5000 });
+      await openApp(page, base, { hash: '#/welcome' });
+      assertEq(await page.$('main [data-consent-text]'), null, 'asks again');
+      await page.goto(`${base}?reset#/home`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !location.search.includes('reset'), { timeout: 15000 });
+    });
+    await suite.check('a library from before the question: nothing is lost, the text is shown once, "Not now" keeps it away', async () => {
+      const { page } = sync;
+      await openApp(page, base, { query: 'demo', hash: '#/home' });
+      const samples = await idbAll(page, 'bookmarks');
+      const own = samples.slice(0, 20).map((b, i) => ({ ...b, id: String(1_900_000_000_000 + i) }));
+      await openApp(page, base, { query: 'consent=none', hash: '#/home' });
+      assertEq(await page.$('main [data-consent-notice]'), null, 'asked about sample posts alone');
+      await idbPut(page, 'bookmarks', own);
+      for (const hash of ['#/home', '#/library/all']) {
+        await openApp(page, base, { query: `consent=none&at=${hash.length}`, hash });
+        const text = await page.$eval('main [data-consent-notice]', (e) => e.innerText);
+        assert(/New bookmarks are not being saved until you agree/.test(text) && /reads the posts X loads/.test(text), text);
+      }
+      assertEq((await idbAll(page, 'bookmarks')).length, samples.length + own.length, 'posts');
+      await clickText(page, 'main [data-consent-notice] button', /^Not now$/);
+      await page.waitForFunction(() => !document.querySelector('[data-consent-notice]'), { timeout: 5000 });
+      await openApp(page, base, { query: 'again', hash: '#/home' });
+      assertEq(await page.$('main [data-consent-notice]'), null, 'shown again after "Not now"');
+      assertEq(await stored(page, 'captureConsentAt'), null, '"Not now" counts as an agreement');
+      await page.goto(`${base}?reset#/home`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !location.search.includes('reset'), { timeout: 15000 });
+      await waitIdb(page, 'bookmarks', (r) => r.length === 0, { timeout: 15000 });
+    });
     await suite.check('a picture of a sorted library from 1024px up: still, unread by screen readers, captioned', async () => {
       const { page } = sync;
       const p = await page.evaluate(() => {
         const pic = document.querySelector('main [data-sample-preview]');
         return { hidden: pic?.getAttribute('aria-hidden'), shown: !!pic?.offsetParent, tiles: pic?.querySelectorAll('p[lang]').length, hindi: !!pic?.querySelector('p[lang="hi"]'), focusable: pic?.querySelectorAll('a,button,input,[tabindex]').length, caption: pic?.closest('figure')?.querySelector('figcaption')?.textContent };
       });
-      assertEq(JSON.stringify(p), JSON.stringify({ hidden: 'true', shown: true, tiles: 4, hindi: true, focusable: 0, caption: 'Sample posts, sorted by topic' }), 'picture');
+      assertEq(JSON.stringify(p), JSON.stringify({ hidden: 'true', shown: true, tiles: 4, hindi: false, focusable: 0, caption: 'Sample posts, sorted by topic' }), 'picture');
       for (const [width, shown] of [[1024, true], [1000, false], [768, false], [360, false]]) {
         await page.setViewport({ width, height: 900 });
         assertEq(await page.$eval('main [data-sample-preview]', (e) => !!e.offsetParent), shown, `picture at ${width}px`);
@@ -179,11 +254,14 @@ export async function run({ base, suite }) {
     await suite.check('at 1280x720 the three steps and the privacy promise are on the first screen, in English and Hindi (newcomer-3)', async () => {
       const { page } = sync;
       const data = {};
+      const speak = async (l) => {
+        await openApp(page, base, { hash: '#/settings/general' });
+        await page.select('#settings-language', l);
+        await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), {}, l);
+      };
       try {
         for (const l of ['hi', 'en']) {
-          await openApp(page, base, { hash: '#/settings/general' });
-          await page.select('#settings-language', l);
-          await page.waitForFunction((x) => document.documentElement.lang.startsWith(x), {}, l);
+          await speak(l);
           await page.setViewport({ width: 1280, height: 720 });
           for (const hash of ['#/home', '#/welcome']) {
             await openApp(page, base, { hash });
@@ -194,6 +272,7 @@ export async function run({ base, suite }) {
         }
       } finally {
         await page.setViewport({ width: 1440, height: 900 });
+        await speak('en'); // the checks after this one read English
       }
       return { data };
     });
@@ -236,7 +315,7 @@ export async function run({ base, suite }) {
       const { page } = sync;
       await withState(page, base, synced(60_000, 0), '#/home');
       const text = await mainText(page);
-      assert(/No bookmarks on X yet/.test(text) && /We checked your X account and found none\./.test(text), text.slice(-700));
+      assert(/No bookmarks found on X/.test(text) && /on another X account, switch to it on X, then press “Check again”/.test(text), text.slice(-700));
       assertEq((await inked(page)).join(), 'Import likes', 'filled buttons');
       const all = await buttons(page);
       for (const b of ['Open X', 'Check again', 'Explore sample data']) assert(all.includes(b), `no "${b}" in ${all.join(', ')}`);
@@ -245,14 +324,14 @@ export async function run({ base, suite }) {
       const none = synced(120_000, 0);
       const likes = synced(60_000, 0, 'like');
       await withState(page, base, { ...likes, lastSync: { ...likes.lastSync, bookmark: none.lastSync.bookmark }, backfill: { ...none.backfill, ...likes.backfill } }, '#/home');
-      assert(/No likes on X yet/.test(await mainText(page)), 'says nothing about likes');
+      assert(/No likes found on X/.test(await mainText(page)), 'says nothing about likes');
       assertEq((await inked(page)).join(), 'Open X', 'filled buttons without likes');
     });
     await suite.check('no likes on X, bookmarks never read: the first import stays the button to press', async () => {
       const { page } = sync;
       await withState(page, base, synced(60_000, 0, 'like'), '#/home');
       const text = await mainText(page);
-      assert(!/No likes on X yet|found none/.test(text), text.slice(0, 500));
+      assert(!/No likes found on X|another X account/.test(text), text.slice(0, 500));
       assertEq((await inked(page)).join(), 'Sync bookmarks', 'filled buttons');
       const all = await buttons(page);
       for (const b of ['Open X', 'Check again']) assert(!all.includes(b), `"${b}" is offered before the bookmarks were read`);
@@ -268,7 +347,7 @@ export async function run({ base, suite }) {
       await idbPut(page, 'bookmarks', (await idbAll(page, 'bookmarks')).slice(0, 1).map((b) => ({ ...b, id: '1900000000000' })));
       await withState(page, base, {}, '#/home');
       const text = await line();
-      assert(/Last synced 5 days ago\. Posts you bookmarked on your phone since then aren’t here yet\.\s*Sync now/.test(text ?? ''), `line: ${text}`);
+      assert(/Last synced 5 days ago\. Anything you bookmarked on another device since then isn’t here yet\.\s*Sync now/.test(text ?? ''), `line: ${text}`);
       await page.click('main [data-sync-notice="stale"] button[aria-label]');
       await page.waitForFunction(() => !document.querySelector('main [data-sync-notice="stale"]'), { timeout: 5000 });
       await withState(page, base, {}, '#/home');
@@ -276,6 +355,14 @@ export async function run({ base, suite }) {
       await page.evaluate(() => localStorage.setItem('twtdash:stale-hidden', '2020-01-01'));
       await withState(page, base, {}, '#/home');
       assert(await line(), 'gone on the next day too');
+      // An import that ended early, with posts in the library: the welcome screen says what is left to do, not what twtdash is.
+      const cut = loggedOut(60_000);
+      await withState(page, base, { ...cut, syncState: { ...cut.syncState, status: 'stopped', reason: 'tabClosed', awaitingLogin: false } }, '#/welcome');
+      assertEq(await page.$eval('main h1', (h) => h.innerText), 'Bookmark import not finished — the X tab was closed', 'heading after a stopped import');
+      assertEq((await inked(page)).join(), 'Resume import', 'filled buttons after a stopped import');
+      assert((await buttons(page)).some((t) => /^Go to your library \(\d+\)$/.test(t)), 'no way to the library');
+      assertEq(await page.$$eval('main ol li, main [data-sample-preview]', (l) => l.length), 0, 'steps or picture after a stopped import');
+      await withState(page, base, synced(5.2 * DAY, 58), '#/home');
       // Taking the samples out by hand says so once: they did not make way for a new post.
       await page.click('main [data-demo-banner] [data-action="remove-demo"]');
       await waitIdb(page, 'bookmarks', (r) => r.length === 1, { timeout: 8000 });

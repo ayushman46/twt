@@ -1,0 +1,61 @@
+import { useMemo } from 'react';
+import { useT } from '@/i18n';
+import { HAS_AI } from '@/lib/build';
+import { consentPutOffItem, giveConsent } from '@/lib/consent';
+import { DEMO_PREFIX } from '@/lib/demo';
+import { useSettings } from '@/hooks/data';
+import { useLibrary } from '@/hooks/library';
+import { useRoute } from '@/hooks/route';
+import { useNeedsConsent, useSyncSnapshot } from '@/hooks/sync';
+import { startSync } from './SyncControl';
+import { Button } from './ui/primitives';
+
+/**
+ * What twtdash reads on X and where it goes: what pressing the button named in it agrees to. Saving likes may still be on from
+ * before (an update, "Delete everything" without the settings, a backup): agreeing starts that again too, so the text says so.
+ */
+export function useConsentText(): string {
+  const t = useT();
+  const [{ captureLikes }] = useSettings();
+  const key = HAS_AI ? (captureLikes ? 'consent.textLikes' : 'consent.text') : captureLikes ? 'consent.textLikesNoAi' : 'consent.textNoAi';
+  return t(key, { button: t('welcome.sync') });
+}
+
+/** The button under that text: agree, and start. */
+export async function agreeAndSync() {
+  await giveConsent();
+  await startSync('bookmark', 'quick');
+}
+
+/**
+ * For a library from before twtdash asked: nothing new is saved until its owner has read this once and agreed.
+ * Not on the welcome screen, which says the same, and not for sample posts alone.
+ */
+export function ConsentNotice() {
+  const t = useT();
+  const text = useConsentText();
+  const needed = useNeedsConsent();
+  const { consentPutOff } = useSyncSnapshot();
+  const { page } = useRoute();
+  const { bookmarks } = useLibrary();
+  const own = useMemo(() => bookmarks.some((b) => !b.id.startsWith(DEMO_PREFIX)), [bookmarks]);
+  if (!needed || consentPutOff || !own || page === 'welcome') return null;
+  return (
+    <section data-consent-notice aria-labelledby="consent-title" className="my-2 rounded-xl bg-tile p-4">
+      <h2 id="consent-title" className="text-[13px] leading-5 font-medium text-fg">
+        {t('consent.title')}
+      </h2>
+      <p id="consent-text" className="mt-1 max-w-[78ch] text-[13px] leading-5 text-pretty text-fg-2">
+        {text}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" aria-describedby="consent-text" onClick={() => void agreeAndSync()}>
+          {t('welcome.sync')}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => void consentPutOffItem.setValue(true)}>
+          {t('consent.notNow')}
+        </Button>
+      </div>
+    </section>
+  );
+}

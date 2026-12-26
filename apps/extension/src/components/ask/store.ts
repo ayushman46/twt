@@ -22,6 +22,12 @@ export interface Turn {
   citedIds: string[];
   /** "matches" mode: best matching posts, at most MAX_MATCHES. */
   matchIds: string[];
+  /** Of matchIds, how many have every word asked for: they come first. */
+  full?: number;
+  /** Post id → the words in it that answer the question (see markWords). */
+  hits?: Record<string, string[]>;
+  /** Only posts never opened were looked at. */
+  unread?: boolean;
   /** The best match has only a few of the words asked for. */
   weak?: boolean;
   /** The question names no topic, person or time: ask for one. */
@@ -41,8 +47,12 @@ export interface Turn {
   /** The connection broke part-way: `answer` is what arrived. Never saved to history. */
   interrupted?: boolean;
   windowEmpty?: boolean;
+  /** Nothing on the topic was saved in the period asked for: these are from other times. */
+  topicNotThen?: boolean;
+  /** How many posts match in all, when the answer read only some of them. */
+  matchTotal?: number;
   /** Retry is under way (or failed), and `answer` is still the previous one. */
-  retry?: { reading?: number; failed?: true; error?: string; errorKey?: MessageKey; errorVars?: Vars; errorCode?: AiErrorCode };
+  retry?: { reading?: number; total?: number; failed?: true; error?: string; errorKey?: MessageKey; errorVars?: Vars; errorCode?: AiErrorCode };
   /** Re-opened from saved history (no new request was made). */
   restoredAt?: number;
 }

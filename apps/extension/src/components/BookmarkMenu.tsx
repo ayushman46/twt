@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, Minus, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
 import { cloneElement, useRef, useState, type KeyboardEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { toast } from 'sonner';
 import { catName, t, useT } from '@/i18n';
@@ -26,21 +26,44 @@ export async function deleteWithUndo(ids: string[]) {
 /** Menu rows a finger can hit: 44px on touch, 32px with a mouse. */
 const ROW = 'pointer-coarse:h-11';
 
+/** How many of the posts have each of these: one pass, however long the menu is. */
+export function countBy(posts: Bookmark[], of: (b: Bookmark) => string[]): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const b of posts) for (const x of of(b)) n.set(x, (n.get(x) ?? 0) + 1);
+  return n;
+}
+
+/** At the end of a row, for several posts: a tick when all of them have it, a dash and "2 of 3" when some do. */
+export function SomeOf({ n, total }: { n: number; total: number }) {
+  useT();
+  if (!n) return null;
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-[12px] text-muted tabular-nums">
+      {n < total ? t('bulk.someOf', { n, total }) : null}
+      {n < total ? <Minus aria-hidden className="!text-fg" /> : <Check aria-hidden className="!text-fg" />}
+    </span>
+  );
+}
+
 export function CategoryMenuItems({ ids, current }: { ids: string[]; current?: string }) {
   useT();
   const { categories, byId } = useLibrary();
   const posts = ids.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+  const several = posts.length > 1;
+  const counts = several ? countBy(posts, (b) => [b.category]) : undefined;
   return (
     <>
       {categories
         .filter((c) => c.enabled)
         .map((c) => (
-          <MenuItem key={c.id} className={ROW} onSelect={() => void categorizePosts(posts, c.id, catName(c))}>
+          // A radio is on or off, never half: "2 of 3" is in its words.
+          <MenuItem key={c.id} className={ROW} {...(counts && { role: 'menuitemradio', 'aria-checked': counts.get(c.id) === posts.length })} onSelect={() => void categorizePosts(posts, c.id, catName(c))}>
             <span className="grid w-4 place-items-center text-[16px] text-muted">
               <CategoryGlyph category={c} />
             </span>
             <span className="truncate">{catName(c)}</span>
             {current === c.id ? <Check aria-hidden className="ml-auto !text-fg" /> : null}
+            {counts ? <SomeOf n={counts.get(c.id) ?? 0} total={posts.length} /> : null}
           </MenuItem>
         ))}
     </>
@@ -60,6 +83,8 @@ export function ShareMenuItem({ b }: { b: Bookmark }) {
 /** Everything saved from this post's author. `onSearch`: how the screen it is on opens a search. */
 export function AuthorMenuItem({ b, onSearch = searchLibrary }: { b: Bookmark; onSearch?: (q: string) => void }) {
   useT();
+  // X did not say who wrote it.
+  if (!b.author.handle) return null;
   return (
     <MenuItem className={ROW} onSelect={() => onSearch(fromAuthor(b.author.handle))}>
       <UserRound /> <span className="truncate">{t('detail.moreFrom', { handle: b.author.handle })}</span>
@@ -67,28 +92,42 @@ export function AuthorMenuItem({ b, onSearch = searchLibrary }: { b: Bookmark; o
   );
 }
 
-/** "Add to collection" items. Picking a collection the posts are already in takes them out. */
-export function CollectionMenuItems({ ids, current = [] }: { ids: string[]; current?: string[] }) {
+/**
+ * "Add to collection" items. Picking a collection the posts are already in takes them out. For several posts the menu
+ * stays open: one that has only some of them gets the rest first, and `here` (the collection whose page this is) is left out.
+ */
+export function CollectionMenuItems({ ids, current = [], here }: { ids: string[]; current?: string[]; here?: string }) {
   useT();
   const { collections, byId } = useLibrary();
   const openCollectionDialog = useUi((s) => s.openCollectionDialog);
   const posts = ids.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+  const counts = posts.length > 1 ? countBy(posts, (b) => b.collections) : undefined;
+  const list = collections.filter((c) => c.id !== here);
   return (
     <>
-      {collections.map((c) => {
-        const inIt = current.includes(c.id);
+      {list.map((c) => {
+        const n = counts?.get(c.id) ?? 0;
+        const inIt = counts ? n === posts.length : current.includes(c.id);
         return (
-          <MenuItem key={c.id} className={ROW} onSelect={() => void (inIt ? removePostsFromCollection(posts, c) : addPostsToCollection(posts, c))}>
+          <MenuItem
+            key={c.id}
+            className={ROW}
+            {...(counts && { role: 'menuitemcheckbox', 'aria-checked': inIt || (n ? 'mixed' : false) })}
+            onSelect={(e) => {
+              if (counts) e.preventDefault();
+              void (inIt ? removePostsFromCollection(posts, c) : addPostsToCollection(posts, c));
+            }}
+          >
             <span className="grid w-4 place-items-center text-[16px] text-muted">
               <CollectionGlyph collection={c} />
             </span>
             <span className="truncate">{c.name}</span>
-            {inIt ? <Check aria-hidden className="ml-auto !text-fg" /> : null}
-            {inIt ? <span className="sr-only">{t('menu.inCollection')}</span> : null}
+            {counts ? <SomeOf n={n} total={posts.length} /> : inIt ? <Check aria-hidden className="ml-auto !text-fg" /> : null}
+            {inIt && !counts ? <span className="sr-only">{t('menu.inCollection')}</span> : null}
           </MenuItem>
         );
       })}
-      {collections.length ? <MenuSeparator /> : null}
+      {list.length ? <MenuSeparator /> : null}
       <MenuItem className={ROW} onSelect={() => openCollectionDialog({ addIds: ids })}>
         <Plus /> {t('menu.newCollection')}
       </MenuItem>

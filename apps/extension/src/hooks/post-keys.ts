@@ -1,7 +1,7 @@
 /**
  * The one-key shortcuts for a post. `runPostKey` is what each letter does to one post, through the undoable
  * operations of lib/library-ops; `usePostKeys` adds J / K and the arrows for a page that lists posts as plain
- * buttons with `data-id` (Home).
+ * buttons with `data-id` (Home, Insights).
  */
 import { useEffect, useRef } from 'react';
 import { archivePosts, focusPost, readPosts, removePosts, starPosts } from '@/lib/library-ops';
@@ -30,12 +30,13 @@ export function runPostKey(key: string, post: Bookmark, leave: () => void): bool
       leave();
       void removePosts([post.id]);
       return true;
+    case 'c':
     case 't':
     case 'm':
     case 'n': {
       const ui = useUi.getState();
       if (ui.activeId !== post.id) ui.openDetail(post.id);
-      ui.requestEditor(key === 't' ? 'tag' : key === 'm' ? 'collection' : 'note', 'detail');
+      ui.requestEditor(key === 'c' ? 'category' : key === 't' ? 'tag' : key === 'm' ? 'collection' : 'note', 'detail');
       return true;
     }
   }
@@ -71,7 +72,8 @@ function reveal(id: string) {
 
 /**
  * Shortcuts for the open post, or for the one that has focus. `items`: the posts of the page in reading order.
- * `byId`: the library, for an open post that is not one of them.
+ * `byId`: the library, for an open post that is not one of them. Without `items` the letters still work on the open post,
+ * and moving is left to the page.
  */
 export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmark>, singleKeys: boolean) {
   const live = useRef({ items, byId });
@@ -96,9 +98,12 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const arrow = key === 'ArrowDown' || key === 'ArrowUp';
       if (!arrow && !singleKeys) return;
+      const moves = arrow || key === 'j' || key === 'k';
+      // In a video the arrows are its volume.
+      if (moves && (!items.length || (arrow && target?.closest?.('video')))) return;
 
       // A post that has focus comes before the one being read.
-      const onPost = target?.closest?.('main [data-id]')?.getAttribute('data-id') ?? null;
+      const onPost = (items.length && target?.closest?.('main [data-id]')?.getAttribute('data-id')) || null;
       const currentId = onPost ?? activeId;
       const index = items.findIndex((b) => b.id === currentId);
       /** The open post is not on the page (it came from "Related"): the keys go on from where the reader was. */
@@ -117,14 +122,15 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
         if (!activeId || onPost) focusCard(next.id);
       };
 
-      if (arrow || key === 'j' || key === 'k') {
+      if (moves) {
         // The arrows go on scrolling the page and driving other controls, except on a post or beside an open one.
         if (arrow && (!onPost && (!activeId || isControlTarget(target)))) return;
         e.preventDefault();
         move(key === 'j' || key === 'ArrowDown' ? 1 : -1);
         return;
       }
-      if (!current) return;
+      // Held down, a letter acts once: the next post has moved up.
+      if (!current || e.repeat) return;
       const leave = () => {
         // Archiving a post that is not on the page takes nothing away: it stays open, as with the button.
         if (gone && key === 'e') return;

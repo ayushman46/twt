@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseQuery } from '@/lib/query';
 import type { Bookmark } from '@/lib/types';
-import { leader, makeup, rangeStart, select, timeFinding, timeline, usualRate, weekBlocks, whenSaved } from '../analyze';
+import { defaultRange, leader, makeup, namedCell, rangeOf, rangeQuery, rangeStart, select, timeFinding, timeline, usualRate, weekBlocks, whenSaved } from '../analyze';
 
 const DAY = 86_400_000;
 /** Friday, 25 December 2026, 10:00 local. */
@@ -44,6 +45,25 @@ describe('week grid', () => {
   });
 });
 
+describe('namedCell', () => {
+  const hoursOf = (finding: Parameters<typeof namedCell>[0], day: number) => Array.from({ length: 24 }, (_, h) => h).filter((h) => namedCell(finding, day, h));
+
+  it('marks Sunday from 9 pm and Monday until 5 am for "Sunday nights"', () => {
+    const f = { kind: 'cell', day: 6, part: 'night', count: 20 } as const;
+    expect(hoursOf(f, 6)).toEqual([21, 22, 23]);
+    expect(hoursOf(f, 0)).toEqual([0, 1, 2, 3, 4]);
+    expect(hoursOf(f, 5)).toEqual([]);
+  });
+
+  it('marks a whole day from 5 am to 5 am, and a part of the day on every day', () => {
+    const day = { kind: 'day', day: 6, count: 20 } as const;
+    expect(hoursOf(day, 6)).toEqual(Array.from({ length: 19 }, (_, i) => i + 5));
+    expect(hoursOf(day, 0)).toEqual([0, 1, 2, 3, 4]);
+    for (let d = 0; d < 7; d++) expect(hoursOf({ kind: 'part', part: 'night', count: 20 }, d)).toEqual([0, 1, 2, 3, 4, 21, 22, 23]);
+    expect(hoursOf({ kind: 'even' }, 0)).toEqual([]);
+  });
+});
+
 describe('select', () => {
   it('starts ranges on whole periods', () => {
     expect(new Date(rangeStart('30d', NOW))).toEqual(new Date(2026, 10, 26));
@@ -59,10 +79,36 @@ describe('select', () => {
     expect([recent.posts.length, recent.timed.length, recent.undated]).toEqual([3, 3, 4]);
     const all = select([...guessed, ...real], 'all', NOW);
     expect([all.posts.length, all.timed.length, all.undated]).toEqual([7, 3, 4]);
+    // Mostly undated: a year would open on an almost empty page.
+    expect(defaultRange([...guessed, ...real])).toBe('all');
+    expect(defaultRange([...guessed.slice(1), ...real])).toBe('12m');
+    expect(defaultRange([])).toBe('12m');
+  });
+
+  it('searches the library from the very start of the range', () => {
+    for (const r of ['30d', '90d', '12m'] as const) expect(parseQuery(rangeQuery(r, NOW)).saved).toBe(rangeStart(r, NOW));
+    expect(rangeQuery('12m', NOW)).toBe('saved:2026-01-01');
+    expect(rangeQuery('all', NOW)).toBe('');
+  });
+
+  it('reads the range from the address, and only one it knows', () => {
+    expect(['#/insights?range=all', '#/insights?range=30d', '#/insights', '#/insights?range=5y'].map(rangeOf)).toEqual(['all', '30d', undefined, undefined]);
   });
 });
 
 describe('timeline', () => {
+  it('starts every day at midnight after a change of clocks that skips one', () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    process.env.TZ = 'Africa/Cairo'; // 24 April 2026 starts at 01:00 there.
+    try {
+      const { unit, buckets } = timeline([bm(at(2026, 4, 22)), bm(new Date(2026, 3, 27, 0, 30).getTime())], '30d', new Date(2026, 3, 28, 0, 30).getTime());
+      expect(unit).toBe('day');
+      expect(buckets.map((b) => [new Date(b.start).getDate(), new Date(b.start).getHours(), b.count])).toEqual([[22, 0, 1], [23, 0, 0], [24, 1, 0], [25, 0, 0], [26, 0, 0], [27, 0, 1], [28, 0, 0]]);
+    } finally {
+      process.env.TZ = zone;
+    }
+  });
+
   it('has a column for every month, empty ones too, and marks the running month', () => {
     const { unit, buckets } = timeline([bm(at(2026, 8, 20)), bm(at(2026, 10, 1, 0)), bm(at(2026, 12, 24))], '12m', NOW);
     expect(unit).toBe('month');
@@ -151,5 +197,11 @@ describe('leader and makeup', () => {
     expect(m.kinds).toEqual([{ key: 'text', count: 6 }, { key: 'image', count: 1 }]);
     expect(m.read).toBe(6);
     expect(m.popular.map((b) => b.metrics.likes)).toEqual([9, 5, 4, 3, 2]);
+  });
+
+  it('does not call a poll or an article words alone', () => {
+    const poll = bm(1, { facets: ['poll'], poll: { options: [] } as unknown as Bookmark['poll'] });
+    const article = bm(2, { facets: ['article'], article: { title: 'A' } as Bookmark['article'] });
+    expect(makeup([poll, article]).kinds).toEqual([{ key: 'article', count: 1 }, { key: 'poll', count: 1 }]);
   });
 });

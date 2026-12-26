@@ -8,14 +8,16 @@ const run = (patch: Partial<SyncState>): SyncState => ({ ...IDLE_SYNC, runId: 'r
 
 describe('status line', () => {
   it('says exactly what happened', () => {
-    expect(syncStatusText({ kind: 'never' }, 0)).toBe('Not synced yet');
-    expect(syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 58, added: 58 }, 58)).toBe('Paused — keep the X tab in front');
-    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark', reason: 'tabClosed' }, 58)).toBe('58 imported · import was interrupted');
-    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark' }, 0)).toBe('Import was interrupted');
-    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' }, 10)).toBe('Last sync failed — you’re logged out of X');
-    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full' }, 10)).toBe('Last sync failed — it didn’t finish');
-    expect(syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'quick', reason: 'userStopped', found: 1 }, 10)).toBe('Stopped at 1 post — you stopped it');
-    expect(syncStatusText({ kind: 'synced', at: Date.now() - 2 * 3_600_000 }, 10)).toMatch(/^Synced /);
+    expect(syncStatusText({ kind: 'never' })).toBe('Not synced yet');
+    expect(syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 58, added: 58 })).toBe('Paused — keep the X tab in front');
+    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark', reason: 'tabClosed' })).toBe('Bookmark import not finished — the X tab was closed');
+    expect(syncStatusText({ kind: 'interrupted', source: 'like', reason: 'tabClosed' })).toBe('Likes import not finished — the X tab was closed');
+    expect(syncStatusText({ kind: 'syncing', source: 'like', mode: 'full', found: 5, added: 5 })).toBe('Syncing likes…');
+    expect(syncStatusText({ kind: 'interrupted', source: 'bookmark' })).toBe('Import was interrupted');
+    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' })).toBe('Last sync failed — you’re logged out of X');
+    expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full' })).toBe('Last sync failed — it didn’t finish');
+    expect(syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'quick', reason: 'userStopped', found: 1 })).toBe('Stopped at 1 post — you stopped it');
+    expect(syncStatusText({ kind: 'synced', at: Date.now() - 2 * 3_600_000 })).toMatch(/^Synced /);
   });
 
   it('says how long ago a sync from earlier today was, not its clock time', () => {
@@ -23,14 +25,14 @@ describe('status line', () => {
     try {
       vi.setSystemTime(new Date(2026, 9, 29, 15, 46));
       const at = (h: number, m = 0) => new Date(2026, 9, 29, h, m).getTime();
-      expect(syncStatusText({ kind: 'synced', at: at(13, 46) }, 10)).toBe('Synced 2 hours ago');
-      expect(syncStatusText({ kind: 'synced', at: at(14, 40) }, 10)).toBe('Synced 1 hour ago');
-      expect(syncStatusText({ kind: 'synced', at: at(15, 41) }, 10)).toBe('Synced 5 minutes ago');
-      expect(syncStatusText({ kind: 'synced', at: at(15, 45, ) + 40_000 }, 10)).toBe('Synced just now');
-      expect(syncStatusText({ kind: 'synced', at: at(0, 30) }, 10)).toBe('Synced 15 hours ago');
+      expect(syncStatusText({ kind: 'synced', at: at(13, 46) })).toBe('Synced 2 hours ago');
+      expect(syncStatusText({ kind: 'synced', at: at(14, 40) })).toBe('Synced 1 hour ago');
+      expect(syncStatusText({ kind: 'synced', at: at(15, 41) })).toBe('Synced 5 minutes ago');
+      expect(syncStatusText({ kind: 'synced', at: at(15, 45, ) + 40_000 })).toBe('Synced just now');
+      expect(syncStatusText({ kind: 'synced', at: at(0, 30) })).toBe('Synced 15 hours ago');
       // Before today: the day and time (yesterday), then days.
-      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 28, 17, 40).getTime() }, 10)).toMatch(/^Synced yesterday at 5:40/);
-      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 25, 17, 40).getTime() }, 10)).toBe('Synced 4 days ago');
+      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 28, 17, 40).getTime() })).toMatch(/^Synced yesterday at 5:40/);
+      expect(syncStatusText({ kind: 'synced', at: new Date(2026, 9, 25, 17, 40).getTime() })).toBe('Synced 4 days ago');
     } finally {
       vi.useRealTimers();
     }
@@ -38,30 +40,36 @@ describe('status line', () => {
 
   it('the short form never reads as how long a sync takes', async () => {
     const synced = { kind: 'synced', at: Date.now() - 5 * 60_000 } as const;
-    expect(syncStatusShort(synced, 10)).toBe('Synced 5m');
-    expect(syncStatusShort({ kind: 'never' }, 0)).toBe('Not synced yet');
+    expect(syncStatusShort(synced)).toBe('Synced 5m');
+    expect(syncStatusShort({ kind: 'never' })).toBe('Not synced yet');
     try {
       await setLocale('hi');
-      expect(syncStatusShort(synced, 10)).toBe('5 मिनट पहले');
+      expect(syncStatusShort(synced)).toBe('5 मिनट पहले');
       // Yesterday's clock time does not fit the footer.
-      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 20 * 3_600_000 }, 10)).toBe('20 घंटे पहले');
-      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 30 * 3_600_000 }, 10)).toBe('1 दिन पहले');
+      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 20 * 3_600_000 })).toBe('20 घंटे पहले');
+      expect(syncStatusShort({ kind: 'synced', at: Date.now() - 30 * 3_600_000 })).toBe('1 दिन पहले');
       await setLocale('mr');
-      expect(syncStatusShort(synced, 10)).toMatch(/पूर्वी/);
+      expect(syncStatusShort(synced)).toMatch(/पूर्वी/);
       await setLocale('pa');
-      expect(syncStatusShort(synced, 10)).toBe('5 ਮਿੰਟ ਪਹਿਲਾਂ');
+      expect(syncStatusShort(synced)).toBe('5 ਮਿੰਟ ਪਹਿਲਾਂ');
     } finally {
       await setLocale('en');
     }
   });
 
+  it('an import of likes alone is not a sync of the bookmarks', () => {
+    const likes = { kind: 'synced', at: Date.now(), firstImport: true } as const;
+    expect(syncStatusText(likes)).toBe('Likes synced, bookmarks not yet');
+    expect(syncStatusShort(likes)).toBe('Likes synced, bookmarks not yet');
+  });
+
   it('only "synced" ever says Synced', () => {
     const others = [
-      syncStatusText({ kind: 'never' }, 5),
-      syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 5, added: 5 }, 5),
-      syncStatusText({ kind: 'interrupted', source: 'bookmark' }, 5),
-      syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'rateLimited' }, 5),
-      syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'full', found: 5 }, 5),
+      syncStatusText({ kind: 'never' }),
+      syncStatusText({ kind: 'paused', source: 'bookmark', mode: 'full', found: 5, added: 5 }),
+      syncStatusText({ kind: 'interrupted', source: 'bookmark' }),
+      syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'rateLimited' }),
+      syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'full', found: 5 }),
     ];
     for (const s of others) expect(s).not.toMatch(/^Synced|up to date/i);
   });
@@ -107,8 +115,14 @@ describe('result of a run', () => {
     expect(syncResult(run({ status: 'error', reason: 'loggedOut' }))).toEqual({
       kind: 'error',
       title: 'Last sync failed — you’re logged out of X',
+      description: 'Log in to X in this browser, then try again.',
       retry: { label: 'Try again', mode: 'full' },
     });
+    expect(syncResult(run({ status: 'error' }))!.description).toBe('Try again. Everything saved so far is kept.');
+    // X asked to slow down: wait, and no button that goes on at once.
+    const limited = syncResult(run({ status: 'error', reason: 'rateLimited' }))!;
+    expect(limited.description).toMatch(/^Wait a few minutes/);
+    expect(limited.retry).toBeUndefined();
     expect(syncResult(run({ status: 'running' }))).toBeNull();
   });
 

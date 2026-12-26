@@ -168,6 +168,7 @@ export async function run({ base, suite }) {
       assertEq((await page.$eval('[role="dialog"] button[type="submit"]', (e) => e.textContent)).trim(), 'Merge', 'button');
       await page.keyboard.press('Enter');
       await waitIdb(page, 'bookmarks', (r) => !r.some((x) => x.tags.includes(a)));
+      await page.waitForFunction((label) => [...document.querySelectorAll('[data-sonner-toast]')].some((el) => el.textContent.includes(label)), { timeout: 3000 }, `Merged #${a} into #${b}`);
       await clickToastAction(page, L.undo);
       await waitIdb(page, 'bookmarks', (r) => r.some((x) => x.tags.includes(a)));
       const after = await idbAll(page, 'bookmarks');

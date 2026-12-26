@@ -151,6 +151,25 @@ export async function run({ base, suite }) {
       });
     }
 
+    await suite.check('the story waits while the mouse is on a chart column, and goes on after', async () => {
+      const c = suite.track(await newPage(browser, { viewport: { width: 1280, height: 720 }, label: 'wrapped:inspect' }));
+      await clockAt(c.page, '2026-12-25T12:00:00');
+      await openApp(c.page, base, { hash: '#/wrapped/2026' });
+      await c.page.waitForSelector(PICKER);
+      await c.page.bringToFront();
+      await c.page.evaluate(() => document.activeElement?.blur());
+      await c.page.keyboard.press('ArrowRight');
+      await c.page.waitForSelector('main [role="group"] [data-col]');
+      const progress = (state) => c.page.waitForFunction((s) => document.querySelector('main section [style*="wr-progress"]')?.style.animationPlayState === s, { timeout: 3000 }, state);
+      await progress('running');
+      await c.page.hover('main [role="group"] [data-col]');
+      await progress('paused');
+      await c.page.hover('main section footer');
+      await progress('running');
+      await c.page.close();
+      suite.untrack(c);
+    });
+
     for (const [name, viewport] of [['640×360', { width: 640, height: 360 }], ['720×450', { width: 720, height: 450 }], ['320×256', { width: 320, height: 256 }]]) {
       await suite.check(`${name} (a zoomed window): the slide buttons stay above the tab bar, the slide scrolls`, async () => {
         const c = suite.track(await newPage(browser, { viewport, label: `wrapped:${name}` }));
@@ -158,7 +177,11 @@ export async function run({ base, suite }) {
         await c.page.waitForSelector(PICKER);
         await c.page.evaluate(() => document.activeElement?.blur());
         for (let i = 1; i < 10; i++) {
-          const past = await c.page.evaluate(() => Math.round(document.querySelector('main section footer').getBoundingClientRect().bottom - document.querySelector('[data-tab-bar]').getBoundingClientRect().top));
+          const past = await c.page.evaluate(() => {
+            // In a very short window the tab bar is the first line of the page: the buttons end with the window.
+            const tabs = document.querySelector('[data-tab-bar]').getBoundingClientRect().top;
+            return Math.round(document.querySelector('main section footer').getBoundingClientRect().bottom - (tabs > innerHeight / 2 ? tabs : innerHeight));
+          });
           assert(past <= 0, `slide ${i}: the buttons go ${past}px under the tab bar`);
           if (await c.page.$('main figure img')) break;
           await c.page.keyboard.press('ArrowRight');
@@ -255,6 +278,28 @@ export async function run({ base, suite }) {
       await p.waitForSelector('[data-insight=when] h2');
       return p.$eval('[data-insight=when] h2', (e) => e.textContent);
     };
+
+    await suite.check('forced colours: the headline has no plate behind it, and days with saves stand out in the year', async () => {
+      const c = suite.track(await newPage(browser, { label: 'wrapped:forced' }));
+      const cdp = await c.page.createCDPSession();
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await openApp(c.page, base, { hash: '#/wrapped' });
+      await c.page.waitForSelector(PICKER);
+      assertEq(await c.page.$eval('main [role="group"] h2', (e) => getComputedStyle(e).forcedColorAdjust), 'none', 'headline');
+      let days = null;
+      for (let i = 0; i < 10 && !days; i++) {
+        days = await c.page.evaluate(() => {
+          const cells = [...document.querySelectorAll('main [data-day]')];
+          return cells.length ? { colours: [...new Set(cells.map((e) => getComputedStyle(e).backgroundColor))], page: getComputedStyle(document.body).backgroundColor } : null;
+        });
+        await c.page.keyboard.press('ArrowRight');
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      assert(days, 'no year grid seen');
+      assertEq(days.colours.length, 2, `two kinds of day: ${days.colours} on ${days.page}`);
+      await c.page.close();
+      suite.untrack(c);
+    });
 
     await suite.check('saves spread over the day: Wrapped says what Insights says, and the image names no hour', async () => {
       const c = suite.track(await newPage(browser, { label: 'wrapped:even' }));

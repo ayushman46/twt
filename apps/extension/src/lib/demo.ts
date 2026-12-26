@@ -4,7 +4,7 @@
  */
 import { db } from './db';
 import { demoPicture } from './demo-images';
-import { buildIndiaDemoPosts } from './demo-india';
+import { buildMoreDemoPosts } from './demo-more';
 import { ingestTweets } from './ingest';
 import { domainOf } from './parse';
 import type { Bookmark, Media, TweetData } from './types';
@@ -48,7 +48,7 @@ const SEEDS: Seed[] = [
   { who: 0, text: 'RAG checklist that fixed 80% of our retrieval issues:\n\n1. Chunk by meaning, not tokens\n2. Store titles with chunks\n3. Hybrid search (BM25 + embeddings)\n4. Re-rank the top 50\n5. Eval with real user questions', link: { url: 'https://arxiv.org/abs/2005.11401', title: 'Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks', description: 'Large pre-trained language models store factual knowledge in their parameters… we explore a general-purpose fine-tuning recipe for retrieval-augmented generation (RAG).' }, tags: ['rag'] },
   { who: 1, text: 'TIL you can replace half your Node build tooling with the native test runner + --watch. Fewer deps, faster CI.', tags: ['node.js'] },
   { who: 1, text: 'Hot take: most React performance problems are data-fetching problems wearing a costume. Fix the waterfall before you reach for memo.', link: { url: 'https://overreacted.io/a-complete-guide-to-useeffect/', title: 'A Complete Guide to useEffect', description: 'You wrote a few components with Hooks. Maybe even a small app. But something still bugs you…' }, tags: ['react'] },
-  { who: 1, text: 'Wrote a tiny Rust CLI that diffs two Postgres schemas and prints the migration. Open source, MIT, ~400 lines.', link: { url: 'https://github.com/example/pg-schema-diff', title: 'example/pg-schema-diff: Diff two Postgres schemas' }, tags: ['rust', 'postgres'] },
+  { who: 1, text: 'Wrote a tiny Rust CLI that diffs two Postgres schemas and prints the migration. Open source, MIT, ~400 lines.', link: { url: 'https://example.com/pg-schema-diff', title: 'pg-schema-diff: Diff two Postgres schemas' }, tags: ['rust', 'postgres'] },
   { who: 1, text: 'System design interview tip: always start with the read/write ratio. It decides caching, sharding and consistency for you.', tags: ['system design'] },
   { who: 2, text: 'Typography rule I wish I learned earlier: tighten letter-spacing on large headings, loosen it on small caps. Instantly looks more designed.', media: ['photo'], tags: ['typography'] },
   { who: 2, text: 'New Figma plugin drop: generates an accessible color palette from one brand color, with contrast scores for every pair.', media: ['photo', 'photo'], tags: ['figma', 'color'] },
@@ -56,7 +56,7 @@ const SEEDS: Seed[] = [
   { who: 2, text: 'Landing page inspiration thread — 12 SaaS sites with genuinely great hero sections 🧵', media: ['photo', 'photo', 'photo', 'photo'], tags: ['inspiration'] },
   { who: 3, text: 'We hit $25k MRR bootstrapped. No VC, no ads. What worked: talking to 3 customers every single week and shipping what they asked for twice.', tags: ['bootstrapping'] },
   { who: 3, text: 'Founders: your pricing page is a product. A/B testing annual-first pricing raised our ARR per customer by 31%.', tags: ['pricing'] },
-  { who: 3, text: 'Product-market fit isn’t a moment, it’s a slope. Watch retention cohorts flatten — that’s the signal.', quote: 0, tags: ['pmf'] },
+  { who: 3, text: 'Product-market fit isn’t a moment, it’s a slope. Watch retention cohorts flatten — that’s the signal.', tags: ['pmf'] },
   { who: 3, text: 'Built in public update: launched on Product Hunt, #2 product of the day, 1,400 signups in 48h. Breakdown of every channel inside.', link: { url: 'https://example.com/launch-retro', title: 'Our launch retro, by the numbers', image: true } },
   { who: 4, text: 'Copywriting framework that keeps converting: Problem → Agitate → Solution. Our landing page conversion rate went from 2.1% to 4.8%.', tags: ['copywriting'] },
   { who: 4, text: 'Growing a newsletter to 50k subscribers: the only 4 distribution channels that mattered (and the 9 that didn’t).', link: { url: 'https://example.com/newsletter-growth', title: 'How we grew to 50k subscribers' } },
@@ -64,9 +64,9 @@ const SEEDS: Seed[] = [
   { who: 5, text: 'Index funds, an emergency fund and compound interest. That’s 90% of personal finance. The rest is noise and fees.', tags: ['investing'] },
   { who: 5, text: 'Earnings season cheat sheet: what to actually read in a 10-Q (hint: cash flow, not EPS).', media: ['photo'], tags: ['stocks'] },
   { who: 5, text: 'Where do you keep your emergency fund?', poll: ['High-yield savings', 'Money market fund', 'T-bills', 'Under the mattress'] },
-  { who: 6, text: 'Stablecoin volume onchain just passed Visa for the quarter. Whatever you think about crypto, payments rails are changing.', tags: ['stablecoins'] },
+  { who: 6, text: 'Before you move tokens to a new wallet: send a tiny amount first, wait until it arrives, then send the rest. The second fee is the cheapest insurance in crypto.', tags: ['wallets'] },
   { who: 6, text: 'Ethereum L2 fees are now cheaper than a card swipe. Solana still faster. Bitcoin still Bitcoin.', tags: ['ethereum'] },
-  { who: 7, text: 'Atomic habits, but practical: put the guitar on the stand, not in the case. Reduce friction for good habits, add it for bad ones.', extra: ['https://www.amazon.in/Atomic-Habits-Proven-Build-Break/dp/0735211299?tag=demo-21'], tags: ['habits'] },
+  { who: 7, text: 'Atomic habits, but practical: put the guitar on the stand, not in the case. Reduce friction for good habits, add it for bad ones.', extra: ['https://www.amazon.com/Atomic-Habits-Proven-Build-Break/dp/0735211299'], tags: ['habits'] },
   { who: 7, text: 'My deep work routine: phone in another room, 90-minute blocks, a single written goal for each block. 3 blocks a day changed my output.', tags: ['deep work'] },
   { who: 7, text: 'Mental model: second-order thinking. Ask “and then what?” three times before every big decision.', tags: ['mental models'] },
   { who: 8, text: 'Zone 2 cardio 3x a week + lifting 3x a week. VO2 max up 12% in 6 months. Longevity is a training plan.', media: ['photo'], tags: ['zone 2', 'longevity'] },
@@ -75,12 +75,12 @@ const SEEDS: Seed[] = [
   { who: 9, text: 'The new telescope images of this galaxy cluster are unreal. Light that left 13 billion years ago, captured in a weekend.', media: ['photo'], tags: ['astronomy'] },
   { who: 9, text: 'The one habit that stuck this year: a 20-minute walk after dinner, phone left behind. No tracker, no streak, just shoes by the door.', link: { url: 'https://example.com/evening-walks', title: 'A year of evening walks' } },
   { who: 9, text: 'Quantum computing explained without hype: what qubits can and can’t do in the next decade.', link: { url: 'https://example.com/quantum-explained', title: 'Quantum computing, honestly explained', image: true }, tags: ['quantum'] },
-  { who: 10, text: 'Books that changed how I think, in no particular order: The Beginning of Infinity, Thinking in Systems, The Mom Test, Working.', extra: ['https://www.amazon.com/Beginning-Infinity-Explanations-Transform-World/dp/0143121359', 'https://www.amazon.com/Thinking-Systems-Donella-H-Meadows/dp/1603580557', 'https://www.amazon.in/dp/1492180742?ref=demo'], tags: ['books'] },
-  { who: 10, text: 'Free course: a complete roadmap to learn data engineering in 2026, step by step, with projects. Bookmark this.', link: { url: 'https://www.coursera.org/specializations/machine-learning-introduction?utm_source=twitter', title: 'Machine Learning Specialization | Coursera', description: 'Build ML models with NumPy & scikit-learn, build & train supervised models for prediction & binary classification tasks.', image: true }, tags: ['roadmap'] },
+  { who: 10, text: 'Books that changed how I think, in no particular order: The Beginning of Infinity, Thinking in Systems, The Mom Test, Working.', extra: ['https://www.amazon.com/Beginning-Infinity-Explanations-Transform-World/dp/0143121359', 'https://www.amazon.com/Thinking-Systems-Donella-H-Meadows/dp/1603580557', 'https://www.amazon.com/dp/1492180742'], tags: ['books'] },
+  { who: 10, text: 'If you want the foundations of machine learning in order, with exercises, this free course is still the one I recommend first.', link: { url: 'https://www.coursera.org/specializations/machine-learning-introduction?utm_source=twitter', title: 'Machine Learning Specialization | Coursera', description: 'Build ML models with NumPy & scikit-learn, build & train supervised models for prediction & binary classification tasks.', image: true }, tags: ['machine learning'] },
   { who: 10, text: 'The ultimate guide to note-taking for researchers — Zettelkasten without the cult.', link: { url: 'https://example.com/notes-guide', title: 'A practical guide to research notes' }, note: 'Try this for the thesis notes' },
   { who: 11, text: 'me explaining to my manager that the bug was “technically a feature” 💀', media: ['photo'] },
   { who: 11, text: 'nobody:\nmy code at 2am: works perfectly\nmy code at 9am in the demo: 💀😂', },
-  { who: 3, text: 'We’re hiring our first designer — fully remote, competitive salary + equity. DM me your portfolio.', link: { url: 'https://wellfound.com/jobs/2981234-founding-product-designer', title: 'Founding Product Designer at Shipboard', description: 'Remote · Full-time · Equity' }, tags: ['hiring'] },
+  { who: 3, text: 'We’re hiring our first designer — fully remote, competitive salary + equity. DM me your portfolio.', link: { url: 'https://example.com/jobs/product-designer', title: 'Founding Product Designer at Shipboard', description: 'Remote · Full-time · Equity' }, tags: ['hiring'] },
   { who: 1, text: '20 developer tools I use every day (all free): a terminal, a launcher, a diff tool, an API client, and 16 more you probably haven’t heard of.', media: ['photo'], extra: ['https://linear.app/?ref=twitter', 'https://www.raycast.com/'] },
   { who: 0, text: 'Prompt engineering is becoming context engineering. The model is smart; your job is to give it the right 2,000 tokens.', quote: 1 },
   { who: 2, text: 'Design systems are a product, not a project. Version them, document them, and give them a changelog.', tags: ['design systems'] },
@@ -88,12 +88,12 @@ const SEEDS: Seed[] = [
   { who: 0, text: 'Still the best way to really understand transformers: build GPT from scratch, in code, in two hours. Read the original paper alongside it.', extra: ['https://arxiv.org/pdf/1706.03762v7'], link: { url: 'https://www.youtube.com/watch?v=kCc8FmEb1nY&feature=youtu.be', title: 'Let’s build GPT: from scratch, in code, spelled out. - YouTube', description: 'We build a Generatively Pretrained Transformer (GPT), following the paper “Attention is All You Need”.', image: true }, tags: ['llm', 'learning'] },
   { who: 1, text: 'nanoGPT is still the cleanest codebase to learn LLM training from — the model is ~300 lines. Pairs perfectly with the video walkthrough.', extra: ['https://youtu.be/kCc8FmEb1nY?si=demo'], link: { url: 'https://github.com/karpathy/nanoGPT', title: 'GitHub - karpathy/nanoGPT: The simplest, fastest repository for training/finetuning medium-sized GPTs.', image: true }, tags: ['llm', 'python'] },
   { who: 9, text: 'The 2017 paper that started it all is still a great read — short, clear, and the figures hold up.', link: { url: 'https://arxiv.org/abs/1706.03762', title: '[1706.03762] Attention Is All You Need', description: 'The dominant sequence transduction models are based on complex recurrent or convolutional neural networks… We propose a new simple network architecture, the Transformer.' }, tags: ['papers'] },
-  { who: 4, text: 'New issue: the 4 distribution channels that took us to 50k subscribers — with the exact numbers for each.', link: { url: 'https://amagrows.substack.com/p/the-4-channels-that-took-us-to-50k?r=demo&utm_campaign=post', title: 'The 4 channels that took us to 50k', description: 'Referrals, SEO, cross-promos and one channel nobody talks about.', image: true }, tags: ['newsletter'] },
-  { who: 3, text: 'Launch day 🚀 Shipboard is live on Product Hunt — privacy-first analytics for indie SaaS, no cookie banner needed. Would love your feedback!', link: { url: 'https://www.producthunt.com/posts/shipboard?utm_source=twitter', title: 'Shipboard - Privacy-first analytics for indie SaaS | Product Hunt', description: 'Simple, cookie-free product analytics for small teams.', image: true } },
-  { who: 10, text: 'If you want to learn DSA properly and for free, this NPTEL course is gold. Lectures, assignments, and the certificate exam is cheap.', link: { url: 'https://nptel.ac.in/courses/106106145', title: 'Programming, Data Structures and Algorithms using Python - NPTEL', description: 'Basic programming in Python, data structures and algorithms with a focus on problem solving.' }, tags: ['dsa', 'free courses'] },
+  { who: 4, text: 'New issue: the 4 distribution channels that took us to 50k subscribers — with the exact numbers for each.', link: { url: 'https://example.com/newsletter/4-channels', title: 'The 4 channels that took us to 50k', description: 'Referrals, SEO, cross-promos and one channel nobody talks about.', image: true }, tags: ['newsletter'] },
+  { who: 3, text: 'Launch day 🚀 Shipboard is live on Product Hunt — privacy-first analytics for indie SaaS, no cookie banner needed. Would love your feedback!', link: { url: 'https://example.com/shipboard-launch', title: 'Shipboard - Privacy-first analytics for indie SaaS', description: 'Simple, cookie-free product analytics for small teams.', image: true } },
+  { who: 10, text: 'A dataset for anyone who studies companies: ten years of public filings in one table, with balance sheets and income statements, ready to load in Python.', link: { url: 'https://example.com/company-filings', title: 'Ten years of company filings, as one table', description: 'One row per company and year, with a note on how every column was made.' }, tags: ['datasets', 'research'] },
   { who: 0, text: 'Open weights keep getting better. An 8B instruct model now runs on my laptop and handles most of my summarization work.', link: { url: 'https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct', title: 'meta-llama/Llama-3.1-8B-Instruct · Hugging Face' }, tags: ['open weights'] },
-  { who: 7, text: 'Long conversations beat short clips. This podcast is my default for deep, three-hour interviews on science, tech and history.', link: { url: 'https://podcasts.apple.com/in/podcast/lex-fridman-podcast/id1434243584', title: 'Lex Fridman Podcast', description: 'Conversations about science, technology, history, philosophy and the nature of intelligence.' }, tags: ['podcasts'] },
-  { who: 3, text: 'Hiring in Bengaluru: backend engineer, 2–5 yrs, Go + Postgres. Small team, real ownership. Apply below or DM me.', link: { url: 'https://www.instahyre.com/job-284512-backend-engineer-go-postgres-at-shipboard-bangalore/', title: 'Backend Engineer (Go, Postgres) at Shipboard', description: 'Bengaluru · 2–5 years' }, tags: ['hiring'] },
+  { who: 7, text: 'Long conversations beat short clips. This podcast is my default for deep, three-hour interviews on science, tech and history.', link: { url: 'https://podcasts.apple.com/us/podcast/lex-fridman-podcast/id1434243584', title: 'Lex Fridman Podcast', description: 'Conversations about science, technology, history, philosophy and the nature of intelligence.' }, tags: ['podcasts'] },
+  { who: 3, text: 'We’re hiring a staff engineer, fully remote: distributed systems, Go and Postgres. Small team, real ownership, two days of overlap a week. Apply below or DM me.', link: { url: 'https://example.com/jobs/staff-engineer', title: 'Staff Engineer (Go, Postgres) at Shipboard', description: 'Remote · Full-time' }, tags: ['hiring'] },
   { who: 1, text: 'Saving this for the next time I fight a janky page transition: the docs on the View Transition API are excellent.', link: { url: 'https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API', title: 'View Transition API - Web APIs | MDN' }, tags: ['css'] },
 ];
 
@@ -104,7 +104,7 @@ const SEEDS: Seed[] = [
 export const SAMPLE_TILES: ReadonlyArray<{ text: string; lang: 'en' | 'hi'; author: string; category: string; lead?: boolean }> = [
   { text: 'System design interview tip: always start with the read/write ratio.', lang: 'en', author: 'Dan Ortiz', category: 'dev', lead: true },
   { text: 'Zone 2 cardio 3x a week + lifting 3x a week. VO2 max up 12% in 6 months.', lang: 'en', author: 'Nora Lindqvist', category: 'health' },
-  { text: 'IPL में ओस का असर अब हर रात दिख रहा है। टॉस जीतकर पहले गेंदबाज़ी चुनना अब ज़्यादा समझदारी लगती है। आपकी टीम का पसंदीदा खिलाड़ी कौन है?', lang: 'hi', author: 'Rohan Sethi', category: 'sports' },
+  { text: 'Our replication study failed, and that is useful. Same protocol, four times the sample, no effect.', lang: 'en', author: 'Clara Weiss', category: 'science' },
   { text: 'Typography rule I wish I learned earlier: tighten letter-spacing on large headings, loosen it on small caps.', lang: 'en', author: 'Priya Raman', category: 'design', lead: true },
 ];
 
@@ -178,18 +178,18 @@ export async function loadDemoLibrary(): Promise<number> {
     }
   });
 
-  // Indian-language posts, appended after the originals (own ids and saved times).
-  const india = buildIndiaDemoPosts();
+  // The posts of demo-more.ts, appended after the originals (own ids and saved times).
+  const more = buildMoreDemoPosts();
   await ingestTweets(
-    india.map((b) => ({ tweet: b })),
+    more.map((b) => ({ tweet: b })),
     { source: 'bookmark' },
   );
   await db.transaction('rw', db.bookmarks, async () => {
-    for (const b of india) {
+    for (const b of more) {
       await db.bookmarks.update(b.id, { updatedAt: Date.now(), savedAt: b.savedAt, tags: b.tags, note: b.note, read: b.read, starred: b.starred });
     }
   });
-  return tweets.length + india.length;
+  return tweets.length + more.length;
 }
 
 export async function hasDemoData(): Promise<boolean> {
@@ -200,16 +200,33 @@ export async function removeDemoData(): Promise<number> {
   return db.bookmarks.where('id').startsWith(DEMO_PREFIX).delete();
 }
 
+type AsLoaded = Pick<Bookmark, 'tags' | 'note' | 'starred'>;
+
+/** Tags that posts still in the library had before December 2026. */
+const EARLIER_TAGS: Record<string, string[]> = { 'demo-022': ['stablecoins'], 'demo-034': ['roadmap'], 'demo-048': ['dsa', 'free courses'] };
+
+/**
+ * Posts that are no longer sample posts, as they were loaded. Libraries made before December 2026 still hold them,
+ * and they must make way for the user's own posts like the others. An id that leaves the sample posts goes here.
+ */
+const RETIRED: Record<string, AsLoaded> = Object.fromEntries(
+  [['ipl', 'cricket'], ['sip', 'nifty'], ['upsc'], ['startups', 'fintech'], ['screenplay'], ['habits'], ['reading'], ['dev', 'bugs'], ['walking'], ['recipe'], ['bengaluru'], ['music']].map((tags, i) => [
+    `${DEMO_PREFIX}in-${String(i + 1).padStart(2, '0')}`,
+    { tags, note: '', starred: i % 5 === 0 ? 1 : 0 },
+  ]),
+);
+
 /** What a sample post is loaded with, by id: a tag, note or star that differs from this is the user's. */
-function loadedWith(): Map<string, Pick<Bookmark, 'tags' | 'note' | 'starred'>> {
-  return new Map([
-    ...SEEDS.map((s, i) => [demoId(i), { tags: s.tags ?? [], note: s.note ?? '', starred: starredAtFirst(i) }] as const),
-    ...buildIndiaDemoPosts().map((b) => [b.id, b] as const),
+function loadedWith(): Map<string, AsLoaded> {
+  return new Map<string, AsLoaded>([
+    ...Object.entries(RETIRED),
+    ...SEEDS.map((s, i) => [demoId(i), { tags: [...(s.tags ?? []), ...(EARLIER_TAGS[demoId(i)] ?? [])], note: s.note ?? '', starred: starredAtFirst(i) }] as [string, AsLoaded]),
+    ...buildMoreDemoPosts().map((b) => [b.id, b] as [string, AsLoaded]),
   ]);
 }
 
 /** Has the user put any work into this sample post: a note, a tag of their own, a star, a category or a collection? */
-function touched(b: Bookmark, loaded: Pick<Bookmark, 'tags' | 'note' | 'starred'> | undefined): boolean {
+function touched(b: Bookmark, loaded: AsLoaded | undefined): boolean {
   if (b.collections.length || b.categorySource === 'user') return true;
   if (b.starred && !loaded?.starred) return true;
   if (b.note.trim() && b.note.trim() !== loaded?.note.trim()) return true;

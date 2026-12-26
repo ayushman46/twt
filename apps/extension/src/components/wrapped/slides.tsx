@@ -9,8 +9,8 @@ import { Button, Kbd, cn } from '@/components/ui/primitives';
 import { catName, rich, t } from '@/i18n';
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { fmtCompact, fmtDate, fmtNumber } from '@/lib/format';
-import { leader, PART_ORDER, RANK_MIN, type Part, type When } from '@/lib/habits';
-import { hasStreak, storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedAuthor, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
+import { leader, PART_ORDER, RANK_MIN, type When } from '@/lib/habits';
+import { hasStreak, openedPct, storyFacts, topInterest, WRAPPED_MIN_POSTS, type WrappedAuthor, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { comparedPeriod, dayDate, factText, fmtHour, personaLine, personaName, personaWhy, weekdayName } from '@/lib/wrapped-text';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { bucketLabel, CountUp, delay, periodLabel, periodPhrase, useNarrow } from './shared';
@@ -23,10 +23,12 @@ import { useCoverFit, YearGrid } from './YearGrid';
  */
 /** Slide label: sentence case, muted. */
 const kicker = 'text-[14px] leading-6 text-muted sm:text-[16px]';
+/** With forced colours the browser lays a solid plate behind each line of words: set this tight, a line's plate covers the line above. */
+const NO_PLATE = 'forced-colors:[forced-color-adjust:none] forced-colors:text-[CanvasText]';
 /** The big numbers: confident, semibold, tight. */
-const numeral = 'font-semibold tracking-[-0.055em] tabular-nums text-fg';
+const numeral = `font-semibold tracking-[-0.055em] tabular-nums text-fg ${NO_PLATE}`;
 /** Slide headline: one colour (fg), no accent words. */
-const headline = 'text-[clamp(32px,min(6cqw,9.5cqh),64px)] leading-[1.04] font-semibold tracking-[-0.04em] text-balance text-fg';
+const headline = `text-[clamp(32px,min(6cqw,9.5cqh),64px)] leading-[1.04] font-semibold tracking-[-0.04em] text-balance text-fg ${NO_PLATE}`;
 
 /** The same words as Insights for posts X gave no save time for. */
 const undatedText = (s: WrappedStats) => (s.undated ? t(s.period === 'all' ? 'wrapped.undatedAll' : 'insights.undated', { count: s.undated }) : null);
@@ -156,7 +158,9 @@ export function TotalSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }
 export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
   // "Other" is never the headline: it is what could not be sorted, not an interest.
   const top = topInterest(s);
-  const lead = leader(s.categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID), s.total);
+  const topics = s.categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+  const rows = [...topics, ...s.categories.filter((c) => c.id === FALLBACK_CATEGORY_ID)];
+  const lead = leader(topics, s.total);
   const leads = lead.kind === 'one' ? [lead.top.id] : lead.kind === 'two' ? [lead.top.id, lead.second.id] : [];
   const max = s.categories[0]!.share || 1;
   return (
@@ -179,16 +183,16 @@ export function CategoriesSlide({ s, reduced }: { s: WrappedStats; reduced: bool
         </p>
       ) : null}
       <ol className="mt-7 sm:mt-(--gap)">
-        {s.categories.map((c, i) => (
+        {rows.map((c, i) => (
           <li key={c.id} className="wr-in grid grid-cols-[24px_minmax(0,1fr)_48px] items-center gap-x-3 py-2.5 sm:grid-cols-[32px_minmax(0,1fr)_minmax(0,1.4fr)_56px] sm:gap-x-5 sm:py-3" style={delay(240 + i * 80, reduced)}>
-            <span className="row-start-1 text-[13px] text-muted tabular-nums">{i + 1}</span>
+            <span className="row-start-1 text-[13px] text-muted tabular-nums">{i < topics.length ? i + 1 : null}</span>
             <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-2 text-[14px] font-medium text-fg sm:text-[16px]">
               <CategoryGlyph category={c} className="text-[16px] text-muted" />
               <span className="truncate">{catName(c)}</span>
             </div>
-            <div className="col-start-2 row-start-2 mt-2 h-1.5 overflow-hidden rounded-full bg-tile sm:col-start-3 sm:row-start-1 sm:mt-0">
+            <div className="col-start-2 row-start-2 mt-2 h-1.5 overflow-hidden rounded-full bg-tile forced-colors:border forced-colors:border-[CanvasText] sm:col-start-3 sm:row-start-1 sm:mt-0">
               <div
-                className={cn('h-full origin-left rounded-full [animation:wr-grow-x_.5s_ease-out_both]', leads.includes(c.id) ? 'bg-accent' : 'bg-fg/30')}
+                className={cn('h-full origin-left rounded-full [animation:wr-grow-x_.5s_ease-out_both]', 'forced-colors:bg-[CanvasText]', leads.includes(c.id) ? 'bg-accent' : 'bg-fg/30')}
                 style={{ width: `${Math.max(3, (c.share / max) * 100)}%`, ...delay(340 + i * 80, reduced) }}
               />
             </div>
@@ -315,8 +319,6 @@ function whenHeadline(w: When): ReactNode {
   return t('insights.whenEven');
 }
 
-const partLine = (p: Part) => t(`wrapped.${p}`);
-
 export function WhenSlide({ s, reduced }: { s: WrappedStats; reduced: boolean }) {
   const w = s.when;
   const f = w.finding;
@@ -332,11 +334,6 @@ export function WhenSlide({ s, reduced }: { s: WrappedStats; reduced: boolean })
       <h2 className={cn(headline, 'wr-in mt-2')} style={delay(80, reduced)}>
         {whenHeadline(w)}
       </h2>
-      {f.kind === 'part' ? (
-        <p className="wr-in mt-3 text-[14px] text-fg-2 sm:text-[16px]" style={delay(160, reduced)}>
-          {partLine(f.part)}
-        </p>
-      ) : null}
       <div className="wr-in mt-8 grid grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)] gap-6 sm:mt-10 sm:gap-12" style={delay(240, reduced)}>
         <Bars title={t('wrapped.byHour')} values={byHour} peak={w.hour} label={fmtHour} tick={(h) => HOUR_TICKS.includes(h)} aria={w.hour === undefined ? t('wrapped.byHour') : t('wrapped.clockAria', { hour: fmtHour(w.hour) })} reduced={reduced} />
         <Bars title={t('wrapped.byDay')} values={byDay} peak={w.day} label={(i) => weekdayName(sundayFirst(i), 'narrow')} full={dayFull} tick={() => true} aria={w.day === undefined ? t('wrapped.byDay') : t('wrapped.weekAria', { day: dayFull(w.day) })} reduced={reduced} />
@@ -363,7 +360,7 @@ export function StreakSlide({ s, reduced }: { s: WrappedStats; reduced: boolean 
   const dots = Math.min(days, 28);
   const liked = s.mostLiked;
   const known = hasStreak(s);
-  const opened = `${Math.round(s.readShare * 100)}%`;
+  const opened = openedPct(s);
   return (
     <div className="flex flex-col">
       {known ? (
@@ -385,7 +382,7 @@ export function StreakSlide({ s, reduced }: { s: WrappedStats; reduced: boolean 
           {days > 1 ? (
             <div className="wr-in mt-5 flex max-w-[600px] flex-wrap items-center gap-1.5" aria-hidden style={delay(220, reduced)}>
               {Array.from({ length: dots }, (_, i) => (
-                <span key={i} className="size-3 rounded-[3px] bg-fg/25 [animation:wr-dot_.35s_ease-out_both] sm:size-3.5" style={delay(260 + i * 30, reduced)} />
+                <span key={i} className="size-3 rounded-[3px] bg-fg/25 forced-colors:bg-[CanvasText] [animation:wr-dot_.35s_ease-out_both] sm:size-3.5" style={delay(260 + i * 30, reduced)} />
               ))}
               {days > dots ? <span className="ml-1.5 text-[12px] font-medium text-muted tabular-nums">+{days - dots}</span> : null}
             </div>
@@ -397,7 +394,7 @@ export function StreakSlide({ s, reduced }: { s: WrappedStats; reduced: boolean 
             {t('wrapped.slide.opened')}
           </p>
           <div className="wr-in mt-3 flex flex-wrap items-baseline gap-x-5" style={delay(80, reduced)}>
-            <span className={cn(numeral, 'text-[clamp(80px,min(21cqw,25cqh),208px)] leading-[0.9]')}>{opened}</span>
+            <span className={cn(numeral, 'text-[clamp(80px,min(21cqw,25cqh),208px)] leading-[0.9]')}>{opened}%</span>
             <span className="text-[clamp(26px,min(4.6cqw,6.5cqh),48px)] font-semibold tracking-[-0.03em] text-muted">{t('wrapped.opened')}</span>
           </div>
         </>
@@ -405,7 +402,7 @@ export function StreakSlide({ s, reduced }: { s: WrappedStats; reduced: boolean 
       <dl className="mt-10 flex flex-wrap items-end gap-x-14 gap-y-6">
         {known ? (
           <>
-            <Fact value={opened} label={t('wrapped.opened')} style={delay(420, reduced)} />
+            {opened ? <Fact value={`${opened}%`} label={t('wrapped.opened')} style={delay(420, reduced)} /> : null}
             <Fact value={fmtNumber(s.activeDays)} label={t('wrapped.activeDays')} style={delay(500, reduced)} />
           </>
         ) : null}
@@ -482,7 +479,7 @@ export function ShareSlide({ s, reduced, handle, onReplay }: { s: WrappedStats; 
   );
 }
 
-export function EmptySlide({ s, counts, libraryEmpty, onPeriod }: { s: WrappedStats; counts: Record<WrappedPeriod, number>; libraryEmpty: boolean; onPeriod: (p: WrappedPeriod) => void }) {
+export function EmptySlide({ s, counts, libraryEmpty, samples, onPeriod }: { s: WrappedStats; counts: Record<WrappedPeriod, number>; libraryEmpty: boolean; /** Offer sample posts: only when they would not mix with imported likes. */ samples: boolean; onPeriod: (p: WrappedPeriod) => void }) {
   const alt = (['year', '12m', 'all'] as WrappedPeriod[]).find((p) => p !== s.period && counts[p] >= WRAPPED_MIN_POSTS);
   return (
     <div className="flex flex-col items-start">
@@ -492,7 +489,7 @@ export function EmptySlide({ s, counts, libraryEmpty, onPeriod }: { s: WrappedSt
       </p>
       {!libraryEmpty && s.undated && s.period !== 'all' ? <p className="wr-in mt-3 max-w-[540px] text-[13px] leading-5 text-muted">{undatedText(s)}</p> : null}
       <div className="wr-in mt-8 flex flex-wrap gap-2 [&_svg]:stroke-[1.75]">
-        {libraryEmpty ? (
+        {libraryEmpty && samples ? (
           <EmptyLibraryActions />
         ) : alt ? (
           <Button variant="primary" onClick={() => onPeriod(alt)}>

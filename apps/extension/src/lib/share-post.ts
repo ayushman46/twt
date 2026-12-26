@@ -34,7 +34,7 @@ export async function sharePost(b: Shareable): Promise<void> {
     // The system refused: the link is the part that matters.
     await navigator.clipboard.writeText(b.url).then(
       () => toast.success(t('common.linkCopied')),
-      () => toast.error(t('export.copyFailed')),
+      () => toast.error(t('common.linkCopyFailed')),
     );
   }
 }

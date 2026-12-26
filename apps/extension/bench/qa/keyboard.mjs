@@ -235,7 +235,7 @@ try {
     await press(page, 'j', { shift: true, times: 4 });
     const bar = await page.waitForSelector('[data-bulk]', { timeout: 3000 });
     assert(bar, 'no toolbar');
-    const count = await page.$eval('[data-bulk] [role="status"]', (e) => e.textContent.trim());
+    const count = await page.$eval('[data-bulk-count]', (e) => e.textContent.trim());
     assert(/^5\b/.test(count), `toolbar status says "${count}", expected 5 selected`);
     await sleep(400);
     assert(/5/.test(await status(page)), `status region did not announce the selection: "${await status(page)}"`);
@@ -811,7 +811,8 @@ try {
           const r = await zp.evaluate(() => {
             const box = (e) => e?.checkVisibility() && e.getBoundingClientRect();
             const post = document.activeElement.closest?.('main [data-id]')?.getBoundingClientRect();
-            const top = box(document.querySelector('[data-page-bar]'))?.bottom ?? 0;
+            // In a very low window the bar has gone up with the page.
+            const top = Math.max(0, box(document.querySelector('[data-page-bar]'))?.bottom ?? 0);
             const foot = Math.min(...['[data-tab-bar]', '[data-bulk]'].map((s) => box(document.querySelector(s))?.top ?? innerHeight).filter((y) => y > top), innerHeight);
             return post ? { top: Math.round(post.top), bottom: Math.round(post.bottom), from: Math.round(top), to: Math.round(foot) } : null;
           });

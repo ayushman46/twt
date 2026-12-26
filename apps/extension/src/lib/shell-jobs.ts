@@ -1,5 +1,7 @@
 /** Background jobs of the dashboard shell (App.tsx), kept out of React so they can be tested. */
-import { AI_RUN_KEY, aiStoppedUntil, pauseAutoAi, readLocal, type AiRunState } from './ai-config';
+import { t } from '@/i18n/core';
+import { AI_RUN_KEY, AiError, aiStoppedUntil, pauseAutoAi, readLocal, type AiRunState } from './ai-config';
+import { HAS_PRO } from './build';
 import type { LicenseInfo } from './storage';
 
 /** Let imports and typing settle before an automatic AI run. */
@@ -26,6 +28,22 @@ export function beginAiRun(): AbortSignal {
 export function stopAiRun(): void {
   pauseAutoAi();
   aiRun?.abort();
+}
+
+/**
+ * What to say when an AI run breaks off with `done` posts sorted: how far it got, why, and where to go. `plain`: a run over
+ * whatever is waiting, which "Sort now" takes up again, unless something has to be put right first.
+ */
+export function aiBroke(err: unknown, done: number, plain: boolean): { title: string; reason: string; description: string; settings?: string } {
+  const code = err instanceof AiError ? err.code : undefined;
+  const reason = err instanceof AiError ? err.message : t('ask.error.generic');
+  const again = plain && (code === 'rate' || code === 'network' || code === 'other');
+  return {
+    title: done ? t('app.aiBroke', { count: done }) : t('app.aiFailed'),
+    reason,
+    description: again ? `${reason} ${t('app.aiBrokeNext')}` : reason,
+    ...(code === 'auth' || code === 'license' || code === 'config' ? { settings: HAS_PRO && code === 'license' ? '#/settings/plan' : '#/settings/ai' } : {}),
+  };
 }
 
 export interface AutoAiDeps {

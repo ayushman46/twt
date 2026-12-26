@@ -56,7 +56,7 @@ export function releaseForApi(): ReleaseInfo {
 /** "28 October 2026" / "28 अक्तूबर 2026" — parsed as a calendar date, so no time zone can shift it. */
 export function formatReleaseDate(locale: "en" | "hi"): string {
   const [y, m, d] = RELEASE.released.split("-").map(Number) as [number, number, number];
-  return new Intl.DateTimeFormat(locale === "hi" ? "hi-IN" : "en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+  return new Intl.DateTimeFormat(locale === "hi" ? "hi-IN" : "en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(Date.UTC(y, m - 1, d)),
   );
 }

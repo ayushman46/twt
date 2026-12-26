@@ -4,6 +4,7 @@
  */
 import { BRAND } from '@twtdash/shared';
 import { browser, type Browser } from 'wxt/browser';
+import { HAS_AI, HAS_PRO } from './build';
 import { db } from './db';
 import { getSettings, mergeSettings, settingsItem, type AiProvider, type Settings } from './storage';
 import type { Bookmark } from './types';
@@ -25,8 +26,9 @@ export class AiError extends Error {
 }
 
 export function aiReady(s: Settings): boolean {
+  if (!HAS_AI) return false;
   if (s.ai.provider === 'byok') return !!s.ai.apiKey.trim();
-  if (s.ai.provider === 'pro') return s.license?.status === 'active';
+  if (HAS_PRO && s.ai.provider === 'pro') return s.license?.status === 'active';
   return false;
 }
 
@@ -54,13 +56,13 @@ const NVIDIA_ORIGIN = 'https://integrate.api.nvidia.com/*';
 
 /**
  * What the browser must allow before anything goes to this provider: NVIDIA's address for your own key and, in
- * Firefox, its own consent for sending posts ("websiteContent") and a key or license ("authenticationInfo").
+ * Firefox, its own consent for sending posts ("websiteContent"), the questions you write ("personalCommunications"; notes are never sent) and a key or license ("authenticationInfo").
  * Null when there is nothing to ask. Chrome rejects a request that names `data_collection`.
  */
 export function aiPermissions(provider: AiProvider, firefox: boolean = import.meta.env.FIREFOX): Browser.permissions.Permissions | null {
-  if (provider === 'off') return null;
+  if (!HAS_AI || provider === 'off') return null;
   const origins = provider === 'byok' ? { origins: [NVIDIA_ORIGIN] } : null;
-  const consent = firefox ? { data_collection: ['websiteContent', 'authenticationInfo'] } : null;
+  const consent = firefox ? { data_collection: ['websiteContent', 'personalCommunications', 'authenticationInfo'] } : null;
   return origins || consent ? { ...origins, ...consent } : null;
 }
 
@@ -123,7 +125,7 @@ export interface AiRunState {
   blockedUntil: number;
   /** …unless the provider, key, model or license changed since. */
   blockedSetup: number;
-  /** The user pressed Stop: nothing is sent on its own until then. "Organize now" lifts it. */
+  /** The user pressed Stop: nothing is sent on its own until then. "Sort now" lifts it. */
   stoppedUntil: number;
   /** Failed runs in a row. */
   failures: number;

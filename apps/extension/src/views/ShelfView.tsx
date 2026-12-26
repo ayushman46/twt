@@ -7,16 +7,18 @@ import { usePaintMark } from '@/lib/perf';
 import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type ShelfSort } from '@/lib/resources';
 import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
 import type { Bookmark } from '@/lib/types';
+import { withLibraryAddress } from '@/lib/url-state';
 import { rich, t, useT } from '@/i18n';
+import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
-import { navigate, searchLibrary, type Route } from '@/hooks/route';
+import { navigate, parseHash, searchLibrary, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
 import { typeLabel, useShelf } from '@/components/ShelfWidget';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { KindStrip } from '@/components/shelf/KindStrip';
 import type { ShelfActions } from '@/components/shelf/PostsButton';
-import { kindHref, OneOfEach, ShelfSection } from '@/components/shelf/ShelfSection';
+import { OneOfEach, shelfHref, ShelfSection } from '@/components/shelf/ShelfSection';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays';
 import { Button, EmptyState, Input, Kbd, Page, PageHeader, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
@@ -75,7 +77,7 @@ function tellSticky(el: HTMLElement | null) {
   };
 }
 
-const filterHash = (f: Filter) => (f === 'all' ? '#/shelf' : kindHref(f));
+const filterOf = (section: string | undefined): Filter => typeFromSlug(section) ?? 'all';
 const sortLabel = (sort: ShelfSort) => t(`shelf.sort.${sort}`);
 const strong = (s: string) => <span className="font-medium text-fg tabular-nums">{s}</span>;
 
@@ -112,21 +114,38 @@ export function ShelfView({ route }: { route: Route }) {
   const lib = useLibrary();
   const openDetail = useUi((s) => s.openDetail);
   const paneOpen = useUi((s) => !!s.activeId);
+  const [{ singleKeyShortcuts: keys }] = useSettings();
   const docked = useReadingPaneDocked();
   const narrow = useNarrow();
   const ready = !lib.loading && !lib.partial;
   const shelf = useShelf(lib.bookmarks, ready);
 
-  const filter: Filter = typeFromSlug(route.section) ?? 'all';
+  const filter = filterOf(route.section);
   const [search, setSearch] = useState(route.q ?? '');
   const [sort, setSortState] = useState<ShelfSort>(() => readPref('twtdash.shelf.sort', SORTS, 'shared'));
   const [layout, setLayoutState] = useState<ShelfLayout>(() => readPref('twtdash.shelf.layout', ['grid', 'list'] as const, 'grid'));
   const [detailIds, setDetailIds] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
 
+  // The search lives in the address, as the library's does: a link, Back or a reload sets it, and typing rewrites the entry in place.
+  const [opened, setOpened] = useState(route);
+  if (opened !== route) {
+    setOpened(route);
+    setSearch(route.q ?? '');
+  }
+  const typed = search.trim();
   useEffect(() => {
-    if (route.q !== undefined) setSearch(route.q);
-  }, [route.q]);
+    // Another page, or another kind, is on its way.
+    const at = parseHash(location.hash);
+    if (at.page !== 'shelf' || filterOf(at.section) !== filter) return;
+    const hash = withLibraryAddress(location.hash, { q: typed, sort: 'saved' });
+    if (hash === location.hash) return;
+    try {
+      history.replaceState(history.state, '', hash);
+    } catch {
+      /* some browsers limit how often the address may change; the next write catches up */
+    }
+  }, [typed, filter]);
 
   const setSort = (s: ShelfSort) => {
     setSortState(s);
@@ -137,7 +156,7 @@ export function ShelfView({ route }: { route: Route }) {
     writePref('twtdash.shelf.layout', l);
   };
 
-  const query = useDeferredValue(search.trim());
+  const query = useDeferredValue(typed);
   const sorted = useMemo(() => (shelf ? sortResources(shelf.resources, sort) : []), [shelf, sort]);
   const matches = useMemo(() => (query ? filterResources(sorted, query) : sorted), [sorted, query]);
   const groups = useMemo(() => {
@@ -188,6 +207,7 @@ export function ShelfView({ route }: { route: Route }) {
       const ui = useUi.getState();
       if (ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
       if (e.key === 'Escape' && ui.activeId) ui.openDetail(null);
+      else if (!keys) return;
       else if (e.key === '/') {
         e.preventDefault();
         searchRef.current?.focus();
@@ -203,15 +223,19 @@ export function ShelfView({ route }: { route: Route }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [detailItems]);
+  }, [detailItems, keys]);
 
-  const selectFilter = useCallback((f: Filter) => {
-    navigate(filterHash(f));
-    window.scrollTo({ top: 0 });
-  }, []);
+  const selectFilter = useCallback(
+    (f: Filter) => {
+      navigate(shelfHref(f, typed));
+      window.scrollTo({ top: 0 });
+    },
+    [typed],
+  );
   const clear = () => {
     setSearch('');
-    selectFilter('all');
+    if (filter !== 'all') navigate(shelfHref('all'));
+    window.scrollTo({ top: 0 });
   };
 
   const exportList = (list: readonly Resource[], scope?: string, slug?: string) => {
@@ -250,6 +274,8 @@ export function ShelfView({ route }: { route: Route }) {
   }
 
   const filtering = !!query || filter !== 'all';
+  /** Nothing of this kind matches the search, but this many other links do. */
+  const elsewhere = query && !items.length ? matches.length : 0;
   /** What the exported file is limited to, for its first line. */
   const scopeText = [filter !== 'all' ? typeLabel(filter) : '', query ? `“${query}”` : ''].filter(Boolean).join(' · ');
   /** No room for the search field in the bar: it gets a row of its own under it. */
@@ -270,6 +296,7 @@ export function ShelfView({ route }: { route: Route }) {
         }}
         placeholder={t('shelf.searchShort')}
         aria-label={t('shelf.searchLabel')}
+        aria-keyshortcuts={keys ? '/' : undefined}
         title={t('shelf.searchPlaceholder')}
         spellCheck={false}
         className="h-9 border-transparent bg-tile pr-9 pl-8 hover:bg-tile-hover focus:bg-panel [&::-webkit-search-cancel-button]:hidden"
@@ -279,9 +306,9 @@ export function ShelfView({ route }: { route: Route }) {
           <button type="button" onClick={() => (setSearch(''), searchRef.current?.focus())} className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
             <X className="size-3.5" />
           </button>
-        ) : (
+        ) : keys ? (
           <Kbd>/</Kbd>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -338,7 +365,7 @@ export function ShelfView({ route }: { route: Route }) {
         {/* One block that stays put: the search field when the bar has no room for it, then the kinds. */}
         <div ref={tellSticky} className="sticky top-under-bar z-10 bg-bg">
           {stacked ? <div className="pb-1.5">{field}</div> : null}
-          <KindStrip active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: filterHash(f) }))} />
+          <KindStrip active={filter} onPick={() => window.scrollTo({ top: 0 })} kinds={(['all', ...kinds] as Filter[]).map((f) => ({ id: f, label: f === 'all' ? t('shelf.all') : typeLabel(f), count: f === 'all' ? matches.length : (groups.get(f)?.length ?? 0), href: shelfHref(f, typed) }))} />
         </div>
 
         <div aria-live="polite">
@@ -349,6 +376,8 @@ export function ShelfView({ route }: { route: Route }) {
                 {t('shelf.clearFilters')}
               </Button>
             </div>
+          ) : query ? (
+            <span className="sr-only">{t('shelf.nothingTitle')}</span>
           ) : null}
         </div>
 
@@ -358,9 +387,15 @@ export function ShelfView({ route }: { route: Route }) {
             title={t('shelf.nothingTitle')}
             action={
               <>
-                <Button variant="secondary" onClick={clear}>
-                  {t('shelf.clearFilters')}
-                </Button>
+                {elsewhere ? (
+                  <Button variant="secondary" onClick={() => selectFilter('all')}>
+                    {t('shelf.showMatches', { count: elsewhere })}
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onClick={clear}>
+                    {t('shelf.clearFilters')}
+                  </Button>
+                )}
                 {query ? (
                   <Button variant="ghost" className="max-w-full" onClick={() => searchLibrary(query)}>
                     <Search /> <span className="min-w-0 truncate">{t('shelf.searchLibrary', { query })}</span>
@@ -369,7 +404,7 @@ export function ShelfView({ route }: { route: Route }) {
               </>
             }
           >
-            {query ? (filter === 'all' ? t('shelf.nothingWords') : t('shelf.nothingQuery')) : t('shelf.nothingKind')}
+            {elsewhere ? t('shelf.nothingQuery') : query ? t('shelf.nothingWords') : t('shelf.nothingKind')}
           </EmptyState>
         ) : (
           <div className="@container pt-4" style={{ '--shelf-top': `calc(var(--spacing-under-bar) + ${stacked ? 90 : 48}px)` } as CSSProperties}>
@@ -377,7 +412,7 @@ export function ShelfView({ route }: { route: Route }) {
               {sections.map((k) => (
                 <ShelfSection key={k} type={k} items={groups.get(k)!} compact={layout === 'list'} whole={filter !== 'all'} onAll={() => selectFilter(k)} actions={actions} />
               ))}
-              {lone.length ? <OneOfEach items={lone} actions={actions} /> : null}
+              {lone.length ? <OneOfEach items={lone} query={typed} actions={actions} /> : null}
             </div>
           </div>
         )}

@@ -58,15 +58,5 @@
       "width": 430,
       "height": 640
     }
-  },
-  "india-hi": {
-    "wide": {
-      "width": 788,
-      "height": 752
-    },
-    "narrow": {
-      "width": 430,
-      "height": 640
-    }
   }
 }

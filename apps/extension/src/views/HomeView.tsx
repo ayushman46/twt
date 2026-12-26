@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { t as translate, useT } from '@/i18n';
 import { ACTION_TOAST_MS } from '@/lib/library-ops';
@@ -15,8 +15,10 @@ import { usePostKeys } from '@/hooks/post-keys';
 import { searchLibrary } from '@/hooks/route';
 import { announce, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
-import { featuredOrder, plainText, readMemory, runnersUp, writeMemory, type HomeMemory } from '@/components/home/featured';
+import { FIRST_VISITS, featuredOrder, plainText, runnersUp } from '@/components/home/featured';
 import { FeaturedPost } from '@/components/home/FeaturedPost';
+import { FirstSearch } from '@/components/home/FirstSearch';
+import { hideFromHome, homeChoice, homeMemory, onDay, subscribeHome, updateHome } from '@/components/home/memory';
 import { NewestList } from '@/components/home/NewestList';
 import { NewLinks } from '@/components/home/NewLinks';
 import { RecallLine } from '@/components/home/RecallLine';
@@ -26,7 +28,7 @@ import { SyncNotice } from '@/components/home/SyncNotice';
 import { useHoldPost } from '@/components/home/use-hold-post';
 import { useRecallToday } from '@/components/home/use-recall-today';
 import { SyncButton } from '@/components/SyncControl';
-import { Button, Page, PageHeader } from '@/components/ui/primitives';
+import { Button, cn, Page, PageHeader } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
 import { WelcomeView } from './WelcomeView';
 
@@ -35,6 +37,18 @@ const NEWEST = 8;
 /** With room for columns: the list is as long as a day or two of heavy saving, and no taller. */
 const NEWEST_WIDE = 12;
 const NO_POSTS: Bookmark[] = [];
+/** With fewer posts than this a look down the page finds as much as a search. */
+const WORTH_SEARCHING = 10;
+/** This page load has been counted as a visit. */
+let counted = false;
+/** Searches of the last days, kept by the library: whoever has one knows how to search. */
+const hasSearched = () => {
+  try {
+    return (localStorage.getItem('twtdash:recent-searches') ?? '[]') !== '[]';
+  } catch {
+    return false;
+  }
+};
 
 /** Narrower than this the page is one column of a phone, without the two posts under the lead. */
 const ROOM = '(min-width: 616px)';
@@ -50,7 +64,7 @@ const watchWide = watch(WIDE);
 /** What Home shows, by id. */
 interface Front {
   /** What you last chose here (Show another, Hide, Undo): a new choice makes a new page. */
-  choice: HomeMemory;
+  choice: string;
   lead?: string;
   next: string[];
   newest: string[];
@@ -66,16 +80,22 @@ export function HomeView({ settings }: { settings: Settings }) {
   const day = dayKey(now);
   const ready = !lib.loading && !lib.partial;
 
-  const [stored, setStored] = useState<HomeMemory>(() => readMemory(day));
-  // Past midnight a new day starts its own order.
-  const memory = stored.day === day ? stored : { ...stored, day, turn: 0 };
-  const latest = useRef(memory);
-  latest.current = memory;
-  const remember = (m: HomeMemory) => {
-    latest.current = m;
-    writeMemory(m);
-    setStored(m);
-  };
+  const stored = useSyncExternalStore(subscribeHome, homeMemory);
+  const memory = onDay(stored, day);
+  const choice = useMemo(() => homeChoice(stored), [stored]);
+
+  // Decided once per opening of Home, when the library is first there: a sync that brings the tenth post must not push the
+  // page down, nor may the field go from under the hand. (The first part of a large library is more than ten.)
+  const offered = useRef<boolean | undefined>(undefined);
+  if (offered.current === undefined && !lib.loading) offered.current = !stored.searched && stored.visits < FIRST_VISITS && lib.counts.all >= WORTH_SEARCHING && !hasSearched();
+  const searchable = !!offered.current && lib.counts.all > 0;
+  // It was here on the last visit: its room is kept until the posts are read.
+  const [expected] = useState(() => !stored.searched && stored.visits > 0 && stored.visits < FIRST_VISITS && !hasSearched());
+  useEffect(() => {
+    if (!searchable || counted) return;
+    counted = true;
+    updateHome((m) => ({ visits: m.visits + 1 }));
+  }, [searchable]);
 
   const recall = useRecallToday(lib);
   const recallFirst = recall?.first;
@@ -100,13 +120,13 @@ export function HomeView({ settings }: { settings: Settings }) {
       .slice(0, wide ? NEWEST_WIDE : NEWEST)
       .map((b) => b.id);
     const next = room ? runnersUp(order, turn, new Set(newest)).map((b) => b.id) : [];
-    return { choice: stored, lead: lead?.id, next: next.length === 2 ? next : [], newest };
-  }, [lib.bookmarks, lead?.id, order, turn, room, wide, stored]);
+    return { choice, lead: lead?.id, next: next.length === 2 ? next : [], newest };
+  }, [lib.bookmarks, lead?.id, order, turn, room, wide, choice]);
 
   // While a post is open the page keeps its posts: a sync must not reorder the list under the reader. It moves on
   // with your own choice, and when the lead itself is archived or gone.
   const kept = useRef<Front | null>(null);
-  const open = activeId !== null && kept.current?.choice === stored && (!kept.current.lead || lib.byId.get(kept.current.lead)?.archived === 0);
+  const open = activeId !== null && kept.current?.choice === choice && (!kept.current.lead || lib.byId.get(kept.current.lead)?.archived === 0);
   if (!open) kept.current = settled ? fresh : null;
   const front = (open && kept.current) || fresh;
   const { featured, runners, newest, items } = useMemo(() => {
@@ -134,6 +154,9 @@ export function HomeView({ settings }: { settings: Settings }) {
     return n;
   }, [lib.bookmarks, now]);
 
+  // The only post there is leads the page: no list under it, and none that shows up while the lead is being chosen.
+  const listed = lib.loading || !lib.counts.all || (newest.length > 0 && (settled || lib.counts.all > 1));
+
   usePaintMark('route:home:painted', !lib.loading);
 
   if (!lib.loading && !lib.counts.total) return <WelcomeView embedded settings={settings} />;
@@ -142,7 +165,7 @@ export function HomeView({ settings }: { settings: Settings }) {
     // The first post shown under it, so never one that is already further down the page.
     const [below] = runnersUp(order, turn, new Set(front.newest));
     const to = (below ? order.indexOf(below) : turn + 1) % order.length;
-    remember({ ...memory, turn: to });
+    updateHome(() => ({ turn: to }));
     const b = order[to];
     if (b) announce(`${b.author.name || `@${b.author.handle}`}: ${plainText(b).slice(0, 160)}`);
   };
@@ -150,8 +173,7 @@ export function HomeView({ settings }: { settings: Settings }) {
   const dismiss = () => {
     if (!featured) return;
     const { id } = featured;
-    const at = turn;
-    remember({ ...memory, hidden: [...memory.hidden, id], turn: at });
+    const show = hideFromHome(id, turn);
     let shown: string | number | undefined;
     const label = translate('home.dismissed');
     const entry = pushUndo({
@@ -159,8 +181,7 @@ export function HomeView({ settings }: { settings: Settings }) {
       ids: [id],
       run: () => {
         toast.dismiss(shown);
-        const m = latest.current;
-        remember({ ...m, hidden: m.hidden.filter((x) => x !== id), turn: at });
+        show();
       },
     });
     shown = toast(label, {
@@ -186,7 +207,7 @@ export function HomeView({ settings }: { settings: Settings }) {
           className="max-sm:[&>div:first-child]:flex-none max-sm:[&>div:last-child]:min-w-0 max-sm:[&>div:last-child]:max-w-none max-sm:[&>div:last-child]:flex-1 max-sm:[&>div:last-child]:justify-end"
           // Below lg the sidebar (with its search and Sync) is behind the menu button, so the bar offers both.
           actions={
-            <div className="flex min-w-0 items-center gap-1.5 lg:hidden">
+            <div className="flex min-w-0 items-center gap-1.5 md:hidden">
               <Button size="icon" variant="ghost" className="shrink-0" onClick={() => setPaletteOpen(true)} aria-label={t('sidebar.search')}>
                 <Search />
               </Button>
@@ -195,9 +216,11 @@ export function HomeView({ settings }: { settings: Settings }) {
           }
         />
         <SyncNotice />
+        {searchable ? <FirstSearch count={lib.counts.all} ready={ready} onSearch={() => updateHome(() => ({ searched: true }))} /> : expected && lib.loading ? <div aria-hidden className="mt-5 h-11" /> : null}
 
         {/* The order here is the order on a phone and for the keyboard; globals.css puts the four parts on the grid. */}
-        <div className="front-page">
+        {/* In one column the lead is as tall as its post: what follows is not shown until that is known, or it would move. */}
+        <div className={cn('front-page', !settled && '@max-[35.99rem]:[&>:not(.fp-lead)]:invisible')}>
           {!settled ? (
             <div aria-hidden className="fp-lead">
               <div className="flex h-8 items-center">
@@ -221,51 +244,53 @@ export function HomeView({ settings }: { settings: Settings }) {
             />
           ) : null}
 
-          {lib.counts.all || lib.loading ? <RecallLine first={recallFirst} /> : null}
+          {lib.counts.all || lib.loading ? <RecallLine first={recallFirst} words={recall?.words} /> : null}
 
-          <section aria-labelledby="home-newest" className="fp-newest min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 @min-[36rem]:flex-nowrap">
-              <h2 id="home-newest" className="shrink-0 text-section">
-                {t('home.newest')}
-              </h2>
-              {/* The numbers, as a sentence. Not before the whole library is in: they would tick up. */}
-              <p data-home-numbers className="order-3 min-h-5 w-full min-w-0 text-[13px] leading-5 text-muted @min-[36rem]:order-none @min-[36rem]:w-auto">
-                {lib.loading || lib.partial
-                  ? '\u00a0' // keeps the baseline, so the heading beside it stays put
-                  : numbers.map((n, i) => (
-                      <span key={n.href}>
-                        {i ? ', ' : null}
-                        <a href={n.href} className="rounded underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-fg hover:decoration-current">
-                          {n.text}
-                        </a>
-                      </span>
-                    ))}
-              </p>
-              {lib.counts.all ? (
-                <a href="#/library/all" className={HEADING_LINK}>
-                  {t('home.openLibrary')}
-                </a>
-              ) : null}
-            </div>
-            {lib.loading ? (
-              <div className="mt-6 grid gap-x-12 gap-y-8 @min-[36rem]:grid-cols-2 @min-[54rem]:grid-cols-3" aria-hidden>
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="skeleton h-[91px] rounded-lg" />
-                ))}
+          {listed ? (
+            <section aria-labelledby="home-newest" className="fp-newest min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 @min-[36rem]:flex-nowrap">
+                <h2 id="home-newest" className="shrink-0 text-section">
+                  {t('home.newest')}
+                </h2>
+                {/* The numbers, as a sentence. Not before the whole library is in: they would tick up. */}
+                <p data-home-numbers className="order-3 min-h-5 w-full min-w-0 text-[13px] leading-5 text-muted @min-[36rem]:order-none @min-[36rem]:w-auto">
+                  {lib.loading || lib.partial
+                    ? '\u00a0' // keeps the baseline, so the heading beside it stays put
+                    : numbers.map((n, i) => (
+                        <span key={n.href}>
+                          {i ? ', ' : null}
+                          <a href={n.href} className="rounded underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-fg hover:decoration-current">
+                            {n.text}
+                          </a>
+                        </span>
+                      ))}
+                </p>
+                {lib.counts.all ? (
+                  <a href="#/library/all" className={HEADING_LINK}>
+                    {t('home.openLibrary')}
+                  </a>
+                ) : null}
               </div>
-            ) : lib.counts.all ? (
-              newest.length ? (
-                <NewestList posts={newest} categories={lib.categoryMap} activeId={activeId} onOpen={openDetail} />
-              ) : null
-            ) : (
-              <p className="mt-3 text-body text-fg-2">
-                {t('home.allArchived')}{' '}
-                <a href="#/library/archived" className={TEXT_LINK}>
-                  {t('home.openArchive')}
-                </a>
-              </p>
-            )}
-          </section>
+              {lib.loading ? (
+                <div className="mt-6 grid gap-x-12 gap-y-8 @min-[36rem]:grid-cols-2 @min-[54rem]:grid-cols-3" aria-hidden>
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <div key={i} className="skeleton h-[91px] rounded-lg" />
+                  ))}
+                </div>
+              ) : lib.counts.all ? (
+                newest.length ? (
+                  <NewestList posts={newest} categories={lib.categoryMap} activeId={activeId} onOpen={openDetail} />
+                ) : null
+              ) : (
+                <p className="mt-3 text-body text-fg-2">
+                  {t('home.allArchived')}{' '}
+                  <a href="#/library/archived" className={TEXT_LINK}>
+                    {t('home.openArchive')}
+                  </a>
+                </p>
+              )}
+            </section>
+          ) : null}
 
           <NewLinks />
         </div>

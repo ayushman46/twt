@@ -4,8 +4,8 @@
  * that wiped, and in every other open one.
  */
 
-/** localStorage/sessionStorage keys that hold library-derived data (Ask answers, translations, unsaved words, AI sorting progress). */
-export const DATA_KEY = /^twtdash:(ask:|tr:|draft:|ai-run$|home$|popup-stats$)/;
+/** localStorage/sessionStorage keys that hold library-derived data (Ask answers, translations, unsaved words, past searches, AI sorting progress, which lists the sidebar had). */
+export const DATA_KEY = /^twtdash:(ask:|tr:|draft:|ai-run$|sidebar-shape$|home$|popup-stats$|recent-searches$)/;
 
 export function sweep(store: Storage | undefined, re: RegExp) {
   if (!store) return;

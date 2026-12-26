@@ -119,12 +119,28 @@ const WORD_CHAR = new RegExp(`[${W}]`);
 const NON_WORD = new RegExp(`[^${W}\\s-]`);
 const DEVANAGARI_RE = /[\u0900-\u097f]/;
 const SEP_RE = /^[\s-]+$/;
+/**
+ * Letters outside W in scripts that put spaces between words: Greek, Cyrillic, Hebrew, Arabic, and Latin
+ * Extended Additional (Vietnamese). Terms with them are found by the special regex, as whole words too.
+ * Chinese, Japanese and Thai have no spaces, so their terms match anywhere.
+ */
+const SPACED = '\\u0370-\\u052F\\u0591-\\u05BD\\u05D0-\\u05F2\\u0610-\\u061A\\u0620-\\u0669\\u066E-\\u06D3\\u06D5-\\u06DC\\u06EA-\\u06FC\\u0750-\\u077F\\u1E00-\\u1FFF';
+const SPACED_CHAR = new RegExp(`[${SPACED}]`);
+const ANY_WORD_CHAR = new RegExp(`[${W}${SPACED}]`);
+/** Endings change with grammar in these scripts (футбол, футбола), so a word this long also matches with one. */
+const OPEN_LETTERS = 5;
+/** "And", "the", "in" and the like, written onto the front of the word in Arabic and Hebrew. */
+const ATTACHED_RE = /^(?:[وف]?(?:[بك]?ال|لل)|[ושכלבמה]{1,3})$/;
+/** One-letter ones in Arabic. Before a short word they are more often part of another word (كرة "ball", فكرة "idea"). */
+const ATTACHED_LETTER_RE = /^(?:[وف]?[بكل]|[وف])$/;
 
 interface Hit {
   cat: number;
   w: number;
   /** Scripts the term may match (bits from scriptOf). */
   scripts: number;
+  /** Symbol terms: the word may go on after the term. */
+  open?: boolean;
   /** Term id, for "a repeated term counts at most twice". */
   id: number;
 }
@@ -181,7 +197,11 @@ function parseTerm(raw: string): TermSpec | null {
     .replace(/^[\s-]+|[\s-]+$/g, '');
   const text = foldScripts(unfolded);
   if (text.length < 2) return null;
-  if (NON_WORD.test(text)) return { words: [], prefix: false, special: true, text: unfolded, scripts };
+  if (NON_WORD.test(text)) {
+    const word = unfolded.slice(unfolded.search(/[^\s-]*$/));
+    const open = prefix || (SPACED_CHAR.test(word[word.length - 1]!) && word.length >= OPEN_LETTERS);
+    return { words: [], prefix: open, special: true, text: unfolded, scripts };
+  }
   const words = text.split(/[\s-]+/);
   const last = words.length - 1;
   if (DEVANAGARI_RE.test(words[last]!)) {
@@ -257,7 +277,7 @@ function compile(cats: Category[]): CompiledCategories {
     for (const { spec, w } of terms.values()) {
       const hit: Hit = { cat: ci, w, scripts: spec.scripts, id: out.termCount++ };
       if (spec.special) {
-        push(out.specialHits, spec.text, hit);
+        push(out.specialHits, spec.text, { ...hit, open: spec.prefix });
         continue;
       }
       const { words, prefix } = spec;
@@ -274,14 +294,23 @@ function compile(cats: Category[]): CompiledCategories {
   for (const [p, hits] of prefixHits) push(out.prefixes, head(p), [p, hits] as [string, Hit[]]);
   for (const list of out.prefixes.values()) list.sort((a, b) => b[0].length - a[0].length);
   if (out.specialHits.size) {
-    const pattern = [...out.specialHits.keys()]
-      .sort((a, b) => b.length - a.length)
+    // The strongest first within a category: only that one counts.
+    for (const hits of out.specialHits.values()) hits.sort((a, b) => a.cat - b.cat || b.w - a.w);
+    const pattern = [...out.specialHits]
+      .sort(([a], [b]) => b.length - a.length)
       // No leading lookbehind (it defeats V8's first-character scan); the start boundary is checked in scoreText.
-      .map((t) => escapeRe(t) + (WORD_CHAR.test(t[t.length - 1]!) ? `(?![${W}])` : ''))
+      .map(([t, hits]) => escapeRe(t) + (hits.some((h) => h.open) ? '' : endBoundary(t)))
       .join('|');
     out.special = new RegExp(pattern, 'g');
   }
   return out;
+}
+
+/** What may not follow a whole-word symbol term. */
+function endBoundary(t: string): string {
+  const last = t[t.length - 1]!;
+  if (WORD_CHAR.test(last)) return `(?![${W}])`;
+  return SPACED_CHAR.test(last) ? `(?![${W}${SPACED}])` : '';
 }
 
 let compiledCache: { key: string; compiled: CompiledCategories } | null = null;
@@ -341,6 +370,24 @@ function phraseAt(text: string, rule: PhraseRule, i: number): boolean {
   return true;
 }
 
+/** Is `next` part of the same word as the symbol term before it? Only seen where another category has the term with a "*". */
+function wordGoesOn(term: string, next: string): boolean {
+  const last = term[term.length - 1]!;
+  return WORD_CHAR.test(last) ? WORD_CHAR.test(next) : SPACED_CHAR.test(last) && ANY_WORD_CHAR.test(next);
+}
+
+/** Is the symbol term found at `at` the middle or end of a longer word? */
+function insideWord(text: string, at: number, length: number): boolean {
+  if (at === 0) return false;
+  if (WORD_CHAR.test(text[at]!)) return WORD_CHAR.test(text[at - 1]!);
+  if (!SPACED_CHAR.test(text[at]!)) return false;
+  let start = at;
+  // Nothing attached is longer than 4 letters: no need to walk back through a very long word.
+  while (start > 0 && at - start < 5 && ANY_WORD_CHAR.test(text[start - 1]!)) start--;
+  const before = text.slice(start, at);
+  return !!before && !ATTACHED_RE.test(before) && !(length >= 4 && ATTACHED_LETTER_RE.test(before));
+}
+
 function scoreText(c: CompiledCategories, text: string, factor: number, scores: Float64Array): void {
   if (!text) return;
   if (counts.length < c.termCount) counts = new Uint8Array(c.termCount);
@@ -352,13 +399,19 @@ function scoreText(c: CompiledCategories, text: string, factor: number, scores: 
     c.special.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = c.special.exec(text))) {
-      if (m.index > 0 && WORD_CHAR.test(m[0][0]!) && WORD_CHAR.test(text[m.index - 1]!)) {
+      if (insideWord(text, m.index, m[0].length)) {
         c.special.lastIndex = m.index + 1;
         continue;
       }
+      const end = m.index + m[0].length;
+      const goesOn = end < text.length && wordGoesOn(m[0], text[end]!);
+      let last = -1;
       for (const hit of c.specialHits.get(m[0]) ?? []) {
+        // A category with both "кот" and "кот*" counts the word once.
+        if (hit.cat === last || (goesOn && !hit.open)) continue;
+        last = hit.cat;
         addHit(hit, factor, scores);
-        covered.push(hit.cat, m.index, m.index + m[0].length);
+        covered.push(hit.cat, m.index, end);
       }
     }
   }

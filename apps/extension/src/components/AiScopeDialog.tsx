@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { HAS_PRO } from '@/lib/build';
 import { useT } from '@/i18n';
 import { AI_SCOPE_KEY, aiReady, aiScope, chooseAiScope, noteAiProvider, requestAiAccess, type AiScope } from '@/lib/ai-config';
 import { isSyncActive, type AiProvider, type Settings } from '@/lib/storage';
@@ -67,9 +68,9 @@ export function AiScopeDialog({ scope, provider }: { scope: AiScopeState; provid
   const all = async () => {
     // Usually granted already. After an update from 1.2.2 it may not be, and then nothing would be sent.
     if (await requestAiAccess(provider)) scope.choose('all');
-    else toast.error(t(provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission'));
+    else toast.error(t(HAS_PRO && provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission'));
   };
-  const who = provider === 'pro' ? t('settings.whoPro') : 'NVIDIA';
+  const who = HAS_PRO && provider === 'pro' ? t('settings.whoPro') : 'NVIDIA';
   return (
     <Dialog
       open={!!count && closedFor !== provider}
@@ -79,10 +80,10 @@ export function AiScopeDialog({ scope, provider }: { scope: AiScopeState; provid
       className="max-w-md"
       footer={
         <>
-          <Button variant="outline" className="ml-auto" onClick={() => scope.choose('new')}>
+          <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={() => scope.choose('new')}>
             {t('app.aiScopeNew')}
           </Button>
-          <Button variant="primary" onClick={() => void all()}>
+          <Button variant="primary" className="max-sm:w-full" onClick={() => void all()}>
             {t('app.aiScopeAll', { count })}
           </Button>
         </>

@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, Languages, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { aiReady, AiError } from '@/lib/ai-config';
+import { HAS_PRO } from '@/lib/build';
 import {
   AskError,
   browserLanguage,
@@ -18,6 +19,7 @@ import { proPrice } from '@/lib/pricing';
 import { getLocale, rich, useT } from '@/i18n';
 import { useSettings } from '@/hooks/data';
 import { navigate } from '@/hooks/route';
+import { announce } from '@/store/ui';
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger, Popover, PopoverAnchor, PopoverContent, Tip } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
 
@@ -54,10 +56,21 @@ function readerLanguage(): TranslateLanguageCode | null {
 type State = { status: 'idle' } | { status: 'loading'; target: TranslateLanguageCode } | { status: 'done'; target: TranslateLanguageCode; text: string };
 
 /**
+ * Written in a language the app is not set to? Then Translate stands above the words. Someone who uses twtdash in Hindi
+ * reads Hindi in Latin letters too, and Marathi and Hindi look the same here (both Devanagari).
+ */
+export function isForeign(text: string, locale: string): boolean {
+  const lang = postLanguage(text);
+  if (!lang || lang === locale) return false;
+  return !((lang === 'hinglish' && locale === 'hi') || (lang === 'hi' && locale === 'mr'));
+}
+
+/**
  * Translate a post into English or an Indian language with the user's AI
  * (free NVIDIA key or Pro). Results are cached for the session.
+ * Two siblings, the control and (when there is one) the translation, so a row can hold the one and give the other a line of its own.
  */
-export function TranslateButton({ text, postId, className }: { text: string; postId: string; className?: string }) {
+export function TranslateButton({ text, postId, resultClassName }: { text: string; postId: string; resultClassName?: string }) {
   const t = useT();
   const [settings] = useSettings();
   const ready = aiReady(settings);
@@ -104,13 +117,14 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
         setCachedTranslation(key, out);
         setState({ status: 'done', target: to, text: out });
         setShown(true);
+        announce(t('translate.ready', { language: langOf(to).native }));
       } catch (err) {
         if (controller.signal.aborted) return;
         setState({ status: 'idle' });
         const code = err instanceof AiError ? err.code : undefined;
         // Our own errors carry a message id (shown in the UI language); anything else gets a plain sentence, never raw error text.
         toast.error(err instanceof AskError ? t(err.key, err.vars) : t('translate.failed'), {
-          action: code === 'auth' || code === 'config' || code === 'license' ? { label: t('nav.settings'), onClick: () => navigate(code === 'license' ? '#/settings/plan' : '#/settings/ai') } : undefined,
+          action: code === 'auth' || code === 'config' || code === 'license' ? { label: t('nav.settings'), onClick: () => navigate(HAS_PRO && code === 'license' ? '#/settings/plan' : '#/settings/ai') } : undefined,
         });
       }
     })();
@@ -150,14 +164,14 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
   };
 
   const control = (
-    <div className="inline-flex max-w-full items-stretch overflow-hidden rounded-lg border border-line bg-panel">
+    <div className="inline-flex max-w-full min-w-0 items-stretch">
       <button
         type="button"
         onClick={onMain}
         aria-busy={loading}
-        className="group/tr inline-flex min-h-8 min-w-0 items-center gap-1.5 py-1 pr-2.5 pl-2.5 text-left text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-3.5 [&_svg]:shrink-0"
+        className="inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
-        {loading ? <LoaderCircle className="animate-spin text-muted" strokeWidth={1.75} /> : <Languages className="text-muted transition-colors group-hover/tr:text-fg" strokeWidth={1.75} />}
+        {loading ? <LoaderCircle aria-hidden className="animate-spin" strokeWidth={1.75} /> : null}
         <span className="min-w-0 truncate">{mainLabel}</span>
       </button>
       <Menu>
@@ -166,7 +180,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
             <button
               type="button"
               aria-label={t('translate.chooseLabel')}
-              className="inline-flex min-h-8 shrink-0 items-center border-l border-line px-2 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
+              className="inline-flex min-h-7 min-w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             >
               <ChevronDown className="size-3.5" strokeWidth={1.75} />
             </button>
@@ -190,31 +204,33 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
   );
 
   return (
-    <div className={cn('min-w-0', className)}>
+    <>
       {ready ? (
-        control
+        <div className="-ml-1.5 inline-flex max-w-full">{control}</div>
       ) : (
         <Popover open={ctaOpen} onOpenChange={setCtaOpen}>
           <PopoverAnchor asChild>
-            <div className="inline-flex">{control}</div>
+            <div className="-ml-1.5 inline-flex max-w-full">{control}</div>
           </PopoverAnchor>
-          <PopoverContent className="w-[min(300px,calc(100vw-24px))] p-4">
-            <div className="text-section text-fg">{t('translate.ctaTitle')}</div>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{t('translate.ctaBody')}</p>
+          <PopoverContent aria-label={t('translate.ctaTitle')} className="w-[min(300px,calc(100vw-24px))] p-4">
+            <div className="text-section text-fg max-md:hidden">{t('translate.ctaTitle')}</div>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{t(HAS_PRO ? 'translate.ctaBody' : 'translate.ctaBodyKey')}</p>
             <div className="mt-3 flex flex-col gap-1.5">
+              {HAS_PRO ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    setCtaOpen(false);
+                    navigate('#/settings/plan');
+                  }}
+                >
+                  {t('ask.tryPro', { price: proPrice().monthly })}
+                </Button>
+              ) : null}
               <Button
                 size="sm"
-                variant="primary"
-                onClick={() => {
-                  setCtaOpen(false);
-                  navigate('#/settings/plan');
-                }}
-              >
-                {t('ask.tryPro', { price: proPrice().monthly })}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
+                variant={HAS_PRO ? 'ghost' : 'primary'}
                 onClick={() => {
                   setCtaOpen(false);
                   navigate('#/settings/ai?setup=nvidia');
@@ -228,7 +244,7 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
       )}
 
       {done && shown ? (
-        <div className="mt-3 animate-fade-in rounded-xl bg-tile p-4">
+        <div className={cn('mt-2 animate-fade-in rounded-xl bg-tile p-4', resultClassName)}>
           <div className="mb-2 flex items-center gap-1.5 text-[12px] text-muted">
             <Languages className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="min-w-0">
@@ -249,6 +265,6 @@ export function TranslateButton({ text, postId, className }: { text: string; pos
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

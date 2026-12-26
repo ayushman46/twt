@@ -9,8 +9,10 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { fmtLongDate, fmtShortDate, isoTime } from '@/lib/format';
-import { classifyUrl, type Resource, type ResourceType } from '@/lib/resources';
+import { classifyUrl, cut, firstWords, isUnnamedPaper, type Resource, type ResourceType } from '@/lib/resources';
+import type { Bookmark } from '@/lib/types';
 import { copyText } from '../BookmarkMenu';
+import { PostDate } from '../PostDate';
 import { kindLabel } from '../ShelfWidget';
 import { LazyTip } from '../ui/overlays';
 import { cn } from '../ui/primitives';
@@ -54,8 +56,9 @@ const Dot = ({ className }: { className?: string }) => (
   </span>
 );
 
-/** Where it lives, how many saved posts link to it, when it was last saved. */
-function Meta({ r, actions, lead, site = true, end, surface = 'bg-bg', className }: ItemProps & { /** What the copy button covers the row with: the cell's own background. */ surface?: string; lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
+/** Where it lives, how many saved posts link to it, when it was last saved (or that post's own date, when no save time is known). */
+function Meta({ r, actions, lead, site = true, siteName, postedDate = true, end, surface = 'bg-bg', className }: ItemProps & { /** In place of the site's plain name. */ siteName?: string; /** Off where "Posted Dec 18, 2023" does not fit: a save time that is not known is then left out. */ postedDate?: boolean; /** What the copy button covers the row with: the cell's own background. */ surface?: string; lead?: ReactNode; site?: boolean; /** Right-aligned: the copy button goes first, so the dates still line up. */ end?: boolean; className?: string }) {
+  const newest = useLibrary().byId.get(r.postIds[0]!);
   return (
     <div className={cn('relative flex min-h-5 min-w-0 items-center gap-1.5 text-[12px] text-muted', className)}>
       {lead ? (
@@ -68,16 +71,20 @@ function Meta({ r, actions, lead, site = true, end, surface = 'bg-bg', className
         <>
           {/* Next to a name, the site gives way first, and on a phone altogether. */}
           <button type="button" onClick={() => actions.onSite(r.domain)} title={t('shelf.moreFrom', { domain: r.domain })} className={cn('relative z-10 min-w-0 truncate rounded text-left underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline', lead && 'shrink-[1000] max-sm:hidden')}>
-            {r.domain}
+            {siteName ?? r.domain}
           </button>
           <Dot className={lead ? 'max-sm:hidden' : undefined} />
         </>
       ) : null}
       <PostsButton r={r} actions={actions} />
-      <Dot />
-      <time dateTime={isoTime(r.lastSavedAt)} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
-        {fmtShortDate(r.lastSavedAt)}
-      </time>
+      {r.lastSavedKnown || postedDate ? <Dot /> : null}
+      {!r.lastSavedKnown ? (
+        postedDate && newest ? <PostDate b={newest} className="shrink-0 tabular-nums" /> : null
+      ) : (
+        <time dateTime={isoTime(r.lastSavedAt)} title={t('shelf.lastSaved', { date: fmtLongDate(r.lastSavedAt) })} className="shrink-0 tabular-nums">
+          {fmtShortDate(r.lastSavedAt)}
+        </time>
+      )}
       {/* Over the end of the row, not in it: hidden, it must not take width from the names. */}
       <span className={cn('absolute right-0 bottom-0 z-10 -mb-0.5 rounded-md transition-opacity duration-150 pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', surface, end && 'sm:static sm:order-first sm:-my-1 sm:shrink-0 sm:bg-transparent')}>
         <LazyTip label={t('common.copyLink')}>
@@ -99,26 +106,25 @@ function Img({ src, className, fallback = null }: { src: string; className?: str
 /** The words of a post, its links removed. */
 const wordsOf = (text: string | undefined) => (text ?? '').replace(/https?:\/\/\S+/g, '').trim();
 
-/** The link's own description, else the words of the post that shared it (its links removed). */
-function useBlurb(r: Resource): string | null {
-  const lib = useLibrary();
-  return useMemo(() => {
-    if (r.description) return r.description;
-    for (const id of r.postIds.slice(0, 3)) {
-      const text = wordsOf(lib.byId.get(id)?.text).replace(/\s+/g, ' ');
-      if (text && text.length > 12) return text;
-    }
-    return null;
-  }, [r, lib.byId]);
-}
+const postsOf = (r: Resource, byId: ReadonlyMap<string, Bookmark>) => r.postIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
 
-function Blurb({ r, lines }: { r: Resource; lines: 'line-clamp-1' | 'line-clamp-2' | 'line-clamp-3' }) {
-  const text = useBlurb(r);
-  return text ? (
+/** The link's own description, else what the post that shared it says: a quote, with whose words they are. */
+function Blurb({ r, lines, sharerShown }: { r: Resource; lines: 'line-clamp-1' | 'line-clamp-2' | 'line-clamp-3'; /** The row below begins with who shared it. */ sharerShown?: boolean }) {
+  const { byId } = useLibrary();
+  const said = useMemo(() => (r.description ? null : firstWords(postsOf(r, byId))), [r, byId]);
+  if (!r.description && !said) return null;
+  const by = said?.post.author;
+  const named = sharerShown && r.sharers.length === 1 && r.sharers[0]!.handle === by?.handle;
+  return (
     <p dir="auto" className={cn('mt-1 text-[13px] leading-5 text-muted', lines)}>
-      {text}
+      {by && !named ? (
+        <>
+          <bdi>{by.name || `@${by.handle}`}</bdi>:{' '}
+        </>
+      ) : null}
+      {said ? `“${said.text}”` : r.description}
     </p>
-  ) : null;
+  );
 }
 
 /** "Priya Raman", or "Priya Raman +2": whose posts brought it here. */
@@ -150,16 +156,18 @@ const NAMELESS = /^(?:Google (?:Play )?Books|Apple Books|Book on Goodreads|Open 
 /**
  * How a book is called on this page (search, sorting and export keep the shelf's own title).
  * A name read from the link's address is put right by the post that shared it; with no name at all,
- * the post's own words stand in, in quotation marks: a quote, not a title.
+ * the post's own words stand in, in quotation marks: a quote, not a title. So they do for a paper known only
+ * by its number, which then takes the place of the site's name (`code`): one post may link to several.
  */
-function useNamed(r: Resource): { r: Resource; quote: boolean } {
+function useNamed(r: Resource): { r: Resource; quote: boolean; code?: string } {
   const lib = useLibrary();
   return useMemo(() => {
-    if (r.type !== 'book') return { r, quote: false };
-    const posts = r.postIds.map((id) => lib.byId.get(id)).filter((b) => !!b);
-    if (r.title === t('shelf.bookOnAmazon') || NAMELESS.test(r.title)) {
-      const said = posts.map((b) => wordsOf(b.text).replace(/\s+/g, ' ')).find((s) => s.length > 12);
-      return said ? { r: { ...r, title: `“${said}”` }, quote: true } : { r, quote: false };
+    const paper = isUnnamedPaper(r);
+    if (r.type !== 'book' && !paper) return { r, quote: false };
+    const posts = postsOf(r, lib.byId);
+    if (paper || r.title === t('shelf.bookOnAmazon') || NAMELESS.test(r.title)) {
+      const said = firstWords(posts);
+      return said ? { r: { ...r, title: `“${cut(said.text)}”` }, quote: true, code: paper ? r.title : undefined } : { r, quote: false };
     }
     const fromAddress = posts.some((b) => b.links.some((l) => ((c) => c?.key === r.key && c.title === r.title)(classifyUrl(l.url))));
     if (!fromAddress) return { r, quote: false };
@@ -182,7 +190,7 @@ function BookItem({ r: book, actions }: ItemProps) {
       </div>
       {/* The board the row stands on: every book draws it to the end of the row, so its colour has to be solid. */}
       <span aria-hidden data-board className="block h-px w-(--board,100%) bg-[color-mix(in_srgb,var(--fg)_14%,var(--bg))]" />
-      <Meta r={r} actions={actions} site={false} className="mt-2.5" />
+      <Meta r={r} actions={actions} site={false} postedDate={false} className="mt-2.5" />
     </article>
   );
 }
@@ -192,7 +200,7 @@ function ArticleItem({ r, actions }: ItemProps) {
     <article className={cn(CELL, 'flex gap-4')}>
       <div className="min-w-0 flex-1">
         <Title r={r} className="line-clamp-2 text-lead" />
-        <Blurb r={r} lines="line-clamp-2" />
+        <Blurb r={r} lines="line-clamp-2" sharerShown />
         <Meta r={r} actions={actions} lead={sharerNames(r)} className="mt-1.5" />
       </div>
       {r.image ? <Img src={r.image} className="mt-1 h-[72px] w-24 shrink-0 rounded-md" /> : null}
@@ -257,25 +265,25 @@ function PodcastItem({ r, actions }: ItemProps) {
 
 /** One line: the compact layout for everything, and the only look a job or a stray link needs. */
 function LineItem({ r: link, actions }: ItemProps) {
-  const { r } = useNamed(link);
+  const { r, code } = useNamed(link);
   return (
     <article className={cn(CELL, '-mx-2 flex min-h-10 items-center gap-4 px-2 transition-colors duration-150 hover:bg-hover max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-0 max-sm:py-1.5 has-[h3_a:focus-visible]:-outline-offset-2')}>
       <Title r={r} className="min-w-0 flex-1 truncate text-[15px] leading-[22px]" />
-      <Meta r={r} actions={actions} end className="shrink-0 sm:max-w-[60%]" />
+      <Meta r={r} actions={actions} siteName={code} end className="shrink-0 sm:max-w-[60%]" />
     </article>
   );
 }
 
 /** A kind's only link, in the section such links share: the kind is a word at the start of the line. */
 export function LoneItem({ r: link, actions, kind, href }: ItemProps & { kind: string; href: string }) {
-  const { r } = useNamed(link);
+  const { r, code } = useNamed(link);
   return (
     <article className={cn(CELL, 'grid grid-cols-1 items-center py-1.5 @xl:min-h-10 @xl:grid-cols-[128px_minmax(0,1fr)_auto] @xl:gap-4 @xl:py-0')}>
       <a href={href} className="relative z-10 max-w-full justify-self-start rounded py-0.5 text-[13px] leading-5 text-muted underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:underline">
         {kind}
       </a>
       <Title r={r} className="truncate text-[15px] leading-[22px]" />
-      <Meta r={r} actions={actions} end className="min-w-0" />
+      <Meta r={r} actions={actions} siteName={code} end className="min-w-0" />
     </article>
   );
 }

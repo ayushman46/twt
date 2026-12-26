@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VERSION_URL } from '@twtdash/shared';
+import { DEFAULT_SETTINGS, settingsItem } from '../storage';
 import { CHECK_EVERY_MS, EMPTY_UPDATE_STATE, STARTUP_SPREAD_MS, availableUpdate, checkForUpdate, notesIn, updateCheckDue, compareVersions, isNewer, markUpdateNoticed, parseVersion, parseVersionInfo, updateStateItem } from '../update-check';
 
 describe('version comparison', () => {
@@ -163,6 +164,23 @@ describe('a thousand installs', () => {
     await vi.advanceTimersByTimeAsync(500);
     expect((await p).latest?.version).toBe('2.0.0');
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it('switched off during the wait, asks nothing; "Check now" still does', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NINE });
+    const f = good();
+    try {
+      const p = checkForUpdate({ fetch: f as unknown as typeof fetch, delayMs: 1_000 });
+      await vi.advanceTimersByTimeAsync(500);
+      await settingsItem.setValue({ ...DEFAULT_SETTINGS, updateCheck: false });
+      await vi.advanceTimersByTimeAsync(500);
+      await p;
+      expect(f).not.toHaveBeenCalled();
+      await checkForUpdate({ fetch: f as unknown as typeof fetch, delayMs: 1_000, force: true });
+      expect(f).toHaveBeenCalledTimes(1);
+    } finally {
+      await settingsItem.removeValue();
+    }
   });
 
   it('backs off when the server is down, honours Retry-After, and "Check now" always asks', async () => {

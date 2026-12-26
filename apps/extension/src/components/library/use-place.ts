@@ -40,6 +40,24 @@ export function focusCard(id: string, tries = 30) {
   } else if (tries > 0) requestAnimationFrame(() => focusCard(id, tries - 1));
 }
 
+/** Is this post more than a window away from what is on screen (or not drawn at all)? */
+export function isFarAway(id: string): boolean {
+  const r = cardOf(id)?.getBoundingClientRect();
+  return !r || r.bottom < -window.innerHeight || r.top > 2 * window.innerHeight;
+}
+
+/**
+ * From the open post back to its place in the list. On screen it stays where it is; scrolled away meanwhile, it comes back a
+ * third of the way down, with the posts before it in view. False: this list does not have it.
+ */
+export function backToCard(id: string): boolean {
+  const r = cardOf(id)?.getBoundingClientRect();
+  const seen = !!r && r.bottom > barsBottom() && r.top < window.innerHeight - bottomCovered();
+  if (!seen && !virtualRegistry.placeAt?.(id, Math.round(window.innerHeight / 3))) return false;
+  focusCard(id);
+  return true;
+}
+
 /** Scroll from code, with the posts of the new place drawn in the same frame. */
 function jump(top: number) {
   if (Math.abs(window.scrollY - top) > 1) window.scrollTo({ top, behavior: 'instant' });

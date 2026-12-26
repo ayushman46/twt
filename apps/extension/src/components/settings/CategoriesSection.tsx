@@ -1,8 +1,9 @@
 import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID, splitTerms } from '@twtdash/shared';
 import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { catName, useT } from '@/i18n';
+import { HAS_AI } from '@/lib/build';
 import { editCategory, moveCategory, newCategory, removeCategory, sortAgain } from '@/lib/library-ops';
 import { fmtNumber } from '@/lib/format';
 import { send } from '@/lib/messages';
@@ -12,6 +13,7 @@ import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { Switch } from '@/components/ui/overlays';
 import { Button, Input, cn } from '@/components/ui/primitives';
 import { ConfirmDialog, FOUND, Group, Row, Section } from './parts';
+import { nothingMoved, setSortNeeded, useSortNeeded } from './sort-again';
 
 /** The words a built-in category already looks for, strongest first. */
 function builtinTerms(id: string): string[] {
@@ -145,7 +147,7 @@ function CategoryRow({
                   aria-describedby={`${keywordsId}-help`}
                 />
                 <p id={`${keywordsId}-help`} className="mt-1.5 text-[13px] leading-5 text-muted">
-                  {t('settings.keywordsHelp')}
+                  {t(HAS_AI ? 'settings.keywordsHelp' : 'settings.keywordsHelpPlain')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -189,21 +191,45 @@ export function CategoriesSection() {
   const [name, setName] = useState('');
   const [keywords, setKeywords] = useState('');
   const [busy, setBusy] = useState(false);
+  // Adding waits for a running "Sort again": a second Enter meanwhile must not add the category twice.
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
   const [keepAi, setKeepAi] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
-  // Set when categories or keywords changed and the library hasn't been sorted since.
-  const [dirty, setDirty] = useState(false);
+  // Categories or keywords changed and the library hasn't been sorted since.
+  const dirty = useSortNeeded();
   const keepId = useId();
+  const topButton = useRef<HTMLButtonElement>(null);
+  const reminderButton = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<'top' | 'reminder' | null>(null);
+  // A busy button drops keyboard focus, and the reminder goes away once sorted: put focus back, without scrolling.
+  useEffect(() => {
+    if (busy || !pressed.current) return;
+    const button = (pressed.current === 'reminder' && reminderButton.current) || topButton.current;
+    pressed.current = null;
+    if (!document.activeElement || document.activeElement === document.body) button?.focus({ preventScroll: true });
+  }, [busy]);
 
   const categories = [...lib.categories].sort((a, b) => a.order - b.order);
   const movable = categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+  // With no posts yet there is nothing to sort: the first ones come in under the new categories.
+  const changed = () => {
+    if (lib.loading || lib.counts.total) setSortNeeded(true);
+  };
 
-  const resort = async () => {
+  // Undo of "Sort again" needs the library as it was, all of it.
+  const libReady = !lib.loading && !lib.partial;
+  const resort = async (from: 'top' | 'reminder') => {
+    if (!libReady) return;
+    pressed.current = from;
     setBusy(true);
     try {
       const updated = await sortAgain(lib.bookmarks, async () => (await send('library/recategorize', { keepAi })).updated);
-      setDirty(false);
-      if (!updated) toast.success(t('settings.alreadySorted'));
+      setSortNeeded(false);
+      if (!updated) {
+        const { text, done } = nothingMoved(lib.bookmarks, keepAi);
+        (done ? toast.success : toast)(text);
+      }
     } catch {
       toast.error(t('settings.resortFailed'));
     } finally {
@@ -213,15 +239,21 @@ export function CategoriesSection() {
 
   return (
     <Section title={t('settings.categories')} description={t('settings.categoriesDesc')}>
+      {/* The reminder row is often below the fold: screen readers hear it when it appears (the region is there before its text). */}
+      <p role="status" className="sr-only">
+        {dirty ? t('settings.sortAgainHint') : ''}
+      </p>
       <Group>
-        <Row id="resort" stack label={t('settings.resortTitle')} description={dirty ? <span className="text-fg-2">{t('settings.sortAgainHint')}</span> : t('settings.resortDesc')}>
-          <Button variant={dirty ? 'primary' : 'outline'} size="sm" loading={busy} onClick={() => void resort()}>
+        <Row id="resort" stack label={t('settings.resortTitle')} description={t('settings.resortDesc')}>
+          <Button ref={topButton} variant="outline" size="sm" loading={busy} disabled={!libReady} onClick={() => void resort('top')}>
             {t('settings.resortNow')}
           </Button>
         </Row>
-        <Row id="keep-ai" label={t('settings.keepAi')} description={t('settings.keepAiDesc')} htmlFor={keepId}>
-          <Switch id={keepId} checked={keepAi} onCheckedChange={setKeepAi} />
-        </Row>
+        {HAS_AI ? (
+          <Row id="keep-ai" label={t('settings.keepAi')} description={t('settings.keepAiDesc')} htmlFor={keepId}>
+            <Switch id={keepId} checked={keepAi} onCheckedChange={setKeepAi} />
+          </Row>
+        ) : null}
       </Group>
 
       <Group title={t('settings.addCategory')} plain>
@@ -231,18 +263,27 @@ export function CategoriesSection() {
           onSubmit={async (e) => {
             e.preventDefault();
             const clean = name.trim();
-            if (!clean) return;
-            const cat = await newCategory({ name: clean, emoji: '', color: '#71717A', keywords });
-            setName('');
-            setKeywords('');
-            setDirty(true);
-            setOpenId(cat.id);
+            if (!clean || addingRef.current) return;
+            addingRef.current = true;
+            setAdding(true);
+            try {
+              const cat = await newCategory({ name: clean, emoji: '', color: '#71717A', keywords });
+              setName('');
+              setKeywords('');
+              changed();
+              setOpenId(cat.id);
+            } catch {
+              toast.error(t('ops.changeFailed'));
+            } finally {
+              addingRef.current = false;
+              setAdding(false);
+            }
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('settings.newCategoryName')} aria-label={t('settings.categoryName')} />
-          <Input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder={t('settings.newCategoryKeywords')} aria-label={t('settings.keywordsLabel')} />
-          <Button type="submit" variant="outline" disabled={!name.trim()}>
-            <Plus /> {t('common.add')}
+          <Input value={name} readOnly={adding} onChange={(e) => setName(e.target.value)} placeholder={t('settings.newCategoryName')} aria-label={t('settings.categoryName')} />
+          <Input value={keywords} readOnly={adding} onChange={(e) => setKeywords(e.target.value)} placeholder={t('settings.newCategoryKeywords')} aria-label={t('settings.keywordsLabel')} />
+          <Button type="submit" variant="outline" loading={adding} disabled={!name.trim()}>
+            {adding ? null : <Plus />} {t('common.add')}
           </Button>
         </form>
       </Group>
@@ -261,11 +302,18 @@ export function CategoriesSection() {
                 onMove={(dir) => void moveCategory(c.id, dir)}
                 canUp={i > 0}
                 canDown={i >= 0 && i < movable.length - 1}
-                onChanged={() => setDirty(true)}
+                onChanged={changed}
               />
             );
           })}
         </div>
+        {dirty ? (
+          <Row id="sort-needed" stack label={t('settings.sortAgainHint')}>
+            <Button ref={reminderButton} variant="primary" size="sm" loading={busy} disabled={!libReady} onClick={() => void resort('reminder')}>
+              {t('settings.resortNow')}
+            </Button>
+          </Row>
+        ) : null}
       </Group>
     </Section>
   );

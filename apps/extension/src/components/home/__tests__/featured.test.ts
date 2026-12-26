@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Bookmark, RecallCard } from '@/lib/types';
-import { columnStarts, featuredOrder, leadParts, plainText, readMemory, recallSeen, runnersUp, writeMemory } from '../featured';
+import { FIRST_VISITS, columnStarts, featuredOrder, hasWords, leadParts, listWords, plainText, readMemory, recallSeen, runnersUp, writeMemory } from '../featured';
 import { savedTimeKnown } from '../saved-time';
 
 const DAY = 86_400_000;
@@ -176,6 +176,33 @@ describe('plainText', () => {
     expect(plainText({ text: 'Read\n\nthis https://t.co/abc now' })).toBe('Read this now');
     expect(plainText({ text: 'https://t.co/abc', card: { url: '', title: 'A talk' } })).toBe('A talk');
   });
+
+  it('hasWords agrees with it', () => {
+    const card = { url: '', title: 'A talk' };
+    const cases = [
+      [{ text: '' }, false],
+      [{ text: ' \n ' }, false],
+      [{ text: 'https://t.co/abc\nhttp://x.com/b ' }, false],
+      [{ text: 'https://t.co/abc read' }, true],
+      [{ text: '(https://t.co/abc)' }, true],
+      [{ text: 'https://t.co/abc', card }, true],
+      [{ text: '', article: { title: 'An essay' } }, true],
+    ] as const;
+    for (const [b, want] of cases) {
+      expect(hasWords(b as Bookmark), JSON.stringify(b)).toBe(want);
+      expect(!!plainText(b as Bookmark), JSON.stringify(b)).toBe(want);
+    }
+  });
+});
+
+describe('listWords', () => {
+  const quoted = { text: 'What was quoted https://t.co/q' } as Bookmark['quoted'];
+
+  it('shows the quoted words only when the post has none, without claiming their language', () => {
+    expect(listWords(bm('a', 1, { text: 'This.', lang: 'en', quoted }))).toEqual({ text: 'This.', lang: 'en' });
+    expect(listWords(bm('b', 1, { text: 'https://t.co/q', lang: 'hi', quoted }))).toEqual({ text: 'What was quoted' });
+    expect(listWords(bm('c', 1, { text: '', lang: 'en' })).text).toBe('');
+  });
 });
 
 describe('savedTimeKnown', () => {
@@ -195,10 +222,13 @@ describe('memory', () => {
   it('keeps dismissed posts for good and the shuffle for the day, and survives bad data', () => {
     const data = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
-    writeMemory({ hidden: ['a'], day: '2026-12-25', turn: 3 });
-    expect(readMemory('2026-12-25')).toEqual({ hidden: ['a'], day: '2026-12-25', turn: 3 });
-    expect(readMemory('2026-12-26')).toEqual({ hidden: ['a'], day: '2026-12-26', turn: 0 });
+    writeMemory({ hidden: ['a'], day: '2026-12-25', turn: 3, visits: 2, searched: true });
+    expect(readMemory('2026-12-25')).toEqual({ hidden: ['a'], day: '2026-12-25', turn: 3, visits: 2, searched: true });
+    expect(readMemory('2026-12-26')).toEqual({ hidden: ['a'], day: '2026-12-26', turn: 0, visits: 2, searched: true });
+    // From before visits were counted.
+    localStorage.setItem('twtdash:home', JSON.stringify({ hidden: ['a'], day: '2026-12-25', turn: 3 }));
+    expect(readMemory('2026-12-26').visits).toBe(FIRST_VISITS);
     data.set('twtdash:home', '{"hidden":5');
-    expect(readMemory('2026-12-26')).toEqual({ hidden: [], day: '2026-12-26', turn: 0 });
+    expect(readMemory('2026-12-26')).toEqual({ hidden: [], day: '2026-12-26', turn: 0, visits: 0 });
   });
 });

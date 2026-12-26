@@ -28,7 +28,7 @@ const MIME = {
 };
 
 /** Production build of the preview harness (dashboard + popup with a fake extension API). */
-export function buildPreview({ skip = false, outDir = PREVIEW_DIST, quiet = false } = {}) {
+export function buildPreview({ skip = false, outDir = PREVIEW_DIST, quiet = false, env = {} } = {}) {
   if (skip && existsSync(join(outDir, 'index.html'))) {
     if (!quiet) console.log(`[qa] using existing preview build: ${outDir}`);
     return { outDir, ms: 0, skipped: true };
@@ -40,7 +40,7 @@ export function buildPreview({ skip = false, outDir = PREVIEW_DIST, quiet = fals
   execSync(`npx vite build --config vite.preview.config.ts --outDir "${outDir}" --emptyOutDir --logLevel error${debug}`, {
     cwd: EXT_ROOT,
     stdio: quiet ? 'pipe' : 'inherit',
-    env: { ...process.env, VITE_CACHE_DIR: VITE_CACHE },
+    env: { ...process.env, ...env, VITE_CACHE_DIR: VITE_CACHE },
   });
   return { outDir, ms: Date.now() - t0, skipped: false };
 }

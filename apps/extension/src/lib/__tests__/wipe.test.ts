@@ -58,6 +58,8 @@ async function fill() {
   localStorage.setItem('twtdash:home', '{}');
   localStorage.setItem('twtdash:popup-stats', '{}');
   localStorage.setItem('twtdash:sidebar-collapsed', '{}');
+  localStorage.setItem('twtdash:recent-searches', '["maya"]');
+  localStorage.setItem('twtdash.shelf.sort', 'az');
   localStorage.setItem('other-app', 'stay');
   sessionStorage.setItem('twtdash:ask:session', '[1]');
 }
@@ -97,6 +99,9 @@ describe('Delete everything', () => {
     expect(localStorage.getItem('twtdash:home')).toBeNull();
     expect(localStorage.getItem('twtdash:popup-stats')).toBeNull();
     expect(sessionStorage.getItem('twtdash:ask:session')).toBeNull();
+    // Past searches say what was in the library; how Shelf is sorted does not.
+    expect(localStorage.getItem('twtdash:recent-searches')).toBeNull();
+    expect(localStorage.getItem('twtdash.shelf.sort')).toBe('az');
     expect(localStorage.getItem('twtdash:sidebar-collapsed')).toBe('{}');
     expect(localStorage.getItem('other-app')).toBe('stay');
     const s = await getSettings();
@@ -112,6 +117,7 @@ describe('Delete everything', () => {
     expect(await recallPrefsItem.getValue()).toEqual(recallPrefsItem.fallback);
     expect(await overlayStringsItem.getValue()).toBeNull();
     expect(localStorage.getItem('twtdash:sidebar-collapsed')).toBeNull();
+    expect(localStorage.getItem('twtdash.shelf.sort')).toBeNull();
     expect(localStorage.getItem('other-app')).toBe('stay');
     // Nothing of ours is left in extension storage.
     expect(Object.keys(await fakeBrowser.storage.local.get(null))).toEqual([]);

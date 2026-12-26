@@ -23,6 +23,28 @@ export function dropStickyExtra(by: object) {
   });
 }
 
+let barOwner: object | undefined;
+
+/**
+ * Something is docked at the bottom: toasts keep `toast` pixels clear of the edge, and what takes focus scrolls `pad`
+ * clear of it (a phone). Without a number the value of the stylesheet counts. `by`: a new object for every effect run,
+ * so that the clean-up of the run before cannot take away what this one has just set.
+ */
+export function setBottomBar(by: object, toast?: number, pad?: number) {
+  barOwner = by;
+  for (const [name, px] of [['--toast-bottom', toast], ['scroll-padding-bottom', pad]] as const) {
+    const value = px === undefined ? '' : `${px}px`;
+    if (root().style.getPropertyValue(name) === value) continue;
+    if (value) root().style.setProperty(name, value);
+    else root().style.removeProperty(name);
+  }
+}
+
+/** It is gone. Later, as in dropStickyExtra, and unless something else is docked there by then. */
+export function dropBottomBar(by: object) {
+  setTimeout(() => barOwner === by && setBottomBar(by));
+}
+
 /**
  * Tab or a click into a search field in a bar: Chrome scrolls to its cursor, which globals.css cannot place (it does so
  * for every other control there), and so to the top of the page. Back to where it was, before that is painted.

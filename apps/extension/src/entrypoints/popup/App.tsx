@@ -1,6 +1,8 @@
 import { ArrowUpRight, Inbox, Layers, Pause, RefreshCw, RotateCw, Search, Settings, Square, Star } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { browser } from 'wxt/browser';
 import { catName, rich, useT } from '@/i18n';
+import { HAS_PRO } from '@/lib/build';
 import { fmtAgoShort, fmtNumber, fmtShortDate } from '@/lib/format';
 import { send } from '@/lib/messages';
 import { usePaintMark } from '@/lib/perf';
@@ -8,17 +10,35 @@ import type { SyncMode } from '@/lib/storage';
 import { primaryAction, staleSince } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
-import { useSettings, useThemeClass } from '@/hooks/data';
-import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
+import { useContrast, useSettings, useThemeClass } from '@/hooks/data';
+import { useNeedsConsent, useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { Logo, Wordmark } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
-import { postLang } from '@/components/TweetText';
-import { Button, Kbd } from '@/components/ui/primitives';
+import { postDir, postLang } from '@/components/TweetText';
+import { Button, cn, Kbd } from '@/components/ui/primitives';
 import { recentHash, usePopupStats, type RecentPost, type TopCategory } from './stats';
 
+/** Without a hash, a dashboard that is already open stays on the screen it shows. */
 async function openDashboard(hash = '') {
-  await send('open/dashboard', { hash }).catch(() => undefined);
-  window.close();
+  try {
+    await send('open/dashboard', { hash }).catch(() => browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') + hash }));
+    window.close();
+  } catch {
+    /* nothing was opened: stay */
+  }
+}
+
+/** The keys that open the dashboard, as they are set in this browser. Empty while not known, and when there are none. */
+function useShortcut(): string[] {
+  const [keys, setKeys] = useState<string[]>([]);
+  useEffect(() => {
+    const read = async () => {
+      const command = (await browser.commands.getAll()).find((c) => c.name === 'open-dashboard');
+      setKeys(command?.shortcut?.split('+').filter(Boolean) ?? []);
+    };
+    read().catch(() => undefined); // not in the preview
+  }, []);
+  return keys;
 }
 
 /** One place to go: icon, name, count. The same row as in the dashboard's sidebar. */
@@ -57,7 +77,7 @@ function Recent({ post }: { post: RecentPost }) {
   return (
     <li>
       <button type="button" onClick={() => void openDashboard(recentHash(post))} className="block w-full rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
-        <span lang={postLang(post.lang)} dir="auto" className="line-clamp-2 text-[13px] leading-5 break-words text-fg">
+        <span lang={postLang(post.lang)} dir={postDir(post.lang)} className="line-clamp-2 text-[13px] leading-5 break-words text-fg">
           {post.text || t('common.mediaPost')}
         </span>
         <span className="block truncate text-[12px] leading-[18px] text-muted">
@@ -101,25 +121,35 @@ export function PopupApp() {
   const t = useT();
   const [settings] = useSettings();
   useThemeClass(settings.theme);
+  useContrast(settings.moreContrast);
   const [q, setQ] = useState('');
   const [startError, setStartError] = useState('');
   const view = useSyncView();
   const { last } = useSyncSnapshot();
+  const needsConsent = useNeedsConsent();
   const run = view.kind === 'syncing' || view.kind === 'paused' ? view : null;
   const paused = view.kind === 'paused';
-  const isPro = settings.license?.status === 'active';
+  const isPro = HAS_PRO && settings.license?.status === 'active';
   const stats = usePopupStats(!!run);
+  const keys = useShortcut();
 
   // The popup closes only once X is really opening; otherwise it says what went wrong.
   const start = async (source: Source, mode: SyncMode) => {
     setStartError('');
+    // What there is to agree to first is on the welcome screen.
+    if (needsConsent) return openDashboard('#/welcome');
     try {
       const res = await send('sync/start', { source, mode });
       if (res.ok) window.close();
+      else if (res.needsConsent) await openDashboard('#/welcome');
       else setStartError(t('sync.couldNotStartDesc'));
     } catch (err) {
       setStartError(sendErrorText(err));
     }
+  };
+  const stop = () => {
+    setStartError('');
+    send('sync/stop', {}).catch(() => setStartError(t('sync.couldNotStop')));
   };
   /** `source` and `mode`: what to start instead when the tab is gone. */
   const showTab = async (source?: Source, mode?: SyncMode) => {
@@ -148,22 +178,36 @@ export function PopupApp() {
   /** No likes says nothing about the bookmarks: until those were read too, importing them is what there is to do. */
   const onlyLikesRead = emptyOnX === 'like' && view.firstImport;
   const none = onlyLikesRead ? undefined : emptyOnX;
-  const recent = (stats?.recent ?? []).slice(0, inked || startError ? 2 : 3);
+  /**
+   * Nothing of the reader's own is here, and the bookmarks were never read: say what Sync does, and leave out
+   * a search and counts of nothing. Also before the very first count (0 = 0), so a new install never sees the other face.
+   */
+  const first = !run && !none && samples === total && (view.kind !== 'synced' || !!onlyLikesRead);
+  const firstBody = fix || t(needsConsent === false ? 'popup.firstBody' : 'popup.firstConsent');
+  /** A library from before twtdash asked: it says why nothing new comes in. */
+  const unsaved = !!needsConsent && samples < total;
+  const recall = stats?.recall;
+  // Chrome shows 600px: each thing that takes a row of its own leaves less room for posts.
+  const rows = [recall, inked, startError || unsaved].filter(Boolean).length;
+  const recent = (stats?.recent ?? []).slice(0, rows > 2 ? 1 : rows ? 2 : 3);
   const syncButton = (
-    <Button variant="primary" className="w-full" onClick={() => void (next.action === 'logIn' ? showTab(next.source, next.mode) : start(next.source, next.mode))}>
-      {next.action === 'logIn' ? null : again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(next.action, view)}
+    <Button variant="primary" autoFocus={first} className="w-full" onClick={() => void (next.action === 'logIn' ? showTab(next.source, next.mode) : start(next.source, next.mode))}>
+      {next.action === 'logIn' ? null : again ? <RotateCw /> : <RefreshCw />} {syncActionLabel(first && !view.loaded ? 'firstSync' : next.action, view)}
     </Button>
   );
   const otherSyncs = (
     <>
-      {view.loaded && !view.firstImport ? (
-        <button type="button" className={QUIET} onClick={() => void start('bookmark', 'full')}>
-          {t('sync.full')}
+      {/* The main button goes on with the likes. A full resync is in the dashboard's menu, which says that removed posts come back. */}
+      {view.loaded && next.source === 'like' ? (
+        <button type="button" className={QUIET} onClick={() => void start('bookmark', 'quick')}>
+          {t('sync.syncBookmarks')}
         </button>
       ) : null}
-      <button type="button" className={QUIET} onClick={() => void start('like', 'full')}>
-        {t('sync.importLikes')}
-      </button>
+      {next.source === 'like' && next.mode === 'full' ? null : (
+        <button type="button" className={QUIET} onClick={() => void start('like', 'full')}>
+          {t('sync.importLikes')}
+        </button>
+      )}
     </>
   );
   // These counts are invented posts, not the reader's bookmarks.
@@ -191,7 +235,7 @@ export function PopupApp() {
 
       <main className="px-4">
         <h1 className="sr-only">twtdash</h1>
-        {none ? null : (
+        {none || first ? null : (
           <form
             role="search"
             onSubmit={(e) => {
@@ -216,12 +260,13 @@ export function PopupApp() {
         <section className={synced ? 'mt-2' : 'mt-3'}>
           {run ? (
             <>
-              <div role="status" data-sync-status={view.kind}>
+              <div data-sync-status={view.kind}>
                 <p className="flex items-baseline gap-3 text-[13px] leading-5 text-muted">
                   <span>{rich(t('popup.found', { count: fmtNumber(run.found) }), { b: (x) => <b className="mr-0.5 text-[24px] leading-8 font-semibold tracking-[-0.02em] text-fg tabular-nums">{x}</b> })}</span>
-                  <span>{rich(t('popup.new', { count: fmtNumber(run.added) }), { b: (x) => <b className="font-medium text-fg tabular-nums">{x}</b> })}</span>
+                  {run.added === run.found ? null : <span>{rich(t('popup.new', { count: fmtNumber(run.added) }), { b: (x) => <b className="font-medium text-fg tabular-nums">{x}</b> })}</span>}
                 </p>
-                <p className="flex items-center gap-1.5 text-[13px] leading-5 text-fg-2">
+                {/* Only what is going on is announced: the numbers change with every page X loads. */}
+                <p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-fg-2">
                   {paused ? <Pause aria-hidden className="size-3.5 shrink-0" /> : null}
                   {paused ? t('sync.statusPaused') : run.source === 'like' ? t('popup.syncingLikes') : t('popup.syncingBookmarks')}
                 </p>
@@ -233,7 +278,7 @@ export function PopupApp() {
                 <Button variant="primary" className="flex-1" onClick={() => void showTab()}>
                   {t('popup.showTab')}
                 </Button>
-                <Button variant="ghost" onClick={() => void send('sync/stop', {}).catch(() => undefined)}>
+                <Button variant="ghost" onClick={stop}>
                   <Square className="!size-3 fill-current" /> {t('popup.stop')}
                 </Button>
               </div>
@@ -258,12 +303,26 @@ export function PopupApp() {
                 </button>
               </div>
             </>
+          ) : first ? (
+            <>
+              <h2 data-sync-status={view.loaded ? view.kind : undefined} className={cn('text-[15px] leading-[22px] font-semibold text-pretty', view.kind === 'failed' && !view.login ? 'text-bad' : 'text-fg')}>
+                {!view.loaded || view.kind === 'never' || onlyLikesRead ? t('popup.firstTitle') : syncStatusText(view)}
+              </h2>
+              <p role={fix ? 'status' : undefined} data-sync-notice={view.loaded ? view.kind : undefined} className="mt-1 mb-3 text-[13px] leading-5 text-pretty text-fg-2">
+                {/* Close the first sentence the way the second one does: “।” in Hindi, a full stop elsewhere. */}
+                {onlyLikesRead ? `${t('sync.noneLikes')}${firstBody.includes('।') ? '।' : '.'} ` : ''}
+                {firstBody}
+              </p>
+              {syncButton}
+              <p className="mt-2 text-[12px] leading-5 text-pretty text-muted">{t('welcome.noPassword')}</p>
+              <div className="mt-1 flex min-h-5 flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>
+            </>
           ) : synced ? (
             <>
               {inked ? syncButton : null}
               <div className="flex h-8 items-center gap-3">
                 <p data-sync-status={view.loaded ? view.kind : undefined} className="min-w-0 flex-1 truncate text-[12px] leading-5 text-muted">
-                  {onlyLikesRead ? t('sync.noneLikes') : stale && last.bookmark ? t('sync.synced', { when: fmtAgoShort(last.bookmark) }) : view.loaded ? syncStatusText(view, total) : ''}
+                  {onlyLikesRead ? t('sync.noneLikes') : stale && last.bookmark ? t('sync.synced', { when: fmtAgoShort(last.bookmark) }) : view.loaded ? syncStatusText(view) : ''}
                 </p>
                 {inked ? null : (
                   <Button variant="outline" size="sm" onClick={() => void start(next.source, next.mode)}>
@@ -279,7 +338,7 @@ export function PopupApp() {
               <div className="mt-2 min-h-5 text-[12px] leading-5 text-muted">
                 {view.loaded ? (
                   <p data-sync-status={view.kind} className={view.kind !== 'failed' ? undefined : view.login ? 'font-medium text-fg' : 'text-bad'}>
-                    {syncStatusText(view, total)}
+                    {syncStatusText(view)}
                   </p>
                 ) : null}
                 {fix ? (
@@ -291,6 +350,11 @@ export function PopupApp() {
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>
             </>
           )}
+          {unsaved ? (
+            <p data-consent-notice className="mt-2 text-[12px] leading-5 text-fg-2">
+              {t('consent.popup')}
+            </p>
+          ) : null}
           {startError ? (
             <p className="mt-2 text-[12px] leading-5 text-bad" role="alert">
               {startError}
@@ -301,7 +365,7 @@ export function PopupApp() {
 
       <nav aria-label={t('sidebar.library')} className={synced ? 'mt-2.5 px-2' : 'mt-3 px-2'}>
         {samplesNote}
-        {none ? null : synced ? (
+        {none || first ? null : synced ? (
           <>
             {/* Equal but for the words: the longest of the three names takes a little from the others instead of being cut. */}
             <div className="grid grid-cols-[repeat(3,auto)] gap-1.5 px-2">
@@ -309,6 +373,17 @@ export function PopupApp() {
               <PlaceTile label={t('nav.unread')} count={stats?.unread} hash="#/library/unread" />
               <PlaceTile label={t('nav.starred')} count={stats?.starred} hash="#/library/starred" />
             </div>
+            {recall ? (
+              <button
+                type="button"
+                data-recall
+                onClick={() => void openDashboard('#/recall')}
+                className="mt-1.5 flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[13px] text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
+              >
+                <span className="min-w-0 flex-1 truncate">{recall.left === 0 ? t('recall.todayDone') : t('recall.widgetTitle')}</span>
+                {recall.left ? <span className="shrink-0 text-[12px] text-muted tabular-nums">{t('recall.widgetCards', { count: recall.left })}</span> : null}
+              </button>
+            ) : null}
             {recent.length ? (
               <>
                 <h2 id="popup-recent" className="px-2 pt-2.5 pb-0.5 text-[12px] leading-5 font-medium text-muted">
@@ -340,15 +415,15 @@ export function PopupApp() {
         )}
         <button
           type="button"
-          onClick={() => void openDashboard('#/home')}
+          onClick={() => void openDashboard()}
           className="mt-2 flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] font-medium text-fg transition-colors duration-150 hover:bg-hover active:bg-active"
         >
           <ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">{t('popup.openDashboard')}</span>
           <span className="flex shrink-0 items-center gap-1">
-            <Kbd>Alt</Kbd>
-            <Kbd>Shift</Kbd>
-            <Kbd>S</Kbd>
+            {keys.map((k) => (
+              <Kbd key={k}>{k}</Kbd>
+            ))}
           </span>
         </button>
       </nav>

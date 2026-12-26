@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { advanceFrontier, frontierFromHistory, frontierOf, mostlyUnreadable, reachedEnd, reachedFrontier, type SyncPage } from '../sync-frontier';
 import type { SyncRun } from '../types';
-import { idOf, range, savedAt, snowflake } from './sync-sim';
+import { idOf, range, savedAt, position } from './sync-sim';
 
 const page = (from: number, to: number, patch: Partial<SyncPage> = {}): SyncPage => ({
   cursor: from ? `c${from}` : undefined,
   bottom: `c${to}`,
   entryCount: to - from + 2,
   unreadable: 0,
-  posts: range(from, to).map((i) => ({ id: idOf(i), sortIndex: snowflake(savedAt(i)) })),
+  posts: range(from, to).map((i) => ({ id: idOf(i), sortIndex: position(savedAt(i)) })),
   added: [],
   ...patch,
 });
 const plain = (p: SyncPage): SyncPage => ({ ...p, posts: p.posts.map(({ id }) => ({ id })) });
-const at = (i: number) => ({ sortIndex: snowflake(savedAt(i)), ids: [] });
+const at = (i: number) => ({ sortIndex: position(savedAt(i)), ids: [] });
 
 describe('the end of a timeline', () => {
   const end = page(40, 40);
@@ -39,8 +39,8 @@ describe('the frontier', () => {
   });
   it('does not hold where a post below it was missing, or for another account', () => {
     expect(reachedFrontier([page(0, 20, { added: [idOf(19)] })], at(10))).toBe(false);
-    expect(reachedFrontier([page(0, 20)], { ...at(10), handle: 'me' }, 'other')).toBe(false);
-    expect(reachedFrontier([page(0, 20)], { ...at(10), handle: 'Me' }, 'me')).toBe(true);
+    expect(reachedFrontier([page(0, 20)], { ...at(10), handle: 'me' }, { handle: 'other' })).toBe(false);
+    expect(reachedFrontier([page(0, 20)], { ...at(10), handle: 'Me' }, { handle: 'me' })).toBe(true);
   });
   it('does not count a page that is not stored yet', () => {
     expect(reachedFrontier([page(0, 20, { added: undefined })], at(10))).toBe(false);
@@ -51,9 +51,9 @@ describe('the frontier', () => {
     expect(reachedFrontier([plain(page(0, 20))], f)).toBe(true);
   });
   it('comes from the top of the run, and only moves up', () => {
-    const f = frontierOf([page(5, 25, { cursor: undefined }), page(25, 45), page(0, 5, { cursor: 'top' })], 'me')!;
-    expect(f).toMatchObject({ sortIndex: snowflake(savedAt(5)), handle: 'me' });
-    expect(advanceFrontier(at(3), f)!.sortIndex).toBe(snowflake(savedAt(3)));
+    const f = frontierOf([page(5, 25, { cursor: undefined }), page(25, 45), page(0, 5, { cursor: 'top' })], { handle: 'me' })!;
+    expect(f).toMatchObject({ sortIndex: position(savedAt(5)), handle: 'me' });
+    expect(advanceFrontier(at(3), f)!.sortIndex).toBe(position(savedAt(3)));
     expect(advanceFrontier(at(30), f)).toEqual(f);
     expect(advanceFrontier({ ...at(3), handle: 'other' }, f)).toEqual(f);
     expect(advanceFrontier(f, undefined)).toEqual(f);
@@ -71,7 +71,7 @@ describe('the frontier of a library from before', () => {
   const run = (day: number, patch: Partial<SyncRun>): SyncRun => ({ id: String(day), source: 'bookmark', mode: 'quick', startedAt: T + day * DAY, found: 45, added: 5, status: 'done', ended: false, ...patch });
   const saves = (day: number, n: number, captured = day) => range(0, n).map((i) => ({ id: `${day}-${i}`, savedAt: T + day * DAY - 3_600_000 - i, capturedAt: T + captured * DAY + 1000 }));
   const covered = (runs: SyncRun[], rows: ReturnType<typeof saves>) => frontierFromHistory(runs, 'bookmark', T, rows).sortIndex;
-  const upTo = (day: number) => snowflake(T + (day - 1) * DAY);
+  const upTo = (day: number) => position(T + (day - 1) * DAY);
   const first = run(0, { mode: 'full', ended: true, found: 500, added: 500 });
 
   it('follows healthy quick syncs up, so nobody reads everything again', () => {

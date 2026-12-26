@@ -6,12 +6,14 @@ import type { WxtStorageItem } from 'wxt/utils/storage';
 import { catName, t } from '@/i18n/core';
 import { isLanguagePref } from '@/i18n/codes';
 import { fmtDate, isValidTime, isXMedia } from './format';
+import { HAS_AI, HAS_UPDATE_CHECK } from './build';
 import { db, defaultCategories, type Dismissed } from './db';
 import { demoPicture } from './demo-images';
 import { isFolderMark, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
 import { changeTime, invalidateCategories } from './ingest';
-import { domainOf, snowflakeToMs, tweetUrl } from './parse';
+import { withRightDates } from './old-dates';
+import { bookmarkTimeFromSortIndex, domainOf, placeOf, positionTime, snowflakeToMs, tweetUrl } from './parse';
 import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from './storage';
 import type { Article, Author, Bookmark, Category, Collection, Facet, LinkCard, LinkRef, Media, Poll, QuotedTweet, RecallCard } from './types';
@@ -22,7 +24,7 @@ import { pushUndo } from './undo';
 /* ------------------------------------------------------------------ */
 
 /** Preferences that travel in a backup. Never secrets: no NVIDIA key, no Pro license. */
-export type BackupSettings = Partial<Pick<Settings, 'theme' | 'language' | 'defaultView' | 'density' | 'singleKeyShortcuts' | 'showSummaries' | 'showMetrics' | 'mirrorDeletions' | 'captureLikes' | 'toasts' | 'pageButton' | 'currency' | 'updateCheck'>> & {
+export type BackupSettings = Partial<Pick<Settings, 'theme' | 'moreContrast' | 'language' | 'defaultView' | 'density' | 'singleKeyShortcuts' | 'showSummaries' | 'showMetrics' | 'mirrorDeletions' | 'captureLikes' | 'toasts' | 'pageButton' | 'currency' | 'updateCheck'>> & {
   ai?: Partial<Pick<Settings['ai'], 'model' | 'summaries' | 'autoRun'>>;
 };
 
@@ -97,6 +99,7 @@ function backupSettings(s: Settings): BackupSettings {
   // An explicit allow-list, so a future secret field can never leak into a file.
   return {
     theme: s.theme,
+    moreContrast: s.moreContrast,
     language: s.language,
     defaultView: s.defaultView,
     density: s.density,
@@ -108,7 +111,7 @@ function backupSettings(s: Settings): BackupSettings {
     toasts: s.toasts,
     pageButton: s.pageButton,
     currency: s.currency,
-    updateCheck: s.updateCheck,
+    ...(HAS_UPDATE_CHECK ? { updateCheck: s.updateCheck } : {}),
     ai: { model: s.ai.model, summaries: s.ai.summaries, autoRun: s.ai.autoRun },
   };
 }
@@ -170,14 +173,19 @@ const webImages = (b: Bookmark) => b.media.filter((m) => isWebUrl(m.url) && isXM
 
 type Cleaner = (url: string) => string;
 
-/** Shelf's link cleaning (drops utm_*, fbclid, si, ref…); loaded only when exporting. */
+/** Drops what Shelf knows as tracking (utm_*, fbclid, si, ref…); loaded only when exporting. */
 async function linkCleaner(): Promise<Cleaner> {
   try {
-    const { canonicalizeUrl } = await import('./resources');
-    return (url) => canonicalizeUrl(url) ?? url;
+    return (await import('./resources')).stripTracking;
   } catch {
     return (url) => url;
   }
+}
+
+/** The post with what X shows below it: the title and preview of an article, poll choices, the quoted post. */
+function fullText(b: Bookmark): string {
+  const quoted = b.quoted && `${t('export.quoting', { handle: b.quoted.author.handle })} ${b.quoted.text}`;
+  return [b.text, b.article?.title, b.article?.preview, ...(b.poll?.options ?? []).map((o) => `- ${o.label}`), quoted].filter(Boolean).join('\n');
 }
 
 /** No post ID column: spreadsheets round 19-digit numbers, and the link already ends in the exact ID. */
@@ -190,10 +198,10 @@ export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> 
   const yes = t('export.yes');
   const no = t('export.no');
   const flag = (v: 0 | 1 | undefined) => (v ? yes : no);
-  const header = CSV_COLUMNS.map((c) => t(`export.col.${c}`));
+  const header = CSV_COLUMNS.map((c) => t(c === 'summary' && !HAS_AI ? 'export.summary' : `export.col.${c}`));
   const rows = bookmarks.map((b) =>
     [
-      b.text,
+      fullText(b),
       b.author.name,
       // No leading "@": spreadsheets read a cell that starts with one as a formula.
       b.author.handle,
@@ -232,29 +240,42 @@ export async function exportCsv(list?: Bookmark[], ctx?: ExportContext) {
 /* Markdown (Notion, Obsidian, any notes app)                          */
 /* ------------------------------------------------------------------ */
 
+/** Escapes what `special` matches, outside addresses. */
+const escapeMd = (s: string, special: RegExp) =>
+  s
+    .split(/(https?:\/\/[^\s<>[\]`\\]+)/)
+    .map((part, i) => (i % 2 ? part : part.replace(special, '\\$&').replace(/<%/g, '<\u200b%')))
+    .join('');
 /**
  * Text someone else wrote, as text: no links, pictures, HTML, code blocks or note embeds (Obsidian plugins run some
  * of those). Addresses stay as they are, so they still work; one ends at a backslash, which would undo the next escape.
  */
 function mdText(s: string): string {
-  return s
-    .split(/(https?:\/\/[^\s<>[\]`\\]+)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/[\\`[\]<]|~{3,}/g, '\\$&').replace(/<%/g, '<\u200b%')))
-    .join('');
+  return escapeMd(s, /[\\`[\]<]|~{3,}/g);
 }
+/**
+ * Also what would only change how the words look or hide them: *, _, ~~, ==, $ (a formula in Obsidian) and %% (a comment).
+ * An underscore inside a word does nothing (some_name, #read_later), and a "* " that starts a line is a list.
+ */
+const STYLED = /[\\`[\]<$]|(?<!^[ \t]*)\*|\*(?![ \t])|(?<![\p{L}\p{M}\p{N}])_|_(?![\p{L}\p{M}\p{N}])|([~=%])(?=\1)|(?<=([~=%]))\2/gmu;
+const mdPlain = (s: string) => escapeMd(s, STYLED);
 /** The same for a name, on one line. */
-const mdLine = (s: string) => mdText(s.replace(/\s+/g, ' ').trim());
+const mdLine = (s: string) => mdPlain(s.replace(/\s+/g, ' ').trim()).replace(/^\*/, '\\*');
 /** An address, without the characters that would end it or start something else. */
 const mdUrl = (s: string) => s.replace(/[\s<>[\]`\\]/g, encodeURIComponent);
 
 /**
  * Quote a post: every line prefixed. A line that would turn into a heading, a nested quote or a
- * divider is escaped so it stays text; lists the author typed ("1. …", "- …") stay lists.
+ * divider is escaped so it stays text; lists the author typed ("1. …", "- …") stay lists. Two spaces at the end keep
+ * a line break that Markdown would otherwise turn into a space.
  */
 function quote(s: string): string {
   return s
     .split(/\r\n?|\n/)
-    .map((line) => `> ${line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|(?:[-=*_][ \t]*){3,}$)/, '$1\\$2')}`)
+    .map((line, i, all) => {
+      const text = line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|(?:[-=*_][ \t]*){3,}$|\*[ \t]+(?:\\\*[ \t]*){2,}$)/, '$1\\$2');
+      return `> ${text}${line.trim() && all[i + 1]?.trim() ? '  ' : ''}`;
+    })
     .join('\n');
 }
 
@@ -273,7 +294,12 @@ interface MdLookups {
 function postBlocks(b: Bookmark, { cols, clean }: MdLookups, heading = '###'): string[] {
   const lines: string[] = [];
   lines.push(`${heading} ${mdLine(b.author.name || b.author.handle)} (@${mdLine(b.author.handle)}) · ${postDate(b.createdAt)}`, '');
-  lines.push(quote(mdText(b.text || t('export.mediaPost'))), '');
+  const title = b.article?.title;
+  const words = [quote(mdPlain(b.text || title || t('export.mediaPost')))];
+  if (b.text && title) words.push(`> **${mdLine(title)}**`);
+  if (b.article?.preview) words.push(quote(mdPlain(b.article.preview)));
+  if (b.poll) words.push(b.poll.options.map((o) => `> - ${quote(mdLine(o.label)).slice(2)}`).join('\n'));
+  lines.push(words.join('\n>\n'), '');
   const images = webImages(b);
   for (const m of images) lines.push(`![${altText(m.alt)}](${mdUrl(m.url)})`);
   if (images.length) lines.push('');
@@ -359,7 +385,7 @@ export async function copyMarkdown(list?: Bookmark[], ctx?: ExportContext): Prom
   const bookmarks = list ?? (await db.bookmarks.toArray());
   const md = await buildMarkdown(bookmarks, ctx);
   if (!(await writeClipboard(md))) {
-    if (!ctx?.silent) toast.error(t('export.copyFailed'));
+    if (!ctx?.silent) toast.error(t('export.copyFailed'), { description: t('export.copyFailedDesc') });
     return false;
   }
   if (!ctx?.silent) toast.success(t('export.copied', { count: bookmarks.length }), { description: t('export.copiedHint') });
@@ -384,8 +410,8 @@ export function obsidianTag(tag: string): string | null {
 
 /** A file name Obsidian, Windows and macOS all accept. */
 function noteName(b: Bookmark): string {
-  const words = (b.text || t('export.mediaPost'))
-    .replace(/https?:\/\/\S+/g, '')
+  const bare = (s = '') => s.replace(/https?:\/\/\S+/g, '').trim();
+  const words = (bare(b.text) || bare(b.article?.title) || (b.text ? '' : t('export.mediaPost')))
     .replace(/[\\/:*?"<>|#^[\]\r\n\t`]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -645,9 +671,9 @@ function readBookmark(v: unknown): Bookmark {
   const created = field(b.createdAt, isTime, NaN);
   const saved = need(field(b.savedAt, isTime, created), isTime);
   const createdAt = realTime(created, snowflakeToMs(id), saved);
-  const savedAt = realTime(saved, isPosition(b.sortIndex) ? snowflakeToMs(b.sortIndex) : undefined, createdAt);
+  const savedAt = realTime(saved, isPosition(b.sortIndex) ? (bookmarkTimeFromSortIndex(b.sortIndex, createdAt) ?? positionTime(b.sortIndex)) : undefined, createdAt);
   const strings = (x: unknown) => listOf(x, (s) => (isStr(s) ? s : null));
-  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isPosition, summary: isStr, aiAt: isTime, partial: isBool, removedFromX: isTime, aiTags: isStrs });
+  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isPosition, summary: isStr, aiAt: isTime, editedAt: isTime, partial: isBool, removedFromX: isTime, savedAtGuess: (x) => x === 1, aiTags: isStrs, imported: (x) => x === 1 });
   const embeds = { card: readCard, poll: readPoll, article: readArticle, quoted: readQuoted };
   for (const [k, read] of Object.entries(embeds)) {
     const piece = b[k] === undefined ? null : attempt<unknown>(() => read(b[k]));
@@ -726,7 +752,7 @@ function readDismissed(v: unknown): Dismissed {
   // Bookmarking the post again must always bring it back: nothing here may lie in the future.
   const now = Date.now();
   const out: Dismissed = { id, sources, at: Math.min(need(d.at, isTime), now) };
-  if (isStr(d.sortIndex) && (snowflakeToMs(d.sortIndex) ?? Infinity) <= now) out.sortIndex = d.sortIndex;
+  if (isStr(d.sortIndex) && placeOf(d.sortIndex, now - 86_400_000) !== undefined) out.sortIndex = d.sortIndex;
   return out;
 }
 
@@ -749,6 +775,7 @@ function readRecallCard(v: unknown): RecallCard {
   if (oneOf(c.lastRating, RATINGS)) card.lastRating = c.lastRating;
   if (isTime(c.firstReviewedAt)) card.firstReviewedAt = c.firstReviewedAt;
   if (isCount(c.reviews)) card.reviews = c.reviews;
+  if (c.postponed === true) card.postponed = true;
   return card;
 }
 
@@ -773,7 +800,7 @@ const THEMES = ['system', 'light', 'dark'] as const;
 const VIEWS = ['grid', 'list', 'table', 'gallery'] as const;
 const DENSITIES = ['comfortable', 'compact'] as const;
 const CURRENCIES = ['auto', 'inr', 'usd'] as const;
-const FLAGS = ['singleKeyShortcuts', 'showSummaries', 'showMetrics', 'mirrorDeletions', 'captureLikes', 'toasts', 'pageButton', 'updateCheck'] as const;
+const FLAGS = ['moreContrast', 'singleKeyShortcuts', 'showSummaries', 'showMetrics', 'mirrorDeletions', 'captureLikes', 'toasts', 'pageButton', 'updateCheck'] as const;
 
 /** Only known, well-typed preferences; secrets in a file (key, license, AI mode) are ignored. */
 function readSettings(s: unknown): { prefs: Partial<Omit<Settings, 'ai'>>; ai: Partial<Settings['ai']> } {
@@ -787,7 +814,7 @@ function readSettings(s: unknown): { prefs: Partial<Omit<Settings, 'ai'>>; ai: P
   if (oneOf(s.currency, CURRENCIES)) out.currency = s.currency;
   for (const k of FLAGS) if (isBool(s[k])) out[k] = s[k];
   if (isRow(s.ai)) {
-    if (isStr(s.ai.model) && isKnownModel(s.ai.model)) ai.model = s.ai.model;
+    if (HAS_AI && isStr(s.ai.model) && isKnownModel(s.ai.model)) ai.model = s.ai.model;
     if (isBool(s.ai.summaries)) ai.summaries = s.ai.summaries;
     if (isBool(s.ai.autoRun)) ai.autoRun = s.ai.autoRun;
   }
@@ -885,12 +912,17 @@ const sameRow = (a: Bookmark, b: Bookmark) => a.capturedAt === b.capturedAt;
  * backup while holding none of the user's work. `capturedAt` tells the two
  * apart: it is set once, so equal values mean this row is the backup's own
  * later self, and what it says (even "not starred") is the user's last word.
+ * Of two devices that both hold the row, the last word is where the user changed it last (`editedAt`).
  *
  * `shared`: the file is a selection of posts, perhaps from someone else. Unless this is the same row, it only adds
  * tags, collections and a missing note; a stranger's flags, category and summary are not the user's.
  */
 function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookmark {
-  const laterSelf = sameRow(mine, theirs) && mine.updatedAt >= theirs.updatedAt;
+  const laterRow = sameRow(mine, theirs) && mine.updatedAt >= theirs.updatedAt;
+  // Older versions did not note when the user changed a row: then it was at the latest when anything did.
+  // The same `editedAt` with other content comes from a restore that joined two rows: what it added counts too.
+  const lastWord = theirs.editedAt === undefined ? (mine.editedAt ?? mine.updatedAt) >= theirs.updatedAt : (mine.editedAt ?? 0) > theirs.editedAt;
+  const laterSelf = sameRow(mine, theirs) && lastWord;
   const next: Bookmark = { ...mine };
   next.tags = uniq(mine.tags, theirs.tags);
   // A tag is the AI's only while neither side holds it as the user's own.
@@ -909,13 +941,20 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookma
       else to[k] = from[k];
     }
   }
+  if (newerThan(theirs.editedAt, mine.editedAt)) next.editedAt = theirs.editedAt;
   if (!laterSelf) {
+    // Two notes, and neither is known to replace the other: both stay.
+    if (mine.note.trim() && theirs.note.trim() && !mine.note.includes(theirs.note)) next.note = theirs.note.includes(mine.note) ? theirs.note : `${mine.note}\n\n${theirs.note}`;
     for (const k of ['starred', 'read', 'archived'] as const) next[k] = mine[k] || theirs[k];
-    // Un-bookmarked on X since: the backup must not claim it is still there.
-    if (!mine.removedFromX) next.sources = uniq(mine.sources, theirs.sources) as Bookmark['sources'];
+    // Filed as read by a first import on both sides, opened on neither. One real opening settles it.
+    const opened = (b: Bookmark) => b.read === 1 && b.imported !== 1;
+    if (opened(mine) || opened(theirs)) delete next.imported;
+    else if (mine.imported || theirs.imported) next.imported = 1;
   }
+  // Un-bookmarked on X since: the backup must not claim it is still there.
+  if (!laterRow && !mine.removedFromX) next.sources = uniq(mine.sources, theirs.sources) as Bookmark['sources'];
   // A category picked by hand beats AI, AI beats the rules; a later re-sort of this same row stands.
-  const resorted = laterSelf && theirs.categorySource === 'ai' && mine.category !== FALLBACK_CATEGORY_ID;
+  const resorted = laterRow && theirs.categorySource === 'ai' && mine.category !== FALLBACK_CATEGORY_ID;
   if (CATEGORY_RANK[theirs.categorySource] > CATEGORY_RANK[mine.categorySource] && !resorted) {
     next.category = theirs.category;
     next.categorySource = theirs.categorySource;
@@ -1036,7 +1075,7 @@ const same = (a: object, b: object) => {
 };
 
 /** Preferences a file never changes by itself: they decide what is saved, what is deleted, and whether updates are noticed. */
-const ASK_FIRST = { captureLikes: 'settings.captureLikes', mirrorDeletions: 'settings.mirror', updateCheck: 'settings.checkUpdates' } as const;
+const ASK_FIRST = { captureLikes: 'settings.captureLikes', mirrorDeletions: 'settings.mirror', ...(HAS_UPDATE_CHECK ? { updateCheck: 'settings.checkUpdates' as const } : {}) } as const;
 const TOAST_MS = 60_000;
 
 /** Say which of those the file would change, and change them only when told to. */
@@ -1049,7 +1088,7 @@ function askAboutPrefs(prefs: Partial<Omit<Settings, 'ai'>>) {
   toast(t('settings.importAskPrefs'), {
     description: what.join(' · '),
     duration: TOAST_MS,
-    action: { label: t('settings.importUsePrefs'), onClick: () => void updateSettings(prefs).catch(() => toast.error(t('common.importFailed'))) },
+    action: { label: t('settings.importUsePrefs'), onClick: () => void updateSettings(prefs).catch(() => toast.error(t('settings.importPrefsFailed'))) },
   });
 }
 
@@ -1113,6 +1152,8 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   }
   if (!isRow(data) || data.app !== 'twtdash' || !Array.isArray(data.bookmarks)) throw notABackup();
   const posts = readRows(data.bookmarks, readBookmark);
+  // A backup made by version 1.2.4 or older brings the dates that version got wrong.
+  posts.rows = withRightDates(posts.rows);
   if (!posts.rows.length && (cut || data.bookmarks.length)) throw new Error(t(cut ? 'settings.importCutEmpty' : 'settings.importUnreadable'));
   const cols = readRows(data.collections, readCollection);
   const cats = readRows(data.categories, readCategory);
@@ -1160,12 +1201,16 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
       const was = await recallPrefsItem.getValue();
       const mine = normalizePrefs(was);
       await replace(recallPrefsItem, was, {
+        ...mine,
         cardsPerDay: mine.cardsPerDay === DEFAULT_RECALL_PREFS.cardsPerDay ? theirPrefs.cardsPerDay : mine.cardsPerDay,
-        categories: mine.categories.length ? mine.categories : theirPrefs.categories,
+        // A choice made here stays; with none, the backup's choice comes as a whole.
+        ...(mine.categories.length || mine.everything ? {} : { categories: theirPrefs.categories, everything: theirPrefs.everything }),
+        hideFirst: mine.hideFirst && theirPrefs.hideFirst,
       });
     }
     const was = await getSettings();
     const patch = settingsPatch(was, theirSettings);
+    if (!HAS_UPDATE_CHECK) delete patch.prefs.updateCheck;
     const ask: Partial<Omit<Settings, 'ai'>> = {};
     for (const k of Object.keys(ASK_FIRST) as Array<keyof typeof ASK_FIRST>) {
       if (patch.prefs[k] !== undefined) ask[k] = patch.prefs[k];
@@ -1200,7 +1245,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
     return { ...library, settings, undoId };
   } catch (cause) {
     for (const back of undo.reverse()) await back().catch(() => undefined);
-    throw new Error(t('common.importFailed'), { cause });
+    throw new Error(t('settings.importWriteFailed'), { cause });
   }
 }
 
@@ -1266,7 +1311,10 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       const mine = new Map((await db.recall.bulkGet(ids)).filter((c): c is RecallCard => !!c).map((c) => [c.id, c]));
       // From a selection, only for posts that are new or the very same row (see mergeBookmark).
       const wanted = (id: string) => !shared || !existing.has(id) || sameRow(existing.get(id)!, incoming.get(id) ?? existing.get(id)!);
-      const take = cards.filter((c) => inLibrary.has(c.id) && wanted(c.id) && (!mine.has(c.id) || newerThan(c.lastReviewedAt, mine.get(c.id)!.lastReviewedAt)));
+      // "Not useful" archives a post, and taking it out of the archive takes that back (see unarchived in lib/actions).
+      const after = new Map([...existing.values(), ...put].map((b) => [b.id, b]));
+      const takenBack = (c: RecallCard) => c.state === 'done' && c.lastRating === 'notUseful' && after.get(c.id)?.archived === 0;
+      const take = cards.filter((c) => inLibrary.has(c.id) && wanted(c.id) && !takenBack(c) && (!mine.has(c.id) || newerThan(c.lastReviewedAt, mine.get(c.id)!.lastReviewedAt)));
       await db.recall.bulkPut(take);
       changes.recall = changed([...mine.values()], take);
       recall = take.length;

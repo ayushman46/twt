@@ -2,12 +2,13 @@ import { ChevronDown, Heart, Pause, RefreshCw, RotateCw, Square } from 'lucide-r
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
+import { consentGivenAt } from '@/lib/consent';
 import { send } from '@/lib/messages';
 import { backfillItem, isSyncActive, syncStateItem, waitsForLogin, type SyncMode } from '@/lib/storage';
 import { backfillComplete, foundNone, primaryAction, type SyncAction } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncActionShort, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
-import { useLibrary } from '@/hooks/library';
+import { navigate } from '@/hooks/route';
 import { useSyncView } from '@/hooks/sync';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
 import { Button, cn } from './ui/primitives';
@@ -23,7 +24,13 @@ const SYNC_TOAST = 'twtdash-sync';
 export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'quick'): Promise<boolean> {
   watchSyncResults();
   try {
-    const res = await send('sync/start', { source, mode });
+    const res = (await consentGivenAt()) ? await send('sync/start', { source, mode }) : { ok: false, needsConsent: true };
+    if (res.needsConsent) {
+      // The text to agree to, and the one button that does, are on the welcome screen.
+      navigate('#/welcome');
+      toast(t('consent.first', { button: t('welcome.sync') }), { id: SYNC_TOAST, description: undefined, action: undefined });
+      return false;
+    }
     if (!res.ok) {
       toast.error(t('sync.couldNotStart'), { id: SYNC_TOAST, description: t('sync.couldNotStartDesc') });
       return false;
@@ -117,10 +124,11 @@ const HEIGHT = { sm: 'h-8', md: 'h-9', lg: 'h-11' } as const;
 
 /** The other kinds of sync: quick, full, and importing likes. */
 function SyncMenuContent({ align, side }: { align?: 'start' | 'end'; side?: 'top' | 'bottom' }) {
-  const { firstImport } = useSyncView();
+  const view = useSyncView();
+  const { firstImport } = view;
   return (
     <MenuContent className="w-72" align={align} side={side}>
-      {/* Until the first import is complete the main button already does the only bookmark sync there is. */}
+      {/* Until the first import is complete the main button does the only bookmark sync there is, unless it goes on with the likes. */}
       {!firstImport ? (
         <>
           <MenuItem onSelect={() => void startSync('bookmark', 'quick')} className="h-auto py-2">
@@ -139,6 +147,15 @@ function SyncMenuContent({ align, side }: { align?: 'start' | 'end'; side?: 'top
           </MenuItem>
           <MenuSeparator />
         </>
+      ) : primaryAction(view).source === 'like' ? (
+        // The main button goes on with the likes: this is the way to the bookmarks.
+        <MenuItem onSelect={() => void startSync('bookmark', 'full')} className="h-auto py-2">
+          <RefreshCw />
+          <div>
+            <div className="font-medium">{t('sync.syncBookmarks')}</div>
+            <div className="text-[12px] text-muted">{t('sync.firstDesc')}</div>
+          </div>
+        </MenuItem>
       ) : null}
       <MenuItem onSelect={() => void startSync('like', 'full')} className="h-auto py-2">
         <Heart />
@@ -159,7 +176,6 @@ export function SyncStatusMenu({ className }: { className?: string }) {
   useT();
   useEffect(watchSyncResults, []);
   const view = useSyncView();
-  const total = useLibrary().counts.total;
   const next = primaryAction(view);
   const label = syncActionLabel(next.action, view);
   const btn = 'h-7 rounded-lg text-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active';
@@ -173,7 +189,7 @@ export function SyncStatusMenu({ className }: { className?: string }) {
       <Menu>
         <MenuTrigger asChild>
           {/* The name starts with the words on the button ("Synced 2h"), so voice control can match them; the full wording is the description. */}
-          <button type="button" aria-label={view.loaded ? `${syncStatusShort(view, total)}, ${t('sync.moreOptions')}` : t('sync.moreOptions')} aria-description={view.loaded && (view.kind === 'synced' || view.kind === 'never') ? syncStatusText(view, total) : undefined} className={cn(btn, 'h-auto min-h-7 min-w-0 px-0.5 text-left data-[state=open]:bg-active')}>
+          <button type="button" aria-label={view.loaded ? `${syncStatusShort(view)}, ${t('sync.moreOptions')}` : t('sync.moreOptions')} aria-description={view.loaded && (view.kind === 'synced' || view.kind === 'never') ? syncStatusText(view) : undefined} className={cn(btn, 'h-auto min-h-7 min-w-0 px-0.5 text-left data-[state=open]:bg-active')}>
             {/* "2 hours ago" is two lines in Tamil and Malayalam: cut, it would lose the hours. */}
             <LastSynced short className="line-clamp-2 leading-4 text-inherit" />
           </button>
@@ -262,17 +278,16 @@ export function SyncButton({
 export function LastSynced({ className, short }: { className?: string; short?: boolean }) {
   useT();
   const view = useSyncView();
-  const total = useLibrary().counts.total;
   // Nothing is claimed until the state has been read.
   if (!view.loaded) return <span className={cn('text-[12px]', className)} aria-hidden />;
-  const text = syncStatusText(view, total);
+  const text = syncStatusText(view);
   return (
     <span
       data-sync-status={view.kind}
       title={text}
       className={cn('text-[12px]', view.kind === 'failed' && !view.login ? 'text-bad' : syncNeedsAttention(view) ? 'text-fg-2' : 'text-muted', className)}
     >
-      {short ? syncStatusShort(view, total) : text}
+      {short ? syncStatusShort(view) : text}
     </span>
   );
 }

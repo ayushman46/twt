@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { postEntry, postHidden, postPopped, postShown } from '../post-history';
+import { postEntry, postHidden, postPopped, postShown, takePostLink } from '../post-history';
 import { followSearch, hashPath, isLibraryHash, readLibraryAddress, readLibraryEntry, restoreScroll, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '../url-state';
 
 describe('library search in the address', () => {
@@ -114,6 +114,29 @@ describe('Back in the library', () => {
     // Forward shows it again.
     h.go(1);
     expect(postPopped(null, false)).toBe('2');
+  });
+
+  it('a link to one post: the entry shows it, the address and the search do not carry it on', () => {
+    location.hash = '#/library/all?post=17';
+    expect(takePostLink()).toBe('17');
+    expect(location.hash).toBe('#/library/all');
+    expect(postEntry()).toEqual({ id: '17', step: false });
+    expect(readLibraryEntry()).toEqual({ q: '', sort: undefined });
+    // Over the page (a small window) it gets its step, and Back closes it.
+    postShown('17', false);
+    expect(postEntry()).toEqual({ id: '17', step: true });
+    h.go(-1);
+    expect(postEntry()).toBeNull();
+    // Once only; other addresses are left alone.
+    expect(takePostLink()).toBeNull();
+    for (const hash of ['#/library/all?q=post', '#/home?post=17']) {
+      location.hash = hash;
+      expect(takePostLink()).toBeNull();
+      expect(location.hash).toBe(hash);
+    }
+    location.hash = '#/library/all?post=18&sort=likes';
+    expect(takePostLink()).toBe('18');
+    expect(location.hash).toBe('#/library/all?sort=likes');
   });
 
   it('a post opened while the last one is still closing gets its own step', () => {

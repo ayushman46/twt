@@ -9,6 +9,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { deleteBookmarks, deleteCollection, updateCollection } from '../actions';
 import { db, ensureCategories } from '../db';
 import { loadDemoLibrary } from '../demo';
+import { buildIndiaDemoPosts } from './eval/demo-india';
 import { DEMO_PICTURES, localizeDemoPictures } from '../demo-images';
 import { undismissFolders } from '../dismissed';
 import { buildCsv, buildMarkdown, DamagedBackupError, exportJson, importJson } from '../export';
@@ -284,13 +285,18 @@ describe('sample pictures (skeptic-5)', () => {
     await loadDemoLibrary();
     const posts = await db.bookmarks.toArray();
     const used = posts.flatMap((b) => [...b.media.map((m) => m.url), ...(b.quoted?.media.map((m) => m.url) ?? []), ...(b.card?.image ? [b.card.image] : []), ...(b.author.avatar ? [b.author.avatar] : [])]);
-    expect(new Set(used).size).toBe(files.length);
+    // Every bundled file is used, but for the three that only libraries made before December 2026 show.
+    const earlier = [...new Set(buildIndiaDemoPosts().flatMap((b) => b.media.map((m) => m.url)))].sort();
+    expect(earlier).toEqual(['/demo/chai.webp', '/demo/record.webp', '/demo/spices.webp']);
+    expect([...new Set([...used, ...earlier])].sort()).toEqual(files.map((f) => `/demo/${f}`).sort());
+    for (const u of earlier) expect(used).not.toContain(u);
     for (const u of used) expect(files.map((f) => `/demo/${f}`)).toContain(u);
     expect((await buildMarkdown(posts)) + (await buildCsv(posts))).not.toContain('/demo/');
   });
 
   it('replace the remote ones of sample posts an earlier version added', async () => {
     await loadDemoLibrary();
+    await db.bookmarks.bulkAdd(buildIndiaDemoPosts());
     const before = await db.bookmarks.toArray();
     const key = new Map(Object.entries(DEMO_PICTURES).map(([k, v]) => [`/demo/${v}.webp`, k]));
     const remote = (u: string) => `https://picsum.photos/seed/twtdash-${key.get(u)}/1200/800.jpg`;

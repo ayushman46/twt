@@ -1,5 +1,6 @@
 import { snowflakeToMs, tweetUrl } from '@/lib/parse';
 import type { Media, TweetData } from '@/lib/types';
+import { routeKind } from '@/lib/x-route';
 
 /**
  * Last-resort capture from the rendered page, used when a post was bookmarked
@@ -39,7 +40,7 @@ export function scrapeTweet(tweetId: string): TweetData | undefined {
   };
 }
 
-/** The logged-in user's handle from X's navigation bar. */
+/** The logged-in user's handle from X's navigation bar. The rebuilt site doesn't mark it there: then it is not known. */
 export function findViewerHandle(): string | null {
   const href = document.querySelector<HTMLAnchorElement>('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
   const handle = href?.replace(/^\//, '').split('/')[0];
@@ -48,8 +49,25 @@ export function findViewerHandle(): string | null {
 
 export function isLoggedOut(): boolean {
   const p = location.pathname;
-  if (p.startsWith('/i/flow/login') || p.startsWith('/login') || p.startsWith('/i/flow/signup')) return true;
-  return !!document.querySelector('[data-testid="loginButton"], a[href="/login"][role="link"][data-testid]');
+  if (routeKind(p) === 'signedOut') return true;
+  if (document.querySelector('[data-testid="loginButton"], a[href="/login"][role="link"][data-testid]')) return true;
+  // The rebuilt site can ask for the password at any address; in the settings it does so of people who are logged in.
+  return !p.startsWith('/settings') && !!document.querySelector('input[type="password"]');
+}
+
+/** X wants its user to do something first: the account is locked, or it asks whether a person is there. twtdash leaves that to them. */
+export function isHeldUp(): boolean {
+  if (routeKind(location.pathname) === 'locked') return true;
+  const asks = document.querySelector<HTMLElement>('#challenge-form, iframe[src*="arkoselabs.com"], iframe[src*="challenges.cloudflare.com"], iframe[id*="arkose"]');
+  // X keeps such frames on ordinary pages too, out of sight.
+  const box = asks?.getBoundingClientRect?.();
+  return !!box && box.width > 50 && box.height > 50;
+}
+
+/** Which of X's two sites this page is. Decided for each page: X moves accounts from one to the other, and back. */
+export function siteVersion(): 'classic' | 'rebuilt' | 'unknown' {
+  if (document.documentElement.hasAttribute?.('data-app-version')) return 'rebuilt';
+  return document.querySelector('[data-testid="primaryColumn"]') ? 'classic' : 'unknown';
 }
 
 /**
@@ -58,7 +76,7 @@ export function isLoggedOut(): boolean {
  * Anything with a menu, a label for screen readers or a test id is one of X's own controls.
  */
 export function findRetryButton(failed = false): HTMLElement | null {
-  const scope = document.querySelector('[data-testid="primaryColumn"]') ?? document;
+  const scope = document.querySelector('[data-testid="primaryColumn"]') ?? document.querySelector('main') ?? document;
   const candidates = [...scope.querySelectorAll<HTMLElement>('button, [role="button"]')];
   for (const b of candidates) {
     const t = (b.textContent ?? '').trim().toLowerCase();

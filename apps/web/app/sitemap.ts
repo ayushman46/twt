@@ -5,7 +5,7 @@ import { LEGAL_EFFECTIVE_ISO, SITE_URL } from "@/lib/site";
 
 const absolute = (path: string) => `${SITE_URL}${path}`;
 
-/** hreflang alternates (en-IN, hi-IN, x-default) for a page that exists in both languages. */
+/** hreflang alternates (en, hi, x-default) for a page that exists in both languages. */
 function languages(path: TranslatedPath) {
   return Object.fromEntries(Object.entries(languageAlternates(path)).map(([lang, href]) => [lang, absolute(href)]));
 }

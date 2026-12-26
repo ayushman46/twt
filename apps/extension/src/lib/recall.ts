@@ -12,7 +12,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { storage, type WxtStorageItem } from 'wxt/utils/storage';
-import { setArchived, setRead } from './actions';
+import { markOpened, setArchived, setImported, setRead } from './actions';
 import { db } from './db';
 import type { Bookmark, RecallCard } from './types';
 
@@ -179,6 +179,7 @@ export function schedule(card: RecallCard | undefined, id: string, rating: Recal
     firstReviewedAt: c.firstReviewedAt ?? now,
     reviews: (c.reviews ?? 0) + 1,
   };
+  delete base.postponed;
   const at = (days: number) => dayStart(addDays(dayKey(now, tz), days), tz);
   switch (rating) {
     case 'again': {
@@ -259,6 +260,9 @@ function engagement(b: Bookmark): number {
   return m.likes + 2 * m.retweets + 2 * m.bookmarks + 2 * m.quotes;
 }
 
+/** Not opened here yet: unread, or an old bookmark that came in marked as read so as not to be a pile of homework (`imported`). */
+const neverOpened = (b: Bookmark) => !b.read || !!b.imported;
+
 /**
  * How much a post deserves a resurfacing slot (before daily jitter):
  * starred, never opened, substantial (threads, articles, long reads), popular,
@@ -267,7 +271,7 @@ function engagement(b: Bookmark): number {
 export function recallPriority(b: Bookmark, now: number): number {
   let s = 0;
   if (b.starred) s += 3;
-  if (!b.read) {
+  if (neverOpened(b)) {
     s += 1.25;
     if (now - b.savedAt > TWO_WEEKS) s += 1.5;
   }
@@ -290,7 +294,7 @@ export function recallReasons(b: Bookmark, card: RecallCard | undefined, now: nu
   if (card && card.state !== 'new' && card.reviews) out.push(card.lastRating === 'again' ? 'again' : 'due');
   else out.push('new');
   if (b.starred) out.push('starred');
-  if (!b.read && now - b.savedAt > TWO_WEEKS) out.push('unopened');
+  if (neverOpened(b) && now - b.savedAt > TWO_WEEKS) out.push('unopened');
   if (b.facets.includes('thread')) out.push('thread');
   else if (b.facets.includes('article')) out.push('article');
   else if (b.facets.includes('long')) out.push('long');
@@ -335,6 +339,18 @@ const cmpId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** Higher score first; id breaks ties so input order never matters. */
 const cmpScored = (a: Scored, b: Scored) => b.s - a.s || cmpId(a.id, b.id);
 
+/** What is seldom worth learning by heart: left out of new picks until you say otherwise. */
+export const OFF_AT_FIRST: ReadonlySet<string> = new Set(['humor', 'sports']);
+/** An old job advert (not advice about careers) is a door that has closed. */
+const ADVERT_LASTS = 60 * DAY_MS;
+const ADVERT = /\b(?:we(?:['’]re| are)|is|are|now) hiring\b|\bhiring (?:for|an?)\b|\bjob openings?\b|\bvacanc(?:y|ies)\b|\bapply (?:by|before|here|now)\b|\bwalk-?in (?:interview|drive)|भर्ती|वैकेंसी|रिक्तियां/i;
+
+/** Would Recall rather not bring this up by itself? Starred and noted posts are always welcome. */
+export function offAtFirst(b: Bookmark, now: number): boolean {
+  if (b.starred || (b.note && /\S/.test(b.note))) return false;
+  return OFF_AT_FIRST.has(b.category) || (b.category === 'career' && now - b.savedAt > ADVERT_LASTS && ADVERT.test(b.text));
+}
+
 function insertTopK(list: Scored[], id: string, s: number, k: number) {
   const n = list.length;
   if (n >= k) {
@@ -360,8 +376,10 @@ export interface QueueInput {
   exclude?: ReadonlySet<string>;
   /** How many cards to return. */
   limit: number;
-  /** Category ids to draw from; empty or missing means all. */
+  /** Category ids to draw from; empty or missing means what is on to start with (see offAtFirst). */
   categories?: readonly string[];
+  /** With no category picked: draw from all of them, jokes and sports too. */
+  everything?: boolean;
   /** Local day key — seeds the daily shuffle. */
   day: string;
   now: number;
@@ -371,6 +389,9 @@ const NO_IDS: ReadonlySet<string> = new Set();
 
 /** At least this share of a session is posts you have not gone over yet, however many are due. */
 export const NEW_SHARE = 0.4;
+
+/** Put off with "Read later". (A card without any answer can only be that, and older ones carry no mark.) */
+const promised = (c: RecallCard) => c.state === 'new' || !!c.postponed;
 
 /** How late a card is, measured by its own interval: two days late matters after 3 days, hardly after 60. */
 const overdue = (c: RecallCard, now: number) => (now - c.due) / (Math.max(1, c.interval) * DAY_MS);
@@ -388,8 +409,10 @@ function interleave(a: readonly string[], b: readonly string[]): string[] {
  * Today's queue: due reviews (the most overdue for their interval first) and
  * new picks, mixed. New picks get NEW_SHARE of the places; what one kind
  * leaves free goes to the other. They are the best-scoring posts per category
- * (priority + seeded daily jitter), categories round-robin, so a session never
- * turns into ten posts about the same thing. Pure and deterministic; one O(n) pass.
+ * (priority + seeded daily jitter). A category's share grows with the square root of
+ * what is unseen in it, and no category gets more than a third while others have
+ * posts, so a session never turns into ten posts about the same thing. What is off
+ * to start with only fills places nothing else can. Pure and deterministic; one O(n) pass.
  */
 export function buildQueue(input: QueueInput): string[] {
   const { limit, now, day } = input;
@@ -408,7 +431,8 @@ export function buildQueue(input: QueueInput): string[] {
     }
     due = input.dueCards
       .filter((c) => c.state !== 'done' && c.due <= now && !exclude.has(c.id) && playable(byId.get(c.id)))
-      .sort((a, b) => overdue(b, now) - overdue(a, now) || cmpId(a.id, b.id))
+      // A post put off with "Read later" was promised for today: no other card is more pressing.
+      .sort((a, b) => Number(promised(b)) - Number(promised(a)) || overdue(b, now) - overdue(a, now) || cmpId(a.id, b.id))
       .slice(0, limit)
       .map((c) => c.id);
   }
@@ -419,38 +443,65 @@ export function buildQueue(input: QueueInput): string[] {
   const skip = exclude.size ? exclude : null;
   const planned = taken.size ? taken : null;
   const seed = fnv1a(day);
-  const buckets = new Map<string, Scored[]>();
+  const buckets = new Map<string, Bucket>();
+  const resting: Scored[] = [];
+  const choosy = !cats && !input.everything;
   const list = input.bookmarks;
   for (let i = 0; i < list.length; i++) {
     const b = list[i]!;
     if (b.archived || b.partial || (cats && !cats.has(b.category))) continue;
     const id = b.id;
     if ((known && known.has(id)) || (skip && skip.has(id)) || (planned && planned.has(id))) continue;
-    let bucket = buckets.get(b.category);
-    if (!bucket) buckets.set(b.category, (bucket = []));
+    let top = resting;
+    if (!choosy || !offAtFirst(b, now)) {
+      let bucket = buckets.get(b.category);
+      if (!bucket) buckets.set(b.category, (bucket = { top: [], unseen: 0, taken: 0, luck: dayRandom(day, b.category) }));
+      bucket.unseen++;
+      top = bucket.top;
+    }
     const p = recallPriority(b, now);
     // Can't beat this category's worst pick even with maximum jitter: skip the hash.
-    if (bucket.length >= need && p + JITTER < bucket[bucket.length - 1]!.s) continue;
-    insertTopK(bucket, id, p + (mix(fnv1a(id, seed)) / 4294967296) * JITTER, need);
+    if (top.length >= need && p + JITTER < top[top.length - 1]!.s) continue;
+    insertTopK(top, id, p + (mix(fnv1a(id, seed)) / 4294967296) * JITTER, need);
   }
 
-  const lists = [...buckets.entries()]
-    .filter((e) => e[1].length)
-    .sort((a, b) => cmpScored(a[1][0]!, b[1][0]!) || cmpId(a[0], b[0]))
-    .map((e) => e[1]);
-  const picks: string[] = [];
-  for (let round = 0; picks.length < need; round++) {
-    let any = false;
-    for (const list of lists) {
-      const x = list[round];
-      if (!x) continue;
-      any = true;
-      picks.push(x.id);
-      if (picks.length >= need) break;
-    }
-    if (!any) break;
-  }
+  const picks = share([...buckets.values()], need);
+  // Nothing else to show: better a joke than an empty day.
+  for (let i = 0; i < resting.length && picks.length + due.length < limit; i++) picks.push(resting[i]!.id);
   return interleave(due.slice(0, limit - picks.length), picks);
+}
+
+/** One category's best posts, and how many it has that Recall never showed. */
+interface Bucket {
+  top: Scored[];
+  unseen: number;
+  taken: number;
+  /** Today's, from 0 to 1. */
+  luck: number;
+}
+
+/**
+ * Deals `need` places out by share: the k-th place of a category costs k less a daily bit of luck, so one whose share is
+ * a third of a place gets one every third day. Then round by round, best post first.
+ */
+function share(buckets: Bucket[], need: number): string[] {
+  buckets.sort((a, b) => cmpScored(a.top[0]!, b.top[0]!));
+  const most = Math.ceil(need / 3);
+  const claim = (b: Bucket) => (b.taken < b.top.length ? Math.sqrt(b.unseen) / (b.taken + 1 - b.luck) : 0);
+  let left = need;
+  for (; left > 0; left--) {
+    let next: Bucket | undefined;
+    for (const b of buckets) {
+      if (!claim(b)) continue;
+      const over = b.taken >= most;
+      if (!next || (over === (next.taken >= most) ? claim(b) > claim(next) : !over)) next = b;
+    }
+    if (!next) break;
+    next.taken++;
+  }
+  const out: string[] = [];
+  for (let round = 0; out.length < need - left; round++) for (const b of buckets) if (round < b.taken) out.push(b.top[round]!.id);
+  return out;
 }
 
 /* ───────────────────────── Streaks ───────────────────────── */
@@ -491,6 +542,13 @@ export function computeStreak(stats: RecallStats, today: string): StreakInfo {
   return { current, longest: Math.max(stats.longest, current), todayCounts, atRisk: current > 0 && !todayCounts && !rest.has(today) };
 }
 
+/** The first day Recall was used; none before the first answer. Days before it were not missed. */
+export function firstDay(stats: RecallStats): string | undefined {
+  let first: string | undefined;
+  for (const d of [...stats.activeDays, ...Object.keys(stats.daily)]) if (!first || d < first) first = d;
+  return first;
+}
+
 export const MAX_DAYS_KEPT = 1200;
 export const MAX_DAILY_KEPT = 400;
 /** Far above what anyone can do; a higher number is damage. */
@@ -528,11 +586,15 @@ export function markRestDay(stats: RecallStats, day: string): RecallStats {
 
 export interface RecallPrefs {
   cardsPerDay: number;
-  /** Category ids to include; empty means every category. */
+  /** Category ids to include; empty means none was picked: see `everything`. */
   categories: string[];
+  /** With no category picked: every one of them. Else jokes and sports are off to start with. */
+  everything: boolean;
+  /** From the second time on, show only the opening of a post until asked for the rest (lib/recall-opening). */
+  hideFirst: boolean;
 }
 
-export const DEFAULT_RECALL_PREFS: RecallPrefs = { cardsPerDay: DEFAULT_CARDS_PER_DAY, categories: [] };
+export const DEFAULT_RECALL_PREFS: RecallPrefs = { cardsPerDay: DEFAULT_CARDS_PER_DAY, categories: [], everything: false, hideFirst: true };
 
 export interface RecallSession {
   /** Local day this plan belongs to. */
@@ -559,9 +621,12 @@ export const recallSessionItem = storage.defineItem<RecallSession | null>('local
 
 export function normalizePrefs(p: Partial<RecallPrefs> | null | undefined): RecallPrefs {
   const n = Number(p?.cardsPerDay);
+  const categories = Array.isArray(p?.categories) ? [...new Set(p.categories.filter((c) => typeof c === 'string'))] : [];
   return {
     cardsPerDay: (CARDS_PER_DAY_OPTIONS as readonly number[]).includes(n) ? n : DEFAULT_CARDS_PER_DAY,
-    categories: Array.isArray(p?.categories) ? [...new Set(p.categories.filter((c) => typeof c === 'string'))] : [],
+    categories,
+    everything: p?.everything === true && !categories.length,
+    hideFirst: p?.hideFirst !== false,
   };
 }
 
@@ -591,13 +656,27 @@ export async function getRecallPrefs(): Promise<RecallPrefs> {
   return normalizePrefs(await recallPrefsItem.getValue());
 }
 
+/**
+ * The choice without categories deleted since; with none left, as if nobody had chosen. The stored choice keeps them,
+ * so undoing the deletion brings the filter back. No categories at all means they are not loaded yet.
+ */
+export function withoutDeleted(prefs: RecallPrefs, existing: Iterable<string>): RecallPrefs {
+  const ids = new Set(existing);
+  if (!ids.size || prefs.categories.every((c) => ids.has(c))) return prefs;
+  return { ...prefs, categories: prefs.categories.filter((c) => ids.has(c)) };
+}
+
+/** What Recall draws from now. */
+const livePrefs = async (prefs: RecallPrefs) => withoutDeleted(prefs, await db.categories.toCollection().primaryKeys());
+
 export async function updateRecallPrefs(patch: Partial<RecallPrefs>): Promise<RecallPrefs> {
   const next = normalizePrefs({ ...(await getRecallPrefs()), ...patch });
   await recallPrefsItem.setValue(next);
   return next;
 }
 
-export const filterKey = (categories: readonly string[]) => [...categories].sort().join(',');
+/** What a plan was drawn from. The empty key is also that of plans made before jokes and sports were off: those stay for their day. */
+export const filterKey = (p: Pick<RecallPrefs, 'categories' | 'everything'>) => (p.everything ? '*' : [...p.categories].sort().join(','));
 
 const nextRev = (s: RecallSession | null | undefined) => (s?.rev ?? 0) + 1;
 
@@ -608,7 +687,7 @@ export function isNewerSession(prev: RecallSession | null | undefined, next: Rec
 
 /** Does `session` still describe today's plan for these prefs? */
 export function sessionMatches(session: RecallSession | null | undefined, prefs: RecallPrefs, today: string, libSize?: number): boolean {
-  if (!session || session.day !== today || session.limit !== prefs.cardsPerDay || session.filter !== filterKey(prefs.categories)) return false;
+  if (!session || session.day !== today || session.limit !== prefs.cardsPerDay || session.filter !== filterKey(prefs)) return false;
   // An empty plan (nothing to review) is worth retrying when new posts arrive.
   if (!session.ids.length && libSize !== undefined && libSize !== session.libSize) return false;
   return true;
@@ -624,6 +703,20 @@ export function pendingIds(session: RecallSession | null | undefined): string[] 
 /** Can this post be shown in a session right now? */
 export function isPlayable(b: Bookmark | undefined, card: RecallCard | undefined): b is Bookmark {
   return !!b && !b.archived && card?.state !== 'done';
+}
+
+/** Those of `ids` that can be shown right now: not archived, deleted or done with elsewhere. */
+async function playableIds(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const [bs, cs] = await Promise.all([db.bookmarks.bulkGet(ids), db.recall.bulkGet(ids)]);
+  return ids.filter((_, i) => isPlayable(bs[i], cs[i]));
+}
+
+/** Pending posts answered "Again" today: promised for later today, so a new plan keeps them (unless the filter leaves them out). */
+async function comingBack(session: RecallSession, categories: readonly string[], now: number, tz?: string): Promise<string[]> {
+  const ids = await playableIds(pendingIds(session));
+  const [bs, cs] = await Promise.all([db.bookmarks.bulkGet(ids), db.recall.bulkGet(ids)]);
+  return ids.filter((_, i) => againToday(cs[i], now, tz) && (!categories.length || categories.includes(bs[i]!.category)));
 }
 
 // Every write goes through one queue so rapid ratings never interleave read-modify-write cycles.
@@ -657,37 +750,58 @@ export function ensureTodaySession(lib: LibrarySource, opts: TimeOpts = {}): Pro
   return serial(async () => {
     const now = opts.now ?? Date.now();
     const today = dayKey(now, opts.tz);
-    const [prefs, current] = await Promise.all([getRecallPrefs(), recallSessionItem.getValue()]);
+    const [prefs, current] = await Promise.all([getRecallPrefs().then(livePrefs), recallSessionItem.getValue()]);
     if (current && sessionMatches(current, prefs, today, lib.bookmarks.length)) return current;
     const sameDay = current?.day === today;
     const reviewed = sameDay ? current.reviewed : [];
     const bonus = sameDay ? current.bonus : 0;
+    const again = sameDay ? await comingBack(current, prefs.categories, now, opts.tz) : [];
     const { dueCards, knownIds } = await queueInputs(now);
     const fill = buildQueue({
       bookmarks: lib.bookmarks,
       byId: lib.byId,
       dueCards,
       knownIds,
-      exclude: new Set(reviewed),
-      limit: Math.max(0, prefs.cardsPerDay + bonus - reviewed.length),
+      exclude: new Set([...reviewed, ...again]),
+      limit: Math.max(0, prefs.cardsPerDay + bonus - reviewed.length - again.length),
       categories: prefs.categories,
+      everything: prefs.everything,
       day: today,
       now,
     });
     const session: RecallSession = {
       day: today,
-      ids: [...reviewed, ...fill],
+      ids: [...reviewed, ...fill, ...again],
       reviewed,
       limit: prefs.cardsPerDay,
-      filter: filterKey(prefs.categories),
+      filter: filterKey(prefs),
       bonus,
       libSize: lib.bookmarks.length,
-      completedAt: sameDay && !fill.length ? current.completedAt : undefined,
+      completedAt: sameDay && !fill.length && !again.length ? current.completedAt : undefined,
       rev: nextRev(current),
     };
     if (!session.ids.length && lib.bookmarks.length) await recallStatsItem.setValue(markRestDay(normalizeStats(await recallStatsItem.getValue(), now), today));
+    else if (fill.length) {
+      // An earlier plan today found nothing (another filter, fewer posts); now there is something to review after all.
+      const stats = normalizeStats(await recallStatsItem.getValue(), now);
+      if (stats.restDays.includes(today)) await recallStatsItem.setValue({ ...stats, restDays: stats.restDays.filter((d) => d !== today) });
+    }
     await recallSessionItem.setValue(session);
     return session;
+  });
+}
+
+/**
+ * Drop a plan of which nothing can be shown any more, so that the day is planned again. Asks the disk first: the screen
+ * may be a moment behind an answer just taken back, or one given in another tab. Gives the plan that stands.
+ */
+export function dropPlan(planned: RecallSession): Promise<RecallSession | null> {
+  return serial(async () => {
+    if ((await playableIds(planned.ids)).length) return recallSessionItem.getValue();
+    const session = await recallSessionItem.getValue();
+    if (!session || session.day !== planned.day || session.rev !== planned.rev) return session;
+    await recallSessionItem.removeValue();
+    return null;
   });
 }
 
@@ -696,10 +810,10 @@ export function extendSession(lib: LibrarySource, count = 5, opts: TimeOpts = {}
   return serial(async () => {
     const now = opts.now ?? Date.now();
     const today = dayKey(now, opts.tz);
-    const [prefs, session] = await Promise.all([getRecallPrefs(), recallSessionItem.getValue()]);
+    const [prefs, session] = await Promise.all([getRecallPrefs().then(livePrefs), recallSessionItem.getValue()]);
     if (!session || session.day !== today) return session;
     const { dueCards, knownIds } = await queueInputs(now);
-    const fill = buildQueue({ bookmarks: lib.bookmarks, byId: lib.byId, dueCards, knownIds, exclude: new Set(session.ids), limit: count, categories: prefs.categories, day: today, now });
+    const fill = buildQueue({ bookmarks: lib.bookmarks, byId: lib.byId, dueCards, knownIds, exclude: new Set(session.ids), limit: count, categories: prefs.categories, everything: prefs.everything, day: today, now });
     const next: RecallSession = { ...session, ids: [...session.ids, ...fill], bonus: session.bonus + count, rev: nextRev(session) };
     await recallSessionItem.setValue(next);
     return next;
@@ -717,7 +831,7 @@ export interface ReviewResult {
   /** "Again soon" sent the card to the back of today's session (it is still pending). */
   requeued: boolean;
   /** State needed to take this review back, and the local day it was counted on (see undoReview). */
-  undo: { prevCard?: RecallCard; prevSession: RecallSession | null; prevStats: RecallStats; prevRead?: 0 | 1; prevArchived?: 0 | 1; day: string };
+  undo: { prevCard?: RecallCard; prevSession: RecallSession | null; prevStats: RecallStats; prevRead?: 0 | 1; prevImported?: 1; prevArchived?: 0 | 1; day: string };
 }
 
 /**
@@ -731,14 +845,16 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
     const [prevCard, bookmark, prevSession, rawStats] = await Promise.all([db.recall.get(id), db.bookmarks.get(id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
     const prevStats = normalizeStats(rawStats, now);
     // "Again" (first time today, with other cards still waiting) keeps the card in today's session, at the back.
-    const alone = !(prevSession && prevSession.day === today && pendingIds(prevSession).some((x) => x !== id));
+    // Posts archived or deleted since the plan was made are not waiting: the view does not show them either.
+    const alone = !(prevSession?.day === today && (await playableIds(pendingIds(prevSession).filter((x) => x !== id))).length);
     const requeue = rating === 'again' && againRequeues(prevCard, now, opts.tz, alone);
     const card = schedule(prevCard, id, rating, now, opts.tz, { alone });
     await db.recall.put(card);
     if (rating === 'notUseful') {
       if (bookmark && !bookmark.archived) await setArchived([id], true);
-    } else if (bookmark && !bookmark.read) {
-      await setRead([id], true);
+    } else if (bookmark && neverOpened(bookmark)) {
+      // Now it was; an old import stops counting as unopened too.
+      await markOpened([id]);
     }
 
     let session = prevSession;
@@ -753,13 +869,13 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
     session = { ...session, rev: nextRev(prevSession) };
     let stats = recordReviews(prevStats, today);
     let completed = false;
-    if (session.limit !== -1 && !session.completedAt && !pendingIds(session).length) {
+    if (session.limit !== -1 && !session.completedAt && alone && !requeue) {
       session = { ...session, completedAt: now };
       stats = markDayComplete(stats, today);
       completed = true;
     }
     await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(stats)]);
-    return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevArchived: bookmark?.archived, day: today } };
+    return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevImported: bookmark?.imported, prevArchived: bookmark?.archived, day: today } };
   });
 }
 
@@ -788,7 +904,7 @@ function withoutReview(stats: RecallStats, prev: RecallStats, day: string, dayCo
  */
 export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | null; stats: RecallStats }> {
   return serial(async () => {
-    const { prevCard, prevSession, prevStats, prevRead, prevArchived, day } = r.undo;
+    const { prevCard, prevSession, prevStats, prevRead, prevImported, prevArchived, day } = r.undo;
     const [card, session, rawStats] = await Promise.all([db.recall.get(r.id), recallSessionItem.getValue(), recallStatsItem.getValue()]);
     const stats = normalizeStats(rawStats);
     if (!card || card.lastReviewedAt !== r.card.lastReviewedAt || card.reviews !== r.card.reviews) return { session, stats };
@@ -797,6 +913,7 @@ export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | 
     if (prevCard) await db.recall.put(prevCard);
     else await db.recall.delete(r.id);
     if (r.rating !== 'notUseful' && prevRead === 0) await setRead([r.id], false);
+    if (prevImported && prevRead === 1) await setImported([r.id]);
 
     let next = session;
     if (session && session.day === day) {
@@ -821,12 +938,77 @@ export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | 
   });
 }
 
+/** Posts marked "Done with it" that are still in the library, the latest first. */
+export async function doneWithPosts(): Promise<Bookmark[]> {
+  const cards = (await db.recall.where('state').equals('done').toArray()).filter((c) => c.lastRating !== 'notUseful').sort((a, b) => (b.lastReviewedAt ?? 0) - (a.lastReviewedAt ?? 0));
+  return (await db.bookmarks.bulkGet(cards.map((c) => c.id))).filter((b): b is Bookmark => !!b && !b.archived);
+}
+
+/** "Bring back": a post marked "Done with it" is reviewed again, from tomorrow, on the first step. Gives the card as it was. */
+export function bringBack(id: string, opts: TimeOpts = {}): Promise<RecallCard | undefined> {
+  return serial(async () => {
+    const now = opts.now ?? Date.now();
+    const card = await db.recall.get(id);
+    if (!card || card.state !== 'done') return undefined;
+    await db.recall.put({ ...card, state: 'learning', reps: 0, interval: 1, due: nextDayStart(now, opts.tz) });
+    return card;
+  });
+}
+
+/** Retires it again, unless it was answered (or reset) in the meantime. */
+export function undoBringBack(before: RecallCard): Promise<boolean> {
+  return serial(async () => {
+    const card = await db.recall.get(before.id);
+    if (!card || card.state === 'done' || card.reviews !== before.reviews || card.lastReviewedAt !== before.lastReviewedAt) return false;
+    await db.recall.put(before);
+    return true;
+  });
+}
+
 /** "Skip": no scheduling change, the card moves to the end of today's queue. */
 export function skipCard(id: string): Promise<RecallSession | null> {
   return serial(async () => {
     const session = await recallSessionItem.getValue();
     if (!session || !session.ids.includes(id)) return session;
     const next = { ...session, ids: [...session.ids.filter((x) => x !== id), id], rev: nextRev(session) };
+    await recallSessionItem.setValue(next);
+    return next;
+  });
+}
+
+export interface Postponed {
+  id: string;
+  session: RecallSession | null;
+  undo: { prevCard?: RecallCard; due: number };
+}
+
+/** "Read later": out of today's session and back tomorrow, without an answer. Neither the schedule's steps nor the streak notice. */
+export function postpone(id: string, opts: TimeOpts = {}): Promise<Postponed> {
+  return serial(async () => {
+    const now = opts.now ?? Date.now();
+    const [prevCard, session] = await Promise.all([db.recall.get(id), recallSessionItem.getValue()]);
+    const due = nextDayStart(now, opts.tz);
+    await db.recall.put({ ...(prevCard ?? newCard(id, now)), due, postponed: true });
+    const next = session && session.ids.includes(id) ? { ...session, ids: session.ids.filter((x) => x !== id), rev: nextRev(session) } : session;
+    if (next !== session) await recallSessionItem.setValue(next);
+    return { id, session: next, undo: { prevCard, due } };
+  });
+}
+
+/** Takes "Read later" back: the post is next again today. Nothing happens once the day is over or it was answered elsewhere. */
+export function undoPostpone(p: Postponed, opts: TimeOpts = {}): Promise<RecallSession | null | undefined> {
+  return serial(async () => {
+    const [card, session] = await Promise.all([db.recall.get(p.id), recallSessionItem.getValue()]);
+    if (!card || card.due !== p.undo.due || card.reviews !== p.undo.prevCard?.reviews) return undefined;
+    if (p.undo.prevCard) await db.recall.put(p.undo.prevCard);
+    else await db.recall.delete(p.id);
+    if (!session || session.day !== dayKey(opts.now ?? Date.now(), opts.tz) || session.ids.includes(p.id)) return session;
+    const done = new Set(session.reviewed);
+    const ids = [...session.ids];
+    const at = ids.findIndex((x) => !done.has(x));
+    ids.splice(at < 0 ? ids.length : at, 0, p.id);
+    // The day stays earned if finishing without this post had earned it.
+    const next = { ...session, ids, completedAt: undefined, rev: nextRev(session) };
     await recallSessionItem.setValue(next);
     return next;
   });
@@ -876,7 +1058,7 @@ export interface RecallSummary {
 /**
  * How many cards buildQueue would plan right now, up to `slots`, without
  * reading the whole library: due cards whose post is still playable, then
- * posts that never entered Recall.
+ * posts that never entered Recall. (What is off to start with counts too: it fills the places that stay free.)
  */
 async function countPlannable(categories: readonly string[], reviewed: ReadonlySet<string>, slots: number, now: number): Promise<number> {
   const cats = categories.length ? new Set(categories) : null;
@@ -906,18 +1088,14 @@ async function countPlannable(categories: readonly string[], reviewed: ReadonlyS
 
 /** Dexie-only part of the summary (safe inside liveQuery). */
 export async function summarize(prefsIn: RecallPrefs, session: RecallSession | null, statsIn: RecallStats, now: number, tz?: string): Promise<RecallSummary> {
-  const prefs = normalizePrefs(prefsIn);
+  const prefs = await livePrefs(normalizePrefs(prefsIn));
   const stats = normalizeStats(statsIn, now);
   const today = dayKey(now, tz);
   const streak = computeStreak(stats, today);
   const reviewedToday = session?.day === today ? session.reviewed.length : 0;
   let dueToday: number;
   if (session && sessionMatches(session, prefs, today)) {
-    const pending = pendingIds(session);
-    if (pending.length) {
-      const [bs, cs] = await Promise.all([db.bookmarks.bulkGet(pending), db.recall.bulkGet(pending)]);
-      dueToday = pending.filter((_, i) => isPlayable(bs[i], cs[i])).length;
-    } else dueToday = 0;
+    dueToday = (await playableIds(pendingIds(session))).length;
   } else {
     const slots = Math.max(0, prefs.cardsPerDay + (session?.day === today ? session.bonus : 0) - reviewedToday);
     if (!slots) dueToday = 0;

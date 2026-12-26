@@ -13,20 +13,26 @@ import { fold, markWords, type DemoPost, type Term } from "./demo/mark";
  * nothing moves when it loads. The posts and the search follow once the page is
  * done (or at the first touch of the box), so they never hold it up.
  *
- * The sheet has a fixed height: results change, the page around them does not.
- * Longer lists scroll inside it; on phones, where that would trap the thumb,
- * three posts show and a button opens the rest. The phone's minimum height is
- * three posts, the first with a picture, which grows with the screen.
+ * Each example finds one post, so the sheet starts short. The first search with
+ * more to show makes it tall, and it stays so while the visitor types: the page
+ * moves once, not with every letter. An example makes it short again. Longer
+ * lists scroll inside it; on phones, where that would trap the thumb, three
+ * posts show and a button opens the rest. The tall phone sheet is three posts
+ * high, the first with a picture, which grows with the screen.
  */
 
 /** Posts a phone shows before "Show all". */
 const FEW = 3;
+/** Results that fit the short sheet. */
+const SHORT = 1;
+/** The sidebar is as long as the short sheet: the topics with the most to look at, not "Other". */
+const LISTED_FROM = 3;
 
 function Marked({ text, terms }: { text: string; terms: Term[] }) {
   return markWords(text, terms).map((run, i) => (run.hit ? <mark key={i}>{run.text}</mark> : run.text));
 }
 
-/** Matched words that aren't what was typed ("learn" for "padhai"): shows why a post is there. */
+/** Matched words that aren't what was typed ("job" for "naukri"): shows why a post is there. */
 function otherWords(texts: string[], terms: Term[]): string[] {
   const out: string[] = [];
   for (const text of texts) {
@@ -79,6 +85,7 @@ export function LiveSearch({
   const [category, setCategory] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [all, setAll] = useState(false);
+  const [tall, setTall] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   /** The button that was pressed goes away with the empty state: carry on from the posts it finds. */
@@ -107,6 +114,7 @@ export function LiveSearch({
     return category ? { posts: engine.posts.filter((p) => p.category === category), terms: [], partial: false } : engine.search(query);
   }, [live, engine, category, query, first]);
   const { terms, partial, posts: results } = found;
+  if (results.length > SHORT && !tall) setTall(true);
   /** Typed before the posts have arrived: what is shown isn't the answer yet. */
   const waiting = live && !engine;
   const failed = live && engine === "failed";
@@ -128,17 +136,23 @@ export function LiveSearch({
   };
   const type = (value: string) => show(value, null);
   const pick = (id: string | null) => show("", id);
+  const remember = (value: string) => {
+    setTall(false);
+    show(value, null);
+  };
 
   const count = t.count.replace("{n}", String(results.length)).replace("{total}", String(total));
   const typed = fold(query).trim();
-  const meaning = results.length && Object.hasOwn(t.meanings, typed) ? t.meanings[typed] : undefined;
-  const also = meaning ? t.means.replace("{word}", typed).replace("{meaning}", meaning) : others.length ? t.also.replace("{words}", others.map((w) => `“${w}”`).join(", ")) : "";
+  /** The example in the box, however it got there. */
+  const example = category ? undefined : t.suggestions.find((s) => fold(s.query) === typed);
+  const also = others.length ? t.also.replace("{words}", others.map((w) => `“${w}”`).join(", ")) : "";
+  const one = results.length === 1;
 
   return (
     <div className="demo lg:grid lg:grid-cols-[196px_minmax(0,1fr)] lg:gap-3" data-live={live || undefined}>
       {/* The app's sidebar, lying straight on the page. */}
       <div role="group" aria-label={t.categories} className="needs-js hidden pt-1 lg:block">
-        {[{ id: null, name: t.all, count: total }, ...categories].map((c) => {
+        {[{ id: null, name: t.all, count: total }, ...categories.filter((c) => c.count >= LISTED_FROM && c.id !== "other")].map((c) => {
           const active = category === c.id && (c.id !== null || !query);
           return (
             <button
@@ -158,7 +172,7 @@ export function LiveSearch({
         })}
       </div>
 
-      <div className="sheet flex flex-col overflow-hidden max-sm:min-h-[calc(714px+52.4vw)] sm:h-[650px] lg:h-[548px]">
+      <div className={clsx("sheet flex flex-col overflow-hidden", tall ? "max-sm:min-h-[calc(714px+52.4vw)] sm:h-[650px] lg:h-[548px]" : "sm:min-h-[23rem]")}>
         <form role="search" onSubmit={(e) => e.preventDefault()} className="relative shrink-0 border-b border-line">
           <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted sm:left-5" aria-hidden="true" />
           <input
@@ -192,25 +206,31 @@ export function LiveSearch({
           </button>
         </form>
 
-        <div className="flex shrink-0 flex-col gap-x-6 px-4 pt-2 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:pt-3">
-          <p role="status" className="order-2 min-h-5 truncate text-[13px] leading-5 text-muted sm:order-none">
-            {failed || waiting ? null : count}
-            {also && !failed && !waiting ? <span className="text-fg-2"> · {also}</span> : null}
-          </p>
-          <div className={clsx("needs-js -mx-4 flex items-center overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:shrink-0 sm:px-0", !results.length && "invisible")}>
-            <span className="shrink-0 pr-1 text-[13px] text-muted">{t.tryLabel}</span>
+        <div className={clsx("needs-js flex shrink-0 items-center px-4 pt-2 sm:px-5 sm:pt-3 max-sm:flex-col max-sm:items-start", !results.length && "invisible")}>
+          <span id="remember" className="shrink-0 pr-2 text-[13.5px] text-muted max-sm:pt-1">
+            {t.tryLabel}
+          </span>
+          <div role="group" aria-labelledby="remember" className="-mx-4 flex max-w-[100vw] items-center gap-1 overflow-x-auto px-4 [scrollbar-width:none] max-sm:w-[calc(100%+2rem)] sm:mx-0 sm:flex-wrap sm:px-0">
             {t.suggestions.map((s) => (
               <button
-                key={s}
+                key={s.query}
                 type="button"
-                onClick={() => type(s)}
-                className="h-11 shrink-0 rounded-lg px-2.5 text-[13.5px] font-medium text-fg-2 underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:bg-panel-2 hover:text-fg sm:h-8 sm:px-2"
+                aria-pressed={s === example}
+                onClick={() => remember(s.query)}
+                className={clsx(
+                  "h-11 shrink-0 rounded-lg px-2.5 text-[14px] font-medium transition-colors duration-150 sm:h-8",
+                  s === example ? "bg-panel-3 text-fg" : "text-fg-2 underline decoration-line-strong underline-offset-4 hover:bg-panel-2 hover:text-fg",
+                )}
               >
-                {s}
+                {s.label}
               </button>
             ))}
           </div>
         </div>
+        <p role="status" className="min-h-5 shrink-0 truncate px-4 pt-2 text-[13px] leading-5 text-muted sm:px-5">
+          {failed || waiting ? null : count}
+          {also && !failed && !waiting ? <span className="text-fg-2"> · {also}</span> : null}
+        </p>
 
         {/* Always there, so that a screen reader hears the sentence when it appears. */}
         <div role="status" className="shrink-0 px-4 sm:px-5">
@@ -226,12 +246,12 @@ export function LiveSearch({
           </div>
         ) : results.length ? (
           <div ref={list} tabIndex={0} role="region" aria-label={count} aria-busy={waiting || undefined} className="mt-3 min-h-0 flex-1 overflow-hidden transition-opacity duration-150 focus-visible:outline-offset-[-3px] aria-busy:opacity-50 sm:overflow-y-auto">
-            <ul className="columns-1 gap-3 px-3 pb-3 sm:columns-2 sm:px-4 xl:columns-3">
+            <ul className={clsx("columns-1 gap-3 px-3 pb-3 sm:px-4", !one && "sm:columns-2 xl:columns-3")}>
               {results.map((p, i) => {
                 const short = p.text.length < 90;
                 const tags = terms.length ? p.tags.filter((tag) => markWords(tag, terms).some((run) => run.hit)) : [];
                 return (
-                  <li key={p.id} className={clsx("mb-3 break-inside-avoid rounded-xl bg-tile p-4 max-sm:flex max-sm:flex-col", all || "max-sm:nth-[n+4]:hidden")}>
+                  <li key={p.id} className={clsx("mb-3 break-inside-avoid rounded-xl bg-tile p-4 max-sm:flex max-sm:flex-col", one && "sm:p-6", all || "max-sm:nth-[n+4]:hidden")}>
                     {p.image ? (
                       // Bleeds to the tile's edges, cropped like a picture in the app. The box is sized before the file arrives.
                       // On phones it follows the words: the first screen then ends on the match, and doesn't wait for a picture (LCP).
@@ -259,12 +279,12 @@ export function LiveSearch({
                     ) : null}
                     <p
                       lang={p.lang}
-                      className={clsx("whitespace-pre-line text-fg max-sm:line-clamp-3", short ? "text-[18px] font-medium leading-[26px] tracking-[-0.01em]" : "text-[15px] leading-[23px]")}
+                      className={clsx("whitespace-pre-line text-fg", !one && "max-sm:line-clamp-3", one ? "max-w-3xl text-[19px] font-medium leading-[28px] tracking-[-0.01em] sm:text-[21px] sm:leading-[31px]" : short ? "text-[18px] font-medium leading-[26px] tracking-[-0.01em]" : "text-[15px] leading-[23px]")}
                     >
                       <Marked text={p.text} terms={terms} />
                     </p>
                     {p.title ? (
-                      <p className="mt-2 truncate text-[13px] text-muted max-sm:order-2">
+                      <p className={clsx("text-muted max-sm:order-2", one ? "mt-3 max-w-3xl text-pretty text-[15px] leading-[23px]" : "mt-2 truncate text-[13px]")}>
                         <Marked text={p.title} terms={terms} />
                       </p>
                     ) : null}
@@ -286,6 +306,7 @@ export function LiveSearch({
                 );
               })}
             </ul>
+            {one && example?.note ? <p className="text-pretty px-5 pb-4 text-[14px] leading-relaxed text-fg-2 sm:px-6">{example.note}</p> : null}
           </div>
         ) : (
           <div className="flex flex-1 flex-col px-6 pb-16 max-sm:pt-8 sm:justify-center sm:px-12">
@@ -294,15 +315,15 @@ export function LiveSearch({
             <div className="mt-5 flex flex-wrap gap-2">
               {t.suggestions.slice(0, 3).map((s) => (
                 <button
-                  key={s}
+                  key={s.query}
                   type="button"
                   onClick={() => {
                     toList.current = true;
-                    type(s);
+                    remember(s.query);
                   }}
                   className={buttonClasses({ variant: "secondary" })}
                 >
-                  {s}
+                  {s.label}
                 </button>
               ))}
             </div>

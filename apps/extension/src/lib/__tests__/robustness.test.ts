@@ -353,7 +353,7 @@ describe('ingest: unusual content', () => {
   });
 
   it('ingests posts with every optional field missing', async () => {
-    const bare = tweet('6000', '', { author: { id: '', name: '', handle: '', avatar: '', verified: false }, lang: 'und' });
+    const bare = tweet('6000', '', { author: { id: '', name: '', handle: 'someone', avatar: '', verified: false }, lang: 'und' });
     const res = await ingestTweets([{ tweet: bare }, { tweet: tweet('6001', 'no extras') }], { source: 'bookmark' });
     expect(res.added).toBe(2);
     const b = (await db.bookmarks.get('6000'))!;
@@ -363,6 +363,13 @@ describe('ingest: unusual content', () => {
     expect(b.poll).toBeUndefined();
     expect(b.article).toBeUndefined();
     expect(badValues(b)).toEqual([]);
+  });
+
+  it('does not store a post with nothing in it: no text, no author, no media', async () => {
+    const blank = tweet('6000', '', { author: { id: '', name: '', handle: '', avatar: '', verified: false } });
+    const res = await ingestTweets([{ tweet: blank }, { tweet: tweet('6001', 'here') }], { source: 'bookmark' });
+    expect(res.added).toBe(1);
+    expect(await db.bookmarks.get('6000')).toBeUndefined();
   });
 });
 

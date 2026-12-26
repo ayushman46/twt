@@ -35,8 +35,8 @@ interface Shown {
 const card: Shown = {};
 const shown = (): Shown => card;
 
-const EPOCH = 1288834974657n;
-export const snowflake = (ms: number) => String((BigInt(ms) - EPOCH) << 22n);
+/** A place in X's list, as in every real sample whose date is known: Unix milliseconds times 2^20. */
+export const position = (ms: number) => String(BigInt(ms) << 20n);
 /** Saved on X `i` hours before this (larger i = older). */
 const NOW = Date.UTC(2026, 9, 20, 12);
 export const savedAt = (i: number) => NOW - i * 3_600_000;
@@ -60,11 +60,12 @@ export function tweet(i: number, patch: Partial<TweetData> = {}): TweetData {
     ...patch,
   };
 }
-export const item = (i: number) => ({ tweet: tweet(i), sortIndex: snowflake(savedAt(i)) });
+export const item = (i: number) => ({ tweet: tweet(i), sortIndex: position(savedAt(i)) });
 export const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
 
 type Handler = (msg: unknown, sender: unknown, respond: (r: unknown) => void) => unknown;
 const TAB = 7;
+const OWN = 'chrome-extension://x';
 const realTick = () => new Promise<void>((r) => setImmediate(r));
 
 /** X as the user sees it: what is on the page, and how the next request goes. */
@@ -155,8 +156,9 @@ export class FakeX {
   }
 }
 
-/** Import the background and return a way to send it messages. */
-export async function startBackground() {
+/** Import the background and return a way to send it messages. `consent: false`: the user has not agreed to anything yet. */
+export async function startBackground({ consent = true } = {}) {
+  if (consent) await (await import('../consent')).consentItem.setValue(1);
   let handler: Handler | undefined;
   const events: Record<string, (...a: unknown[]) => Promise<void>> = {};
   const b = fakeBrowser as unknown as Record<string, Record<string, unknown>>;
@@ -165,12 +167,17 @@ export async function startBackground() {
   vi.spyOn(fakeBrowser.runtime.onMessage, 'addListener').mockImplementation(((f: Handler) => void (handler ??= f)) as never);
   vi.spyOn(fakeBrowser.runtime.onInstalled, 'addListener').mockImplementation(((f: never) => void (events.installed = f)) as never);
   vi.spyOn(fakeBrowser.tabs.onRemoved, 'addListener').mockImplementation(((f: never) => void (events.removed = f)) as never);
+  fakeBrowser.runtime.getManifest = (() => ({ version: '1.2.5' })) as never;
+  fakeBrowser.runtime.getURL = ((p: string) => OWN + p) as never;
   const bg = (await import('@/entrypoints/background')).default as unknown as { main(): void };
   bg.main();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const call = (msg: Record<string, unknown>, tab = TAB): Promise<any> =>
-    new Promise((resolve) => handler!(structuredClone(msg), { tab: { id: tab }, url: 'https://x.com/i/bookmarks' }, (r) => resolve(structuredClone(r))));
-  return { call, events };
+  const call = (msg: Record<string, unknown>, tab = TAB, url = 'https://x.com/i/bookmarks'): Promise<any> =>
+    // `false`: the message is not for the background (or not from there), and nobody answers.
+    new Promise((resolve) => handler!(structuredClone(msg), { tab: { id: tab }, url }, (r) => resolve(structuredClone(r))) === false && resolve(undefined));
+  /** The same from the dashboard. */
+  const callOwn = (msg: Record<string, unknown>) => call(msg, 1, `${OWN}/dashboard.html`);
+  return { call, callOwn, events };
 }
 
 type Background = Awaited<ReturnType<typeof startBackground>>;
@@ -189,7 +196,7 @@ export interface SyncRunOptions {
    * What happens in the open page after the run has ended. `goTo`: X changes the address without loading a page.
    * Both wait for a few (simulated) seconds after it.
    */
-  after?: (page: { goTo: (path: string) => Promise<void>; wait: () => Promise<void>; card: () => { subtitle?: string; open: boolean } }) => Promise<void>;
+  after?: (page: { goTo: (path: string) => Promise<void>; wait: () => Promise<void>; card: () => { subtitle?: string; open: boolean }; /** What the script in X's page was last told: may it read? */ told: () => boolean | undefined; /** An event of the window. */ fire: (type: string, e: object) => Promise<void>; invalidate: () => void }) => Promise<void>;
 }
 
 /** Press Sync, and let it run until it has ended (or `minutes` have passed). */
@@ -197,7 +204,9 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   const { syncStateItem } = await import('../storage');
   const w = globalThis as unknown as Record<string, unknown>;
   const listeners: Array<(e: unknown) => void> = [];
-  const onAddress: Array<() => void> = [];
+  const onWindow: Record<string, Array<(e?: unknown) => void>> = {};
+  const onInvalid: Array<() => void> = [];
+  let told: boolean | undefined;
   const x = new FakeX((msg) => listeners.forEach((f) => f({ source: w, data: { source: 'twtdash:main', msg: structuredClone(msg) } })));
   x.bookmarks = bookmarks;
   if (o.source === 'like') {
@@ -227,6 +236,7 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
     location: Object.defineProperty({ assign() {} }, 'pathname', { get: () => x.path }),
     scrollTo: () => x.load(),
     scrollBy: () => {},
+    postMessage: (m: { consent?: boolean }) => void (told = m.consent),
     addEventListener: (t: string, f: (e: unknown) => void) => t === 'message' && listeners.push(f),
     removeEventListener: () => {},
     document: x.document(),
@@ -249,7 +259,7 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   try {
     vi.resetModules();
     const cs = (await import('@/entrypoints/x-bridge.content/index')).default as unknown as { main(ctx: unknown): void };
-    cs.main({ onInvalidated() {}, addEventListener: (_: unknown, type: string, f: () => void) => void (type === 'wxt:locationchange' && onAddress.push(f)) });
+    cs.main({ onInvalidated: (f: () => void) => onInvalid.push(f), addEventListener: (_: unknown, type: string, f: () => void) => void (onWindow[type] ??= []).push(f) });
     const until = from + (o.minutes ?? 60) * 60_000;
     do {
       await vi.advanceTimersByTimeAsync(100);
@@ -271,10 +281,16 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
       wait,
       goTo: async (path) => {
         x.path = path;
-        onAddress.forEach((f) => f());
+        onWindow['wxt:locationchange']?.forEach((f) => f());
         await wait();
       },
       card: () => ({ subtitle: shown().last?.subtitle, open: !!shown().open }),
+      told: () => told,
+      fire: async (type, e) => {
+        onWindow[type]?.forEach((f) => f(e));
+        await wait();
+      },
+      invalidate: () => onInvalid.forEach((f) => f()),
     });
     if (o.stayMinutes) await vi.advanceTimersByTimeAsync(o.stayMinutes * 60_000);
   } finally {

@@ -47,7 +47,7 @@ export function needsFirstImport(last: LastSync, backfill: Backfill | null | und
 
 /** The run read the whole list on X, and there was not one post in it. */
 export function foundNone(s: SyncState): boolean {
-  return s.status === 'done' && !!s.ended && !s.found;
+  return s.status === 'done' && !!s.ended && !s.found && !s.unread;
 }
 
 /**
@@ -76,11 +76,15 @@ export function syncView(state: SyncState, last: LastSync, backfill: Backfill | 
   return at ? { kind: 'synced', at, ...(foundNone(state) && { none: source }) } : { kind: 'never' };
 }
 
+/** The user pressed Stop on a later sync. A first import that was stopped is 'interrupted' instead. */
+export const stoppedByHand = (v: SyncView) => v.kind === 'stopped' && v.reason === 'userStopped';
+
 /** What the main Sync button does for a given status. */
 export type SyncAction = 'focus' | 'logIn' | 'firstSync' | 'resumeImport' | 'retry' | 'resume' | 'sync';
 
 /** `loaded: false`: storage has not been read yet, so a first import is not offered to someone who synced long ago. */
 export function primaryAction(v: SyncView & { loaded?: boolean; firstImport?: boolean }): { action: SyncAction; source: Source; mode: SyncMode } {
+  const fresh = v.loaded !== false && (v.firstImport || v.kind === 'never') ? ({ action: 'firstSync', source: 'bookmark', mode: 'full' } as const) : ({ action: 'sync', source: 'bookmark', mode: 'quick' } as const);
   switch (v.kind) {
     case 'syncing':
     case 'paused':
@@ -91,10 +95,11 @@ export function primaryAction(v: SyncView & { loaded?: boolean; firstImport?: bo
       // Logged in again: nothing is wrong any more, so it is not "Try again".
       return { action: v.login === 'waiting' ? 'logIn' : v.login !== 'back' ? 'retry' : v.first && v.source === 'bookmark' ? 'firstSync' : 'sync', source: v.source, mode: v.mode };
     case 'stopped':
-      return { action: 'resume', source: v.source, mode: v.mode };
+      // Stopped by hand: what comes next is new bookmarks, not the same long run again.
+      return stoppedByHand(v) ? fresh : { action: 'resume', source: v.source, mode: v.mode };
     case 'synced':
     case 'never':
-      return v.loaded !== false && (v.firstImport || v.kind === 'never') ? { action: 'firstSync', source: 'bookmark', mode: 'full' } : { action: 'sync', source: 'bookmark', mode: 'quick' };
+      return fresh;
   }
 }
 

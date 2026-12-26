@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { t, useT } from '@/i18n';
 import { DEMO_PREFIX } from '@/lib/demo';
 import { dayKey, useClock } from '@/lib/recall';
-import { primaryAction, staleSince } from '@/lib/sync-status';
+import { primaryAction, staleSince, stoppedByHand } from '@/lib/sync-status';
 import { syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import { useLibrary } from '@/hooks/library';
 import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
@@ -51,7 +51,7 @@ function StaleNotice({ days, today }: { days: number; today: string }) {
 }
 
 /**
- * One line when syncing needs you: it failed, stopped, is waiting, never ran for a library of your own, or
+ * One line when syncing needs you: it failed, broke off, is waiting, never read the bookmarks for a library of your own, or
  * ran so long ago that posts are missing. A library that is up to date (or syncing as it should) says nothing
  * here; the sidebar has the status.
  */
@@ -62,24 +62,28 @@ export function SyncNotice() {
   const { last } = useSyncSnapshot();
   const now = useClock();
   if (!view.loaded || view.kind === 'syncing') return null;
-  if (view.kind === 'synced') {
+  /** Nothing is wrong: a sync that finished, or that you stopped yourself. */
+  const settled = view.kind === 'synced' || stoppedByHand(view);
+  // Only likes were read: the bookmarks are still to come. (No likes on X says nothing about them either way.)
+  const missing = view.kind === 'never' || (settled && view.firstImport && !(view.kind === 'synced' && view.none));
+  if (settled && !missing) {
     const days = staleSince(last.bookmark, now);
     // Nothing but sample posts: their banner has the Sync link.
     return days && lib.bookmarks.some((b) => !b.id.startsWith(DEMO_PREFIX)) ? <StaleNotice days={days} today={dayKey(now)} /> : null;
   }
-  // Sample posts bring their own banner with a Sync link.
-  if (view.kind === 'never' && lib.bookmarks.some((b) => b.id.startsWith(DEMO_PREFIX))) return null;
+  // Sample posts bring their own banner with a Sync link. Until the posts are read nobody knows whose they are.
+  if (missing && (lib.loading || lib.bookmarks.some((b) => b.id.startsWith(DEMO_PREFIX)))) return null;
   const next = primaryAction(view);
-  const fix = view.kind === 'never' ? t('home.neverSynced') : syncFixText(view);
+  const fix = missing ? t('home.neverSynced') : syncFixText(view);
   return (
     <p data-sync-notice={view.kind} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-[13px] leading-5 text-muted">
       <span>
-        <span className={cn('font-medium', view.kind === 'failed' && !view.login ? 'text-bad' : 'text-fg')}>{syncStatusText(view, lib.counts.total)}</span>
+        <span className={cn('font-medium', view.kind === 'failed' && !view.login ? 'text-bad' : 'text-fg')}>{syncStatusText(view)}</span>
         {/* Close the first sentence the way the second one does: “।” in Hindi, a full stop elsewhere. */}
         {fix ? <span>{fix.includes('।') ? '।' : '.'} {fix}</span> : null}
       </span>
-      {/* Below lg the Sync button is in the page bar, a thumb away. */}
-      <button type="button" className={cn(TEXT_LINK, 'max-lg:hidden')} onClick={() => runSyncAction(next)}>
+      {/* On a phone the Sync button is in the page bar, a thumb away. */}
+      <button type="button" className={cn(TEXT_LINK, 'max-md:hidden')} onClick={() => runSyncAction(next)}>
         {syncActionLabel(next.action, view)}
       </button>
     </p>

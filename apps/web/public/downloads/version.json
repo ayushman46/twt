@@ -1,14 +1,14 @@
 {
-  "version": "1.2.4",
+  "version": "1.2.5",
   "released": "2026-12-26",
-  "notes": "A smoother everyday twtdash. Your place in the Library stays put when you search, change the layout or close a post, Recall mixes new posts with the ones that are due, an import goes on by itself once you log in to X, and the keyboard works on every open post.",
-  "notesHi": "रोज़ का इस्तेमाल अब और आसान। सर्च करने, लेआउट बदलने या पोस्ट बंद करने पर लाइब्रेरी में आपकी जगह बनी रहती है, रिकॉल नई पोस्ट को दोहराने वाली पोस्ट के साथ मिलाकर दिखाता है, X पर लॉग इन करते ही इंपोर्ट अपने आप आगे बढ़ता है, और कीबोर्ड हर खुली पोस्ट पर काम करता है।",
+  "notes": "Sync now supports X's rebuilt site as well as the old one, and says what it found and where it stopped. So far that is tested on copies of X, not on every account. Search now finds other forms of a word and forgives typing mistakes. AI always says how many posts go where before it sends any. twtdash is free, with a new look on tablets and phones and over 100 fixes.",
+  "notesHi": "सिंक अब X की नई और पुरानी, दोनों साइट के लिए बना है, और बताता है कि क्या मिला और वह कहां रुका। अभी इसकी जांच X की नकल पर हुई है, हर अकाउंट पर नहीं। सर्च अब शब्द के दूसरे रूप भी ढूंढता है और टाइपिंग की गलतियां संभाल लेता है। AI को कुछ भी भेजने से पहले twtdash बताता है कि कितनी पोस्ट कहां जाएंगी। twtdash मुफ़्त है, टैबलेट और फ़ोन पर नया रूप है, और 100 से ज़्यादा सुधार हैं।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "496eceef855a97a40caf7e0c732d77bf61c21a06b29a2d04e62f48996bc4414d",
-    "firefox": "b6c19d7a4804a98e1d58241f1db99d8428ed22d9fc43b667223f98ea2953b09a"
+    "chrome": "9b486673bd518363df8cd2a89451182fd7053e0c56d6a4120af143e979f9119f",
+    "firefox": "f9e9430d5bfc585176443ab67a59470a34d966b80a3704c02cb86ee3d32bc2a6"
   }
 }

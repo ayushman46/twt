@@ -5,7 +5,7 @@
  * Leaving the field adds the text only if it is a tag you already have; anything else waits there as a
  * draft. Escape drops it.
  */
-import { Plus } from 'lucide-react';
+import { Check, Minus, Plus } from 'lucide-react';
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/i18n';
 import { normalizeTag } from '@/lib/actions';
@@ -34,7 +34,8 @@ export function tagOptions(all: Array<[string, number]>, typed: string, exclude:
     .slice(0, limit)
     .map(({ tag, count }) => ({ tag, count }));
   const exists = all.some(([tag]) => tag === v);
-  return exists ? matches : [...matches, { tag: v, count: 0, create: true }];
+  // A list ("ai, agents") is several tags, which Enter adds: one row would make a single tag of it.
+  return exists || typed.includes(',') ? matches : [...matches, { tag: v, count: 0, create: true }];
 }
 
 /**
@@ -44,7 +45,7 @@ export function tagOptions(all: Array<[string, number]>, typed: string, exclude:
  */
 export function defaultOption(options: TagOption[], typed: string): number {
   const v = normalizeTag(typed);
-  if (!v) return -1;
+  if (!v || typed.includes(',')) return -1;
   return options.findIndex((o) => o.tag === v);
 }
 
@@ -78,11 +79,16 @@ interface Props {
   side?: 'bottom' | 'top';
   /** Finger-sized: 44px rows, and a button that adds. */
   touch?: boolean;
+  /**
+   * Several posts are tagged at once: how many of them have each tag. Their tags come first, and choosing one that all
+   * have takes it off. Typing a tag only ever adds it.
+   */
+  among?: { counts: ReadonlyMap<string, number>; total: number; onRemove: (tag: string) => void };
 }
 
-export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, onDone, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch }, ref) {
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, onDone, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch, among }, ref) {
   const t = useT();
-  const { tags } = useLibrary();
+  const { allTags: tags } = useLibrary();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!);
@@ -92,7 +98,13 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   const hintId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const options = useMemo(() => tagOptions(tags, value, exclude), [tags, value, exclude]);
+  // In the order they had when the field opened: a row must not move from under the finger that has just changed it.
+  const [theirs] = useState(() => (among ? [...among.counts].sort((a, b) => b[1] - a[1]).map(([tag]) => tag) : []).slice(0, 6));
+  const options = useMemo<TagOption[]>(() => {
+    if (!theirs.length || normalizeTag(value)) return tagOptions(tags, value, exclude);
+    const all = new Map(tags);
+    return [...theirs.map((tag) => ({ tag, count: all.get(tag) ?? 0 })), ...tagOptions(tags, '', [...exclude, ...theirs], 6 - theirs.length)];
+  }, [tags, value, exclude, theirs]);
   const shown = open && options.length > 0;
   // With text typed, the row Enter will take is highlighted (see defaultOption). An empty field highlights nothing.
   // `active` is a row someone moved to with the arrow keys; the mouse only points.
@@ -116,7 +128,12 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
       () => undefined,
     );
   };
-  const pick = (o: TagOption | undefined) => o && add([o.tag]);
+  const pick = (o: TagOption | undefined) => {
+    if (!o) return;
+    if (!among || among.counts.get(o.tag) !== among.total) return add([o.tag]);
+    type('');
+    among.onRemove(o.tag);
+  };
   const commitTyped = () => {
     if (typed.current.trim()) add(splitTags(typed.current));
   };
@@ -185,108 +202,123 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
   const hint = !touch && ((teach && focused) || (!focused && !!value.trim()));
 
   return (
-    <div className={cn('relative', className)}>
-      <div className={cn('flex items-center', touch ? 'h-11 gap-0.5' : 'h-7 gap-1.5')}>
-        <Plus className={cn('shrink-0 text-muted', touch ? 'size-4' : 'size-3.5')} aria-hidden />
-        <input
-          ref={input}
-          role="combobox"
-          aria-label={label}
-          aria-expanded={shown}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-describedby={hint ? hintId : undefined}
-          aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
-          autoFocus={autoFocus}
-          autoComplete="off"
-          enterKeyHint="done"
-          spellCheck={false}
-          value={value}
-          onChange={(e) => {
-            editing.current = true;
-            type(e.target.value);
-            if (draftFor) draftTag(draftFor, e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => {
-            editing.current = true;
-            setFocused(true);
-          }}
-          onBlur={() => {
-            setOpen(false);
-            setActive(-1);
-            // Not when only the window lost focus.
-            if (document.activeElement === input.current) return;
-            setFocused(false);
-            editing.current = false;
-            settle();
-            if (!entered.current) return;
-            setTeach(false);
-            try {
-              localStorage.setItem(LEARNED, '1');
-            } catch {
-              /* storage blocked: the line shows again next time */
-            }
-          }}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          className={cn(
-            'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
-            touch && 'h-9 w-auto min-w-0 flex-1 text-[15px]',
-            inputClassName,
-          )}
-        />
-        {touch && value.trim() ? (
-          <button
-            type="button"
-            // The field keeps the focus, and the keyboard stays for the next tag.
-            onPointerDown={(e) => e.preventDefault()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={enter}
-            className="h-11 min-w-11 shrink-0 rounded-lg px-3 text-[15px] font-medium text-fg active:bg-active"
-          >
-            {t('common.add')}
-          </button>
-        ) : null}
-      </div>
-      <div
-        id={listId}
-        role="listbox"
-        aria-label={t('tags.suggestions')}
-        hidden={!shown}
-        className={cn('absolute left-0 z-20 rounded-xl border border-line bg-panel p-1 shadow-pop', touch ? 'w-full' : 'w-64', side === 'top' ? (touch ? 'bottom-12' : 'bottom-8') : 'mt-1')}
-      >
-        {options.map((o, i) => (
-          <div
-            key={`${o.create ? '+' : ''}${o.tag}`}
-            id={optionId(i)}
-            role="option"
-            aria-selected={i === current}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(o)}
+    <div className={className}>
+      <div className="relative">
+        <div className={cn('flex items-center', touch ? 'h-11 gap-0.5' : 'h-7 gap-1.5')}>
+          <Plus className={cn('shrink-0 text-muted', touch ? 'size-4' : 'size-3.5')} aria-hidden />
+          <input
+            ref={input}
+            role="combobox"
+            aria-label={label}
+            aria-expanded={shown}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-describedby={hint ? hintId : undefined}
+            aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
+            autoFocus={autoFocus}
+            autoComplete="off"
+            enterKeyHint="done"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => {
+              editing.current = true;
+              type(e.target.value);
+              if (draftFor) draftTag(draftFor, e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              editing.current = true;
+              setFocused(true);
+              // What the posts have is worth seeing before anything is typed.
+              if (theirs.length) setOpen(true);
+            }}
+            onBlur={() => {
+              setOpen(false);
+              setActive(-1);
+              // Not when only the window lost focus.
+              if (document.activeElement === input.current) return;
+              setFocused(false);
+              editing.current = false;
+              settle();
+              if (!entered.current) return;
+              setTeach(false);
+              try {
+                localStorage.setItem(LEARNED, '1');
+              } catch {
+                /* storage blocked: the line shows again next time */
+              }
+            }}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder}
             className={cn(
-              'relative flex cursor-default items-center gap-2 rounded-lg px-2.5 text-fg-2 hover:bg-hover hover:text-fg',
-              touch ? 'h-11 text-[15px]' : 'h-8 text-[13px]',
-              'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0',
-              i === current && 'bg-active text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
+              'h-7 w-40 rounded-md bg-transparent px-1 text-[13px] text-fg outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-accent',
+              touch && 'h-9 w-auto min-w-0 flex-1 text-[15px]',
+              inputClassName,
             )}
-          >
-            {o.create ? (
-              <>
-                <Plus aria-hidden className="size-3.5 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{t('tags.create', { tag: o.tag })}</span>
-              </>
-            ) : (
-              <>
-                <span className="min-w-0 flex-1 truncate">#{o.tag}</span>
-                <span className="text-[12px] text-muted tabular-nums">
-                  <span aria-hidden>{fmtNumber(o.count)}</span>
-                  <span className="sr-only">{t('common.posts', { count: o.count })}</span>
-                </span>
-              </>
-            )}
-          </div>
-        ))}
+          />
+          {touch && value.trim() ? (
+            <button
+              type="button"
+              // The field keeps the focus, and the keyboard stays for the next tag.
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={enter}
+              className="h-11 min-w-11 shrink-0 rounded-lg px-3 text-[15px] font-medium text-fg active:bg-active"
+            >
+              {t('common.add')}
+            </button>
+          ) : null}
+        </div>
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={t('tags.suggestions')}
+          hidden={!shown}
+          className={cn('absolute left-0 z-20 rounded-xl border border-line bg-panel p-1 shadow-pop', touch ? 'w-full' : 'w-64', side === 'top' ? (touch ? 'bottom-12' : 'bottom-8') : 'mt-1')}
+        >
+          {options.map((o, i) => {
+            const n = among?.counts.get(o.tag) ?? 0;
+            return (
+              <div
+                key={`${o.create ? '+' : ''}${o.tag}`}
+                id={optionId(i)}
+                role="option"
+                aria-selected={i === current}
+                aria-checked={among && !o.create ? (n === among.total ? true : n ? 'mixed' : false) : undefined}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(o)}
+                className={cn(
+                  'relative flex cursor-default items-center gap-2 rounded-lg px-2.5 text-fg-2 hover:bg-hover hover:text-fg',
+                  touch ? 'h-11 text-[15px]' : 'h-8 text-[13px]',
+                  'before:pointer-events-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-fg before:opacity-0',
+                  i === current && 'bg-active text-fg before:opacity-100 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid',
+                )}
+              >
+                {o.create ? (
+                  <>
+                    <Plus aria-hidden className="size-3.5 text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{t('tags.create', { tag: o.tag })}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="min-w-0 flex-1 truncate">#{o.tag}</span>
+                    {among && n ? (
+                      <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-muted tabular-nums [&_svg]:size-4 [&_svg]:text-fg">
+                        {n < among.total ? t('bulk.someOf', { n, total: among.total }) : null}
+                        {n < among.total ? <Minus aria-hidden /> : <Check aria-hidden />}
+                      </span>
+                    ) : (
+                      <span className="text-[12px] text-muted tabular-nums">
+                        <span aria-hidden>{fmtNumber(o.count)}</span>
+                        <span className="sr-only">{t('common.posts', { count: o.count })}</span>
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
       {/* No width of its own, so it never pushes the field onto another line. The list covers it: it keeps its place, so nothing moves. */}
       {hint ? (

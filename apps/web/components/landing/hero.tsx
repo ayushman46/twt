@@ -40,7 +40,7 @@ export function Hero({ dict }: { dict: Dictionary }) {
         <div className="lg:pb-1.5">
           <p className="max-w-xl text-pretty text-[17px] leading-relaxed text-fg-2">{t.description}</p>
           <div className="mt-6">
-            <InstallCta dict={dict} />
+            <InstallCta dict={dict} sendNote={dict.send.note} />
           </div>
         </div>
       </div>

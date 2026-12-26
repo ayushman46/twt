@@ -1,66 +1,92 @@
 import { Dialog as D } from 'radix-ui';
-import { Menu as MenuIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Toaster, toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { t, useT, type MessageKey } from '@/i18n';
-import { AiError, aiReady, hasAiAccess, pendingAiCount, requestAiAccess } from '@/lib/ai-config';
+import { aiReady, hasAiAccess, pendingAiCount, requestAiAccess } from '@/lib/ai-config';
+import { HAS_AI, HAS_PRO, HAS_UPDATE_CHECK } from '@/lib/build';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
 import { recoverDrafts } from '@/lib/drafts';
 import { useOverlayHistory } from '@/lib/menu-history';
-import { postEntry } from '@/lib/post-history';
+import { postEntry, takePostLink } from '@/lib/post-history';
 import { takePlace, watchPlaces } from '@/lib/tab-places';
 import { holdPageForBarFields } from '@/lib/scroll-room';
 import { readLibraryEntry, writeLibraryAddress } from '@/lib/url-state';
 import { FLASH_KEY } from '@/lib/wipe';
 import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
-import { beginAiRun, licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
+import { aiBroke, beginAiRun, licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
 import { getSettings, unseenItem, type ViewMode } from '@/lib/storage';
-import { useSettings, useThemeClass } from '@/hooks/data';
+import { useContrast, useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
+import { usePhone, useTablet } from '@/hooks/media';
+import { usePostKeys } from '@/hooks/post-keys';
 import { navigate, searchLibrary, useRoute, type Route } from '@/hooks/route';
 import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Wordmark } from '@/components/Brand';
 import { AiScopeDialog, useAiScope } from '@/components/AiScopeDialog';
+import { ConsentNotice } from '@/components/ConsentNotice';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
 import { DetailPanel } from '@/components/DetailPanel';
 import { CollectionDialog, RemovePostsDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
 import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
-import { TabBar, usePhone } from '@/components/TabBar';
+import { TabBar } from '@/components/TabBar';
 import { TooltipProvider } from '@/components/ui/overlays';
 import { useToastRoom } from '@/components/use-toast-room';
-import { BAR_SPAN, Page, PageChromeContext, cn } from '@/components/ui/primitives';
+import { Page, PageChromeContext, PageHeader, cn } from '@/components/ui/primitives';
 import { ReadingPaneSlot } from '@/components/ui/reading-pane';
 import { HomeView } from '@/views/HomeView';
 import { LibraryView, scopeTitle } from '@/views/LibraryView';
 import { WelcomeView } from '@/views/WelcomeView';
 
-import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped, warmLaterScreens } from '@/lazy-screens';
+import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped, warmLaterScreens, type Loader } from '@/lazy-screens';
 import { SettingsView } from '@/views/SettingsView';
 
 const NO_POSTS: never[] = [];
 
-// Heavy, rarely-first screens load on demand (charts library, settings forms).
-const InsightsView = lazy(() => loadInsights().then((m) => ({ default: m.InsightsView })));
-const RecallView = lazy(() => loadRecall().then((m) => ({ default: m.RecallView })));
-const ShelfView = lazy(() => loadShelf().then((m) => ({ default: m.ShelfView })));
-const AskView = lazy(() => loadAsk().then((m) => ({ default: m.AskView })));
-const WrappedView = lazy(() => loadWrapped().then((m) => ({ default: m.WrappedView })));
+/** A screen of its own chunk: drawn at once when it is here, under its own title until then. */
+function screen<M, P extends object>(load: Loader<M>, pick: (m: M) => ComponentType<P>, title: MessageKey) {
+  return function Screen(props: P) {
+    const [mod, setMod] = useState<M | undefined>(load.now);
+    const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+    useEffect(() => {
+      if (mod) return;
+      let on = true;
+      load().then(
+        (m) => on && setMod(() => m),
+        (error: unknown) => on && setFailed({ error }),
+      );
+      return () => {
+        on = false;
+      };
+    }, [mod]);
+    // For ScreenErrorBoundary: its "Try again" mounts this anew.
+    if (failed) throw failed.error;
+    if (!mod) return <ScreenFallback title={title} />;
+    const View = pick(mod);
+    return <View {...props} />;
+  };
+}
 
-/** A lazy screen on its way: the page bar's height is already taken, so nothing moves when it arrives. */
-function ScreenFallback() {
-  const register = useContext(PageChromeContext)?.register;
-  useLayoutEffect(() => register?.(), [register]);
+// Heavy, rarely-first screens load on demand.
+const InsightsView = screen(loadInsights, (m) => m.InsightsView, 'nav.insights');
+const RecallView = screen(loadRecall, (m) => m.RecallView, 'nav.recall');
+const ShelfView = screen(loadShelf, (m) => m.ShelfView, 'nav.shelf');
+const AskView = screen(loadAsk, (m) => m.AskView, 'nav.askShort');
+const WrappedView = screen(loadWrapped, (m) => m.WrappedView, 'nav.wrapped');
+
+/** The page bar with the real title straight away; the grey blocks only if the wait is long enough to notice. */
+function ScreenFallback({ title }: { title: MessageKey }) {
+  const t = useT();
   return (
     <Page>
-      <div className={cn(BAR_SPAN, 'flex h-page-bar items-center')}>
-        <div className="skeleton h-4 w-28 rounded" />
+      <PageHeader title={t(title)} />
+      <div aria-hidden data-placeholder className="late mt-4">
+        <div className="skeleton h-[320px] rounded-xl" />
       </div>
-      <div className="skeleton mt-4 h-[320px] rounded-xl" />
     </Page>
   );
 }
@@ -69,8 +95,9 @@ function ScreenFallback() {
  * Toasts float, so they are ink. `!` because sonner styles its parts with longer selectors. The transparent
  * borders are what forced colours draw as an edge.
  */
+// On its way out it slides over what is below it (the buttons of an open post on a phone): it must not take their tap.
 const TOAST =
-  'on-ink !pointer-events-auto !rounded-xl !border-transparent !bg-ink !font-sans !text-ink-fg !shadow-pop focus-visible:!outline-2 focus-visible:!-outline-offset-4 focus-visible:!outline-ink-fg focus-visible:!outline-solid [&_.sonner-loading-bar]:!bg-ink-fg';
+  'on-ink !pointer-events-auto data-[removed=true]:!pointer-events-none !rounded-xl !border-transparent !bg-ink !font-sans !text-ink-fg !shadow-pop focus-visible:!outline-2 focus-visible:!-outline-offset-4 focus-visible:!outline-ink-fg focus-visible:!outline-solid [&_.sonner-loading-bar]:!bg-ink-fg';
 const TOAST_BUTTON =
   '!h-7 !rounded-lg !border !border-solid !border-transparent !bg-ink-fg/16 !px-2.5 !text-[13px] !font-medium !text-ink-fg !shadow-none ![transition-property:background-color] !duration-150 hover:!bg-ink-fg/24 focus-visible:!outline-2 focus-visible:!outline-offset-1 focus-visible:!outline-ink-fg focus-visible:!outline-solid';
 
@@ -122,6 +149,7 @@ function Shell() {
   const lib = useLibrary();
   const [drawer, setDrawer] = useState(false);
   const phone = usePhone();
+  const tablet = useTablet();
   // The phone's bulk bar takes the tab bar's place while posts are selected (they only are in the library).
   const selecting = useUi((s) => s.selection.size > 0) && route.page === 'library';
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -132,6 +160,7 @@ function Shell() {
   const setAi = useUi((s) => s.setAi);
   const aiRunning = useUi((s) => s.ai.running);
   useThemeClass(settings.theme);
+  useContrast(settings.moreContrast);
 
   // The library's search and sort follow the address (#/library/all?q=…&sort=likes): a link sets them, and
   // Back or Forward to a library entry brings back the search it had. `again` re-applies a link opened twice
@@ -156,7 +185,7 @@ function Shell() {
 
   // Daily "is there a newer version?" check (Settings → About shows the result).
   useEffect(() => {
-    if (loaded && settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
+    if (HAS_UPDATE_CHECK && loaded && settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
   }, [loaded, settings.updateCheck]);
 
   useEffect(() => {
@@ -188,31 +217,33 @@ function Shell() {
   // Keep the Pro license fresh.
   useEffect(() => {
     const asked = settings.license;
-    if (!loaded || !asked || !licenseNeedsCheck(asked)) return;
-    void validateLicense(asked)
-      .then((answer) => update((s) => licenseAnswer(s.license, asked, answer)))
-      .catch(() => undefined);
+    if (HAS_PRO && loaded && asked && licenseNeedsCheck(asked)) {
+      void validateLicense(asked)
+        .then((answer) => update((s) => licenseAnswer(s.license, asked, answer)))
+        .catch(() => undefined);
+    }
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runAi = useCallback(
     async (ids?: string[], force?: boolean, auto?: boolean) => {
-      if (useUi.getState().ai.running) return;
+      if (!HAS_AI || useUi.getState().ai.running) return;
       const signal = beginAiRun();
       setAi({ running: true, done: 0, total: 0, failed: 0, error: undefined });
       try {
         // Asked for here, while still inside the click. If it is refused, the run itself says so.
         if (!auto) await requestAiAccess(settings.ai.provider);
-        const { runAiCategorization } = await import('@/lib/ai');
+        const { runAiCategorization } = await loadAi();
         const p = await runAiCategorization({ ids, force, auto, signal, onProgress: (pr) => setAi({ done: pr.done, total: pr.total, failed: pr.failed }) });
         if (p.stopped) {
           // Turning AI off says so itself; pressing Stop gets its answer here.
           if (signal.aborted) toast(t('app.aiStopped', { count: p.done }), { description: (await getSettings()).ai.autoRun ? t('app.aiStoppedBody') : undefined });
-        } else if (p.total) toast.success(t('app.aiOrganized', { count: p.done }), { description: p.failed ? t('app.aiPartial', { count: p.failed }) : undefined });
+        } else if (p.failed && !p.done) toast.error(t('app.aiFailed'), { description: t('app.aiPartial', { count: p.failed }) });
+        else if (p.total) toast.success(t('app.aiOrganized', { count: p.done }), { description: p.failed ? t('app.aiPartial', { count: p.failed }) : undefined });
         setAi({ running: false });
       } catch (err) {
-        const message = err instanceof Error ? err.message : t('app.aiFailed');
-        setAi({ running: false, error: message });
-        toast.error(message, err instanceof AiError && (err.code === 'auth' || err.code === 'license' || err.code === 'config') ? { action: { label: t('nav.settings'), onClick: () => navigate('#/settings/ai') } } : undefined);
+        const { title, reason, description, settings: to } = aiBroke(err, useUi.getState().ai.done, !ids && !force);
+        setAi({ running: false, error: reason });
+        toast.error(title, { description, action: to ? { label: t('nav.settings'), onClick: () => navigate(to) } : undefined });
       }
     },
     [setAi, settings.ai.provider],
@@ -220,6 +251,7 @@ function Shell() {
 
   // Permission taken back in the browser's own settings: AI is off, and what is on its way stops.
   useEffect(() => {
+    if (!HAS_AI) return;
     const removed = browser.permissions?.onRemoved;
     const onRemoved = async () => {
       const s = await getSettings();
@@ -238,9 +270,12 @@ function Shell() {
   // Sort posts with AI on its own: only those the person agreed to (see AiScopeDialog).
   const aiScope = useAiScope(settings, loaded);
   useEffect(() => {
-    if (!loaded || !settings.ai.autoRun || !aiReady(settings) || aiRunning || lib.loading) return;
+    if (!HAS_AI || !loaded || !settings.ai.autoRun || !aiReady(settings) || aiRunning || lib.loading) return;
     return watchAutoAi({ pending: () => pendingAiCount(), run: () => void runAi(undefined, undefined, true) });
   }, [loaded, settings.ai.provider, settings.ai.autoRun, settings.ai.apiKey, settings.ai.model, settings.license?.key, settings.license?.status, lib.counts.total, aiRunning, aiScope.choice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The letters on the buttons of an open post work on every page. These three have a list of posts, and step through it as well.
+  usePostKeys(NO_POSTS, lib.byId, singleKeys && route.page !== 'home' && route.page !== 'library' && route.page !== 'insights');
 
   // Global shortcuts
   useEffect(() => {
@@ -268,6 +303,12 @@ function Shell() {
         ui.setShortcutsOpen(true);
         return;
       }
+      // The Library, Shelf and Settings have a search field of their own. Everywhere else the palette is the search.
+      if (e.key === '/' && route.page !== 'library' && route.page !== 'shelf' && route.page !== 'settings') {
+        e.preventDefault();
+        ui.setPaletteOpen(true);
+        return;
+      }
       if (g) {
         g = false;
         const dest = GO_TO[key];
@@ -284,8 +325,8 @@ function Shell() {
         gTimer = window.setTimeout(() => (g = false), 900);
         return;
       }
-      // On Recall, z takes back the last answer (RecallView): it must not also undo something in the library. Ctrl+Z is the same stack everywhere.
-      if (key === 'z' && !e.shiftKey && route.page !== 'recall') {
+      // On Recall with no post open, z takes back the last answer (RecallView): it must not also undo something in the library. Ctrl+Z is the same stack everywhere.
+      if (key === 'z' && !e.shiftKey && (route.page !== 'recall' || ui.activeId)) {
         void undoLast();
         return;
       }
@@ -335,14 +376,19 @@ function Shell() {
     }
     let raf = 0;
     let tries = 0;
+    let placed: Element | null = null;
     const run = () => {
-      // An open dialog keeps focus, and so does a field the navigation focused on purpose (the search box).
       const active = document.activeElement;
+      // An open dialog keeps focus, and so does a field the navigation focused on purpose (the search box).
       const typing = !!active && active !== document.body && !!active.closest('main') && isTypingTarget(active);
-      if (typing) return;
+      // Or the reader has gone on with Tab or the pointer while the screen was on its way.
+      if (typing || (placed && active && active !== document.body && active !== placed)) return;
       const busy = !!document.querySelector('[role="dialog"]');
-      // Lazy screens mount their heading a little later: retry for about a second.
-      if ((busy || !focusHeading()) && tries++ < 60) raf = requestAnimationFrame(run);
+      const found = !busy && focusHeading();
+      if (found) placed = document.activeElement;
+      // A screen still on its way has its title already, but the title goes when the screen comes: stay with it.
+      const waiting = !!document.querySelector('main [data-placeholder]');
+      if ((!found || waiting) && tries++ < (waiting ? 300 : 60)) raf = requestAnimationFrame(run);
     };
     raf = requestAnimationFrame(() => (raf = requestAnimationFrame(run)));
     return () => cancelAnimationFrame(raf);
@@ -374,7 +420,7 @@ function Shell() {
     setBars((n) => n + 1);
     return () => setBars((n) => n - 1);
   }, []);
-  const chrome = useMemo(() => ({ register, below: <DemoBanner />, menu: true }), [register]);
+  const chrome = useMemo(() => ({ register, below: <><ConsentNotice /><DemoBanner /></> }), [register]);
 
   // Once the page has scrolled, the bars get their hairline (globals.css). A marker at the very top tells: no scroll listener.
   const pageTop = useRef<HTMLDivElement>(null);
@@ -402,7 +448,7 @@ function Shell() {
 
   const page =
     route.page === 'library' ? (
-      <LibraryView route={route} settings={settings} aiAvailable={aiReady(settings)} onAi={(ids) => void runAi(ids, !!ids)} />
+      <LibraryView route={route} settings={settings} aiAvailable={aiReady(settings)} onAi={(ids, force = true) => void runAi(ids, force)} />
     ) : route.page === 'insights' ? (
       <InsightsView />
     ) : route.page === 'recall' ? (
@@ -435,14 +481,14 @@ function Shell() {
         {t('app.skipToContent')}
       </a>
       <div className={cn('on-ground flex min-h-screen bg-ground text-fg', !fullBleedWelcome && 'max-md:bg-bg')}>
-        {!fullBleedWelcome ? (
+        {!fullBleedWelcome && !phone ? (
           // Above the sheet frame, whose ground-coloured mask would otherwise cover its right edge.
-          <div className="sticky top-0 z-[36] hidden h-screen lg:block">
-            <Sidebar route={route} />
+          <div className="sticky top-0 z-[36] h-screen">
+            <Sidebar route={route} tablet={tablet} {...(tablet ? { onExpand: openMenu, expandRef: menuButton, expanded: drawer } : {})} />
           </div>
         ) : null}
 
-        {/* Small windows and 200% zoom: the sidebar is a modal drawer; on a phone it is a sheet from the bottom (focus moves in, Esc closes, focus returns). */}
+        {/* Below 1024px and at 200% zoom: the full sidebar is a modal drawer, opened from the rail; on a phone it is a sheet from the bottom (focus moves in, Esc closes, focus returns). */}
         <D.Root
           open={drawer}
           onOpenChange={(o) => {
@@ -484,43 +530,28 @@ function Shell() {
           scrolling (virtual lists, scroll restore and the browser's own keys rely on it); the frame stays
           put and masks what scrolls past the rounded edge. Full-bleed below 768px (--sheet-gap is 0).
         */}
-        <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'pb-(--tab-bar-h) md:py-2 md:pr-2 max-lg:md:pl-2')}>
+        <div className={cn('relative min-w-0 flex-1', !fullBleedWelcome && 'pb-(--tab-bar-h) md:py-2 md:pr-2')}>
           <div ref={pageTop} aria-hidden className="pointer-events-none absolute top-0 h-px w-px" />
           {!fullBleedWelcome ? <div aria-hidden className="sheet-frame sticky top-page z-[35] mb-[calc(2*var(--sheet-gap)-100dvh)] h-page max-md:hidden" /> : null}
           <div className={cn('flex', fullBleedWelcome ? 'min-h-screen' : 'min-h-page bg-bg md:rounded-xl')}>
             <main ref={sheet} id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-              {!fullBleedWelcome && !(phone && bars) ? (
-                // From 768 to 1023px the menu button sits in the page bar's left end (PageHeader and the library's bar leave room for it). A screen without a page bar gets a plain one.
-                <div className={cn('sticky top-page z-30 lg:hidden', bars ? 'h-0' : 'flex h-page-bar shrink-0 items-center gap-2 bg-bg px-5 md:pl-[68px]')}>
-                  {phone ? null : (
-                    <button
-                      ref={menuButton}
-                      type="button"
-                      onClick={openMenu}
-                      className="absolute top-2 left-4 grid size-9 place-items-center rounded-lg text-fg-2 transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
-                      aria-label={t('nav.openMenu')}
-                      aria-haspopup="dialog"
-                      aria-expanded={drawer}
-                      aria-controls={drawer ? 'app-drawer' : undefined}
-                    >
-                      <MenuIcon className="size-[18px]" />
-                    </button>
-                  )}
-                  {bars ? null : <Wordmark className="text-[15px]" />}
+              {!fullBleedWelcome && phone && !bars ? (
+                // A screen without a page bar gets a plain one. From 768px the rail has the logo.
+                <div className="sticky top-page z-30 flex h-page-bar shrink-0 items-center bg-bg px-5">
+                  <Wordmark className="text-[15px]" />
                 </div>
               ) : null}
               {bars ? null : (
                 <Page className="pb-0">
+                  <ConsentNotice />
                   <DemoBanner />
                 </Page>
               )}
               <div key={route.page} className="flex-1">
                 <ScreenErrorBoundary resetKey={route.page + route.scope.kind + (route.scope.value ?? '')}>
                   <PageChromeContext value={fullBleedWelcome ? null : chrome}>
-                    <Suspense fallback={<ScreenFallback />}>
-                      {/* Settings still opens: that is where a backup is restored from. */}
-                      {lib.failed && route.page !== 'settings' ? <LibraryFailed /> : page}
-                    </Suspense>
+                    {/* Settings still opens: that is where a backup is restored from. */}
+                    {lib.failed && route.page !== 'settings' ? <LibraryFailed /> : page}
                   </PageChromeContext>
                   {/* The command palette opens posts from every page. Pages with posts bring their own panel, to step through them; these two have none. */}
                   {(route.page === 'wrapped' || route.page === 'welcome') && !fullBleedWelcome && !lib.failed ? <DetailPanel items={NO_POSTS} onSearch={searchLibrary} /> : null}
@@ -537,7 +568,7 @@ function Shell() {
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveMessage}
       </div>
-      <AiScopeDialog scope={aiScope} provider={settings.ai.provider} />
+      {HAS_AI ? <AiScopeDialog scope={aiScope} provider={settings.ai.provider} /> : null}
       <CommandPalette />
       <CollectionDialog />
       <RenameTagDialog />
@@ -560,6 +591,8 @@ function Shell() {
 
 /** Make the library's search and sort match the address (see lib/url-state). */
 function applyLibraryAddress(preferLink = false) {
+  const post = takePostLink();
+  if (post) useUi.getState().openDetail(post);
   const entry = readLibraryEntry({ preferLink });
   if (!entry) return;
   const ui = useUi.getState();
@@ -584,6 +617,8 @@ if (typeof window !== 'undefined') {
     true,
   );
 }
+
+const loadAi = () => (HAS_AI ? import('@/lib/ai') : Promise.reject(new Error()));
 
 export function App() {
   // Before the first render: the library must not paint (or rewrite the address) with an empty search first.

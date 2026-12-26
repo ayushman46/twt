@@ -50,6 +50,15 @@ export function plainText(b: Pick<Bookmark, 'text' | 'card' | 'article'>): strin
   return words || b.article?.title || b.card?.title || '';
 }
 
+/** Whether `plainText` would find anything: one look instead of a clean-up, for a library of any size. */
+export const hasWords = (b: Pick<Bookmark, 'text' | 'card' | 'article'>): boolean => /(?:^|\s)(?!https?:\/\/)\S/.test(b.text) || !!b.article?.title || !!b.card?.title;
+
+/** The words of a post in a list. One that only quotes shows what it quotes, whose language X does not tell. */
+export function listWords(b: Pick<Bookmark, 'text' | 'lang' | 'card' | 'article' | 'quoted'>): { text: string; lang?: string } {
+  const own = plainText(b);
+  return own || !b.quoted ? { text: own, lang: b.lang } : { text: plainText({ text: b.quoted.text }) };
+}
+
 /**
  * Today's order of posts to rediscover, best first: old ones that Recall leaves alone. Where those are too few,
  * others follow at the end: newer saves, then what was gone over in Recall this week, then today's session, last
@@ -57,7 +66,7 @@ export function plainText(b: Pick<Bookmark, 'text' | 'card' | 'article'>): strin
  */
 export function featuredOrder({ bookmarks, day, now, hidden, skip, recall }: FeaturedInput): Bookmark[] {
   const order = bookmarks
-    .filter((b) => !b.archived && !b.partial && !hidden.has(b.id) && b.id !== skip && plainText(b))
+    .filter((b) => !b.archived && !b.partial && !hidden.has(b.id) && b.id !== skip && hasWords(b))
     .map((b) => {
       const n = b.text.length;
       // Chance decides, with better odds for something with enough to read. Nothing here may depend on
@@ -184,25 +193,38 @@ export interface HomeMemory {
   hidden: string[];
   day: string;
   turn: number;
+  /** Page loads that showed Home, up to the number after which the first search goes (see FirstSearch). */
+  visits: number;
+  /** Something was searched for from there. */
+  searched?: boolean;
 }
 
-const KEY = 'twtdash:home';
+/** The first search is offered on this many visits, or until it was used. */
+export const FIRST_VISITS = 3;
+
+export const HOME_KEY = 'twtdash:home';
 const HIDDEN_MAX = 2000;
 
-export function readMemory(day: string): HomeMemory {
+/** With `day`, as of that day: the turn is that of the day it was made on. Without, as it was stored. */
+export function readMemory(day?: string): HomeMemory {
   try {
-    const m = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<HomeMemory> | null;
+    const m = JSON.parse(localStorage.getItem(HOME_KEY) ?? 'null') as Partial<HomeMemory> | null;
     const hidden = Array.isArray(m?.hidden) ? m.hidden.filter((x) => typeof x === 'string') : [];
-    return { hidden, day, turn: m?.day === day && Number.isInteger(m.turn) ? m.turn! : 0 };
+    // A memory from before visits were counted is that of someone who knows the place.
+    const visits = Number.isInteger(m?.visits) ? Math.max(0, m!.visits!) : m ? FIRST_VISITS : 0;
+    const made = typeof m?.day === 'string' ? m.day : '';
+    return { hidden, day: day ?? made, turn: (day ?? made) === made && Number.isInteger(m?.turn) ? m!.turn! : 0, visits, ...(m?.searched === true && { searched: true }) };
   } catch {
-    return { hidden: [], day, turn: 0 };
+    return { hidden: [], day: day ?? '', turn: 0, visits: 0 };
   }
 }
 
-export function writeMemory(m: HomeMemory) {
+/** False when it could not be stored. */
+export function writeMemory(m: HomeMemory): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...m, hidden: m.hidden.slice(-HIDDEN_MAX) }));
+    localStorage.setItem(HOME_KEY, JSON.stringify({ ...m, hidden: m.hidden.slice(-HIDDEN_MAX) }));
+    return true;
   } catch {
-    /* storage blocked: it holds until the page closes */
+    return false;
   }
 }

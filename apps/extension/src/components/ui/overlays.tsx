@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '@/i18n/core';
+import { isPhone } from '@/hooks/media';
 import { useOverlayHistory } from '@/lib/menu-history';
 import { cn } from './primitives';
 
@@ -337,13 +338,134 @@ export function MenuSeparator() {
 
 /* Popover */
 
-export function Popover({ open, defaultOpen, onOpenChange, ...props }: ComponentPropsWithoutRef<typeof P.Root>) {
-  return <P.Root {...props} {...useOpen({ open, defaultOpen, onOpenChange })} />;
+const SheetContext = createContext({ open: false, sheet: false, close: () => {} });
+
+/** Beside its button; under 768px a sheet from the bottom. `sheet={false}`: always beside its button. */
+export function Popover({ open, defaultOpen, onOpenChange, sheet: allowed = true, children, ...props }: ComponentPropsWithoutRef<typeof P.Root> & { sheet?: boolean }) {
+  const state = useOpen({ open, defaultOpen, onOpenChange });
+  // Decided on opening and kept while it is open: turning the phone does not swap one for the other under a finger.
+  const [was, setWas] = useState({ open: false, sheet: false });
+  let { sheet } = was;
+  if (state.open !== was.open) {
+    sheet = state.open && allowed && isPhone();
+    setWas({ open: state.open, sheet });
+  }
+  return (
+    <SheetContext value={{ open: state.open, sheet, close: () => state.onOpenChange(false) }}>
+      <D.Root open={state.open && sheet} onOpenChange={state.onOpenChange}>
+        <P.Root {...props} open={state.open && !sheet} onOpenChange={state.onOpenChange}>
+          {children}
+        </P.Root>
+      </D.Root>
+    </SheetContext>
+  );
 }
-export const PopoverTrigger = P.Trigger;
+
+export function PopoverTrigger(props: ComponentPropsWithRef<typeof P.Trigger>) {
+  const { open, sheet } = useContext(SheetContext);
+  return <P.Trigger {...props} {...(sheet && open ? { 'aria-expanded': true, 'data-state': 'open' } : {})} />;
+}
 export const PopoverAnchor = P.Anchor;
 
-export function PopoverContent({ className, align = 'start', onCloseAutoFocus, ...props }: ComponentPropsWithoutRef<typeof P.Content>) {
+/** Closes the popover, as a sheet too. */
+export function PopoverClose(props: ComponentPropsWithRef<typeof P.Close>) {
+  const { sheet } = useContext(SheetContext);
+  return sheet ? <D.Close {...props} /> : <P.Close {...props} />;
+}
+
+/** How far down (px), or how fast (px a millisecond), a sheet is pulled before it closes. */
+const PULL = 96;
+const FLING = 0.5;
+
+type SheetProps = Pick<ComponentPropsWithoutRef<typeof P.Content>, 'className' | 'children' | 'aria-label' | 'onOpenAutoFocus' | 'onCloseAutoFocus' | 'onEscapeKeyDown' | 'onKeyDown'> & {
+  /** What a sheet keeps in reach at its foot. Beside a button it is not drawn: there everything is in reach. */
+  footer?: ReactNode;
+};
+
+/** A popover on a phone: from the bottom, over a scrim, with its name and Close on top. Pulled down by its head it closes. */
+function SheetContent({ className, children, footer, 'aria-label': label, onOpenAutoFocus, onCloseAutoFocus, onEscapeKeyDown, onKeyDown }: SheetProps) {
+  const { close } = useContext(SheetContext);
+  const box = useRef<HTMLDivElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const pull = useRef<{ y: number; at: number } | null>(null);
+
+  const move = (e: PointerEvent) => {
+    if (pull.current && box.current) box.current.style.transform = `translateY(${Math.max(0, e.clientY - pull.current.y)}px)`;
+  };
+  const release = (e: PointerEvent) => {
+    const from = pull.current;
+    const el = box.current;
+    pull.current = null;
+    if (!from || !el) return;
+    const by = e.clientY - from.y;
+    const leaves = e.type === 'pointerup' && (by > PULL || (by > 24 && by / Math.max(1, e.timeStamp - from.at) > FLING));
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (leaves && still) return close();
+    if (by > 0 && !still) {
+      const slide = el.animate([{ transform: el.style.transform }, { transform: leaves ? 'translateY(100%)' : 'none' }], { duration: 150, easing: 'ease-out', fill: leaves ? 'forwards' : 'none' });
+      if (leaves) slide.onfinish = close;
+    }
+    if (!leaves) el.style.transform = '';
+  };
+
+  return (
+    <D.Portal>
+      <D.Overlay className="fixed inset-0 z-[60] animate-fade-in bg-black/40" />
+      <D.Content
+        ref={box}
+        data-sheet
+        aria-describedby={undefined}
+        onKeyDown={onKeyDown}
+        onEscapeKeyDown={onEscapeKeyDown}
+        onOpenAutoFocus={(e) => {
+          origin.current = focusOrigin();
+          onOpenAutoFocus?.(e);
+          if (e.defaultPrevented) return;
+          // The sheet itself, not its first field: that would bring up the keyboard over what was just opened.
+          e.preventDefault();
+          (box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current)?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(e) => {
+          // The caller may send focus somewhere of its own.
+          onCloseAutoFocus?.(e);
+          if (e.defaultPrevented) return;
+          e.preventDefault();
+          returnFocus(origin.current);
+        }}
+        onInteractOutside={(e) => {
+          // Undo stays usable.
+          if ((e.target as HTMLElement | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault();
+        }}
+        className="fixed inset-x-0 bottom-0 z-[61] flex max-h-[86dvh] animate-sheet-in flex-col rounded-t-2xl bg-panel pb-[env(safe-area-inset-bottom)] text-[13px] text-fg shadow-pop outline-none"
+      >
+        <div
+          data-sheet-head
+          className="flex h-11 shrink-0 touch-none items-center gap-2 pl-4 select-none"
+          onPointerDown={(e) => {
+            if (e.button || (e.target as Element).closest('button')) return;
+            pull.current = { y: e.clientY, at: e.timeStamp };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={move}
+          onPointerUp={release}
+          onPointerCancel={release}
+        >
+          <D.Title className="min-w-0 flex-1 truncate text-section">{label ?? <span className="sr-only">{t('common.dialog')}</span>}</D.Title>
+          <D.Close className="grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active" aria-label={t('common.close')}>
+            <X className="size-[18px]" />
+          </D.Close>
+        </div>
+        {/* The caller's width and height are for the box beside the button; its padding stays. */}
+        <div className={cn('p-4', className, 'max-h-none min-h-0 w-full max-w-none flex-1 overflow-y-auto overscroll-contain')}>{children}</div>
+        {footer ? <div className="shrink-0 border-t border-line bg-panel px-4 py-3">{footer}</div> : null}
+      </D.Content>
+    </D.Portal>
+  );
+}
+
+export function PopoverContent({ className, align = 'start', footer, onCloseAutoFocus, ...props }: ComponentPropsWithoutRef<typeof P.Content> & Pick<SheetProps, 'footer'>) {
+  const { sheet } = useContext(SheetContext);
+  if (sheet) return <SheetContent className={className} footer={footer} onCloseAutoFocus={onCloseAutoFocus} {...props} />;
   return (
     <P.Portal>
       <P.Content
@@ -385,7 +507,7 @@ export function Dialog({
   onOpenChange: (open: boolean) => void;
   title?: ReactNode;
   description?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   className?: string;
   hideClose?: boolean;
@@ -424,7 +546,7 @@ export function Dialog({
           <div className={cn('flex shrink-0 items-start gap-3 px-5 pt-4', title ? 'pb-1' : 'absolute top-0 right-0 z-10 pb-0')}>
             {title ? <D.Title className="min-w-0 flex-1 text-section pt-1">{title}</D.Title> : <D.Title className="sr-only">{t('common.dialog')}</D.Title>}
             {!hideClose ? (
-              <D.Close className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active" aria-label={t('common.close')}>
+              <D.Close className="-mr-1.5 grid size-8 shrink-0 pointer-coarse:-mt-1.5 pointer-coarse:-mr-3 pointer-coarse:size-11 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active" aria-label={t('common.close')}>
                 <X className="size-4" />
               </D.Close>
             ) : null}
@@ -436,9 +558,9 @@ export function Dialog({
             onFocus={(e) => e.target.scrollIntoView({ block: 'nearest' })}
           >
             {description ? <D.Description className="text-[13px] leading-5 text-muted">{description}</D.Description> : null}
-            <div className={cn(description ? 'mt-4' : title ? 'mt-3' : 'mt-5')}>{children}</div>
+            {children ? <div className={cn(description ? 'mt-4' : title ? 'mt-3' : 'mt-5')}>{children}</div> : null}
           </div>
-          {footer ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-5 py-3.5">{footer}</div> : null}
+          {footer ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-5 py-3.5 pointer-coarse:[&_button]:min-h-11">{footer}</div> : null}
         </D.Content>
       </D.Portal>
     </D.Root>

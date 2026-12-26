@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "twtdash — X Bookmarks Organizer"
+  },
+  "extDescription": {
+    "message": "Copies your X bookmarks into this browser, sorts them by topic and makes them easy to search. Free. AI is optional."
+  },
+  "openDashboard": {
+    "message": "Open the twtdash dashboard"
+  }
+}

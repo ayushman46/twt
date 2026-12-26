@@ -15,9 +15,9 @@ const subscribePhone = (on: () => void) => {
   return () => mq.removeEventListener('change', on);
 };
 
-/** On a phone the 32px controls take a 44px touch: 12px apart, 6px more on every side. */
+/** On a phone the 32px controls take a 44px touch: 12px apart, 6px more on every side. The voice menu's button is 44px itself, and must not make the field taller. */
 const TOUCH = "max-md:relative max-md:after:absolute max-md:after:-inset-1.5 max-md:after:content-['']";
-const VOICE_TOUCH = "max-md:gap-3 max-md:[&_button]:relative max-md:[&_button]:after:absolute max-md:[&_button]:after:-inset-1.5 max-md:[&_button]:after:content-['']";
+const VOICE_TOUCH = "max-md:gap-3 pointer-coarse:[&_span>button]:-my-1.5 max-md:[&_button]:relative max-md:[&_button]:after:absolute max-md:[&_button]:after:-inset-1.5 max-md:[&_button]:after:content-['']";
 
 /** The question field. `hero`: alone in the middle of the page; otherwise docked under the conversation, one line that grows. */
 export function Composer({

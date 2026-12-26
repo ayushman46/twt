@@ -2,13 +2,16 @@ import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { restoreBookmarks } from '@/lib/actions';
 import type { CaptureStamp } from '@/lib/bridge-protocol';
+import { HAS_AI } from '@/lib/build';
 import { isFolderId, isPostId, readFolders, readTimelineTweets, readTweet } from '@/lib/captured';
+import { consentGivenAt, consentItem, consentPutOffItem } from '@/lib/consent';
 import { db, ensureCategories, uid } from '@/lib/db';
 import { clearUntouchedDemo } from '@/lib/demo';
 import { localizeDemoPictures } from '@/lib/demo-images';
 import { undismissFolders } from '@/lib/dismissed';
 import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
+import { fixSavedDates } from '@/lib/old-dates';
 import type { Message, MessageMap, MessageType, SyncPing, SyncPong, SyncTask } from '@/lib/messages';
 import {
   backfillItem,
@@ -18,6 +21,7 @@ import {
   lastSyncItem,
   syncStateItem,
   unseenItem,
+  updateSettings,
   viewerItem,
   waitsForLogin,
   type BackfillInfo,
@@ -25,8 +29,10 @@ import {
   type SyncState,
 } from '@/lib/storage';
 import { advanceFrontier, belongsToRun, frontierFromHistory, type Frontier } from '@/lib/sync-frontier';
+import { readReport } from '@/lib/sync-report';
 import type { Bookmark, Source, SyncReason, SyncRun } from '@/lib/types';
 import { wipedAtItem } from '@/lib/wiped-at';
+import { listPath, loginPath, routeKind, X_ORIGIN } from '@/lib/x-route';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
@@ -37,6 +43,8 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
     await ensureCategories();
     if (reason === 'install') return openDashboard('#/welcome');
+    // An AI key stored by a build with AI (see mergeSettings).
+    if (!HAS_AI) await updateSettings({}).catch(() => undefined);
     // Pages opened before an update can't talk to this version any more, so a run in one is over.
     const s = await syncStateItem.getValue();
     if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped');
@@ -66,7 +74,7 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((raw, sender, sendResponse) => {
     const msg = raw as Message;
     // Messages meant for extension pages (e.g. dashboard/focus) are not ours.
-    if (!msg || typeof msg.type !== 'string' || !(msg.type in handlers)) return false;
+    if (!msg || typeof msg.type !== 'string' || !Object.hasOwn(handlers, msg.type) || !acceptable(msg, sender)) return false;
     handle(msg, sender).then(sendResponse, (err: unknown) => {
       console.error('[twtdash]', msg.type, err);
       sendResponse({ error: err instanceof Error ? err.message : String(err) });
@@ -76,8 +84,27 @@ export default defineBackground(() => {
 
   unseenItem.watch(() => void refreshBadge());
   syncStateItem.watch(() => void refreshBadge());
+  consentItem.watch(() => void refreshBadge());
+  consentPutOffItem.watch(() => void refreshBadge());
   void refreshBadge();
+  // Once for a library from version 1.2.4 or older. Here, so that it goes on after the browser has ended the background halfway.
+  void fixSavedDates().catch((err: unknown) => console.error('[twtdash] saved dates', err));
 });
+
+const SOURCES: unknown[] = ['bookmark', 'like'] satisfies Source[];
+const MODES: unknown[] = ['quick', 'full'] satisfies SyncMode[];
+const HAS_SOURCE: unknown[] = ['capture/timeline', 'capture/saved', 'capture/removed', 'capture/restore', 'capture/undo', 'sync/start'] satisfies MessageType[];
+/** For twtdash's own pages. The script on X never sends these, so neither may anything that has got hold of an X page. */
+const OWN_PAGES_ONLY: unknown[] = ['wipe/begin', 'library/recategorize'] satisfies MessageType[];
+
+/** Messages also come from pages of X: only what those can really send is taken from there, with values that exist. */
+function acceptable(msg: Message, sender: Browser.runtime.MessageSender): boolean {
+  const m = msg as unknown as Record<string, unknown>;
+  if (OWN_PAGES_ONLY.includes(m.type) && !sender.url?.startsWith(browser.runtime.getURL('/'))) return false;
+  if (HAS_SOURCE.includes(m.type) && !SOURCES.includes(m.source)) return false;
+  if (m.type === 'sync/start' && !MODES.includes(m.mode)) return false;
+  return true;
+}
 
 type Handler<T extends MessageType> = (msg: Message<T> & CaptureStamp, sender: Browser.runtime.MessageSender) => Promise<MessageMap[T]['res']>;
 type Handlers = { [T in MessageType]: Handler<T> };
@@ -93,6 +120,9 @@ function withSyncState<T>(fn: () => Promise<T>): Promise<T> {
 /** Posts just deleted because they were un-bookmarked on X, for Undo on the toast there. */
 const justRemoved = new Map<string, Bookmark>();
 const REMOVED_LIMIT = 50;
+
+/** A number a page sent along: never more than a page can hold. */
+const unreadIn = (n: unknown) => (typeof n === 'number' && n > 0 && n < 1000 ? Math.floor(n) : 0);
 
 const handlers: Handlers = {
   async 'capture/timeline'(msg, sender) {
@@ -115,7 +145,7 @@ const handlers: Handlers = {
         if (latest.runId !== state.runId || !isSyncActive(latest)) return;
         // A batch doesn't un-pause the run: only the page knows whether it's in front.
         const status = latest.status === 'starting' ? 'running' : latest.status;
-        await syncStateItem.setValue({ ...latest, status, found: latest.found + res.count, added: latest.added + res.added, skipped: (latest.skipped ?? 0) + (res.skipped ?? 0), samplesGone: latest.samplesGone || samplesGone });
+        await syncStateItem.setValue({ ...latest, status, found: latest.found + res.count, added: latest.added + res.added, skipped: (latest.skipped ?? 0) + (res.skipped ?? 0), unread: (latest.unread ?? 0) + unreadIn(msg.unreadable), samplesGone: latest.samplesGone || samplesGone });
       });
     }
     return { count: res.count, added: res.added, updated: res.updated, addedIds: res.addedIds, skipped: res.skipped };
@@ -158,6 +188,7 @@ const handlers: Handlers = {
   },
 
   async 'capture/undo'(msg) {
+    if (!isPostId(msg.tweetId)) return { ok: false };
     // Same rule as un-bookmarking on X: a post the user had already organized stays.
     const result = await removeSource(msg.tweetId, msg.source, true, { stillOnX: true });
     if (result === 'removed') await unseenItem.setValue(Math.max(0, (await unseenItem.getValue()) - 1));
@@ -170,7 +201,7 @@ const handlers: Handlers = {
   },
 
   async 'capture/viewer'(msg, sender) {
-    if (!/^\w{1,20}$/.test(msg.handle)) return { ok: true };
+    if (typeof msg.handle !== 'string' || !/^\w{1,20}$/.test(msg.handle)) return { ok: true };
     const s = await syncStateItem.getValue();
     // The login the last sync was waiting for, in its own tab: go on with it. Started before the login is recorded,
     // so that no screen offers to start it in between.
@@ -180,12 +211,15 @@ const handlers: Handlers = {
   },
 
   async 'sync/start'(msg, sender) {
-    return startSync(msg.source, msg.mode, sender);
+    const res = await startSync(msg.source, msg.mode, sender);
+    // The button on X: what twtdash reads is explained on its own page. (That page and the popup go there themselves.)
+    if (res.needsConsent && sender?.url && X_PAGE.test(sender.url)) await openDashboard('#/welcome');
+    return res;
   },
 
   async 'sync/claim'(_msg, sender) {
     const s = await syncStateItem.getValue();
-    if (!isSyncActive(s) || !s.runId || sender.tab?.id !== s.tabId) return { task: null };
+    if (!isSyncActive(s) || !s.runId || sender.tab?.id !== s.tabId || !(await consentGivenAt())) return { task: null };
     const viewer = await viewerItem.getValue();
     const { complete, frontier } = await firstImport(s.source);
     const task: SyncTask = {
@@ -224,7 +258,7 @@ const handlers: Handlers = {
   },
 
   async 'sync/finish'(msg) {
-    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, frontier: msg.frontier });
+    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, frontier: msg.frontier, report: readReport(msg.report) });
     return { ok: true };
   },
 
@@ -269,7 +303,7 @@ const handlers: Handlers = {
   },
 
   async 'open/dashboard'(msg) {
-    await openDashboard(msg.hash);
+    await openDashboard(typeof msg.hash === 'string' && /^#\//.test(msg.hash) ? msg.hash : '');
     return { ok: true };
   },
 
@@ -296,8 +330,8 @@ const handlers: Handlers = {
 
 function handle(msg: Message, sender: Browser.runtime.MessageSender): Promise<unknown> {
   const fn = handlers[msg.type] as Handler<MessageType>;
-  if (!(msg.type in NOT_STORED)) return fn(msg as never, sender);
-  const job = fromBeforeWipe(msg, sender).then((old) => (old ? NOT_STORED[msg.type as keyof typeof NOT_STORED] : fn(msg as never, sender)));
+  if (!Object.hasOwn(NOT_STORED, msg.type)) return fn(msg as never, sender);
+  const job = notToBeStored(msg, sender).then((refused) => (refused ? NOT_STORED[msg.type as keyof typeof NOT_STORED] : fn(msg as never, sender)));
   storing.add(job);
   const done = () => void storing.delete(job);
   job.then(done, done);
@@ -318,6 +352,15 @@ const storing = new Set<Promise<unknown>>();
 let lastWipe = 0;
 /** The last scroll of a sync that was just stopped can still make X ask for one more page. */
 const WIPE_GRACE_MS = 2500;
+
+/** Not agreed to, or X was asked for it before that; or it is from before "Delete everything". */
+async function notToBeStored(msg: Message & CaptureStamp, sender: Browser.runtime.MessageSender): Promise<boolean> {
+  const consentAt = await consentGivenAt();
+  if (!consentAt) return true;
+  // A time in the future: the clock was set back since, and the two can't be compared.
+  if (consentAt <= Date.now() && typeof msg.at === 'number' && msg.at < consentAt) return true;
+  return fromBeforeWipe(msg, sender);
+}
 
 /** X was asked for this before the library was deleted: storing the answer would bring posts back. */
 async function fromBeforeWipe(msg: Message & CaptureStamp, sender: Browser.runtime.MessageSender): Promise<boolean> {
@@ -411,16 +454,10 @@ async function showLogin(s: SyncState): Promise<boolean> {
   // Without the tabs permission, the address of any other site is missing. That page is the user's: never replace it.
   if (!tab?.url || !X_PAGE.test(tab.url)) return false;
   // Already there, perhaps with a name half typed: leave it alone.
-  if (!/^https:\/\/(x|twitter)\.com\/(i\/flow\/)?login/.test(tab.url)) {
-    const back = new URL(syncUrl(s.source, (await viewerItem.getValue())?.handle)).pathname;
-    await browser.tabs.update(s.tabId!, { url: `https://x.com/i/flow/login?redirect_after_login=${encodeURIComponent(back)}` }).catch(() => undefined);
+  if (routeKind(new URL(tab.url).pathname) !== 'signedOut') {
+    await browser.tabs.update(s.tabId!, { url: X_ORIGIN + loginPath(listPath(s.source)) }).catch(() => undefined);
   }
   return focusTab(s.tabId!);
-}
-
-function syncUrl(source: Source, handle?: string): string {
-  if (source === 'bookmark') return 'https://x.com/i/bookmarks';
-  return handle ? `https://x.com/${handle}/likes` : 'https://x.com/home';
 }
 
 /**
@@ -453,6 +490,7 @@ function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime
 
 /** `loggedInAs`: started by the login it was waiting for, not by a press. */
 async function startSyncNow(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender, loggedInAs?: string): Promise<MessageMap['sync/start']['res']> {
+  if (!(await consentGivenAt())) return { ok: false, needsConsent: true };
   const current = await syncStateItem.getValue();
   // Cancelled, or started by a press, while this one was waiting its turn.
   if (loggedInAs && !waitsForLogin(current)) return { ok: false };
@@ -466,7 +504,8 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
   const { complete } = await firstImport(source);
   const mode: SyncMode = complete ? requested : 'full';
 
-  const url = syncUrl(source, loggedInAs ?? (await viewerItem.getValue())?.handle);
+  // Whichever of its sites X shows, the page there finds its own way (see the likes in x-bridge.content).
+  const url = X_ORIGIN + listPath(source);
   const tab = await pickSyncTab(current, sender);
   if (!tab) return { ok: false, reason: 'couldNotOpen' };
 
@@ -508,13 +547,13 @@ async function stopSync() {
   await finishSync(s.runId, 'stopped', { reason: 'userStopped' });
 }
 
-type FinishInfo = { reason?: SyncReason; ended?: boolean; frontier?: Frontier };
+type FinishInfo = { reason?: SyncReason; ended?: boolean; frontier?: Frontier; report?: string };
 
 function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}) {
   return withSyncState(() => finishSyncNow(runId, status, info));
 }
 
-async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, frontier }: FinishInfo) {
+async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, frontier, report }: FinishInfo) {
   const s = await syncStateItem.getValue();
   if (s.runId !== runId || !isSyncActive(s)) return;
   const finishedAt = Date.now();
@@ -534,6 +573,8 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     reason: why,
     ended: reachedEnd,
     ...(s.skipped && { skipped: s.skipped }),
+    ...(s.unread && { unread: s.unread }),
+    ...(report && { report }),
   };
   await db.syncRuns.put(record).catch((err: unknown) => console.error('[twtdash] sync history', err));
   // Only a finished run counts as "synced"; a stopped or failed one never does.
@@ -550,24 +591,26 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
   // Only for the failure that every screen explains, with a way to cancel; a missing profile link is not one.
   // Once: a login that did not help must not start the same sync over and over.
   const awaitingLogin = why === 'loggedOut' && status === 'error' && !s.resumed ? true : undefined;
-  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, awaitingLogin, message: undefined });
+  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, report: report ? true : undefined, awaitingLogin, message: undefined });
 }
 
 /**
  * Focus an open dashboard tab (it answers `dashboard/focus` with its tab id —
  * this avoids needing the broad "tabs" permission) or open a new one.
+ * Every open dashboard hears the question, so it names no address: only the tab that is then
+ * brought to the front is sent to `hash`, and the others stay where they are.
  */
 async function openDashboard(hash = '') {
-  const reply = (await browser.runtime.sendMessage({ type: 'dashboard/focus', hash }).catch(() => null)) as
-    | { tabId?: number; windowId?: number }
-    | null
-    | undefined;
-  if (reply?.tabId !== undefined) {
-    await browser.tabs.update(reply.tabId, { active: true });
-    if (reply.windowId !== undefined) await browser.windows.update(reply.windowId, { focused: true }).catch(() => undefined);
-    return;
+  const url = browser.runtime.getURL(DASHBOARD_PATH) + hash;
+  const reply = (await browser.runtime.sendMessage({ type: 'dashboard/focus' }).catch(() => null)) as { tabId?: number } | null | undefined;
+  const tabId = reply?.tabId;
+  if (tabId !== undefined) {
+    // Asked in the page, a link that is already open applies again without loading everything anew.
+    const went = !hash || (await browser.tabs.sendMessage(tabId, { type: 'dashboard/focus', hash }).catch(() => null));
+    if (!went) await browser.tabs.update(tabId, { url }).catch(() => undefined);
+    if (await focusTab(tabId)) return;
   }
-  await browser.tabs.create({ url: browser.runtime.getURL(DASHBOARD_PATH) + hash });
+  await browser.tabs.create({ url });
 }
 
 async function refreshBadge() {
@@ -579,6 +622,12 @@ async function refreshBadge() {
   await action.setBadgeTextColor?.({ color: BADGE.text });
   if (isSyncActive(s)) {
     await action.setBadgeText({ text: s.found > 999 ? `${Math.floor(s.found / 1000)}k` : s.found ? String(s.found) : '…' });
+    return;
+  }
+  // It used to save from X, and waits for a yes before it goes on.
+  const paused = !(await consentGivenAt()) && !!(await viewerItem.getValue().catch(() => null)) && !(await consentPutOffItem.getValue().catch(() => false));
+  if (paused) {
+    await action.setBadgeText({ text: '!' });
     return;
   }
   await action.setBadgeText({ text: unseen > 0 ? (unseen > 99 ? '99+' : String(unseen)) : '' });

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setArchived } from '../actions';
-import { db } from '../db';
+import { db, defaultCategories } from '../db';
 import {
   DAY_MS,
   EMPTY_STATS,
@@ -11,25 +11,35 @@ import {
   NEW_SHARE,
   STREAK_MIN_REVIEWS,
   addDays,
+  bringBack,
   buildQueue,
   completeSession,
   computeStreak,
   dayKey,
   dayStart,
   diffDays,
+  doneWithPosts,
+  dropPlan,
   ensureTodaySession,
   extendSession,
+  firstDay,
   fmtCountdown,
   fmtInterval,
   getRecallSummary,
+  filterKey,
   goodInterval,
   intervalParts,
   isPlayable,
   markDayComplete,
   markRestDay,
   nextDayStart,
+  normalizePrefs,
+  offAtFirst,
   pendingIds,
+  postpone,
   ratingHint,
+  recallPriority,
+  recallReasons,
   recallSessionItem,
   recallStatsItem,
   recordReviews,
@@ -37,6 +47,8 @@ import {
   review,
   schedule,
   skipCard,
+  undoBringBack,
+  undoPostpone,
   undoReview,
   updateRecallPrefs,
   type QueueInput,
@@ -305,6 +317,59 @@ describe('buildQueue', () => {
     expect(new Set(cats.slice(5, 10)).size).toBe(5);
   });
 
+  it('gives a large category more places, by the square root of what is unseen, but never more than a third', () => {
+    // 4000 / 100 / 25 / 25 unseen: 63 / 10 / 5 / 5.
+    const sizes = { dev: 4000, ai: 100, design: 25, health: 25 };
+    const big = Object.entries(sizes).flatMap(([category, n], c) => Array.from({ length: n }, (_, i) => mk(c * 10_000 + i, { category })));
+    const of = (q: string[]) => q.map((id) => big.find((b) => b.id === id)!.category);
+    const count = (cats: string[], c: string) => cats.filter((x) => x === c).length;
+    const cats = of(buildQueue(input(big, { limit: 10 })));
+    expect(count(cats, 'dev')).toBe(4);
+    expect(new Set(cats).size).toBe(4);
+    expect(count(cats, 'ai')).toBeGreaterThanOrEqual(count(cats, 'design'));
+    // Only one category: no limit on it.
+    expect(buildQueue(input(big.slice(0, 50), { limit: 10 }))).toHaveLength(10);
+  });
+
+  it('leaves jokes, sports and old job adverts out of new picks, unless starred, noted or asked for', () => {
+    const jokes = library(200, (i) => ({ category: (['humor', 'sports', 'dev', 'career'] as const)[i % 4]!, savedAt: NOW - 90 * DAY_MS, text: i % 8 === 3 ? 'We are hiring a designer in Pune. Apply by Friday.' : `Post number ${i} with enough words to be worth it.` }));
+    const byId = new Map(jokes.map((b) => [b.id, b]));
+    const picked = (over: Partial<QueueInput> = {}, list = jokes) => buildQueue(input(list, { limit: 30, ...over })).map((id) => byId.get(id)!);
+    expect(picked().every((b) => b.category === 'dev' || (b.category === 'career' && !/hiring/.test(b.text)))).toBe(true);
+    expect(picked().some((b) => b.category === 'career')).toBe(true);
+    expect(new Set(picked({ everything: true }).map((b) => b.category)).size).toBe(4);
+    expect(picked({ categories: ['humor'] }).every((b) => b.category === 'humor')).toBe(true);
+
+    const joke = jokes[0]!;
+    expect(offAtFirst(joke, NOW)).toBe(true);
+    expect(offAtFirst({ ...joke, starred: 1 }, NOW)).toBe(false);
+    expect(offAtFirst({ ...joke, note: 'tell this at the party' }, NOW)).toBe(false);
+    const advert = { ...jokes[3]!, savedAt: NOW - 61 * DAY_MS };
+    expect(offAtFirst(advert, NOW)).toBe(true);
+    expect(offAtFirst({ ...advert, savedAt: NOW - 59 * DAY_MS }, NOW)).toBe(false);
+    expect(offAtFirst({ ...advert, text: 'What a hiring manager looks for in the first ten seconds.' }, NOW)).toBe(false);
+  });
+
+  it('a library of nothing but memes still gets its cards, and a few other posts come first', () => {
+    const memes = library(40, () => ({ category: 'humor' }));
+    expect(buildQueue(input(memes))).toHaveLength(10);
+    const few = memes.map((b, i) => (i < 3 ? { ...b, category: 'dev' } : b));
+    const q = buildQueue(input(few));
+    expect(q).toHaveLength(10);
+    expect(q.slice(0, 3).sort()).toEqual(few.slice(0, 3).map((b) => b.id));
+    // A joke you once answered is in the schedule like any other post.
+    const due = card(memes[9]!.id);
+    expect(buildQueue(input([...memes, ...library(60).slice(40)], { dueCards: [due], knownIds: new Set([due.id]) }))).toContain(due.id);
+  });
+
+  it('keeps choices made before, and knows "everything" from "nothing picked"', () => {
+    expect(normalizePrefs({ categories: ['ai'], everything: true })).toEqual({ cardsPerDay: 10, categories: ['ai'], everything: false, hideFirst: true });
+    expect(normalizePrefs({ cardsPerDay: 20, categories: [] })).toEqual({ cardsPerDay: 20, categories: [], everything: false, hideFirst: true });
+    expect(filterKey(normalizePrefs({ everything: true }))).toBe('*');
+    expect(filterKey(normalizePrefs({}))).toBe('');
+    expect(filterKey(normalizePrefs({ categories: ['b', 'a'] }))).toBe('a,b');
+  });
+
   it('prefers starred, never-opened, substantial posts', () => {
     const boosted = library(400, (i) =>
       i % 37 === 0 ? { starred: 1, read: 0, facets: ['thread'], metrics: { likes: 40_000, retweets: 2000, replies: 0, quotes: 0, views: 0, bookmarks: 9000 } } : {},
@@ -313,6 +378,21 @@ describe('buildQueue', () => {
     // 11 boosted posts spread over all 5 categories: every round-robin slot should go to one.
     const q = buildQueue(input(boosted, { limit: 10 }));
     expect(q.every((id) => special.has(id))).toBe(true);
+  });
+
+  it('treats an old bookmark that came in marked as read like one never opened', () => {
+    const old = mk(1, { read: 1, imported: 1 });
+    expect(recallReasons(old, undefined, NOW)).toContain('unopened');
+    expect(recallReasons({ ...old, imported: undefined }, undefined, NOW)).not.toContain('unopened');
+    expect(recallPriority(old, NOW)).toBe(recallPriority({ ...old, read: 0, imported: undefined }, NOW));
+  });
+
+  it('answering an old import counts as opening it', async () => {
+    const old = mk(900, { read: 1, imported: 1 });
+    await db.bookmarks.put(old);
+    await review(old.id, 'good', { now: NOW, tz: IST });
+    const b = await db.bookmarks.get(old.id);
+    expect([b?.read, b?.imported]).toEqual([1, undefined]);
   });
 
   it('honors the category filter and excluded ids', () => {
@@ -374,6 +454,16 @@ describe('streaks', () => {
     expect(computeStreak(short, '2026-10-24').current).toBe(1);
   });
 
+  it('knows the first day of use, so that days before it are not called missed', () => {
+    expect(firstDay(EMPTY_STATS)).toBeUndefined();
+    // Two answers are no streak day, but it did begin then.
+    const s = recordReviews(recordReviews(EMPTY_STATS, '2026-10-22', 2), '2026-10-24', 5);
+    expect(s.activeDays).toEqual(['2026-10-24']);
+    expect(firstDay(s)).toBe('2026-10-22');
+    // Resting is not using: a day with nothing to review before the first answer does not count.
+    expect(firstDay(markRestDay(s, '2026-10-20'))).toBe('2026-10-22');
+  });
+
   it('bridges caught-up rest days without extending the streak', () => {
     let s: RecallStats = { ...EMPTY_STATS, activeDays: ['2026-10-20', '2026-10-21'] };
     s = markRestDay(s, '2026-10-22');
@@ -412,6 +502,33 @@ describe('sessions (IndexedDB + storage)', () => {
     await db.recall.clear();
     await db.bookmarks.clear();
     await db.bookmarks.bulkPut(lib.map((b) => ({ ...b })));
+  });
+
+  it('a filter on a deleted category no longer counts, and comes back with the category', async () => {
+    const mine = { ...defaultCategories()[0]!, id: 'cat_x', builtin: false };
+    await db.categories.bulkPut([...defaultCategories(), mine]);
+    try {
+      await updateRecallPrefs({ categories: ['cat_x'] });
+      expect((await ensureTodaySession(source, { now: NOW, tz: IST })).filter).toBe('cat_x');
+      await db.categories.delete('cat_x');
+      expect((await getRecallSummary(NOW)).dueToday).toBe(10);
+      const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+      expect(s.ids).toHaveLength(10);
+      expect(s.filter).toBe('');
+      expect((await extendSession(source, 5, { now: NOW, tz: IST }))!.ids).toHaveLength(15);
+      await db.categories.put(mine);
+      expect((await ensureTodaySession(source, { now: NOW, tz: IST })).filter).toBe('cat_x');
+
+      // One of two deleted: the other still filters.
+      await updateRecallPrefs({ categories: ['cat_x', 'dev'] });
+      await db.categories.delete('cat_x');
+      const dev = await ensureTodaySession(source, { now: NOW, tz: IST });
+      expect(dev.filter).toBe('dev');
+      expect(dev.ids.length).toBeGreaterThan(0);
+      expect(dev.ids.every((id) => source.byId.get(id)!.category === 'dev')).toBe(true);
+    } finally {
+      await db.categories.clear();
+    }
   });
 
   it('plans once per day and reloads the same queue', async () => {
@@ -498,6 +615,32 @@ describe('sessions (IndexedDB + storage)', () => {
     const r = await review(twice, 'notUseful', { now: NOW + 3000, tz: IST });
     await undoReview(r);
     expect(await db.recall.get(twice)).toEqual(before.card);
+  });
+
+  it('brings a post marked "Done with it" back from tomorrow, once, and can take that back', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const [id, other] = s.ids as [string, string];
+    await review(id, 'mastered', { now: NOW, tz: IST });
+    await review(other, 'good', { now: NOW, tz: IST });
+    expect(await bringBack(other, { now: NOW, tz: IST })).toBeUndefined(); // it never left
+    expect((await doneWithPosts()).map((b) => b.id)).toEqual([id]);
+    const before = (await bringBack(id, { now: NOW, tz: IST }))!;
+    expect(before.state).toBe('done');
+    expect(await doneWithPosts()).toEqual([]);
+    expect(await db.recall.get(id)).toMatchObject({ state: 'learning', reps: 0, interval: 1, reviews: 1, due: dayStart('2026-10-25', IST) });
+    expect(await bringBack(id, { now: NOW, tz: IST })).toBeUndefined();
+    expect(await undoBringBack(before)).toBe(true);
+    expect(await db.recall.get(id)).toEqual(before);
+    // In the archive it is not on the list, nor in its number.
+    await setArchived([id], true);
+    expect(await doneWithPosts()).toEqual([]);
+    await setArchived([id], false);
+    expect((await doneWithPosts()).length).toBe(1);
+    // Answered again since: that answer stands.
+    await bringBack(id, { now: NOW, tz: IST });
+    await review(id, 'good', { now: NOW + DAY_MS, tz: IST });
+    expect(await undoBringBack(before)).toBe(false);
+    expect((await db.recall.get(id))!.state).toBe('learning');
   });
 
   it('undoing an older review keeps the ones given after it', async () => {
@@ -602,6 +745,45 @@ describe('sessions (IndexedDB + storage)', () => {
     expect(await db.recall.count()).toBe(0);
   });
 
+  it('"Read later" takes a post out of today without an answer; tomorrow it is there, and undo makes it next again', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const [a, b] = s.ids as [string, string];
+    await review(a, 'good', { now: NOW, tz: IST });
+    const p = await postpone(b, { now: NOW, tz: IST });
+    expect(p.session!.ids).toEqual(s.ids.filter((x) => x !== b));
+    expect(await db.recall.get(b)).toMatchObject({ state: 'new', reps: 0, due: dayStart('2026-10-25', IST) });
+    expect((await db.recall.get(b))!.reviews).toBeUndefined();
+    expect((await recallStatsItem.getValue()).totalReviews).toBe(1);
+    // Planned again today (another number of cards), it stays away.
+    await updateRecallPrefs({ cardsPerDay: 20 });
+    expect((await ensureTodaySession(source, { now: NOW, tz: IST })).ids).not.toContain(b);
+    await updateRecallPrefs({ cardsPerDay: 10 });
+    await ensureTodaySession(source, { now: NOW, tz: IST });
+
+    const back = await undoPostpone(p, { now: NOW, tz: IST });
+    expect(pendingIds(back)[0]).toBe(b);
+    expect(back!.reviewed).toEqual([a]);
+    expect(await db.recall.get(b)).toBeUndefined();
+    expect(await undoPostpone(p, { now: NOW, tz: IST })).toBe(undefined); // twice changes nothing, and says so
+
+    // Tomorrow it comes first, before cards that are more overdue.
+    await postpone(b, { now: NOW, tz: IST });
+    await db.recall.bulkPut(lib.slice(100, 130).map((x) => card(x.id, { due: NOW - 9 * DAY_MS, lastReviewedAt: NOW - 12 * DAY_MS })));
+    const next = await ensureTodaySession(source, { now: NOW + DAY_MS, tz: IST });
+    expect(next.ids[0]).toBe(b);
+  });
+
+  it('putting off the last post finishes the day when something was answered, and not when nothing was', async () => {
+    await updateRecallPrefs({ cardsPerDay: 5 });
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    for (const id of s.ids) await postpone(id, { now: NOW, tz: IST });
+    expect((await completeSession({ now: NOW, tz: IST })).session!.completedAt).toBeUndefined();
+    expect(await getRecallSummary(NOW)).toMatchObject({ dueToday: 0, doneToday: false });
+    // No new plan in its place, until tomorrow.
+    expect((await ensureTodaySession(source, { now: NOW, tz: IST })).ids).toEqual([]);
+    expect((await ensureTodaySession(source, { now: NOW + DAY_MS, tz: IST })).ids).toHaveLength(5);
+  });
+
   it('keeps today’s ratings when cards-per-day changes, and can keep going', async () => {
     const s = await ensureTodaySession(source, { now: NOW, tz: IST });
     await review(s.ids[0]!, 'good', { now: NOW, tz: IST });
@@ -617,6 +799,65 @@ describe('sessions (IndexedDB + storage)', () => {
     expect(more!.ids).toHaveLength(25);
     expect(new Set(more!.ids).size).toBe(25);
     expect((await ensureTodaySession(source, { now: NOW, tz: IST })).ids).toEqual(more!.ids);
+  });
+
+  it('a post put off after an answer comes first the next day too, before any backlog, until it is answered', async () => {
+    const at = { now: NOW, tz: IST };
+    const id = lib[0]!.id;
+    await db.recall.put(card(id, { state: 'review', interval: 60, reps: 5, due: NOW - 3_600_000, lastReviewedAt: NOW - 60 * DAY_MS }));
+    await ensureTodaySession(source, at);
+    await postpone(id, at);
+    await db.recall.bulkPut(lib.slice(100, 130).map((x) => card(x.id, { due: NOW - 9 * DAY_MS, lastReviewedAt: NOW - 12 * DAY_MS })));
+    expect((await ensureTodaySession(source, { now: NOW + DAY_MS, tz: IST })).ids[0]).toBe(id);
+    expect((await review(id, 'good', { now: NOW + DAY_MS, tz: IST })).card).not.toHaveProperty('postponed');
+  });
+
+  it('a new plan keeps a post answered "Again" for later today, last, unless the filter leaves it out', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const id = s.ids[0]!;
+    await review(id, 'again', { now: NOW, tz: IST });
+    await updateRecallPrefs({ cardsPerDay: 20 });
+    const more = await ensureTodaySession(source, { now: NOW + 60_000, tz: IST });
+    expect(more.ids).toHaveLength(20);
+    expect(new Set(more.ids).size).toBe(20);
+    expect(pendingIds(more).at(-1)).toBe(id);
+    const other = CATS.find((c) => c !== source.byId.get(id)!.category)!;
+    await updateRecallPrefs({ categories: [other] });
+    expect((await ensureTodaySession(source, { now: NOW + 120_000, tz: IST })).ids).not.toContain(id);
+  });
+
+  it('"Again" on the last post that can still be shown means tomorrow, and finishes the day', async () => {
+    await updateRecallPrefs({ cardsPerDay: 5 });
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const id = s.ids[0]!;
+    await db.bookmarks.where('id').anyOf(s.ids.slice(1, 3)).modify({ archived: 1 });
+    await db.bookmarks.bulkDelete(s.ids.slice(3));
+    const r = await review(id, 'again', { now: NOW, tz: IST });
+    expect(r).toMatchObject({ requeued: false, completed: true });
+    expect(r.card.due).toBe(dayStart('2026-10-25', IST));
+  });
+
+  it('drops a plan only when nothing in it can be shown and no newer one was saved', async () => {
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    expect(await dropPlan(s)).toEqual(s);
+    await db.bookmarks.where('id').anyOf(s.ids).modify({ archived: 1 });
+    expect((await dropPlan({ ...s, rev: 0 }))!.ids).toEqual(s.ids);
+    expect(await recallSessionItem.getValue()).not.toBeNull();
+    expect(await dropPlan(s)).toBeNull();
+    expect(await recallSessionItem.getValue()).toBeNull();
+  });
+
+  it('a day with nothing to review is no rest day any more once there is something', async () => {
+    const today = '2026-10-24';
+    await recallStatsItem.setValue({ ...EMPTY_STATS, activeDays: ['2026-10-22', '2026-10-23'] });
+    await updateRecallPrefs({ categories: ['no-posts'] });
+    expect((await ensureTodaySession(source, { now: NOW, tz: IST })).ids).toEqual([]);
+    expect((await recallStatsItem.getValue()).restDays).toEqual([today]);
+    await updateRecallPrefs({ categories: [], everything: true });
+    expect((await ensureTodaySession(source, { now: NOW, tz: IST })).ids).toHaveLength(10);
+    const stats = await recallStatsItem.getValue();
+    expect(stats.restDays).toEqual([]);
+    expect(computeStreak(stats, today)).toMatchObject({ current: 2, atRisk: true });
   });
 
   it('credits the day when leftover cards vanished, and reset wipes history', async () => {

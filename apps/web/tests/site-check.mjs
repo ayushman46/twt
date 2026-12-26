@@ -11,21 +11,20 @@
  * Page matrix — every page × dark/light × desktop 1440×900 / phone 390×844:
  *   HTTP 200 · no console/page errors · no failed same-origin requests ·
  *   no unused preloads · no horizontal overflow ·
- *   axe-core WCAG 2.1 AA (no critical/serious; also with the mobile menu open
- *   and with ₹ + monthly selected) ·
+ *   axe-core WCAG 2.1 AA (no critical/serious; also with the mobile menu open) ·
  *   SEO basics · image alt text · accessible names for links and buttons.
  * Site-wide: internal links and #anchors resolve, sitemap/robots, 404 page.
- * Functional: ₹/$ and monthly/yearly toggles (+ persistence), India detection
- *   by time zone, language switcher, FAQ keyboard + expanded state, mobile
+ * Functional: the same price for everybody, whatever their time zone and
+ *   language, with nothing kept in the browser; language switcher, FAQ keyboard + expanded state, mobile
  *   menu, install-page downloads.
  * Landing: section order, one ink button in the first screen, the live search
- *   (server-rendered, typing, categories, keyboard, constant height, static
+ *   (server-rendered, typing, categories, keyboard, one change of height, static
  *   without JavaScript), the phone's "send the link" action, the real product
  *   captures (right theme and size, every file present, no layout shift),
  *   12px radii, structured data (SoftwareApplication + FAQPage, no
  *   invented ratings), the share image, and the launch video block (absent
  *   without the file; lazy, muted and labelled with it).
- * Trust: honest install buttons, Pro never links to itself, /api/version
+ * Trust: honest install buttons, no paid plan on the public pages, /api/version
  *   matches the published zips (SHA-256), checksums and permissions on the
  *   pages that promise them.
  * API: /api/health shape, CORS preflight, auth, malformed/oversized bodies,
@@ -364,7 +363,7 @@ async function checkPageCombo(browser, spec, scheme, viewport) {
     check(group, "SEO: indexable", !/noindex/i.test(seo.robots), `robots "${seo.robots}"`, ctx);
     if (spec.hreflang || seo.alternates.length) {
       const langs = new Set(seo.alternates.map((a) => a.hreflang));
-      const missing = ["en-IN", "hi-IN", "x-default"].filter((l) => !langs.has(l));
+      const missing = ["en", "hi", "x-default"].filter((l) => !langs.has(l));
       const targets = await Promise.all(seo.alternates.map(async (a) => ({ ...a, res: await cachedGet(toBaseUrl(a.href)) })));
       const broken = targets.filter((t) => t.res.status !== 200).map((t) => `${t.hreflang} ${t.href} → ${t.res.status}`);
       const selfRef = seo.alternates.some((a) => (new URL(a.href).pathname.replace(/\/$/, "") || "/") === spec.path);
@@ -530,113 +529,41 @@ async function checkSiteFiles(browser) {
 /* Functional checks                                                           */
 /* -------------------------------------------------------------------------- */
 
-/** Prices currently visible in the pricing section. */
-async function visiblePrices(page) {
-  return page.evaluate(() => {
-    const section = document.getElementById("pricing");
-    section.scrollIntoView({ behavior: "instant", block: "center" });
-    const text = section.innerText;
-    return (text.match(/[₹$]\s?[\d,]+(?:\.\d+)?/g) || []).join(" ");
-  });
-}
-const pressed = (page, sel) => page.$eval(sel, (el) => el.getAttribute("aria-pressed"));
-
-async function periodButton(page, which) {
-  const handles = await page.$$('#pricing [role="group"] button:not([data-cur-btn])');
-  return handles[which === "monthly" ? 0 : 1];
-}
-
+/** Prices were once in rupees for visitors from India: now everybody reads the same words, and twtdash is free. */
 async function checkPricing(browser) {
   const group = "functional";
-  for (const viewport of ["desktop", "phone"]) {
-    const ctx = { page: "/", viewport };
+  const seen = [];
+  for (const [timezone, languages] of [["America/New_York", "en-US"], ["Asia/Kolkata", "hi-IN,en-IN"], ["Europe/Berlin", "de-DE"]]) {
+    const ctx = { page: "/", timezone, languages };
     const context = await browser.createBrowserContext();
     try {
-      const page = await newPage(context, { viewport, timezone: "America/New_York" });
-      const log = watch(page);
+      const page = await newPage(context, { timezone });
+      await page.evaluateOnNewDocument((list) => Object.defineProperty(navigator, "languages", { get: () => list }), languages.split(","));
       await page.goto(`${BASE}/`, { waitUntil: "networkidle0" });
-      await waitForHydration(page, "[data-cur-btn]");
-
-      const usd = await visiblePrices(page);
-      check(group, "pricing: $ shown by default outside India", /\$/.test(usd) && !/₹/.test(usd), usd, ctx);
-
-      await page.click('[data-cur-btn="inr"]');
-      const inr = await visiblePrices(page);
-      check(group, "currency toggle: ₹ shows rupee prices", /₹/.test(inr) && !/\$/.test(inr), inr, ctx);
-      check(group, "currency toggle: aria-pressed follows choice", (await pressed(page, '[data-cur-btn="inr"]')) === "true" && (await pressed(page, '[data-cur-btn="usd"]')) === "false", "aria-pressed mismatch", ctx);
-
-      const yearly = await visiblePrices(page);
-      await (await periodButton(page, "monthly")).click();
-      const monthly = await visiblePrices(page);
-      check(group, "period toggle: monthly changes prices", monthly !== yearly && /₹/.test(monthly), `yearly "${yearly}" vs monthly "${monthly}"`, ctx);
-      const monthlyPressed = await (await periodButton(page, "monthly")).evaluate((b) => b.getAttribute("aria-pressed"));
-      check(group, "period toggle: aria-pressed follows choice", monthlyPressed === "true", `aria-pressed=${monthlyPressed}`, ctx);
-      await axeInBothSchemes(page, group, "pricing with ₹ + monthly selected", ctx);
-
-      await page.reload({ waitUntil: "networkidle0" });
-      await waitForHydration(page, "[data-cur-btn]");
-      const afterReload = await visiblePrices(page);
-      check(group, "currency choice persists after reload", /₹/.test(afterReload) && !/\$/.test(afterReload), afterReload, ctx);
-      const periodAfter = await (await periodButton(page, "monthly")).evaluate((b) => b.getAttribute("aria-pressed"));
-      check(group, "period choice persists after reload", afterReload === monthly && periodAfter === "true", `after reload "${afterReload}", expected "${monthly}" (monthly aria-pressed=${periodAfter})`, ctx);
-
-      await page.click('[data-cur-btn="usd"]');
-      await (await periodButton(page, "yearly")).click();
-      const back = await visiblePrices(page);
-      check(group, "toggles switch back to $ yearly", back === usd, `"${back}" vs initial "${usd}"`, ctx);
-      check(group, "pricing: no errors", log.console.length === 0 && log.pageErrors.length === 0, { console: log.console, pageErrors: log.pageErrors }, ctx);
+      const got = await page.evaluate(() => ({
+        text: document.getElementById("pricing").textContent,
+        rupees: /₹/.test(document.querySelector("main").textContent),
+        buttons: document.querySelectorAll("#pricing button").length,
+        paid: document.querySelector("main").textContent.match(/\bPro\b|\$\d+/g) ?? [],
+        links: document.querySelectorAll('a[href*="checkout"], a[href*="lemonsqueezy"], a[href$="#pricing"]').length,
+        currency: document.documentElement.getAttribute("data-currency"),
+        kept: Object.keys(localStorage).length + Object.keys(sessionStorage).length + document.cookie.length,
+      }));
+      seen.push(got.text);
+      check(group, "pricing: free, no rupees and nothing to switch", /twtdash is free/.test(got.text) && !got.rupees && got.buttons === 0 && got.currency === null, got, ctx);
+      check(group, "pricing: no paid plan, amount or checkout link on the page", got.paid.length === 0 && got.links === 0, got, ctx);
+      check(group, "the home page keeps nothing in the browser", got.kept === 0, got.kept, ctx);
     } catch (err) {
       check(group, "pricing run", false, String(err?.stack ?? err), ctx);
     } finally {
       await context.close();
     }
   }
-}
-
-async function checkIndiaDetection(browser) {
-  const group = "functional";
-  for (const [timezone, want] of [
-    ["Asia/Kolkata", "₹"],
-    ["America/New_York", "$"],
-  ]) {
-    for (const path of ["/", "/install", "/#pricing"]) {
-      const context = await browser.createBrowserContext();
-      try {
-        const page = await newPage(context, { timezone });
-        await page.evaluateOnNewDocument(() => {
-          document.addEventListener("DOMContentLoaded", () => {
-            window.__currencyAtDcl = document.documentElement.getAttribute("data-currency");
-          });
-        });
-        await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
-        // The time-zone check runs when the browser is idle (at most 1.5 s after load): let it settle.
-        await new Promise((r) => setTimeout(r, 1800));
-        const env = await page.evaluate(() => ({
-          atDcl: window.__currencyAtDcl,
-          tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          langs: navigator.languages.join(","),
-          cur: document.documentElement.getAttribute("data-currency"),
-        }));
-        if (/-IN\b/i.test(env.langs)) {
-          check(group, "test environment: browser languages are not Indian", false, `navigator.languages=${env.langs}`);
-        }
-        const expected = want === "₹" ? "inr" : "usd";
-        if (path === "/#pricing") {
-          check(group, `India detection: ${timezone} → ${want} before first paint when opening /#pricing`, env.atDcl === expected, `data-currency at DOMContentLoaded=${env.atDcl}`, { page: path });
-        }
-        let shown = env.cur;
-        if (path !== "/install") shown = (await visiblePrices(page)).includes(want) ? expected : `prices "${await visiblePrices(page)}"`;
-        check(
-          group,
-          `India detection: ${timezone} → ${want} on ${path}`,
-          env.cur === expected && shown === expected,
-          `tz=${env.tz} langs=${env.langs} data-currency=${env.cur} shown=${shown}`,
-          { page: path },
-        );
-      } finally {
-        await context.close();
-      }
-    }
+  check(group, "pricing: the same words in every country", new Set(seen).size === 1, seen);
+  for (const [from, to] of [["/pricing", "/#pricing"], ["/hi/pricing", "/hi#pricing"]]) {
+    const res = await fetch(`${BASE}${from}`, { redirect: "manual" });
+    const landed = await fetch(`${BASE}${from}`);
+    check(group, `an old pricing address leads to the price: ${from}`, res.status === 307 && res.headers.get("location")?.endsWith(to) && landed.status === 200 && /id="pricing"/.test(await landed.text()), `${res.status} ${res.headers.get("location")}`);
   }
 }
 
@@ -897,7 +824,7 @@ async function checkBrowsers(browser) {
           cta: seen('main a[href*="/install?start=chrome"]'),
           steps: [...document.querySelectorAll("details.fold")].filter((d) => d.querySelector("li")?.checkVisibility({ contentVisibilityAuto: true })).length,
           summaries: seen("details.fold > summary"),
-          send: seen('main a[href^="mailto:"], main a[href^="https://wa.me/"]'),
+          send: seen('main a[href^="mailto:"]'),
           header: seen('header:not(main header) a[href*="start=chrome"], header:not(main header) a[download]'),
           over: document.documentElement.scrollWidth - window.innerWidth,
         };
@@ -911,7 +838,7 @@ async function checkBrowsers(browser) {
       await narrow.close();
     }
   }
-  // The guide on a phone: the steps are folded, a link into them opens them, and WhatsApp is offered again at the end.
+  // The guide on a phone: the steps are folded, a link into them opens them, and an email with the link is offered again at the end.
   for (const path of ["/install", "/hi/install"]) {
     const ctx = { page: path, viewport: "phone" };
     const phone = await browser.createBrowserContext();
@@ -925,11 +852,12 @@ async function checkBrowsers(browser) {
             folds: folds.length,
             open: folds.filter((d) => d.open).length,
             zips: [...document.querySelectorAll('a[href$=".zip"]')].filter((a) => a.getClientRects().length).length,
-            whatsapp: [...document.querySelectorAll('a[href^="https://wa.me/"]')].filter((a) => a.getClientRects().length).length,
+            mails: [...document.querySelectorAll('main a[href^="mailto:?"]')].filter((a) => a.getClientRects().length).length,
+            others: document.querySelectorAll('a[href*="wa.me"]').length,
           };
         });
       const closed = await state();
-      check(group, "phone: the steps are folded, no download is offered, WhatsApp is there at both ends", closed.folds === 4 && closed.open === 0 && closed.zips === 0 && closed.whatsapp === 2, closed, ctx);
+      check(group, "phone: the steps are folded, no download is offered, an email with the link is there at both ends", closed.folds === 4 && closed.open === 0 && closed.zips === 0 && closed.mails === 3 && closed.others === 0, closed, ctx);
       await page.click("#chrome details.fold > summary");
       const open = await state();
       const steps = await page.$eval("#chrome", (s) => s.innerText);
@@ -1046,10 +974,13 @@ async function checkDownloads(browser) {
           .then(() => true, () => false);
       await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
       await page.evaluate(() => (window.__sameDocument = true));
+      await page.click("#manual-install > summary");
+      await page.waitForFunction((href) => document.querySelector(`main a[href="${href}"]`)?.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true }), { timeout: 5_000 }, target);
+      await new Promise((r) => setTimeout(r, 400));
       await page.click(`main a[href="${target}"]`);
       const clicked = await shown();
-      check(group, "“Verify your download” shows the checksum", clicked, page.url(), ctx);
-      check(group, "“Verify your download” navigates without a full reload", await page.evaluate(() => window.__sameDocument === true), page.url(), ctx);
+      check(group, "The checksum link shows the checksum", clicked, page.url(), ctx);
+      check(group, "The checksum link navigates without a full reload", await page.evaluate(() => window.__sameDocument === true), page.url(), ctx);
       const direct = await context.newPage();
       await direct.setViewport(VIEWPORTS.desktop);
       await direct.goto(`${BASE}${target}`, { waitUntil: "networkidle0" });
@@ -1342,7 +1273,7 @@ function printReport(durationMs) {
 /* Landing page: structure, real product captures, structured data, video      */
 /* -------------------------------------------------------------------------- */
 
-const SECTION_ORDER = ["hero-title", "problem-title", "features-title", "india-title", "how-title", "privacy-title", "pricing-title", "faq-title", "cta-title"];
+const SECTION_ORDER = ["hero-title", "features-title", "use-title", "privacy-title", "how-title", "pricing-title", "faq-title", "cta-title"];
 const VIDEO_FILE = join(here, "../public/media/twtdash-launch.mp4");
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -1389,7 +1320,7 @@ async function checkLanding(browser) {
           const variant = `-${viewport === "phone" ? "narrow" : "wide"}-${scheme}-`;
           if (viewport === "phone") check(group, "phone: the primary action sends the install link to a computer", /^mailto:\?.*install/.test(first.filledHref), first, ctx);
           else check(group, "desktop: the primary action installs", /\/install\?start=chrome#chrome$|^https:\/\//.test(first.filledHref), first, ctx);
-          check(group, "hero: a live search with a query, results and highlights", first.query.length > 0 && first.results >= 3 && first.marks > 0, first, ctx);
+          check(group, "hero: a live search with a query, the one post it finds and highlights", first.query.length > 0 && first.results === 1 && first.marks > 0, first, ctx);
           if (viewport === "desktop") check(group, "hero: the search is visible without scrolling", first.searchBottom > 0 && first.searchBottom < first.vh - 120, first, ctx);
           // The film is the next thing down: its still may come once the page has loaded, the film itself only when it is in view.
           const early = await page.evaluate(() => {
@@ -1438,9 +1369,9 @@ async function checkLanding(browser) {
           }, SECTION_ORDER);
           const missing = after.ids.filter((s) => s.top === null).map((s) => s.id);
           const sorted = after.ids.every((s, i) => i === 0 || s.top === null || after.ids[i - 1].top === null || s.top > after.ids[i - 1].top);
-          check(group, "sections: promise → problem → features → India → steps → privacy → pricing → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
+          check(group, "sections: promise → sorting → use → privacy → steps → price → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
           const wrong = after.shots.filter((s) => !s.ok || !s.src.includes(variant) || s.alt < 40);
-          check(group, "four real captures, right theme and size, all described", after.shots.length === 4 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
+          check(group, "three real captures, right theme and size, all described", after.shots.length === 3 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
           check(group, "design: no corner larger than 12px", after.bigRadius.length === 0, after.bigRadius, ctx);
           check(group, "design: no gradients, shadows or blur", after.decor === 0, `${after.decor} elements`, ctx);
           check(group, "no layout shift while images load", after.cls < 0.02, `CLS ${after.cls.toFixed(4)}`, ctx);
@@ -1465,7 +1396,7 @@ async function checkLanding(browser) {
         const page = await newPage(context, { viewport });
         await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
         const off = [];
-        for (const id of ["how", "features", "india", "privacy", "pricing", "faq"]) {
+        for (const id of ["features", "use", "privacy", "how", "pricing", "faq"]) {
           const top = () => page.evaluate((target) => Math.round(document.getElementById(target)?.getBoundingClientRect().top ?? -9999), id);
           await page.goto(`${BASE}${spec.path}#${id}`, { waitUntil: "networkidle0", timeout: 45_000 });
           await new Promise((r) => setTimeout(r, 400));
@@ -1498,7 +1429,7 @@ async function checkLanding(browser) {
       const res = await fetch(`${BASE}${file}`, { method: "HEAD" });
       if (res.status !== 200 || !/image\/webp/.test(res.headers.get("content-type") || "")) broken.push(`${file} → ${res.status}`);
     });
-    check(group, "every capture variant exists (4 screens × 2 sizes × 2 themes × 2 densities)", files.length === 32 && broken.length === 0, broken.length ? broken : `${files.length} files`, { page: spec.path });
+    check(group, "every capture variant exists (3 screens × 2 sizes × 2 themes × 2 densities)", files.length === 24 && broken.length === 0, broken.length ? broken : `${files.length} files`, { page: spec.path });
 
     // Structured data.
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => {
@@ -1518,14 +1449,15 @@ async function checkLanding(browser) {
       "JSON-LD: SoftwareApplication with real offers, version and screenshot",
       Boolean(app) &&
         app.offers?.some((o) => o.price === "0") &&
-        app.offers?.some((o) => o.priceCurrency === "INR" && Number(o.price) > 0) &&
+        // twtdash is free: that is the only offer.
+        app.offers?.every((o) => o.priceCurrency === "USD" && o.price === "0") &&
         app.softwareVersion === version &&
         /\/media\/product\//.test(app.screenshot?.url ?? ""),
       app,
       { page: spec.path },
     );
     check(group, "JSON-LD: no invented ratings or reviews", Boolean(app) && !/aggregateRating|"review"|ratingValue/.test(JSON.stringify(graph)), "", { page: spec.path });
-    const onPage = (html.match(/<details/g) ?? []).length;
+    const onPage = (html.match(/<details[^>]*faq-item/g) ?? []).length;
     const answers = faq?.mainEntity ?? [];
     check(
       group,
@@ -1536,14 +1468,62 @@ async function checkLanding(browser) {
     );
   }
 
+  await checkPrivacyFold(browser, group);
+
   // Share images: real 1200×630 PNGs.
-  for (const path of ["/opengraph-image", "/twitter-image"]) {
+  for (const path of ["/opengraph-image", "/twitter-image", "/media/share/home-hi.png", "/media/share/install-en.png", "/media/share/install-hi.png"]) {
     const res = await fetch(`${BASE}${path}`);
     const bytes = Buffer.from(await res.arrayBuffer());
     const png = bytes.subarray(1, 4).toString("latin1") === "PNG";
     const width = png ? bytes.readUInt32BE(16) : 0;
     const height = png ? bytes.readUInt32BE(20) : 0;
     check(group, `${path}: 1200×630 PNG under 1 MB`, res.status === 200 && width === 1200 && height === 630 && bytes.length < 1_000_000, `${res.status} ${width}×${height} ${bytes.length}B`);
+  }
+}
+
+/** Highest a phone's home page may get, in CSS px at 390 wide. About 7,900 and 8,200 px when this was written, plus 5%. */
+const PHONE_HEIGHT = { "/": 8_300, "/hi": 8_600 };
+
+/** "What leaves your device": all eight rows on a computer; on a phone five wait behind a line that says so. */
+async function checkPrivacyFold(browser, group) {
+  for (const spec of LANDINGS) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      const ctx = { page: spec.path, viewport };
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await newPage(context, { viewport });
+        await page.goto(`${BASE}${spec.path}`, { waitUntil: "networkidle0", timeout: 45_000 });
+        await scrollThrough(page);
+        const look = () =>
+          page.evaluate(() => {
+            const rows = [...document.querySelectorAll("#privacy th[scope=row]")];
+            return {
+              open: document.querySelector("#privacy details").open,
+              rows: rows.length,
+              visible: rows.filter((th) => th.checkVisibility({ contentVisibilityAuto: true }) && th.getBoundingClientRect().height > 0).length,
+              columns: [...document.querySelectorAll("#privacy table")].map((t) => [...t.querySelector("tbody tr").children].map((c) => Math.round(c.getBoundingClientRect().left))),
+              height: document.documentElement.scrollHeight,
+            };
+          });
+        const seen = await look();
+        if (viewport === "desktop") {
+          const [first, second] = seen.columns;
+          check(group, "privacy: all eight rows on a computer, in columns that line up", seen.rows === 8 && seen.visible === 8 && first.every((left, i) => Math.abs(left - second[i]) <= 1), seen, ctx);
+        } else {
+          check(group, "privacy: three rows on a phone, the other five behind a line", !seen.open && seen.rows === 8 && seen.visible === 3, seen, ctx);
+          check(group, `phone: the page stays under ${PHONE_HEIGHT[spec.path]} px`, seen.height < PHONE_HEIGHT[spec.path], `${seen.height} px`, ctx);
+          await page.focus("#privacy summary");
+          await page.keyboard.press("Enter");
+          const opened = await look();
+          check(group, "privacy: the line opens with the keyboard and shows all eight", opened.open && opened.visible === 8, opened, ctx);
+          await axeInBothSchemes(page, group, "privacy rows open", ctx);
+        }
+      } catch (err) {
+        check(group, "privacy rows run", false, String(err?.stack ?? err), ctx);
+      } finally {
+        await context.close();
+      }
+    }
   }
 }
 
@@ -1578,14 +1558,20 @@ async function checkLiveSearch(browser) {
         };
         const first = await state();
         check(group, "the first results are over the whole sample library", / 64 |^64 /.test(first.status), first.status, ctx);
-        if (spec.lang === "en") check(group, "says what the Hindi word means", first.status.includes("padhai is Hindi for study"), first.status, ctx);
+        check(group, "opens on the 2017 paper alone, marked in the title, and says why it was found", first.value === "2017 attention paper" && first.cards === 1 && first.marks.includes("attention") && /never says “attention”|“attention” कहीं नहीं/.test(first.text), first, ctx);
+        for (const [i, query] of ["postgres diff", "annual pricing", "earnings cash flow", "2017 attention paper"].entries()) {
+          await page.evaluate((n) => document.querySelectorAll(".demo [aria-labelledby=remember] button")[n].click(), (i + 1) % 4);
+          await new Promise((r) => setTimeout(r, 250));
+          const got = await state();
+          check(group, "each half-memory finds one post, with a word marked", got.value === query && got.cards === 1 && got.marks.length > 0 && got.pressed.length === 1, got, ctx);
+        }
         await replace("naukri");
         const cross = await state();
-        check(group, "“naukri” finds the hiring posts and marks the word", cross.cards === 3 && cross.marks.includes("hiring"), cross, ctx);
+        check(group, "“naukri” still finds the hiring posts and marks the word", cross.cards === 3 && cross.marks.includes("hiring"), cross, ctx);
         await replace("jobs in bangalore");
         const loose = await state();
         check(group, "a phrase: marks no “in”, and says when no post has every word", loose.cards > 0 && !loose.marks.includes("in") && /No post contains all|ये सारे शब्द नहीं/.test(loose.text), loose, ctx);
-        check(group, "a phrase: same page height", loose.height === first.height, [first.height, loose.height], ctx);
+        check(group, "a phrase: same page height", loose.height === cross.height, [cross.height, loose.height], ctx);
         await replace("a");
         const reach = await page.evaluate(async () => {
           const shown = () => [...document.querySelectorAll(".demo li")].filter((li) => li.getClientRects().length).length;
@@ -1628,7 +1614,7 @@ async function checkLiveSearch(browser) {
         });
         check(group, "a very long search leaves the buttons in view and the page as it was", fits.over <= 0 && fits.height === none.height, { fits, height: none.height }, ctx);
         await replace("zzzz");
-        check(group, "results never change the page height", new Set([first.height, cross.height, none.height]).size === 1, [first.height, cross.height, none.height], ctx);
+        check(group, "the page grows once, for the first search with more posts, and then keeps its height", first.height < cross.height && cross.height === none.height, [first.height, cross.height, none.height], ctx);
         await page.focus(box);
         await page.keyboard.press("Tab");
         await page.keyboard.press("Enter");
@@ -1653,7 +1639,7 @@ async function checkLiveSearch(browser) {
         const marks = (await plain.$$(".demo mark")).length;
         let dead = 0;
         for (const b of await plain.$$(".demo button")) if (await b.isVisible()) dead++;
-        check(group, "without JavaScript: results are shown and no button is dead", cards >= 3 && marks > 0 && dead === 0, { cards, marks, dead }, ctx);
+        check(group, "without JavaScript: results are shown and no button is dead", cards === 1 && marks > 0 && dead === 0, { cards, marks, dead }, ctx);
       } catch (err) {
         check(group, "live search run", false, String(err?.stack ?? err), ctx);
       } finally {
@@ -1672,7 +1658,7 @@ async function checkLiveSearch(browser) {
     await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
     offline = true;
     await waitForHydration(page, box);
-    const search = (nth) => page.evaluate((n) => document.querySelectorAll(".demo .sheet button.underline")[n].click(), nth);
+    const search = (nth) => page.evaluate((n) => document.querySelectorAll(".demo [aria-labelledby=remember] button")[n].click(), nth);
     await search(2);
     const says = await page.waitForFunction(() => /didn’t load/.test(document.querySelector(".demo").textContent), { timeout: 10_000 }).then(() => true, () => false);
     const left = await page.evaluate(() => ({ cards: document.querySelectorAll(".demo li").length, showAll: /Show all/.test(document.querySelector(".demo").textContent) }));
@@ -1681,7 +1667,7 @@ async function checkLiveSearch(browser) {
     check(group, "sample posts that don't load: a screen reader hears it", /didn’t load/.test(heard), heard);
     offline = false;
     await search(2);
-    const works = await page.waitForFunction(() => document.querySelector(".demo mark")?.textContent.toLowerCase() === "cricket", { timeout: 10_000 }).then(() => true, () => false);
+    const works = await page.waitForFunction(() => [...document.querySelectorAll(".demo mark")].some((m) => m.textContent.toLowerCase() === "annual"), { timeout: 10_000 }).then(() => true, () => false);
     check(group, "sample posts that didn't load: the next search tries again", works);
   } catch (err) {
     check(group, "offline run", false, String(err?.stack ?? err));
@@ -1845,18 +1831,15 @@ async function checkTrust(browser) {
         const pricing = document.getElementById("pricing");
         return {
           install: links.filter((l) => /\/install(\?start=chrome)?#(chrome|firefox)$/.test(l.href)),
-          selfLinks: [...pricing.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").filter((h) => /#pricing$/.test(h) || h === "#" || h === ""),
-          pro: [...pricing.querySelectorAll("[data-pro-checkout]")].map((el) => ({ kind: el.getAttribute("data-pro-checkout"), tag: el.tagName, href: el.getAttribute("href") })),
+          inPricing: pricing.querySelectorAll("a, button").length,
           // textContent: innerText leaves out sections that content-visibility has not rendered yet.
           main: document.querySelector("main").textContent,
         };
       });
       const dishonest = info.install.filter((l) => /add to (chrome|firefox)|में जोड़ें/i.test(l.text));
       check(group, "buttons that lead to a manual download never say “Add to Chrome”", dishonest.length === 0, dishonest, { page: path });
-      if (info.install.length) check(group, "manual install is said plainly next to the button", /Manual install · 2 minutes|मैन्युअल इंस्टॉल · 2 मिनट/.test(info.main), "", { page: path });
-      check(group, "Pro: nothing in pricing links back to pricing", info.selfLinks.length === 0, info.selfLinks, { page: path });
-      const proOk = info.pro.length > 0 && info.pro.every((p) => (p.kind === "soon" ? p.tag !== "A" : /^https:\/\//.test(p.href ?? "")));
-      check(group, "Pro: a real checkout link, or a plain “opens soon” note", proOk, info.pro, { page: path });
+      if (info.install.length) check(group, "manual install is said plainly next to the button", /You install it by hand, from a zip\.|ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है/.test(info.main), "", { page: path });
+      check(group, "not a word about a paid plan, now or later", info.inPricing === 0 && !/\bPro\b|coming soon|opens soon|isn’t on sale|जल्द/i.test(info.main), info.main.match(/.{30}\bPro\b.{30}/)?.[0], { page: path });
       check(group, "landing says what leaves the device and how to check the download", /NVIDIA/.test(info.main) && /SHA-256/.test(info.main), "", { page: path });
       check(group, "landing says that pictures load from X and that updates are checked here", /pbs\.twimg\.com/.test(info.main) && /twtdash\.vercel\.app/.test(info.main), "", { page: path });
     } finally {
@@ -1868,8 +1851,8 @@ async function checkTrust(browser) {
     const html = (await cachedGet(`${BASE}${path}`)).body;
     const shown = ["chrome", "firefox"].every((name) => html.includes(v.sha256?.[name] ?? "missing"));
     check(group, "install page shows the version and both SHA-256 checksums", shown && html.includes(v.version ?? "missing"), "", { page: path });
-    const anchors = ["chrome", "firefox", "first-sync", "update", "verify", "permissions"].filter((id) => !html.includes(`id="${id}"`));
-    check(group, "install page has #chrome #firefox #first-sync #update #verify #permissions", anchors.length === 0, anchors, { page: path });
+    const anchors = ["chrome", "firefox", "first-sync", "update", "verify", "permissions", "nvidia-key", "languages"].filter((id) => !html.includes(`id="${id}"`));
+    check(group, "install page has #chrome #firefox #first-sync #update #verify #permissions #nvidia-key #languages", anchors.length === 0, anchors, { page: path });
   }
   for (const path of ["/privacy", "/hi/privacy"]) {
     const html = (await cachedGet(`${BASE}${path}`)).body;
@@ -1918,7 +1901,6 @@ async function main() {
       },
       files: () => checkSiteFiles(browser),
       pricing: () => checkPricing(browser),
-      india: () => checkIndiaDetection(browser),
       language: () => checkLanguageSwitch(browser),
       faq: () => checkFaq(browser),
       menu: () => checkMobileMenu(browser),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
 import { DEMO_PREFIX, removeDemoData } from '@/lib/demo';
@@ -26,6 +26,16 @@ function focusPage(tries = 60) {
   h1.focus({ preventScroll: true });
 }
 
+/** Set while sample posts are in the library, so the line's room is there before they have been read. */
+const FLAG = 'twtdash:samples';
+const flag = () => {
+  try {
+    return localStorage.getItem(FLAG) === '1';
+  } catch {
+    return false;
+  }
+};
+
 /** One quiet line under the page bar while sample posts are in the library. Takes its gutter from <Page>. */
 export function DemoBanner() {
   useT();
@@ -43,7 +53,18 @@ export function DemoBanner() {
     if (before.current.demo && !demo && own > before.current.own && !syncing) toast(t('sync.samplesRemoved'));
     before.current = { demo, own };
   }, [demo, own, syncing]);
-  if (!demo) return null;
+  const [expected] = useState(flag);
+  const loaded = lib.failed || (!lib.loading && !lib.partial);
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      if (demo) localStorage.setItem(FLAG, '1');
+      else localStorage.removeItem(FLAG);
+    } catch {
+      /* storage unavailable: no room is kept */
+    }
+  }, [loaded, demo]);
+  if (!demo) return expected && !loaded ? <div aria-hidden className="min-h-9" /> : null;
   // Sample posts next to the user's own (they tried the demo after syncing).
   const mixed = own > 0;
   const remove = async () => {

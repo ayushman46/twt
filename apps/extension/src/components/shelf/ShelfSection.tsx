@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { useT } from '@/i18n';
 import { fmtNumber } from '@/lib/format';
 import { RESOURCE_META, type Resource, type ResourceType } from '@/lib/resources';
+import { withLibraryAddress } from '@/lib/url-state';
 import { typeLabel } from '../ShelfWidget';
 import { Button, cn } from '../ui/primitives';
 import type { ShelfActions } from './PostsButton';
@@ -12,7 +13,8 @@ import { COMPACT, FORMS, LoneItem } from './items';
 const WINDOW_AT = 60;
 const keyOf = (r: Resource) => r.key;
 
-export const kindHref = (type: ResourceType) => `#/shelf/${RESOURCE_META[type].slug}`;
+/** The shelf's address: one kind or all of it, with the search as the library writes its own. */
+export const shelfHref = (type: ResourceType | 'all', q = '') => withLibraryAddress(type === 'all' ? '#/shelf' : `#/shelf/${RESOURCE_META[type].slug}`, { q, sort: 'saved' });
 
 /** A name and a count on the left (above, when narrow), the things on the right. `--shelf-top` is where the strip above ends. */
 function Frame({ title, count, children }: { title: string; count: number; children: (titleId: string) => ReactNode }) {
@@ -31,7 +33,7 @@ function Frame({ title, count, children }: { title: string; count: number; child
 }
 
 /** The kinds with a single link share one section at the end, a line each. */
-export function OneOfEach({ items, actions }: { items: readonly Resource[]; actions: ShelfActions }) {
+export function OneOfEach({ items, query, actions }: { items: readonly Resource[]; query: string; actions: ShelfActions }) {
   const t = useT();
   return (
     <Frame title={t('shelf.oneOfEach')} count={items.length}>
@@ -39,7 +41,7 @@ export function OneOfEach({ items, actions }: { items: readonly Resource[]; acti
         <div role="list" aria-labelledby={id} data-one-of-each>
           {items.map((r) => (
             <div key={r.key} role="listitem">
-              <LoneItem r={r} actions={actions} kind={typeLabel(r.type)} href={kindHref(r.type)} />
+              <LoneItem r={r} actions={actions} kind={typeLabel(r.type)} href={shelfHref(r.type, query)} />
             </div>
           ))}
         </div>

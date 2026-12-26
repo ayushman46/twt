@@ -19,13 +19,14 @@ export async function run({ base, suite, opts = {} }) {
       const { page } = empty;
       const at = Date.now() - 60_000;
       const done = { startedAt: at - 5000, completedAt: at };
-      const open = async (source, last, backfill) => {
+      const open = async (source, last, backfill, state) => {
         await page.evaluate((s) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify(s)), {
-          syncState: { status: 'done', ended: true, source, mode: 'full', runId: 'run_e2e', found: 0, added: 0, startedAt: at - 5000, finishedAt: at },
+          syncState: { status: 'done', ended: true, source, mode: 'full', runId: 'run_e2e', found: 0, added: 0, startedAt: at - 5000, finishedAt: at, ...state },
           lastSync: { bookmark: null, like: null, ...last },
           backfill,
+          captureConsentAt: 1,
         });
-        await page.goto(`${base}?popup&state=${source}${Object.keys(last).length}`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${base}?popup&state=${source}${Object.keys(last).length}${state ? 'x' : ''}`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.querySelectorAll('#root main button').length > 1, { timeout: 30_000 });
         await sleep(600);
         return page.evaluate(() => ({
@@ -40,13 +41,29 @@ export async function run({ base, suite, opts = {} }) {
       // Only the likes were read.
       const likes = await open('like', { like: at }, { like: done });
       assertEq(likes.inked, 'Sync bookmarks', 'filled buttons after an import of no likes');
-      assert(likes.search && /No likes found on X/.test(likes.text), likes.text);
+      assert(!likes.search && /Bring in your X bookmarks/.test(likes.text) && /No likes found on X\. X opens/.test(likes.text), likes.text);
       // The bookmarks were read: another look is one press away.
       const bookmarks = await open('bookmark', { bookmark: at }, { bookmark: done });
-      assert(/No bookmarks on X yet/.test(bookmarks.text), bookmarks.text);
+      assert(/No bookmarks found on X/.test(bookmarks.text), bookmarks.text);
       assertEq(bookmarks.buttons, 'Import likes,Check again', 'buttons without bookmarks');
       const both = await open('like', { bookmark: at, like: at }, { bookmark: done, like: done });
       assertEq(both.buttons, 'Open X,Check again', 'buttons without bookmarks and likes');
+      // A likes import that was cut short takes the main button: the bookmarks can still be synced.
+      const cut = await open('like', { bookmark: at }, { bookmark: done, like: { startedAt: at } }, { status: 'stopped', ended: false, reason: 'tabClosed' });
+      assert(/(^|,)Sync bookmarks(,|$)/.test(cut.buttons) && cut.inked !== 'Sync bookmarks' && !/Import likes/.test(cut.buttons), `buttons after half an import of likes: ${cut.buttons}`);
+      await page.evaluate(() => localStorage.clear());
+    });
+    await suite.check('before the agreement, Sync in the popup opens the welcome screen and starts nothing', async () => {
+      const { page } = empty;
+      await page.goto(`${base}?popup&consent=none`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#root .btn-brand');
+      await sleep(400);
+      await page.click('#root .btn-brand');
+      await sleep(400);
+      const asked = await page.evaluate(() => window.__asked);
+      assert(!asked.some((m) => m.type === 'sync/start'), 'asked for a sync');
+      assert(asked.some((m) => m.type === 'open/dashboard' && m.hash === '#/welcome'), `asked for ${JSON.stringify(asked)}`);
+      await page.goto(`${base}?popup`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => localStorage.clear());
     });
     await empty.page.close();
@@ -64,7 +81,7 @@ export async function run({ base, suite, opts = {} }) {
       const ctx = suite.track(await newPage(browser, { theme, viewport: { width: 520, height: 760 }, label: `popup:${theme}` }));
       const { page } = ctx;
       await suite.check(`popup renders counts, search and actions (${theme})`, async () => {
-        await page.goto(`${base}?popup&sync=never`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${base}?popup&sync=synced`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.querySelector('#root')?.textContent?.match(/\d/), { timeout: 30_000 });
         await sleep(600);
         const info = await page.evaluate(() => {
@@ -80,16 +97,22 @@ export async function run({ base, suite, opts = {} }) {
         assert(info.numbers.includes(live) || info.numbers.includes(rows.length), `popup does not show the library count (${live}); saw ${info.numbers.slice(0, 8).join(', ')}`);
         assert(info.hasSearch, 'popup has no search input');
         assert(info.buttons >= 3, 'popup is missing its actions');
+        assertEq(await page.$eval('#root input', (e) => e.placeholder), 'Search your bookmarks…', 'search field');
         return { data: { buttons: info.buttons } };
       });
 
       await suite.check(`popup says the posts are samples and offers the first sync (${theme})`, async () => {
+        await page.goto(`${base}?popup&sync=never`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#root [data-samples]');
+        await sleep(600);
         assert(/sample data/i.test(await page.$eval('#root [data-samples]', (e) => e.textContent)), 'no word about sample data');
         const text = await page.$eval('#root', (e) => e.innerText);
         assert(/Sync bookmarks/.test(text), 'the first sync is called something else');
         assert(!/Full resync/.test(text), 'Full resync is offered before anything was synced');
-        assertEq(await page.$eval('#root input', (e) => e.placeholder), 'Search your bookmarks…', 'search field');
+        assert(/Bring in your X bookmarks/.test(text) && /never asks for your X password/.test(text), text);
+        assert(!(await page.$('#root input')), 'a search over nothing of your own');
+        assertEq(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Sync bookmarks', 'focused');
+        assertEq(await page.$$eval('#root .btn-brand', (l) => l.length), 1, 'filled buttons');
       });
 
       await suite.check(`popup content fits its frame (${theme})`, async () => {
@@ -125,13 +148,26 @@ export async function run({ base, suite, opts = {} }) {
       const openPopup = async (query) => {
         await s.page.goto(`${base}?popup&${query}`, { waitUntil: 'domcontentloaded' });
         await s.page.waitForSelector('#root nav [data-recent] li', { timeout: 30_000 });
+        await s.page.waitForSelector('#root nav [data-recall]', { timeout: 10_000 });
         await sleep(400);
       };
-      await suite.check(`synced: the three posts saved last, one row of categories, Sync steps back (${theme})`, async () => {
+      await suite.check(`synced: the posts saved last, today's Recall, one row of categories, Sync steps back (${theme})`, async () => {
         await openPopup('sync=synced');
-        const want = rows.filter((b) => !b.archived).sort((a, b) => b.savedAt - a.savedAt).slice(0, 3);
+        const want = rows.filter((b) => !b.archived).sort((a, b) => b.savedAt - a.savedAt).slice(0, 2);
         const got = await s.page.$$eval('[data-recent] li', (l) => l.map((e) => ({ text: e.textContent, lang: e.querySelector('[lang]')?.lang ?? '' })));
-        assertEq(got.length, 3, 'recent posts');
+        // The row of Recall takes the place of the third post.
+        assertEq(got.length, 2, 'recent posts');
+        assert(/Today’s Recall\s*\d+ cards?/.test(await s.page.$eval('[data-recall]', (e) => e.innerText)), 'no row for Recall');
+        const quiet = await s.page.$eval('#root main', (e) => e.innerText);
+        assert(/Import likes/.test(quiet) && !/Full resync/.test(quiet), `syncs offered: ${quiet}`);
+        // One of them opens that very post, in the library.
+        const asked = await s.page.evaluate(async () => {
+          window.close = () => undefined;
+          document.querySelector('[data-recent] li button').click();
+          await new Promise((r) => setTimeout(r, 200));
+          return window.__asked.findLast((m) => m.type === 'open/dashboard')?.hash;
+        });
+        assertEq(asked, `#/library/all?post=${want[0].id}`, 'what the first recent post opens');
         want.forEach((b, i) => {
           assert(got[i].text.startsWith(b.text.replace(/\s+/g, ' ').slice(0, 60)), `post ${i} is "${got[i].text.slice(0, 60)}"`);
           assert(got[i].text.includes(b.author.name), `post ${i} does not say who wrote it`);
@@ -157,7 +193,7 @@ export async function run({ base, suite, opts = {} }) {
       await suite.check(`a cache written before there were recent posts still renders (${theme})`, async () => {
         await s.page.evaluateOnNewDocument(() => localStorage.setItem('twtdash:popup-stats', JSON.stringify({ total: 5, library: 4, samples: 0, unread: 1, starred: 1, top: [{ id: 'ai', name: 'AI & ML', emoji: '', builtin: true, count: 3 }] })));
         await openPopup('sync=synced');
-        assertEq(await s.page.$$eval('[data-recent] li', (l) => l.length), 3, 'recent posts once counted');
+        assertEq(await s.page.$$eval('[data-recent] li', (l) => l.length), 2, 'recent posts once counted');
       });
       await suite.check(`synced popup in Hindi is no higher than 600px and cuts no letters (${theme})`, async () => {
         await s.page.goto(`${base}#/settings/general`, { waitUntil: 'domcontentloaded' });

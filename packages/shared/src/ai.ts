@@ -311,13 +311,17 @@ export function aiRetryHint(err: unknown): RetryHint {
   };
 }
 
+/** Codes of the hosted API that say what was wrong with the AI's answer; every other failure is an HTTP one. */
+const ANSWER_ERRORS: readonly string[] = ['refusal', 'truncated', 'invalid_output'] satisfies AiCallErrorKind[];
+
 /** Turn a failed response of the hosted twtdash API into an `AiCallError`. Survives any body: HTML, empty, junk JSON. */
 export async function apiCallError(res: Response): Promise<AiCallError> {
   const body: unknown = await res.json().catch(() => null);
   const e = isObject(body) && isObject(body.error) ? body.error : {};
   const code = asText(e.code) || undefined;
   const retryAfter = res.headers.get('retry-after') ?? (typeof e.retryAfter === 'number' ? String(e.retryAfter) : undefined);
-  return new AiCallError(upstreamMessage(body, res.status), code === 'refusal' ? 'refusal' : 'http', res.status, retryAfter, code);
+  const kind = code && ANSWER_ERRORS.includes(code) ? (code as AiCallErrorKind) : 'http';
+  return new AiCallError(upstreamMessage(body, res.status), kind, res.status, retryAfter, code);
 }
 
 /** Read a JSON reply. A dropped connection or a page that isn't JSON (hotel Wi-Fi) is a network failure, not a bad AI answer. */

@@ -8,8 +8,8 @@ import { db, type Dismissed } from './db';
 import { dismiss, savedAgain, undismiss, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
 import { isXTime } from './format';
-import { bookmarkTimeFromSortIndex, type TimelineTweet } from './parse';
-import type { Bookmark, Category, Source, TweetData } from './types';
+import { bookmarkTimeFromSortIndex, isBlankPost, type TimelineTweet } from './parse';
+import type { Author, Bookmark, Media, Metrics, QuotedTweet, Source, TweetData } from './types';
 import type { IngestSummary, RemoveResult } from './messages';
 
 declare module './types' {
@@ -90,18 +90,8 @@ function observeOrderTime(source: Source, t: number) {
   c.at = Date.now();
 }
 
-let categoriesCache: { at: number; list: Category[] } | null = null;
-
-export async function loadCategories(): Promise<Category[]> {
-  if (categoriesCache && Date.now() - categoriesCache.at < 5_000) return categoriesCache.list;
-  const list = await db.categories.toArray();
-  categoriesCache = { at: Date.now(), list };
-  return list;
-}
-
-export function invalidateCategories() {
-  categoriesCache = null;
-}
+/** Categories are read where posts are written now, so nothing is left to forget. Kept for its callers. */
+export function invalidateCategories() {}
 
 function tweetFields(t: TweetData): TweetData {
   return {
@@ -124,6 +114,67 @@ function tweetFields(t: TweetData): TweetData {
     replyTo: t.replyTo,
     conversationId: t.conversationId,
     isNote: t.isNote,
+  };
+}
+
+/** The same picture or video as before, without losing what the new answer leaves out. */
+function mergeMedia(prev: Media[], next: Media[]): Media[] {
+  if (!next.length) return prev;
+  const before = new Map(prev.map((m) => [m.url, m]));
+  return next.map((m) => {
+    const old = before.get(m.url);
+    return old ? { ...m, width: m.width ?? old.width, height: m.height ?? old.height, alt: m.alt ?? old.alt, videoUrl: m.videoUrl ?? old.videoUrl, durationMs: m.durationMs ?? old.durationMs } : m;
+  });
+}
+
+const mergeAuthor = (prev: Author, next: Author): Author =>
+  next.handle ? { ...next, id: next.id || prev.id, name: next.name || prev.name, avatar: next.avatar || prev.avatar, followers: next.followers ?? prev.followers } : prev;
+
+/** The same card or article, with what the new answer leaves out of it. */
+function mergeFields<T extends object>(prev: T | undefined, next: T | undefined, key: keyof T): T | undefined {
+  if (!prev || !next) return next ?? prev;
+  if (prev[key] !== next[key]) return next;
+  return { ...prev, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined && v !== '')) };
+}
+
+function mergeQuoted(prev: QuotedTweet | undefined, next: QuotedTweet | undefined): QuotedTweet | undefined {
+  if (!prev || !next) return next ?? prev;
+  if (prev.id !== next.id) return next;
+  return { ...next, url: next.author.handle ? next.url : prev.url, text: next.text.trim() ? next.text : prev.text, author: mergeAuthor(prev.author, next.author), media: mergeMedia(prev.media, next.media) };
+}
+
+/**
+ * A post read from X again. What X sends now wins, but never by being empty: the library is the user's copy, and an
+ * empty field much more often means that X has moved it (or that the list leaves it out) than that it is gone.
+ */
+export function keepFilled(prev: TweetData, next: TweetData): TweetData {
+  // Without its text, or with a long post cut short, the new copy tells nothing about the text or what is in it.
+  const cut = !!prev.isNote && !next.isNote && next.text.length < prev.text.length;
+  const told = !!next.text.trim() && !cut;
+  const same = !told || next.text === prev.text;
+  const list = <T>(a: T[], b: T[]): T[] => (b.length || !same ? b : a);
+  const metrics = { ...next.metrics };
+  // A missing count reads as 0.
+  for (const k of Object.keys(prev.metrics) as Array<keyof Metrics>) metrics[k] = next.metrics[k] || prev.metrics[k];
+  return {
+    ...next,
+    url: next.author.handle ? next.url : prev.url,
+    text: told ? next.text : prev.text,
+    isNote: told ? next.isNote : prev.isNote,
+    lang: next.lang === 'und' ? prev.lang : next.lang,
+    author: mergeAuthor(prev.author, next.author),
+    media: mergeMedia(prev.media, next.media),
+    links: list(prev.links, next.links),
+    hashtags: list(prev.hashtags, next.hashtags),
+    mentions: list(prev.mentions, next.mentions),
+    card: mergeFields(prev.card, next.card, 'url'),
+    poll: next.poll ?? prev.poll,
+    quoted: mergeQuoted(prev.quoted, next.quoted),
+    article: mergeFields(prev.article, next.article, 'title'),
+    metrics,
+    isReply: next.isReply || prev.isReply,
+    replyTo: next.replyTo ?? prev.replyTo,
+    conversationId: next.conversationId ?? prev.conversationId,
   };
 }
 
@@ -160,13 +211,14 @@ interface IngestOptions {
 export async function ingestTweets(items: TimelineTweet[], opts: IngestOptions): Promise<IngestSummary & { addedIds: string[] }> {
   // De-duplicate within the batch, keep first occurrence.
   const seen = new Set<string>();
-  const unique = items.filter((i) => (seen.has(i.tweet.id) ? false : (seen.add(i.tweet.id), true)));
+  // One with nothing in it is a post that could not be read: it must not take a place in the library, or that of a good copy.
+  const unique = items.filter((i) => (seen.has(i.tweet.id) || isBlankPost(i.tweet) ? false : (seen.add(i.tweet.id), true)));
   if (!unique.length) return { count: 0, added: 0, updated: 0, addedIds: [] };
 
-  const compiled = compileCategories(await loadCategories());
   // One transaction from reading to the last write: the dashboard edits the same rows (stars, notes,
-  // removals), and an edit that landed in between would be overwritten. Only Dexie calls in here.
-  return db.transaction('rw', db.bookmarks, db.dismissed, () => store(unique, opts, compiled));
+  // removals), and an edit that landed in between would be overwritten. The same goes for the categories: one
+  // deleted there meanwhile must not get posts here. Only Dexie calls in here.
+  return db.transaction('rw', db.bookmarks, db.dismissed, db.categories, async () => store(unique, opts, compileCategories(await db.categories.toArray())));
 }
 
 async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: ReturnType<typeof compileCategories>): Promise<IngestSummary & { addedIds: string[] }> {
@@ -207,10 +259,10 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
   unique.forEach(({ tweet, sortIndex }, idx) => {
     const prev = existing[idx];
     const exactTime = exactTimes[idx];
-    const fields = tweetFields(tweet);
-    const facets = computeFacets(tweet);
 
     if (prev) {
+      const fields = keepFilled(prev, tweetFields(tweet));
+      const facets = computeFacets(fields);
       // Keep the stored copy when the incoming one is a lower-fidelity DOM scrape.
       const base = opts.partial && !prev.partial ? prev : { ...prev, ...fields };
       const hadSource = prev.sources.includes(opts.source);
@@ -218,16 +270,17 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       // When a post is both, the library shows when it was bookmarked, not when it was liked.
       const bookmarked = opts.source === 'like' && prev.sources.includes('bookmark');
       let savedAt = prev.savedAt;
+      let savedAtGuess = prev.savedAtGuess;
       if (bookmarked) {
         if (exactTime !== undefined && !opts.savedNow) nextOrderTime(opts.source, exactTime);
       } else if (opts.savedNow) {
-        if (!hadSource) savedAt = now;
+        if (!hadSource) [savedAt, savedAtGuess] = [now, undefined];
       } else if (exactTime !== undefined) {
-        savedAt = nextOrderTime(opts.source, exactTime);
+        [savedAt, savedAtGuess] = [nextOrderTime(opts.source, exactTime), undefined];
       } else if (hadSource) {
         observeOrderTime(opts.source, prev.savedAt);
       } else {
-        savedAt = nextOrderTime(opts.source);
+        [savedAt, savedAtGuess] = [nextOrderTime(opts.source), 1];
       }
       const next: Bookmark = {
         ...base,
@@ -235,6 +288,7 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
         facets: opts.partial && !prev.partial ? prev.facets : facets,
         sortIndex: bookmarked ? prev.sortIndex : (sortIndex ?? (hadSource ? prev.sortIndex : undefined)),
         savedAt,
+        savedAtGuess,
         partial: opts.partial ? prev.partial : undefined,
         collections: opts.collectionId && !prev.collections.includes(opts.collectionId) ? [...prev.collections, opts.collectionId] : prev.collections,
         // Saved on X again: no longer "removed from X".
@@ -255,6 +309,8 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
       return;
     }
 
+    const fields = tweetFields(tweet);
+    const facets = computeFacets(tweet);
     const c = classifyTweet(tweet, compiled);
     const savedAt = opts.savedNow ? now : nextOrderTime(opts.source, exactTime);
     toPut.push({
@@ -360,8 +416,7 @@ async function dropSource(tweetId: string, source: Source, mirrorDeletions: bool
 
 /** Re-run the rule engine over the library (after editing categories). */
 export async function recategorizeAll(keepAi: boolean): Promise<number> {
-  invalidateCategories();
-  const compiled = compileCategories(await loadCategories());
+  const compiled = compileCategories(await db.categories.toArray());
   const all = await db.bookmarks.toArray();
   const changes: Bookmark[] = [];
   const now = Date.now();
@@ -391,14 +446,19 @@ export async function recategorizeAll(keepAi: boolean): Promise<number> {
   const ids = [...final.keys()];
   let updated = 0;
   for (let i = 0; i < ids.length; i += 500) {
-    await db.transaction('rw', db.bookmarks, async () => {
+    await db.transaction('rw', db.bookmarks, db.categories, async () => {
+      const there = new Set(await db.categories.toCollection().primaryKeys());
       const updatedAt = await changeTime();
       await db.bookmarks
         .where('id')
         .anyOf(ids.slice(i, i + 500))
         .modify((b) => {
-          if (b.categorySource === 'user' || (keepAi && b.categorySource === 'ai')) return;
+          // `false` leaves the stored post as it is: no write, no new change time.
+          if (b.categorySource === 'user' || (keepAi && b.categorySource === 'ai')) return false;
           const { category, categorySource } = final.get(b.id)!;
+          // Deleted meanwhile, and its posts with it moved to Other.
+          if (!there.has(category)) return false;
+          if (b.category === category && b.categorySource === categorySource) return false;
           b.category = category;
           b.categorySource = categorySource;
           b.updatedAt = updatedAt;

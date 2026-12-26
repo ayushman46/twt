@@ -227,12 +227,22 @@ export async function run({ base, suite }) {
       }
       await page.waitForSelector('#recall-done-title', { timeout: 8000 });
       const ids = await page.$$eval('main li [data-id]', (e) => e.map((x) => x.dataset.id));
-      assert(ids.length > 0, 'no list of today’s posts');
+      // All of them at once, under what happens to them next: new posts answered "Got it" are back within the week.
+      assertEq(ids.length, max, 'posts of today');
+      assertEq(await page.$$eval('[data-recall-group]', (g) => g.map((x) => x.querySelector('h3').textContent).join()), 'Coming back soon', 'groups');
+      assertEq(await page.evaluate(() => document.activeElement.id), 'recall-done-title', 'focus');
       await page.click(`main [data-id="${ids[0]}"]`);
       await page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
       assert(!(await detailOpen(page)), 'post still open');
+    });
+
+    await suite.check('on the first day, the six days before it are "before you started", not missed', async () => {
+      const days = await page.$$eval('main ol li .sr-only', (e) => e.map((x) => x.textContent));
+      assertEq(days.length, 7, 'days');
+      assertEq(days.filter((d) => /before you started/.test(d)).length, 6, days.join(' | '));
+      assert(!days.some((d) => /missed/.test(d)) && /: done$/.test(days[6]), days.join(' | '));
     });
 
     await suite.check('the last answer can be undone from the end screen, by mouse', async () => {
@@ -388,7 +398,7 @@ export async function run({ base, suite }) {
         await sleep(250);
         assertEq(await answersAt(p), at, `answers on post ${n + 1}`);
       }
-      const undo = (await button(/^Undo “Good”/)).asElement();
+      const undo = (await button(/^Undo “Got it”/)).asElement();
       assert(undo, 'no Undo after an answer');
       assert((await undo.boundingBox()).height >= 44, 'Undo is under 44px');
       await undo.click();
@@ -536,6 +546,8 @@ export async function run({ base, suite }) {
         await c.page.evaluate(() => localStorage.clear());
         await reopen(c.page, base);
         await answerable(c.page);
+        // A long post runs on behind the answers of a phone: what is under them is scrolled clear, or its size is that of the part that shows.
+        await c.page.evaluate(() => [...document.querySelectorAll('main [data-add-note]')].find((x) => x.offsetWidth)?.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await sleep(250);
         bad.push(...(await axeViolations(c.page, 'main')).map((v) => `${theme} ${viewport} ${v}`));
         await c.page.close();
@@ -559,7 +571,7 @@ export async function run({ base, suite }) {
           return { lines, of: Math.round(box.height / line), dock: getComputedStyle(document.querySelector('[data-recall-dock]')).position };
         });
         assert(read.lines >= Math.min(2, read.of), `lines that can be read: ${JSON.stringify(read)}`);
-        assertEq(read.dock, 'static', 'answers');
+        assert(/^(static|relative)$/.test(read.dock), `the answers are ${read.dock}`);
         await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         await sleep(200);
         const after = await p.evaluate(() => {
@@ -608,6 +620,226 @@ export async function run({ base, suite }) {
       await p.waitForFunction(() => !document.querySelector('main textarea'), { timeout: 3000 });
       await p.waitForFunction(() => document.querySelector('main article').textContent.includes('from a phone'), { timeout: 5000 });
       assertEq(await progress(p), 0, 'closing the note answered the post');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('"Done with: 1" in Recall options opens the list; Bring back takes the post out of it, Undo puts it back (390)', async () => {
+      const c = await phone('en', { width: 390, height: 844 }, 'recall:done-with');
+      const { page: p } = c;
+      await idbClear(p, 'recall');
+      await reopen(p, base);
+      await answerable(p);
+      await p.keyboard.press('3');
+      await waitProgress(p, 1);
+      await answerable(p);
+      const done = async () => (await idbAll(p, 'recall')).filter((r) => r.state === 'done').length;
+      assertEq(await done(), 1, 'retired');
+      await p.click('main [data-page-bar] button[aria-label="Recall options"]');
+      await clickText(p, '[role="dialog"] button', /^Done with: 1$/);
+      await clickText(p, '[role="dialog"] li button', /^Bring back$/);
+      await p.waitForFunction(() => /Back in Recall from tomorrow/.test(document.querySelector('[role="dialog"] li')?.textContent ?? ''), { timeout: 3000 });
+      assertEq(await done(), 0, 'still retired');
+      assertEq((await axeViolations(p, '[role="dialog"]')).join(), '', 'axe');
+      await clickText(p, '[role="dialog"] li button', /^Undo$/);
+      const deadline = Date.now() + 3000;
+      while (!(await done()) && Date.now() < deadline) await sleep(100);
+      assertEq(await done(), 1, 'after Undo');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('"Read tomorrow" puts a post off until tomorrow without an answer, and Z brings it back; L opens the link', async () => {
+      const c = await phone('en', { width: 1280, height: 800 }, 'recall:later');
+      const { page: p } = c;
+      const total = () => p.$eval('main [role="progressbar"]', (e) => Number(e.getAttribute('aria-valuemax')));
+      const n = await total();
+      const first = await p.$eval('main article', (a) => a.textContent);
+      await p.click('[data-recall-dock] [data-recall-later]');
+      await p.waitForFunction((x) => Number(document.querySelector('main [role="progressbar"]').getAttribute('aria-valuemax')) === x, { timeout: 4000 }, n - 1);
+      await answerable(p);
+      assertEq(await progress(p), 0, 'counted as an answer');
+      const row = (await idbAll(p, 'recall')).find((r) => r.state === 'new');
+      assert(row && row.due > Date.now() && row.due < Date.now() + 25 * 3_600_000 && !row.reviews, JSON.stringify(row));
+      await p.keyboard.press('z');
+      await p.waitForFunction((x) => Number(document.querySelector('main [role="progressbar"]').getAttribute('aria-valuemax')) === x, { timeout: 4000 }, n);
+      await answerable(p);
+      assertEq(await p.$eval('main article', (a) => a.textContent), first, 'the same post');
+      assert(!(await idbAll(p, 'recall')).some((r) => r.id === row.id), 'its card is still there');
+      assertEq(await p.$$eval('[data-sonner-toast]:not([data-removed="true"])', (e) => e.length), 0, 'its message stays');
+      // All of them put off: nothing is left, and the focus is on the title instead of nowhere.
+      for (let i = 0; i < n; i++) {
+        await p.click('[data-recall-dock] [data-recall-later]');
+        if (i < n - 1) await answerable(p);
+        await sleep(200);
+      }
+      await p.waitForFunction(() => /All caught up/.test(document.querySelector('main').textContent), { timeout: 5000 });
+      assertEq(await p.evaluate(() => document.activeElement.tagName), 'H1', 'focus after the last one');
+      await p.keyboard.press('z');
+      await answerable(p);
+
+      // The post that came back, now with a link.
+      const later = new Set((await idbAll(p, 'recall')).map((r) => r.id));
+      const id = (await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('__twtdash_preview_storage'))).find((v) => Array.isArray(v?.ids) && Array.isArray(v?.reviewed)).ids)).find((x) => !later.has(x));
+      const b = (await idbAll(p, 'bookmarks')).find((x) => x.id === id);
+      await idbPut(p, 'bookmarks', [{ ...b, media: [], poll: undefined, quoted: undefined, article: undefined, card: { url: 'https://example.com/a', title: 'A field report', domain: 'example.com' } }]);
+      await reopen(p, base);
+      await p.waitForSelector('[data-recall-link]');
+      await p.evaluate(() => {
+        window.__opened = '';
+        document.querySelector('[data-recall-link]').addEventListener('click', (e) => (e.preventDefault(), (window.__opened = e.currentTarget.href)));
+      });
+      await answerable(p);
+      await p.keyboard.press('l');
+      assertEq(await p.evaluate(() => window.__opened), 'https://example.com/a', 'L');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('390, touch: a short flick answers, a slow short drag does not, and Undo returns the post from the side it left', async () => {
+      const c = await phone('en', { width: 390, height: 844, isMobile: true, hasTouch: true }, 'recall:flick');
+      const { page: p } = c;
+      const drag = async (by, steps, wait) => {
+        const y = await p.$eval('main article', (a) => a.getBoundingClientRect().top + 20);
+        await p.touchscreen.touchStart(200, y);
+        for (let i = 1; i <= steps; i++) {
+          await p.touchscreen.touchMove(200 + (by * i) / steps, y);
+          if (wait) await sleep(wait);
+        }
+        await p.touchscreen.touchEnd();
+      };
+      await drag(60, 6, 60);
+      await sleep(400);
+      assertEq(await progress(p), 0, 'a slow drag of 60px answered');
+      await p.evaluate(() => {
+        window.__in = [];
+        new MutationObserver(() => {
+          const a = document.querySelector('main article');
+          const m = a?.className.match(/recall-in[\w-]*/)?.[0];
+          if (m && window.__in.at(-1) !== m) window.__in.push(m);
+        }).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true });
+      });
+      await drag(60, 3, 0);
+      await waitProgress(p, 1);
+      await answerable(p);
+      await clickText(p, '[data-recall-slot] button', /^Undo/);
+      await waitProgress(p, 0);
+      await answerable(p);
+      assertEq(await p.evaluate(() => window.__in.at(-1)), 'recall-in-right', 'where it came from');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('ml/360 and hi/360: "Add a note" and "Read tomorrow" stay inside the page', async () => {
+      for (const language of ['ml', 'hi']) {
+        const c = await phone(language, { width: 360, height: 800 }, `recall:later-${language}`);
+        assert(!(await overflowReport(c.page)).overflow, language);
+        const r = await c.page.$eval('main article [data-recall-later]', (e) => ({ h: e.offsetHeight, right: e.getBoundingClientRect().right }));
+        assert(r.h >= 44 && r.right <= 360, JSON.stringify(r));
+        await c.page.close();
+        suite.untrack(c);
+      }
+    });
+
+    // Posts seen before show their opening and ask for the rest (E7).
+    const OPENING = 'One rule for pricing a small product.';
+    const REST = 'Charge for the hour you save, not for the hour you spent, and say so on the page in plain words.';
+    const waiting = (p) => p.waitForFunction(() => document.querySelector('main article[data-hidden]') && !document.querySelector('main [class*="recall-out"]'), { timeout: 8000 });
+    /** Today's plan with its first `n` posts seen once before. */
+    const seenBefore = async (label, viewport, n = 3) => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', label, viewport });
+      await idbClear(c.page, 'recall');
+      await c.page.evaluate(() => localStorage.clear());
+      await reopen(c.page, base);
+      await c.page.waitForSelector('main article[aria-roledescription]');
+      const plan = await c.page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('__twtdash_preview_storage'))).find((v) => Array.isArray(v?.ids) && Array.isArray(v?.reviewed)).ids);
+      const rows = await idbAll(c.page, 'bookmarks');
+      const now = Date.now();
+      await idbPut(c.page, 'bookmarks', plan.slice(0, n).map((id, i) => ({ ...rows.find((b) => b.id === id), text: `${OPENING} ${REST} (${i})`, lang: 'en', note: i ? '' : 'my own words', media: [], poll: undefined, quoted: undefined, article: undefined, card: { url: 'https://example.com/a', title: 'The secret title', domain: 'example.com' }, updatedAt: now })));
+      await idbPut(c.page, 'recall', plan.slice(0, n).map((id) => ({ id, due: now - 86_400_000, interval: 3, ease: 2.2, reps: 1, lapses: 0, state: 'learning', reviews: 1, lastRating: 'good', lastReviewedAt: now - 4 * 86_400_000, firstReviewedAt: now - 4 * 86_400_000 })));
+      await reopen(c.page, base);
+      await waiting(c.page);
+      return c;
+    };
+
+    await suite.check('a post seen before shows its opening; nothing on the page or read out gives the rest away; Space shows it', async () => {
+      const c = await seenBefore('recall:hidden');
+      const { page: p } = c;
+      const text = () => p.evaluate(() => document.querySelector('main').textContent + document.querySelector('[data-recall-said]').textContent);
+      const before = await text();
+      assert(before.includes(OPENING) && before.includes('What was the rest?') && before.includes('You wrote a note on this'), before.slice(0, 400));
+      for (const secret of ['Charge for the hour', 'The secret title', 'my own words']) assert(!before.includes(secret), `given away: ${secret}`);
+      assert(/One rule for pricing.*What was the rest\?/.test(await said(p)), await said(p));
+      const dock = await p.$eval('[data-recall-dock]', (d) => d.offsetHeight);
+      for (const k of ['2', '1', 'ArrowRight', 'ArrowLeft']) await p.keyboard.press(k);
+      await sleep(300);
+      assertEq(await progress(p), 0, 'answered while hidden');
+      assert(await p.$('main article[data-hidden]'), 'shown by an answer key');
+      await p.keyboard.press('Space');
+      await p.waitForFunction(() => !document.querySelector('main article[data-hidden]'), { timeout: 3000 });
+      const after = await text();
+      for (const x of ['Charge for the hour', 'The secret title', 'my own words']) assert(after.includes(x), `still hidden: ${x}`);
+      assertEq(await p.evaluate(() => document.activeElement.getAttribute('role')), 'group', 'focus');
+      assertEq(await p.$eval('[data-recall-dock]', (d) => d.offsetHeight), dock, 'the answers moved');
+      assertEq((await axeViolations(p, 'main')).join(), '', 'axe');
+      // Answered, then taken back: it was just read, so it is not a question again. A reload makes it one.
+      await p.keyboard.press('2');
+      await waitProgress(p, 1);
+      await waiting(p);
+      assertEq(await p.evaluate(() => document.activeElement.hasAttribute('data-recall-show')), true, 'focus on "Show the post"');
+      await p.keyboard.press('z');
+      await waitProgress(p, 0);
+      await answerable(p);
+      assert(!(await p.$('main article[data-hidden]')), 'hidden again after Undo');
+      await reopen(p, base);
+      await waiting(p);
+      // Skipped: the next one waits too, and nothing of the first flashes by.
+      await p.keyboard.press('s');
+      await p.waitForFunction(() => /\(1\)/.test(document.querySelector('main article')?.textContent) === false && document.querySelector('main article[data-hidden]'), { timeout: 3000 });
+      assertEq(await progress(p), 0, 'progress after a skip');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('skipped from "Show the post" to a post that is not hidden, the focus is on the answers, not lost', async () => {
+      const c = await seenBefore('recall:hidden-skip', undefined, 1);
+      const { page: p } = c;
+      await p.focus('[data-recall-show]');
+      await p.keyboard.press('s');
+      await p.waitForFunction(() => document.querySelector('main article') && !document.querySelector('main article[data-hidden]') && !document.querySelector('main [class*="recall-out"]'), { timeout: 5000 });
+      assertEq(await p.evaluate(() => document.activeElement.getAttribute('role')), 'group', 'focus');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('390: "Show the post" stands where the answers will; a swipe does nothing before it', async () => {
+      const c = await seenBefore('recall:hidden-phone', { width: 390, height: 844, isMobile: true, hasTouch: true });
+      const { page: p } = c;
+      const box = (s) => p.$eval(s, (e) => (({ top, bottom, height }) => ({ top, bottom, height }))(e.getBoundingClientRect()));
+      const button = await box('[data-recall-show]');
+      const answers = await box('[data-recall-dock] [role="group"]');
+      assert(button.height >= 44 && button.top >= answers.top - 1 && button.bottom <= answers.bottom + 1, JSON.stringify({ button, answers }));
+      await p.touchscreen.touchStart(300, 300);
+      for (let x = 280; x >= 80; x -= 20) await p.touchscreen.touchMove(x, 300);
+      await p.touchscreen.touchEnd();
+      await sleep(300);
+      assertEq(await progress(p), 0, 'a swipe answered a hidden post');
+      // Chrome takes a tap this soon after a fling as the end of the fling, not as a press.
+      await sleep(1200);
+      await p.tap('[data-recall-show]');
+      await p.waitForFunction(() => !document.querySelector('main article[data-hidden]'), { timeout: 3000 });
+      assert(!(await overflowReport(p)).overflow, 'overflow');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('with "Hide the post until I ask" off, a post seen before is simply shown', async () => {
+      const c = await seenBefore('recall:hidden-off');
+      const { page: p } = c;
+      await p.click('main [data-page-bar] button[aria-label="Recall options"]');
+      await p.waitForSelector('[role="switch"][aria-label="Hide the post until I ask"][data-state="checked"]', { timeout: 3000 });
+      await p.click('[role="switch"][aria-label="Hide the post until I ask"]');
+      await p.waitForFunction(() => !document.querySelector('main article[data-hidden]'), { timeout: 3000 });
       await p.close();
       suite.untrack(c);
     });

@@ -36,9 +36,11 @@ import {
   type TranslateApiRequest,
   type TranslateLanguageCode,
 } from '@twtdash/shared';
+import { HAS_AI, HAS_PRO } from './build';
 import { API_BASE, aiReady, requestAiAccess, whileAiAllowed } from './ai-config';
 import { AskError, accessError, toAskError } from './ai-errors';
-import { findPeople, type NamedPeople } from './ask-person';
+import { findPeople, type NamedPeople, type PeopleIn } from './ask-person';
+import { neverOpened } from './habits';
 import { onWipe } from './wipe-signal';
 export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
@@ -50,8 +52,8 @@ const DAY = 86_400_000;
 
 /* ------------------------------------------------------------------ Text */
 
-/** Letters plus combining marks (Indic vowel signs, viramas) plus digits. */
-const TOKEN = /[\p{L}\p{M}\p{N}]+/gu;
+/** Letters plus combining marks (Indic vowel signs, viramas) plus digits. C++, C# and F# keep their signs. */
+const TOKEN = /[\p{L}\p{M}\p{N}]+(?:\+\+(?<=(?<![\p{L}\p{M}\p{N}])[cC]\+\+)|#(?!\p{L})(?<=(?<![\p{L}\p{M}\p{N}])[cCfF]#))?/gu;
 
 function rawTokens(normalized: string): string[] {
   return normalized.match(TOKEN) ?? [];
@@ -117,7 +119,7 @@ const ANSWER_WORDS = new Set(
   [
     'translate translated translation answer answers reply response make rewrite rephrase reword convert write say put turn change again more',
     'short shorter shorten brief briefly long longer simple simpler simplify simply easy easier plain clear clearer detail details detailed elaborate expand',
-    'word words sentence sentences line lines paragraph paragraphs point points bullet bullets language version form format english hindi hinglish',
+    'example examples word words sentence sentences line lines paragraph paragraphs point points bullet bullets language version form format english hindi hinglish',
     'tamil telugu bengali bangla marathi gujarati kannada malayalam punjabi urdu odia thanks thank ok okay',
     'jawab jawaab iska iski iske isko ise uska uski uske usko anuvad likho likhiye likh likhkar badlo badal samjhao samjhaiye samjha bolo boliye',
     'chhota chota chhote chote chhoti choti lamba lambe aasan asaan aasaan saral vistar shabd shabdon shabdo bhasha thoda thodi zyada phir dobara shukriya dhanyavad',
@@ -130,6 +132,24 @@ const ANSWER_WORDS = new Set(
     .split(/\s+/)
     .flatMap((w) => [normalizeText(w), stem(normalizeText(w))]),
 );
+
+/**
+ * Words that praise, not words that name: "useful posts about Rust" is a question about Rust, and a post that happens to say
+ * "useful" is no better an answer. Left out only when something else says what is asked for: "best books" still has books.
+ */
+const VALUE_WORDS = new Set(
+  [
+    'useful helpful good great nice best better top favourite favorite interesting important amazing awesome',
+    'accha acchi acche achha achhi achhe badhiya behtareen behtar zaruri zaroori upyogi sabse khaas khas mast',
+    'अच्छा अच्छी अच्छे बढ़िया बेहतरीन बेहतर ज़रूरी उपयोगी सबसे ख़ास मज़ेदार',
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .flatMap((w) => [normalizeText(w), stem(normalizeText(w))]),
+);
+
+/** "Sabse kaam ke tips": there kaam is "of use"; on its own it is work. */
+const isValueWord = (w: string, words: string[]) => VALUE_WORDS.has(w) || ((w === 'kaam' || w === 'काम') && words.some((x) => x === 'sabse' || x === 'सबसे'));
 
 /** "in 3 points", "5 lines": a small number says how long, not what about. */
 const isAnswerWord = (word: string) => ANSWER_WORDS.has(word) || ANSWER_WORDS.has(stem(word)) || /^\d{1,2}$/.test(word);
@@ -167,7 +187,7 @@ export const isSummaryRequest = (question: string) => SUMMARY.test(normalizeText
 /** Related topic words, for Ask only: library search keeps to what was typed. */
 const RELATED = (() => {
   const map = new Map<string, Set<string>>();
-  for (const group of ['gym workout exercise fitness', 'diet nutrition protein fitness', 'मनोरंजन entertainment']) {
+  for (const group of ['gym workout exercise fitness', 'diet nutrition protein fitness', 'मनोरंजन entertainment', 'c++ cpp', 'c# csharp', 'f# fsharp']) {
     const list = group.split(' ').map((w) => stem(normalizeText(w)));
     for (const a of list) {
       const set = map.get(a) ?? new Set<string>();
@@ -197,20 +217,37 @@ export interface QuestionAnalysis {
   until?: number;
   /** "latest", "recent"… → prefer newer posts. */
   recency: boolean;
+  /** "I haven't read": only posts never opened. */
+  unread?: boolean;
   language: QuestionLanguage;
 }
 
 interface TimeRule {
   re: RegExp;
-  window: (now: Date, m: RegExpExecArray) => { since?: number; until?: number };
+  /** Only in a question about saving: "what did I save in March". "Rust posts from 2023" asks when they were posted. */
+  saving?: boolean;
+  /** Null when it is no time after all. */
+  window: (now: Date, m: RegExpExecArray) => { since?: number; until?: number } | null;
 }
+
+const SAVING = /\b(?:saved|bookmarked|(?:i|we)\s+(?:save|bookmark))\b/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTH_NAMES = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec';
 
 const startOfDay = (d: Date, offset = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime();
 /** Monday of this week, or of the one `offset` weeks away. */
 const startOfWeek = (d: Date, offset = 0) => startOfDay(d, offset * 7 - ((d.getDay() + 6) % 7));
 const startOfMonth = (d: Date, offset = 0) => new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime();
 
-const UNIT_DAYS: Record<string, number> = { day: 1, days: 1, din: 1, दिन: 1, week: 7, weeks: 7, hafte: 7, hafton: 7, हफ्ते: 7, हफ्तों: 7, month: 30, months: 30, mahine: 30, महीने: 30, महीनों: 30 };
+const UNIT_DAYS: Record<string, number> = {
+  hour: 1 / 24, hours: 1 / 24, hr: 1 / 24, hrs: 1 / 24, ghante: 1 / 24, ghanton: 1 / 24, घंटे: 1 / 24, घंटों: 1 / 24,
+  year: 365, years: 365, saal: 365, sal: 365, साल: 365, सालों: 365,
+  day: 1, days: 1, din: 1, दिन: 1, दिनों: 1,
+  week: 7, weeks: 7, hafte: 7, hafton: 7, हफ्ते: 7, हफ्तों: 7,
+  month: 30, months: 30, mahine: 30, महीने: 30, महीनों: 30,
+};
+/** "The last two weeks", "the past few days". */
+const COUNTS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, couple: 2, few: 3, do: 2, teen: 3, दो: 2, तीन: 3 };
 
 /** Not inside a longer word: \b knows only Latin letters, and कल is also in निकल and कलकत्ता. */
 const WORD_START = String.raw`(?<![\p{L}\p{M}])`;
@@ -220,28 +257,73 @@ const WORD_END = String.raw`(?![\p{L}\p{M}])`;
 const LAST_WEEK = ['গত সপ্তাহ', 'ગયા અઠવાડિયે', 'ಕಳೆದ ವಾರ', 'കഴിഞ്ഞ ആഴ്ച', 'मागचा आठवडा', 'मागच्या आठवड्यात', 'ਪਿਛਲੇ ਹਫ਼ਤੇ', 'கடந்த வாரம்', 'గత వారం'].map(normalizeText).join('|');
 
 const TIME_RULES: TimeRule[] = [
-  { re: /\b(?:last|past|pichle|pichhle)\s+(\d{1,3})\s+(days?|din|weeks?|hafte|hafton|months?|mahine)\b|पिछले\s+(\d{1,3})\s+(दिन|हफ्ते|हफ्तों|महीने|महीनों)/, window: (now, m) => ({ since: now.getTime() - Number(m[1] ?? m[3]) * (UNIT_DAYS[m[2] ?? m[4] ?? 'day'] ?? 1) * DAY }) },
+  // "In March", "during May 2024", "since 2023", "since March 5". Without a year it is the last one that has begun.
+  {
+    saving: true,
+    re: new RegExp(String.raw`\b(in|during|since)\s+(?:(${MONTH_NAMES})(?:\s+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b)?(?:,?\s+(?:of\s+)?(20\d\d)|\s+(this|last)\s+year)?|(20\d\d))\b`),
+    window: (now, m) => {
+      const month = m[2] ? MONTHS.indexOf(m[2].slice(0, 3)) : -1;
+      const day = Number(m[3] ?? 1);
+      const thisYear = now.getFullYear();
+      const begun = new Date(thisYear, month, day).getTime() <= now.getTime();
+      const year = Number(m[4] ?? m[6]) || (m[5] ? thisYear - Number(m[5] === 'last') : begun ? thisYear : thisYear - 1);
+      const since = new Date(year, Math.max(month, 0), day).getTime();
+      if (since > now.getTime()) return null;
+      return m[1] === 'since' ? { since } : { since, until: (month < 0 ? new Date(year + 1, 0, 1) : m[3] ? new Date(year, month, day + 1) : new Date(year, month + 1, 1)).getTime() };
+    },
+  },
+  {
+    re: /\b(?:last|past|pichle|pichhle)\s+(?:a\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|couple|few|do|teen)\s+(?:of\s+)?(hours?|hrs?|ghante|ghanton|days?|din|weeks?|hafte|hafton|months?|mahine|years?|saal|sal)\b|पिछले\s+(\d{1,3}|दो|तीन)\s+(घंटों|घंटे|दिनों|दिन|हफ्तों|हफ्ते|महीनों|महीने|सालों|साल)/,
+    window: (now, m) => {
+      const count = m[1] ?? m[3]!;
+      return { since: now.getTime() - (COUNTS[count] ?? Number(count)) * (UNIT_DAYS[m[2] ?? m[4]!] ?? 1) * DAY };
+    },
+  },
   // "aaj kal" is "these days", neither today nor yesterday. कल is also tomorrow, but nothing was saved then.
   { re: new RegExp(String.raw`\btoday\b|\baaj\b(?![\s-]*kal\b)|${WORD_START}आज${WORD_END}(?![\s-]*कल${WORD_END})`, 'u'), window: (now) => ({ since: startOfDay(now) }) },
   {
     re: new RegExp(String.raw`\byesterday\b|(?<!\baaj[\s-]*)\bkal\b(?!\s+ho\b)|(?<!आज[\s-]*)${WORD_START}कल${WORD_END}(?!\s+हो${WORD_END})`, 'u'),
     window: (now) => ({ since: startOfDay(now, -1), until: startOfDay(now) }),
   },
-  { re: /\b(?:this|is)\s+(?:week|hafte|hafta)\b|इस\s+(?:हफ्ते|हफ्ता|सप्ताह)/, window: (now) => ({ since: now.getTime() - 7 * DAY }) },
+  // "is month" is Hinglish for this month, but "what is month over month growth" is not.
+  { re: /\b(?:this\s+week|is\s+week(?![\s-]+(?:over|on|to|by)[\s-]+(?:week|date)\b)|(?:this|is)\s+(?:hafte|hafta))\b|इस\s+(?:हफ्ते|हफ्ता|सप्ताह)/, window: (now) => ({ since: now.getTime() - 7 * DAY }) },
   // "The past month" and "in the last month" run up to now; "last month" is the whole one before this.
   { re: /\b(?:past|(?:in|over|during|within)\s+the\s+last)\s+(week|month|year)\b/, window: (now, m) => ({ since: now.getTime() - ({ week: 7, month: 30, year: 365 }[m[1]!] ?? 7) * DAY }) },
   // The Monday to Sunday before this one, as last month and last year are whole ones.
   { re: new RegExp(String.raw`\b(?:last|pichh?l[aei])\s+(?:week|hafte|hafta)\b|पिछल[ाीे]\s+(?:हफ्ते|हफ्ता|सप्ताह)|${LAST_WEEK}`), window: (now) => ({ since: startOfWeek(now, -1), until: startOfWeek(now) }) },
-  { re: /\b(?:this|is)\s+(?:month|mahine|mahina)\b|इस\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now) }) },
+  { re: /\b(?:this\s+month|is\s+month(?![\s-]+(?:over|on|to|by)[\s-]+(?:month|date)\b)|(?:this|is)\s+(?:mahine|mahina))\b|इस\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now) }) },
   { re: /\b(?:last|pichh?l[aei])\s+(?:month|mahine|mahina)\b|पिछल[ाीे]\s+(?:महीने|महीना|माह)/, window: (now) => ({ since: startOfMonth(now, -1), until: startOfMonth(now) }) },
-  { re: /\b(?:this|is)\s+(?:year|saal|sal)\b|इस\s+साल/, window: (now) => ({ since: new Date(now.getFullYear(), 0, 1).getTime() }) },
+  { re: /\b(?:this\s+year|is\s+year(?![\s-]+(?:over|on|to|by)[\s-]+(?:year|date)\b)|(?:this|is)\s+(?:saal|sal))\b|इस\s+साल/, window: (now) => ({ since: new Date(now.getFullYear(), 0, 1).getTime() }) },
   { re: /\b(?:last|pichh?l[aei])\s+(?:year|saal|sal)\b|पिछल[ाीे]\s+साल/, window: (now) => ({ since: new Date(now.getFullYear() - 1, 0, 1).getTime(), until: new Date(now.getFullYear(), 0, 1).getTime() }) },
 ];
 
 const RECENCY = /\b(?:recent|recently|latest|lately|newest|new)\b|haal\s+hi|\baaj[\s-]*kal\b|आज[\s-]*कल|हाल\s+(?:ही|में)|नए|नई/;
 
-/** Everyday words that are also a topic when typed in capitals: IT jobs, a US visa, WHO guidelines (see FILLERS in lib/query). */
-const ACRONYM = /(?<![\p{L}\p{N}_@])(?:IT|US|WHO)(?![\p{L}\p{N}_])/gu;
+/**
+ * "not read", "unread", "haven't opened", "nahi padha", "bina padhi", "नहीं पढ़ा", "अनपढ़ी": only posts that were never opened.
+ * On normalised text (no nukta: पढ़ा is पढा). Read before the stopwords go: every word of it is one.
+ */
+const UNREAD = new RegExp(
+  [
+    String.raw`\b(?:unread|unopened|un-read)\b`,
+    // "opened", not "open": a door that will not open is a topic.
+    // And it is you who has not: "why do people not read books" is a topic.
+    String.raw`\b(?:(?<!\b(?:people|person|they|he|she|we|you|users?|readers?|kids|children|students|everyone|everybody|somebody|someone|nobody|men|women|adults|founders|do|does|should|to)\s+)(?:not|never)|have ?n[o'’]?t|did ?n[o'’]?t|has ?n[o'’]?t)\s+(?:i\s+)?(?:yet\s+|been\s+|even\s+)?(?:read|opened)\b(?:\s+yet\b)?`,
+    // The endings one by one: "nai padhai" is new studies. And with its h: "zarurat nahi padi" is "was not needed".
+    String.raw`\b(?:abhi\s+tak\s+)?(?:nahi+n?|nai|bina)\s+(?:abhi\s+tak\s+)?(?:padh|khol)(?:a+|e+|i+n?|ein|een)\b`,
+    String.raw`\b(?:padh|khol)(?:a+|e+|i+n?|ein|een)\s+(?:hi\s+)?nahi+n?\b`,
+    String.raw`${WORD_START}(?:नहीं|नही|न|बिना)\s+(?:अभी\s+तक\s+)?(?:पढ|खोल)[ाीे]?(?:ं|गई|गए|गया)?${WORD_END}`,
+    String.raw`${WORD_START}(?:पढ|खोल)[ाीे]ं?\s+(?:ही\s+)?(?:नहीं|नही)${WORD_END}`,
+    String.raw`${WORD_START}अनपढ[ाीे]${WORD_END}`,
+  ].join('|'),
+  'u',
+);
+
+/** C and R on their own: not C++, C#, R&D, R$, C-suite, Objective-C, 30°C, "C's" or an initial. */
+const loneLetter = (letters: string) => String.raw`(?<![\p{L}\p{M}\p{N}_@°&'’.-])(?:${letters})(?![\p{L}\p{M}\p{N}_+#&$'’-]|\.\s?\p{L}|:[\\/])`;
+
+/** Everyday words that are also a topic when typed in capitals: IT jobs, a US visa, WHO guidelines (see FILLERS in lib/query), and the languages C and R. */
+const ACRONYM = new RegExp(String.raw`(?<![\p{L}\p{N}_@])(?:IT|US|WHO)(?![\p{L}\p{N}_])|${loneLetter('C|R')}`, 'gu');
 
 /** The acronyms in a question, in lower case. One written in capitals throughout says nothing about any one word. */
 function acronymsIn(question: string): Set<string> {
@@ -256,14 +338,16 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
   let since: number | undefined;
   let until: number | undefined;
   for (const rule of TIME_RULES) {
-    const m = rule.re.exec(text);
-    if (!m) continue;
-    const w = rule.window(new Date(now), m);
+    const m = rule.saving && !SAVING.test(text) ? null : rule.re.exec(text);
+    const w = m && rule.window(new Date(now), m);
+    if (!w) continue;
     since = w.since;
     until = w.until;
     text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     break;
   }
+  const unread = UNREAD.test(text);
+  if (unread) text = text.replace(UNREAD, ' ');
   const recency = RECENCY.test(text) || since !== undefined;
   const words: string[] = [];
   const terms: string[] = [];
@@ -286,7 +370,7 @@ export function analyzeQuestion(question: string, now = Date.now()): QuestionAna
     words.push(tok);
     alts.push([...new Set([...synonymsOf(s), ...synonymsOf(tok), ...(RELATED.get(s) ?? [])])]);
   }
-  return { terms, words, alts, acronyms, authors, since, until, recency, language: detectQuestionLanguage(question) };
+  return { terms, words, alts, acronyms, authors, since, until, recency, unread, language: detectQuestionLanguage(question) };
 }
 
 /* ------------------------------------------------------------- Ranking */
@@ -502,6 +586,8 @@ export interface RankedPost {
   score: number;
   /** How many of the question's terms the post has. Unset when the question had none. */
   matched?: number;
+  /** The words of the post that answer the question, as the index holds them (see markWords). */
+  hits?: string[];
 }
 
 export interface RankOptions {
@@ -548,7 +634,7 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   // translations ("निवेश" → "invest") and same-sounding words in the other script
   // ("क्रिकेट" → "cricket"), each at a lower weight.
   const inCapitals = new Map(q.acronyms.map((t) => {
-    const re = new RegExp(`\\b${t.toUpperCase()}\\b`);
+    const re = t.length === 1 ? new RegExp(loneLetter(t.toUpperCase()), 'u') : new RegExp(`\\b${t.toUpperCase()}\\b`);
     return [t, new Set(bookmarks.filter((b) => hasInCapitals(b, re)).map((b) => b.id))] as const;
   }));
   const expansions = q.terms.map((t, i) => {
@@ -587,19 +673,23 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
     const norm = K1 * (1 - B + (B * s.len) / avgLen);
     let score = 0;
     let matched = 0;
+    const hits: string[] = [];
     for (const list of expansions) {
       let termScore = 0;
       for (const [t, w, termIdf] of list) {
         const posts = inCapitals.get(t);
         const f = posts ? Number(posts.has(b.id)) : s.tf.get(t);
-        if (f) termScore = Math.max(termScore, w * termIdf * ((f * (K1 + 1)) / (f + norm)));
+        if (!f) continue;
+        // An acronym was looked for in capitals, and is marked in capitals: not every "it" is IT.
+        hits.push(posts ? t.toUpperCase() : t);
+        termScore = Math.max(termScore, w * termIdf * ((f * (K1 + 1)) / (f + norm)));
       }
       if (termScore > 0) matched++;
       score += termScore;
     }
     if (expansions.length) score *= 0.5 + matched / expansions.length;
     if (q.authors.includes(b.author.handle.toLowerCase())) score += maxIdf * 3;
-    if (score > 0 || boost.has(b.id) || opts.substring?.has(b.id)) scored.push({ b, score, matched });
+    if (score > 0 || boost.has(b.id) || opts.substring?.has(b.id)) scored.push({ b, score, matched, hits });
     top = Math.max(top, score);
   }
   const subWeight = 0.3 * (top || 1);
@@ -612,6 +702,46 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
     r.score += r.b.savedAt / 1e16;
   }
   return scored.filter((r) => r.score > 1e-3).sort((x, y) => y.score - x.score);
+}
+
+/** Posts with every word of the question first, each half in its own order. Returns how many those are. */
+export function fullFirst(ranked: RankedPost[], terms: number): { ranked: RankedPost[]; full: number } {
+  if (terms < 2) return { ranked, full: ranked.length };
+  const full = ranked.filter((r) => (r.matched ?? 0) >= terms);
+  return full.length && full.length < ranked.length ? { ranked: [...full, ...ranked.filter((r) => (r.matched ?? 0) < terms)], full: full.length } : { ranked, full: full.length };
+}
+
+/** Characters of a row's text before the first marked word, at most: about half a line on a phone. */
+const MARK_LEAD = 36;
+
+/**
+ * A post's words for a result row, the ones the question found marked, from just before the first of them. The words are
+ * compared as the index holds them, so "investing" is marked for "invest" and क्रिकेट for "cricket".
+ */
+export function markWords(text: string, hits: readonly string[] | undefined, max = 280): Array<{ text: string; hit: boolean }> {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const wanted = new Set(hits);
+  const found = wanted.size ? [...line.matchAll(TOKEN)].filter((m) => wanted.has(stemOnce(normalizeText(m[0]))) || wanted.has(m[0])) : [];
+  const first = found[0]?.index ?? 0;
+  let from = 0;
+  if (first > MARK_LEAD * 2) {
+    const space = line.indexOf(' ', first - MARK_LEAD);
+    from = space >= 0 && space < first ? space + 1 : first;
+  }
+  const end = from + max;
+  const out: Array<{ text: string; hit: boolean }> = [];
+  let at = from;
+  const push = (s: string, hit: boolean) => s && out.push({ text: s, hit });
+  for (const m of found) {
+    if (m.index < from || m.index + m[0].length > end) continue;
+    push(line.slice(at, m.index), false);
+    push(m[0], true);
+    at = m.index + m[0].length;
+  }
+  push(line.slice(at, end), false);
+  if (from && out[0]) out[0] = { ...out[0], text: `… ${out[0].text}` };
+  if (from && out[0]?.hit) out.unshift({ text: '… ', hit: false }), (out[1] = { ...out[1]!, text: out[1]!.text.slice(2) });
+  return out;
 }
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -661,6 +791,8 @@ export interface Retrieval {
   context: Bookmark[];
   /** The question named a time window that holds no posts (the whole library was searched). */
   windowEmpty: boolean;
+  /** Posts were saved in that window, but none on the topic: `ranked` holds those from other times. */
+  topicNotThen?: boolean;
   /** The question names no topic, person or time, and there is nothing to carry over. */
   needsTopic: boolean;
   /** Even the best post has fewer than half of the question's terms. */
@@ -681,21 +813,31 @@ export interface PeopleAsked {
 }
 
 /** The analysis of a question, without the words that only say whose posts, or what to do with them. */
-function understand(question: string, bookmarks: Bookmark[], now: number): { analysis: QuestionAnalysis; people: NamedPeople | null } {
-  const people = findPeople(question, bookmarks, isStopword);
-  const full = analyzeQuestion(people ? people.rest : question, now);
+function understand(question: string, bookmarks: Bookmark[], now: number): { analysis: QuestionAnalysis; people: NamedPeople | null; aside: Asides } {
+  const { named: people, without, topic, rest } = findPeople(question, bookmarks, isStopword);
+  const full = analyzeQuestion(rest, now);
+  // Somebody the posts are about did not write them.
+  const authors = topic ? full.authors.filter((a) => !topic.handles.has(a)) : full.authors;
   const gist = !!people || isSummaryRequest(question);
-  const keep = full.words.map((w) => !(gist && GIST_WORDS.has(w)) && !(people && PERSON_GIST_WORDS.has(w)));
+  const asked = full.words.map((w) => !(gist && GIST_WORDS.has(w)) && !(people && PERSON_GIST_WORDS.has(w)));
+  // "Useful" and "best" are not a topic, unless the question has no other word, person or time to go by.
+  const named = !!people || !!without || full.since !== undefined || full.unread || full.words.some((w, i) => asked[i] && !isValueWord(w, full.words));
+  const keep = full.words.map((w, i) => asked[i] && !(named && isValueWord(w, full.words)));
   const analysis: QuestionAnalysis = {
     ...full,
     terms: full.terms.filter((_, i) => keep[i]),
     words: full.words.filter((_, i) => keep[i]),
     alts: full.alts.filter((_, i) => keep[i]),
-    authors: people ? [...[...people.saved, ...people.missing].map((h) => h.toLowerCase()), ...full.authors] : full.authors,
+    authors: people ? [...[...people.saved, ...people.missing].map((h) => h.toLowerCase()), ...authors] : authors,
     language: detectQuestionLanguage(question),
   };
-  return { analysis, people };
+  return { analysis, people, aside: { without, topic } };
 }
+
+/** "And the monsoon?", "what about Rust?": goes on from the last question. */
+const GOES_ON = new RegExp(String.raw`^[^\p{L}]*(?:and|also|but|what\s+about|how\s+about|aur|और)${WORD_END}`, 'u');
+
+type Asides = Pick<PeopleIn, 'without' | 'topic'>;
 
 export interface PreviousTurn {
   /** Its `Retrieval.topic`. */
@@ -705,35 +847,46 @@ export interface PreviousTurn {
   contextIds?: string[];
   /** Carry the topic over only when the new question has none at all (one word may well be a new search). */
   vagueOnly?: boolean;
+  /** Whether it looked at unread posts only, when that was changed after it was asked. */
+  unread?: boolean;
 }
 
 /**
  * Full local retrieval for a question. A vague follow-up ("aur batao", "tell
- * me more") borrows the previous question's terms and favours what it cited.
+ * me more") borrows the previous question's terms and favours what it cited,
+ * and so does "and Rust?". "What did I save about Rust?" is a new question.
  * One about the answer itself ("translate that to Hindi") gets the same posts.
  */
 export function retrieveForQuestion(
   question: string,
   bookmarks: Bookmark[],
-  opts: RankOptions & { previous?: PreviousTurn; substringSearch?: (text: string) => Map<string, number>; limit?: number } = {},
+  opts: RankOptions & { previous?: PreviousTurn; substringSearch?: (text: string) => Map<string, number>; limit?: number; /** Overrides what the question says: false once its "Unread only" chip was taken away, true for "Only the ones I haven't read". */ unread?: boolean } = {},
 ): Retrieval {
   const now = opts.now ?? Date.now();
-  let { analysis, people } = understand(question, bookmarks, now);
+  let { analysis, people, aside } = understand(question, bookmarks, now);
+  if (opts.unread !== undefined) analysis = { ...analysis, unread: opts.unread };
   let boostIds = opts.boostIds;
   let topic = question;
-  if (opts.previous?.contextIds?.length && analysis.terms.length && !analysis.authors.length && analysis.since === undefined && analysis.words.every(isAnswerWord)) {
+  if (opts.previous?.contextIds?.length && analysis.terms.length && !analysis.authors.length && analysis.since === undefined && !analysis.unread && analysis.words.every(isAnswerWord)) {
     const byId = new Map(bookmarks.map((b) => [b.id, b]));
-    const same = opts.previous.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+    const same = opts.previous.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b && !aside.without?.isTheirs(b));
     if (same.length) return { analysis, ranked: same.map((b, i) => ({ b, score: same.length - i })), context: same.slice(0, ASK_LIMITS.posts), windowEmpty: false, needsTopic: false, weak: false, topic: opts.previous.question };
   }
-  if (opts.previous && analysis.terms.length < (opts.previous.vagueOnly ? 1 : 2) && !analysis.authors.length && !(opts.previous.vagueOnly && (analysis.since !== undefined || analysis.recency))) {
-    const before = understand(opts.previous.question, bookmarks, now);
+  // "Which one is the best?": of those, not the posts that say "best".
+  if (opts.previous && !opts.previous.vagueOnly && analysis.words.every((w) => /^ones?$/.test(w) || isValueWord(w, analysis.words))) analysis = { ...analysis, terms: [], words: [], alts: [] };
+  const goesOn = !analysis.terms.length || (!opts.previous?.vagueOnly && analysis.terms.length === 1 && GOES_ON.test(normalizeText(question)));
+  if (opts.previous && goesOn && !analysis.authors.length && !aside.topic && !(opts.previous.vagueOnly && (analysis.since !== undefined || analysis.recency))) {
+    // "Except @x" narrows the last question, also for the ones after it.
+    const asked = !analysis.terms.length && aside.without ? `${opts.previous.question}. ${question}` : opts.previous.question;
+    const before = understand(asked, bookmarks, now);
     const prev = before.analysis;
     if (!analysis.terms.length) {
-      topic = opts.previous.question;
+      topic = asked;
       // "Tell me more" is still about them; "and cricket?" may be about anyone.
       people = before.people;
+      aside = { ...aside, without: before.aside.without };
     }
+    aside = { ...aside, topic: before.aside.topic };
     const extra = prev.terms.map((t, i) => [t, prev.words[i]!, prev.alts[i]!] as const).filter(([t]) => !analysis.terms.includes(t));
     analysis = {
       ...analysis,
@@ -741,36 +894,59 @@ export function retrieveForQuestion(
       words: [...analysis.words, ...extra.map((e) => e[1])],
       alts: [...analysis.alts, ...extra.map((e) => e[2])],
       acronyms: [...analysis.acronyms, ...prev.acronyms.filter((t) => !analysis.terms.includes(t))],
-      authors: analysis.authors.length ? analysis.authors : prev.authors,
+      authors: analysis.terms.length ? analysis.authors : prev.authors,
       // One period or the other: this week's start with last week's end would hold nothing.
       ...(analysis.since === undefined && { since: prev.since, until: prev.until }),
       recency: analysis.recency || prev.recency,
+      unread: opts.unread ?? (analysis.unread || (!analysis.terms.length && (opts.previous.unread ?? prev.unread))),
     };
     boostIds = [...(boostIds ?? []), ...opts.previous.citedIds];
   }
-  // The scanner folds case, so it would find every "it" for IT.
-  const typed = analysis.words.filter((w) => !analysis.acronyms.includes(w)).join(' ');
+  // The scanner folds case, so it would find every "it" for IT. And it reads "c++" as "c".
+  const typed = analysis.words.filter((w) => !analysis.acronyms.includes(w) && !/[+#]$/.test(w)).join(' ');
   const substring = opts.substring ?? (opts.substringSearch && typed ? opts.substringSearch(typed) : undefined);
+  const { without, topic: about } = aside;
   if (people) return { ...fromPeople(people, analysis, bookmarks, { ...opts, substring, boostIds, now }), topic };
-  const ranked = rankBookmarks(analysis, bookmarks, { ...opts, substring, boostIds, now });
+  const only = without ? (b: Bookmark) => !without.isTheirs(b) && (!analysis.unread || neverOpened(b)) : analysis.unread ? neverOpened : undefined;
   const windowed = analysis.since !== undefined || analysis.until !== undefined;
-  const windowEmpty = windowed && !bookmarks.some((b) => (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));
-  const needsTopic = !analysis.terms.length && !analysis.authors.length && !windowed && !analysis.recency;
+  const windowEmpty = windowed && !bookmarks.some((b) => (!only || only(b)) && (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));
+  const rank = (a: QuestionAnalysis) => rankBookmarks(a, bookmarks, { ...opts, only, substring, boostIds, now });
+  let ranked = rank(analysis);
+  let topicNotThen = false;
+  // Nothing on it from that time does not mean nothing on it at all.
+  if (windowed && !windowEmpty && analysis.terms.length && !ranked.length) {
+    const anyTime = { ...analysis, since: undefined, until: undefined };
+    ranked = rank(anyTime);
+    topicNotThen = !!ranked.length;
+    if (topicNotThen) analysis = anyTime;
+  }
+  // Their own posts match by the author's name alone: what others wrote about them goes first.
+  if (about) ranked = [...ranked.filter((r) => !about.isTheirs(r.b)), ...ranked.filter((r) => about.isTheirs(r.b))];
+  const needsTopic = !analysis.terms.length && !analysis.authors.length && !windowed && !analysis.recency && !analysis.unread && !without;
   const weak = !!ranked.length && !analysis.authors.length && analysis.terms.length > 1 && (ranked[0]!.matched ?? 0) < analysis.terms.length / 2;
-  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, needsTopic, weak, topic };
+  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, topicNotThen, needsTopic, weak, topic };
+}
+
+/** How many posts match in all, when an answer reads only some of them. Undefined when it reads them all, or when nothing says what a match is. */
+export function matchTotal({ analysis, ranked, context, windowEmpty, people }: Retrieval): number | undefined {
+  const { terms, since, until, unread } = analysis;
+  if (people?.nothing || (!terms.length && (windowEmpty || (since === undefined && until === undefined && !unread && !people)))) return undefined;
+  const total = terms.length ? ranked.filter((r) => (r.matched ?? 0) >= terms.length).length : ranked.length;
+  return context.length && total > context.length ? total : undefined;
 }
 
 /** Only what these people posted: on the topic, or when there is nothing on it, their other posts. */
 function fromPeople(people: NamedPeople, analysis: QuestionAnalysis, bookmarks: Bookmark[], opts: RankOptions & { limit?: number }): Omit<Retrieval, 'topic'> {
   const { since, until, terms } = analysis;
   const named = new Set([...people.saved, ...people.missing].map((h) => h.toLowerCase()));
+  const only = analysis.unread ? (b: Bookmark) => people.isTheirs(b) && neverOpened(b) : people.isTheirs;
   // They are in every post left, so they say nothing about which one fits best.
   const q = { ...analysis, authors: analysis.authors.filter((a) => !named.has(a)) };
-  const rank = (a: QuestionAnalysis) => (people.saved.length ? rankBookmarks(a, bookmarks, { ...opts, only: people.isTheirs }) : []);
+  const rank = (a: QuestionAnalysis) => (people.saved.length ? rankBookmarks(a, bookmarks, { ...opts, only }) : []);
   const found = rank(q);
   // The scanner also finds letters inside other words. Under "from them, about that" only the words themselves count.
   const ranked = terms.length ? found.filter((r) => r.matched) : found;
-  const outside = (since !== undefined || until !== undefined) && !bookmarks.some((b) => people.isTheirs(b) && (since === undefined || b.savedAt >= since) && (until === undefined || b.savedAt < until));
+  const outside = (since !== undefined || until !== undefined) && !bookmarks.some((b) => only(b) && (since === undefined || b.savedAt >= since) && (until === undefined || b.savedAt < until));
   const shown = ranked.length ? ranked : rank({ ...q, terms: [], words: [], alts: [], acronyms: [], authors: [] });
   return {
     analysis,
@@ -779,7 +955,7 @@ function fromPeople(people: NamedPeople, analysis: QuestionAnalysis, bookmarks: 
     windowEmpty: false,
     needsTopic: false,
     weak: !!ranked.length && terms.length > 1 && (ranked[0]!.matched ?? 0) < terms.length / 2,
-    people: { saved: people.saved, missing: people.missing, nothing: !people.saved.length ? undefined : outside ? 'time' : ranked.length ? undefined : 'topic' },
+    people: { saved: people.saved, missing: people.missing, nothing: !people.saved.length ? undefined : outside ? 'time' : ranked.length || !terms.length ? undefined : 'topic' },
   };
 }
 
@@ -821,6 +997,7 @@ export function toAskPost(b: Bookmark, categoryName?: string): AskPostInput {
 
 const CITE_GLOBAL = new RegExp(CITATION_SOURCE, 'gi');
 const CITE_AT = new RegExp(CITATION_SOURCE, 'iy');
+const CITE_ONLY = new RegExp(`^\`(?:\\s*${CITATION_SOURCE})+\\s*\`$`, 'i');
 
 function expandCitation(list: string): number[] {
   const out: number[] = [];
@@ -847,24 +1024,39 @@ export interface CitationMap {
   invalid: number[];
 }
 
+/**
+ * Change an answer's words, and leave its code alone: in `items[0]` the [0] is no citation. A code span that holds nothing
+ * but a citation is one all the same, unless no post has that number: `[0]` is code.
+ */
+function outsideCode(answer: string, change: (text: string) => string): string {
+  const parts = answer.split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/);
+  return parts.map((part, i) => (i % 2 && !CITE_ONLY.test(part) ? part : change(part))).join('');
+}
+
 export function parseCitations(answer: string, contextIds: string[]): CitationMap {
   const numbers: number[] = [];
   const invalid: number[] = [];
-  for (const m of answer.matchAll(CITE_GLOBAL)) {
-    for (const n of expandCitation(m[1]!)) {
-      if (n >= 1 && n <= contextIds.length) {
-        if (!numbers.includes(n)) numbers.push(n);
-      } else if (!invalid.includes(n)) invalid.push(n);
+  outsideCode(answer, (text) => {
+    for (const m of text.matchAll(CITE_GLOBAL)) {
+      for (const n of expandCitation(m[1]!)) {
+        if (n >= 1 && n <= contextIds.length) {
+          if (!numbers.includes(n)) numbers.push(n);
+        } else if (!invalid.includes(n) && !CITE_ONLY.test(text)) invalid.push(n);
+      }
     }
-  }
+    return text;
+  });
   return { numbers, ids: numbers.map((n) => contextIds[n - 1]!), invalid };
 }
 
 /** Rewrite citations to the canonical `[n]` form and drop the ones that point outside the context. */
 export function cleanCitations(answer: string, count: number): string {
-  return answer.replace(CITE_GLOBAL, (_all, list: string) => {
-    const valid = [...new Set(expandCitation(list).filter((n) => n >= 1 && n <= count))];
-    return valid.map((n) => `[${n}]`).join('');
+  return outsideCode(answer, (text) => {
+    const cleaned = text.replace(CITE_GLOBAL, (_all, list: string) => {
+      const valid = [...new Set(expandCitation(list).filter((n) => n >= 1 && n <= count))];
+      return valid.map((n) => `[${n}]`).join('');
+    });
+    return /^`\s*`$/.test(cleaned) ? text : cleaned;
   });
 }
 
@@ -1153,7 +1345,7 @@ export function answerToClipboard(answer: string, sources: Array<{ n: number; b:
 
 /** Ask the browser for what this AI provider needs. Call it first thing in a click / key handler. Throws when it is refused. */
 export async function ensureAiAccess(settings: Settings): Promise<void> {
-  if (!(await requestAiAccess(settings.ai.provider))) throw accessError(settings.ai.provider);
+  if (HAS_AI && !(await requestAiAccess(settings.ai.provider))) throw accessError(settings.ai.provider);
 }
 export { ensureAiAccess as ensureNvidiaAccess };
 
@@ -1231,11 +1423,10 @@ function finalize(raw: string, contextIds: string[], extra: Pick<AskAiResult, 'm
   return { answer: cleanCitations(raw, contextIds.length).trim(), contextIds, citedIds: parsed.ids, droppedCitations: parsed.invalid, ...extra };
 }
 
-/** Ask the configured AI to answer from `context`, streaming the text as it arrives. */
-export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
+async function askAiNow(opts: AskAiOptions): Promise<AskAiResult> {
   const { settings, context, signal } = opts;
   if (!aiReady(settings)) throw new AskError('ask.error.setup', undefined, 'config');
-  const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
+  const provider = HAS_PRO && settings.ai.provider === 'pro' ? 'pro' : 'byok';
   const model = settings.ai.model;
   const posts = context.slice(0, ASK_LIMITS.posts).map((b) => toAskPost(b, opts.categories?.get(b.category)?.name));
   const contextIds = context.slice(0, ASK_LIMITS.posts).map((b) => b.id);
@@ -1254,13 +1445,13 @@ export async function askAi(opts: AskAiOptions): Promise<AskAiResult> {
     // Only opening the stream is retried: once text arrives the question has been counted.
     const res = await quickRetry(
       () =>
-        provider === 'byok'
+        !HAS_PRO || provider === 'byok'
           ? openAnswerStream({ apiKey: settings.ai.apiKey.trim(), model, question, posts, history, today, signal: combined, fetch: doFetch })
           : postPro({ question, posts, history, today, stream: true }, settings, 'text/event-stream', combined, doFetch),
       combined,
     );
     const out = await readChatStream(res, { onText, signal: combined });
-    const done = finishAnswer(out, provider === 'pro' ? out.model || 'twtdash Pro' : model);
+    const done = finishAnswer(out, HAS_PRO && provider === 'pro' ? out.model || 'twtdash Pro' : model);
     return finalize(done.answer, contextIds, { model: done.model, truncated: done.truncated, interrupted: out.interrupted, stopped: false });
   } catch (err) {
     if (signal?.aborted) return finalize(latest, contextIds, { truncated: false, stopped: true });
@@ -1411,6 +1602,11 @@ export interface SavedAnswer {
   citedIds: string[];
   model?: string;
   at: number;
+  /** What a follow-up was about, and whether only unread posts were looked at: to ask it again. Not in older entries. */
+  topic?: string;
+  unread?: boolean;
+  /** See `matchTotal`. */
+  matchTotal?: number;
 }
 
 const HISTORY_KEY = 'twtdash:ask:history';
@@ -1435,9 +1631,15 @@ export function loadAskHistory(): SavedAnswer[] {
 }
 
 /** Newest first; asking the same question again replaces the older answer. */
-export function saveToAskHistory(entry: SavedAnswer): SavedAnswer[] {
-  const key = entry.question.trim().toLowerCase();
-  const list = [entry, ...loadAskHistory().filter((x) => x.question.trim().toLowerCase() !== key)].slice(0, HISTORY_LIMIT);
+export const saveToAskHistory = (entry: SavedAnswer): SavedAnswer[] => writeAskHistory([entry], loadAskHistory());
+
+/** Undo of `clearAskHistory`: the answers it removed, after any that were saved since. */
+export const restoreAskHistory = (removed: SavedAnswer[]): SavedAnswer[] => writeAskHistory(loadAskHistory(), removed);
+
+function writeAskHistory(newer: SavedAnswer[], older: SavedAnswer[]): SavedAnswer[] {
+  const key = (x: SavedAnswer) => x.question.trim().toLowerCase();
+  const asked = new Set(newer.map(key));
+  const list = [...newer, ...older.filter((x) => !asked.has(key(x)))].slice(0, HISTORY_LIMIT);
   try {
     safeStorage('local')?.setItem(HISTORY_KEY, JSON.stringify(list));
   } catch {
@@ -1534,15 +1736,14 @@ export function defaultTranslateTarget(text: string, remembered: TranslateLangua
   return 'hi';
 }
 
-/** Translate text into `target` with the configured AI. */
-export async function translateText(text: string, target: TranslateLanguageCode, settings: Settings, opts: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<string> {
+async function translateNow(text: string, target: TranslateLanguageCode, settings: Settings, opts: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<string> {
   if (!aiReady(settings)) throw new AskError('ask.error.setupTranslate', undefined, 'config');
-  const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
+  const provider = HAS_PRO && settings.ai.provider === 'pro' ? 'pro' : 'byok';
   const allowed = whileAiAllowed(settings, opts.signal);
   const signal = withTimeout(allowed.signal, 60_000);
   const clipped = sliceText(text, ASK_LIMITS.translateChars);
   try {
-    if (provider === 'byok') {
+    if (!HAS_PRO || provider === 'byok') {
       const r = await quickRetry(() => requestTranslation({ apiKey: settings.ai.apiKey.trim(), model: settings.ai.model, text: clipped, target, signal, fetch: opts.fetch }), signal);
       return r.text;
     }
@@ -1559,3 +1760,10 @@ export async function translateText(text: string, target: TranslateLanguageCode,
     allowed.end();
   }
 }
+
+/** A build without AI has nothing that could send posts anywhere, and no code for it. */
+const withoutAi = (): Promise<never> => Promise.reject(new AskError('ask.error.generic', undefined, 'config'));
+/** Ask the configured AI to answer from `context`, streaming the text as it arrives. */
+export const askAi: typeof askAiNow = HAS_AI ? askAiNow : withoutAi;
+/** Translate text into `target` with the configured AI. */
+export const translateText: typeof translateNow = HAS_AI ? translateNow : withoutAi;

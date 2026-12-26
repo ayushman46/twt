@@ -8,14 +8,16 @@
  * time via `warm()`, and only the blocks a change touches are joined again.
  *
  * Precise first, forgiving second. Posts with every word as typed (whole, or the start of a word) come
- * first. Then the same word in the other script or in English, words found inside longer ones, and the
- * post's category or collection. Only when nothing at all matches is a word taken for a typing slip.
+ * first. Then its other forms (restoring, restored), the same word in the other script or in English, words of
+ * its family (contaminated, contamination), words found inside longer ones, and the post's category or collection.
+ * Only when nothing at all matches is a word taken for a typing slip.
  */
 import { equivalentsOf, latinPattern, sameSound, soundOf, type Sound, type WordForm } from './crossscript';
 import { perfStat } from './perf';
 import { FILLERS, JOINERS, oneEditApart } from './query';
-import { FIELDS, foldText, isShort, isWordAt, postText, quality, tokenize, type PostText } from './search-text';
+import { FIELDS, foldText, hasPhrase, isShort, isWordAt, postText, quality, tokenize, type PostText } from './search-text';
 import type { Bookmark } from './types';
+import { familyOf, isListedWord, wordsOf } from './word-forms';
 
 export { tokenize } from './search-text';
 
@@ -30,6 +32,14 @@ interface Block {
   text: string;
   /** Where each post starts in `text`, and one more for the end. */
   starts: Uint32Array;
+  /** Where its words start, read in idle time or when a search first looks for whole words. */
+  words?: Words;
+}
+
+/** Where words start, sorted by their first two letters: those of bucket `k` are at `from[k]` up to `from[k + 1]`. */
+interface Words {
+  at: Uint32Array;
+  from: Uint32Array;
 }
 
 const BLOCK = 256;
@@ -42,6 +52,46 @@ interface View {
   labels: string[];
   /** `devaByKey` has the Devanagari words of these posts. */
   devaRead?: boolean;
+  /** What the last few words were worth, as each key typed asks for the words before it again. */
+  scored: Map<string, Scored>;
+}
+
+/** `isWordAt` for every character code, for reading a whole library. */
+let wordCodes: Uint8Array | null = null;
+
+const A = 97;
+/** The bucket of words that do not start with two letters from a to z. */
+const OTHER = 26 * 26;
+function bucketAt(text: string, i: number): number {
+  const a = text.charCodeAt(i) - A;
+  const b = text.charCodeAt(i + 1) - A;
+  return a >= 0 && a < 26 && b >= 0 && b < 26 ? a * 26 + b : OTHER;
+}
+
+function wordsIn(block: Block): Words {
+  if (block.words) return block.words;
+  const codes = (wordCodes ??= Uint8Array.from({ length: 0x10000 }, (_, c) => (isWordAt(String.fromCharCode(c), 0) ? 1 : 0)));
+  const { text } = block;
+  const found = new Uint32Array((text.length >> 1) + 1);
+  const bucket = new Uint16Array(found.length);
+  const from = new Uint32Array(OTHER + 2);
+  let n = 0;
+  let before = 0;
+  for (let i = 0; i < text.length; i++) {
+    const is = codes[text.charCodeAt(i)]!;
+    if (is && !before) {
+      const k = bucketAt(text, i);
+      from[k + 1]!++;
+      bucket[n] = k;
+      found[n++] = i;
+    }
+    before = is;
+  }
+  for (let k = 0; k <= OTHER; k++) from[k + 1]! += from[k]!;
+  const next = from.slice();
+  const at = new Uint32Array(n);
+  for (let w = 0; w < n; w++) at[next[bucket[w]!]!++] = found[w]!;
+  return (block.words = { at, from });
 }
 
 function makeBlock(entries: PostText[]): Block {
@@ -82,9 +132,13 @@ interface Term {
   t: string;
   /** Same word from the Hindi/Hinglish ↔ English dictionary, and Devanagari words that sound like it: whole words only. */
   alts: WordForm[];
+  /** Its other forms (restore, restored), and words made from it or that it was made from (restoration). */
+  own: WordForm[];
+  kin: WordForm[];
 }
 
 const WHOLE: ReadonlySet<string> = new Set(['']);
+const PLURAL: ReadonlySet<string> = new Set(['', 's']);
 
 function soundAlikes(view: View, sound: Sound): WordForm[] {
   if (sound.key.length < 2) return [];
@@ -110,39 +164,47 @@ function latinAlikes(view: View, t: string): WordForm[] {
   return [...found].filter((w) => w.length > 3 && soundOf(w).key === sound.key && sameSound(soundOf(w), sound) && !isListed(equivalentsOf(w), sound.key)).map((base) => ({ base, tails: WHOLE }));
 }
 
-function termOf(view: View, t: string): Term {
+function altsOf(view: View, t: string): WordForm[] {
   // A form that starts with the word as typed is found by looking for that ("kitab" → kitaben).
   const alts = equivalentsOf(t).filter((a) => !a.base.startsWith(t));
   // A Hindi word the dictionary has is complete there.
-  if (!alts.length && /^[\u0900-\u097f]{3,30}$/.test(t)) return { t, alts: latinAlikes(view, t) };
-  if (!/^[a-z]{4,30}$/.test(t)) return { t, alts };
+  if (!alts.length && /^[\u0900-\u097f]{3,30}$/.test(t)) return latinAlikes(view, t);
+  if (!/^[a-z]{4,30}$/.test(t)) return alts;
   const sound = soundOf(t);
   // When the dictionary has the word in Devanagari letters (data → डेटा), others that sound alike (देता) are not it.
-  return { t, alts: isListed(alts, sound.key) ? alts : [...alts, ...soundAlikes(view, sound)] };
+  return isListed(alts, sound.key) ? alts : [...alts, ...soundAlikes(view, sound)];
 }
+
+const termOf = (view: View, t: string): Term => ({ t, alts: altsOf(view, t), ...familyOf(t) });
 
 /** Is there one of the word's forms at `i` in `text`, as a whole word? */
 function isForm(text: string, i: number, { base, tails }: WordForm): boolean {
   if (i > 0 && isWordAt(text, i - 1)) return false;
   const from = i + base.length;
   let end = from;
-  // No tail is longer than four characters.
-  while (end - from < 5 && isWordAt(text, end)) end++;
+  // No tail is longer than this.
+  while (end - from < 16 && isWordAt(text, end)) end++;
   return tails.has(text.slice(from, end));
 }
 
 /* ----------------------------------------------------------- Scoring */
 
-// Match quality decides the order: a whole word, then a prefix, then the same word in the other script, then
-// a fragment. The field (at most 7 with the extra ones) only breaks ties within a tier: author > tags > note >
-// text > link titles.
-const TIER = [0, 4, 20, 30];
+// Match quality decides the order: a whole word, then a prefix, then another form of the word, then the same word in the
+// other script, then a word of its family, then a fragment. The field (at most 7 with the extra ones) only breaks ties
+// within a tier: author > tags > note > text > link titles.
+const TIER = [0, 4, 36, 46];
 const WEIGHT: Record<(typeof FIELDS)[number], number> = { who: 5, tags: 4, note: 3, body: 2, extra: 1 };
 const WEIGHTS = FIELDS.map((f) => WEIGHT[f]);
 /** From here on the word is in the post as typed: whole, or the start of a word. */
 const EXACT = TIER[2]!;
-/** The same word in the other script: below any word as typed, above a fragment. */
-const ALT_SCORE = 12;
+/** Another form of the word: below any word as typed. */
+const FORM_SCORE = 28;
+/** The same word in the other script. */
+const ALT_SCORE = 20;
+/** A word of its family: above a fragment. */
+const KIN_SCORE = 12;
+/** A word taken to be the one that was misspelt: above its family, and never as sure as a word as typed. */
+const GUESS_SCORE = 20;
 /** Being in a matching category or collection ranks below any match in the post itself. */
 const LABEL_SCORE = 2;
 /** Added when a post has every word as typed, so that no other kind of match outranks it. */
@@ -194,11 +256,69 @@ function scanTyped(view: View, t: string, scores: Float32Array) {
   });
 }
 
-/** What `term` is worth in every post, 0 where it is not found. */
-function scoreTerm(view: View, term: Term): Float32Array {
+/** Words to look for, what one is worth, and where that goes. `seen` collects which of them posts have. */
+interface Wanted {
+  forms: WordForm[];
+  worth: number;
+  scores: Float32Array;
+  seen?: Set<string>;
+}
+
+/** Raise the scores of posts that have one of the words. Only words with the same first two letters are looked at. */
+function scanWords(view: View, wanted: Wanted[]) {
+  const looks = wanted.flatMap(({ forms, ...w }) => forms.map((form) => ({ ...w, form, bucket: bucketAt(form.base, 0) })));
+  if (!looks.length) return;
+  view.blocks.forEach((block, b) => {
+    const { text, starts, entries } = block;
+    const { at, from } = wordsIn(block);
+    for (const { form, bucket, worth, scores, seen } of looks) {
+      let post = 0;
+      for (let k = from[bucket]!; k < from[bucket + 1]!; k++) {
+        const i = at[k]!;
+        if (!text.startsWith(form.base, i) || !isForm(text, i, form)) continue;
+        while (starts[post + 1]! <= i) post++;
+        const { ends } = entries[post]!;
+        let f = 0;
+        while (f < ends.length && ends[f]! <= i - starts[post]!) f++;
+        const value = worth + WEIGHTS[f]!;
+        if (value > scores[b * BLOCK + post]!) scores[b * BLOCK + post] = value;
+        if (seen && seen.size < MAX_SEEN) {
+          let end = i + form.base.length;
+          while (isWordAt(text, end)) end++;
+          seen.add(text.slice(i, end));
+        }
+      }
+    }
+  });
+}
+
+/** From `view.scored`, or made now. The one used last goes last, and the first goes when there are too many. */
+function remembered(view: View, key: string, make: () => Scored): Scored {
+  const word = view.scored.get(key) ?? make();
+  view.scored.delete(key);
+  if (view.scored.size >= MAX_SCORED) view.scored.delete(view.scored.keys().next().value!);
+  view.scored.set(key, word);
+  return word;
+}
+
+/** What the word is worth in every post, 0 where it is not found. */
+function scoreWord(view: View, t: string): Scored {
+  return remembered(view, t, () => {
+    const seen = new Set<string>();
+    const scores = scoreTerm(view, termOf(view, t), seen);
+    // "oncall", "cheatsheet": posts may have it in two.
+    if (/^[a-z]{6,20}$/.test(t) && !scores.some((s) => s > 0)) {
+      const halves = Array.from({ length: t.length - 3 }, (_, i) => [t.slice(0, i + 2), t.slice(i + 2)]);
+      scanWords(view, [{ forms: halves.flatMap(([a, b]) => ['-', ' '].map((c) => ({ base: a + c + b, tails: PLURAL }))), worth: FORM_SCORE, scores, seen }]);
+    }
+    return { t, scores, seen };
+  });
+}
+
+function scoreTerm(view: View, term: Term, seen: Set<string>): Float32Array {
   const scores = new Float32Array(view.list.length);
   scanTyped(view, term.t, scores);
-  for (const a of term.alts) scan(view, a.base, scores, (text, i) => (isForm(text, i, a) ? ALT_SCORE : 0));
+  scanWords(view, [{ forms: term.alts, worth: ALT_SCORE, scores }, { forms: term.own, worth: FORM_SCORE, scores, seen }, { forms: term.kin, worth: KIN_SCORE, scores, seen }]);
   const labels = view.labels.map((label) => {
     const q = quality(label, term.t);
     return q ? LABEL_SCORE + q * 0.3 : term.alts.some((a) => hasForm(label, a)) ? LABEL_SCORE : 0;
@@ -218,7 +338,13 @@ function hasForm(text: string, form: WordForm): boolean {
 interface Scored {
   t: string;
   scores: Float32Array;
+  /** The other forms of the word that posts have, to mark them there. */
+  seen: Set<string>;
 }
+
+/** Words kept in `View.scored`, and in `Scored.seen`. */
+const MAX_SCORED = 16;
+const MAX_SEEN = 12;
 
 /** Words that must all match, or a choice between them: "react OR vue tutorial" is [[react], [vue]] and [[tutorial]]. */
 type Group = Scored[][];
@@ -268,8 +394,8 @@ export class SearchHits extends Map<string, number> {
   /** No post contains every word, so these match any of them. */
   partial = false;
   /**
-   * Nothing matched as typed, so every hit is for a spelling one letter away ("typograhy" → typography).
-   * Empty in every other case.
+   * Nothing matched as typed, so the hits are for a spelling a slip or two away ("typograhy" → typography). With `partial`
+   * they have some of the words, of which one may be a spelling like that. Empty in every other case.
    */
   corrections: Correction[] = [];
   /**
@@ -277,6 +403,8 @@ export class SearchHits extends Map<string, number> {
    * ("monsoon" → मानसून). They rank below posts with every word as typed. Empty when `corrections` is not.
    */
   translated = new Set<string>();
+  /** The words in these posts that stand for the ones typed: their other forms. To mark them. */
+  also: string[] = [];
 }
 
 /** Typing slips: at most this many words of a search, each at least this long. */
@@ -332,7 +460,7 @@ export class SearchIndex {
       });
     }
     this.blocks = blocks;
-    return (this.view = { list, blocks, labels, labelOf });
+    return (this.view = { list, blocks, labels, labelOf, scored: new Map() });
   }
 
   /** Prepare the text in small idle-time chunks so the first search is instant. */
@@ -340,14 +468,24 @@ export class SearchIndex {
     if (this.warmHandle !== null) return;
     const list = this.list;
     let i = 0;
+    let b = 0;
     const idle: (cb: (d: { timeRemaining(): number }) => void) => number =
       (globalThis as { requestIdleCallback?: typeof requestIdleCallback }).requestIdleCallback ?? ((cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 16) as unknown as number);
     const step = (deadline: { timeRemaining(): number }) => {
       while (i < list.length && deadline.timeRemaining() > 2) {
         for (const end = Math.min(i + 50, list.length); i < end; i++) readDevanagari(postText(list[i]!));
       }
-      if (i < list.length && list === this.list) this.warmHandle = idle(step);
-      else this.warmHandle = null;
+      if (list !== this.list) {
+        this.warmHandle = null;
+        return;
+      }
+      let left = i < list.length;
+      if (!left) {
+        const { blocks } = this.prepare();
+        while (b < blocks.length && deadline.timeRemaining() > 2) wordsIn(blocks[b++]!);
+        left = b < blocks.length;
+      }
+      this.warmHandle = left ? idle(step) : null;
     };
     this.warmHandle = idle(step);
   }
@@ -363,31 +501,69 @@ export class SearchIndex {
     if (!words.length) return out;
     const view = this.prepare();
     const byWord = new Map<string, Scored>();
-    for (const t of new Set(words.flat(2))) byWord.set(t, { t, scores: scoreTerm(view, termOf(view, t)) });
-    const groups: Group[] = words.map((g) => g.map((alt) => alt.map((t) => byWord.get(t)!)));
+    for (const t of new Set(words.flat(2))) byWord.set(t, scoreWord(view, t));
+    let groups: Group[] = words.map((g) => g.map((alt) => alt.map((t) => byWord.get(t)!)));
 
     // As typed, with the words that are not searched for: a post with that very phrase comes first.
     const phrase = groups.every((g) => g.length === 1) ? tokenize(text).join(' ') : '';
     collect(view, groups, phrase, out);
-    if (!out.size) findFixed(view, groups, byWord, phrase, out);
-    if (!out.size && byWord.size > 1) {
-      const all = [...byWord.values()];
-      for (let i = 0; i < view.list.length; i++) {
-        let sum = 0;
-        let translated = false;
-        for (const { scores } of all) {
-          const v = scores[i]!;
-          sum += v + (v >= EXACT ? EXACT_BONUS : 0);
-          translated ||= v >= ALT_SCORE && v < EXACT;
+    if (phrase.includes(' ')) keepOrder(view, groups, phrase, out);
+    if (!out.size) {
+      const fixed = findFixed(view, byWord);
+      if (fixed.size) {
+        const typed = groups;
+        groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
+        collect(view, groups, phrase, out);
+        // A guess is not stretched further: other forms of the words only when no post has those guessed and typed.
+        const guessed = new Set([...fixed.values()].map((f) => f.word));
+        const plain = view.list.filter((b, i) => out.has(b.id) && groups.every((g) => g.some((alt) => alt.every((w) => w.scores[i]! >= (guessed.has(w) ? GUESS_SCORE : EXACT)))));
+        if (plain.length) {
+          const keep = new Set(plain.map((b) => b.id));
+          for (const id of [...out.keys()]) if (!keep.has(id)) out.delete(id);
         }
-        if (sum) out.set(view.list[i]!.id, sum / all.length);
-        if (translated) out.translated.add(view.list[i]!.id);
-      }
-      out.partial = out.size > 0;
+        if (!out.size) {
+          // Not even with those is every word in one post, so they are less sure to be what was meant.
+          for (const [word, f] of fixed) if (!f.sure) fixed.delete(word);
+          groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
+          collectAny(view, groups, out);
+        }
+        if (fixed.size) out.translated.clear();
+        if (out.size) out.corrections = [...fixed.values()].map((f) => f.correction);
+      } else collectAny(view, groups, out);
     }
+    out.also = [...new Set(groups.flat(2).flatMap((w) => [...w.seen]))];
     perfStat('search', performance.now() - t0);
     return out;
   }
+}
+
+/** What a match counts for when not every word is there, by how sure it is. */
+const surety = (v: number) => (v >= TIER[3]! ? 1 : v >= EXACT ? 0.8 : v >= FORM_SCORE ? 0.85 : v >= ALT_SCORE ? 0.8 : v >= KIN_SCORE ? 0.7 : v >= TIER[1]! ? 0.3 : 0.2);
+
+/**
+ * No post has every word. Those with some of them, the most telling words first: a word few posts have says more than one
+ * that many do.
+ */
+function collectAny(view: View, groups: Group[], out: SearchHits) {
+  const words = [...new Set(groups.flat(2))].map(({ scores }) => {
+    let n = 0;
+    for (const v of scores) if (v) n++;
+    return { scores, weight: Math.log(1 + view.list.length / Math.max(n, 1)) };
+  });
+  if (words.length < 2) return;
+  for (let i = 0; i < view.list.length; i++) {
+    let sum = 0;
+    let translated = false;
+    for (const { scores, weight } of words) {
+      const v = scores[i]!;
+      if (v) sum += weight * surety(v);
+      translated ||= isAlt(v);
+    }
+    if (!sum) continue;
+    out.set(view.list[i]!.id, sum);
+    if (translated) out.translated.add(view.list[i]!.id);
+  }
+  out.partial = out.size > 0;
 }
 
 /** Posts with at least one alternative of every group, best first by score; having more than one alternative ranks higher. */
@@ -414,7 +590,7 @@ function collect(view: View, groups: Group[], phrase: string, out: SearchHits) {
           }
           s += v;
           if (v < EXACT) e = false;
-          if (v < EXACT && v >= ALT_SCORE) a = true;
+          if (isAlt(v)) a = true;
         }
         if (!s) continue;
         found++;
@@ -440,36 +616,87 @@ function collect(view: View, groups: Group[], phrase: string, out: SearchHits) {
   }
 }
 
-/**
- * Nothing matched. If that is because of a word that is nowhere in the library, look for words one slip
- * away from it: a letter wrong, missing, extra or two swapped, with the first letter right.
- */
-function findFixed(view: View, groups: Group[], byWord: Map<string, Scored>, phrase: string, out: SearchHits) {
-  if (byWord.size > 8) return;
-  const corrections: Correction[] = [];
-  const fixed = new Map<Scored, Scored>();
-  for (const [t, word] of byWord) {
-    if (word.scores.some((s) => s > 0)) continue;
-    const bare = t.replace(/^[#@]/, '');
-    const used = FIXABLE.test(bare) && fixed.size < MAX_FIXED ? nearestWords(view, bare) : [];
-    // One word that cannot be helped leaves nothing to find, unless it is only one side of an OR.
-    if (!used.length && groups.some((g) => g.every((alt) => alt.includes(word)))) return;
-    if (!used.length) continue;
-    const scores = new Float32Array(view.list.length);
-    // The most frequent spelling a little ahead. All stay below `EXACT`: none of this was typed.
-    used.forEach((w, k) => scan(view, w, scores, (text, i) => (isForm(text, i, { base: w, tails: WHOLE }) ? 8 - k : 0)));
-    corrections.push({ typed: t, used });
-    fixed.set(word, { t, scores });
-  }
-  if (!corrections.length) return;
-  collect(view, groups.map((g) => g.map((alt) => alt.map((w) => fixed.get(w) ?? w))), phrase, out);
-  out.translated.clear();
-  if (out.size) out.corrections = corrections;
+interface Fixed {
+  word: Scored;
+  correction: Correction;
+  /** One slip that is easily made, or one in a long word. */
+  sure: boolean;
 }
 
-/** How likely a slip is: two letters swapped or one doubled or dropped come before a wrong or stray letter. */
+/**
+ * Nothing matched. If that is because of a word that is nowhere in the library, look for words one slip
+ * away from it: a letter wrong, missing, extra or two swapped, with the first letter right. A long word may have two.
+ */
+function findFixed(view: View, byWord: Map<string, Scored>): Map<Scored, Fixed> {
+  const fixed = new Map<Scored, Fixed>();
+  if (byWord.size > 8) return fixed;
+  for (const [t, word] of byWord) {
+    if (fixed.size >= MAX_FIXED) break;
+    const bare = t.replace(/^[#@]/, '');
+    if (!FIXABLE.test(bare) || word.scores.some((s) => s > 0) || isListedWord(bare)) continue;
+    const { words: used, cost } = nearestWords(view, bare);
+    if (!used.length) continue;
+    // The most frequent spelling a little ahead, then its other forms. All stay below `EXACT`: none of this was typed.
+    const meant = remembered(view, `?${used.join(' ')}`, () => {
+      const w = { t: used[0]!, scores: new Float32Array(view.list.length), seen: new Set<string>() };
+      scanWords(view, [...used.map((base, k) => ({ forms: [{ base, tails: WHOLE }], worth: GUESS_SCORE + 2 - k, scores: w.scores })), ...used.map((x) => ({ forms: Object.values(familyOf(x)).flat(), worth: KIN_SCORE, ...w }))]);
+      return w;
+    });
+    fixed.set(word, { word: meant, correction: { typed: t, used }, sure: cost < 2 || (cost < 4 && bare.length > 9) });
+  }
+  return fixed;
+}
+
+const isLoose = (v: number) => (v >= FORM_SCORE && v < EXACT) || (v >= KIN_SCORE && v < ALT_SCORE);
+const isAlt = (v: number) => v >= ALT_SCORE && v < FORM_SCORE;
+const oneOf = (w: Scored) => `(?:${[w.t, ...w.seen].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`;
+
+/**
+ * Some posts have the very phrase that was typed ("design systems"). Then other forms of its words count only where they too
+ * stand near one another in that order: "a design system" does, "system design" is something else.
+ */
+function keepOrder(view: View, groups: Group[], phrase: string, out: SearchHits) {
+  const words = groups.map((g) => g[0]!).flat();
+  const loose: number[] = [];
+  let typed = false;
+  for (let i = 0; i < view.list.length; i++) {
+    if (!out.has(view.list[i]!.id)) continue;
+    if (words.some((w) => isAlt(w.scores[i]!))) continue;
+    if (words.some((w) => isLoose(w.scores[i]!))) loose.push(i);
+    else typed ||= hasPhrase(entryAt(view, i).all, phrase);
+  }
+  if (!typed || !loose.length) return;
+  const near = new RegExp(words.map(oneOf).join('[^\\u0001\\u0002]{1,24}?'));
+  for (const i of loose) if (!near.test(entryAt(view, i).all)) out.delete(view.list[i]!.id);
+}
+
+/** Words this long may have two slips. */
+const LONG = 9;
+
+/** The number of slips between two words, 3 for more than two: a letter wrong, missing or extra, or two swapped. */
+function slips(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let before: number[] = [];
+  let last = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) {
+      let n = Math.min(last[j]! + 1, row[j - 1]! + 1, last[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) n = Math.min(n, before[j - 2]! + 1);
+      row.push(n);
+      if (n < least) least = n;
+    }
+    if (least > 2) return 3;
+    before = last;
+    last = row;
+  }
+  return Math.min(last[b.length]!, 3);
+}
+
+/** How likely a slip is: two letters swapped or one doubled or dropped come before a wrong or stray letter, and one slip before two. */
 function slipCost(typed: string, word: string): number {
-  if (!oneEditApart(typed, word)) return 0;
+  if (!oneEditApart(typed, word)) return typed.length >= LONG && word.length >= LONG - 1 && slips(typed, word) === 2 ? 4 : 0;
   if (typed.length === word.length) return [...typed].sort().join('') === [...word].sort().join('') ? 1 : 2;
   const [long, short] = typed.length > word.length ? [typed, word] : [word, typed];
   let i = 0;
@@ -478,56 +705,54 @@ function slipCost(typed: string, word: string): number {
 }
 
 const HAS_NON_LETTER = /[^\p{L}\p{M}]/u;
+/** How much longer than the word as typed another form of the word meant may be: vulnerabilty, vulnerabilities. */
+const LONGER = 4;
 
-/**
- * The words in the library most likely meant by `typed`. A word one slip away still has the first or the
- * second half of `typed` in it (or the two letters at the middle swapped), which a plain scan finds fast.
- */
-function nearestWords(view: View, typed: string): string[] {
+/** The words in the library most likely meant by `typed` (most frequent first), all with the same first letter. */
+function nearestWords(view: View, typed: string): { words: string[]; cost: number } {
+  // A word one slip away still has the first or the second half of `typed` in it (or the two letters at the middle
+  // swapped), and one two slips away one of its thirds. That rules most words out at once.
   const mid = typed.length >> 1;
-  const tail = typed.slice(mid);
-  // In a long word the letters before the middle are telling enough to cover that swap too, which saves a scan.
-  const long = mid > 3;
-  const head = typed.slice(0, long ? mid - 1 : mid);
-  const swapped = typed.slice(0, mid - 1) + typed[mid]! + typed[mid - 1]! + typed.slice(mid + 1);
-  const costs = new Map<string, number>();
-  const costOf = (word: string) => {
-    let cost = costs.get(word);
-    if (cost === undefined) {
-      // "inteview" is one slip from "interview", so it also means "interviews".
-      const single = word.endsWith('s') && !typed.endsWith('s') ? word.slice(0, -1) : word;
-      costs.set(word, (cost = HAS_NON_LETTER.test(word) ? 0 : slipCost(typed, word) || slipCost(typed, single)));
+  const third = Math.floor(typed.length / 3);
+  const parts =
+    typed.length >= LONG
+      ? [typed.slice(0, third), typed.slice(third, 2 * third), typed.slice(2 * third)]
+      : [typed.slice(0, mid), typed.slice(mid), typed.slice(0, mid - 1) + typed[mid]! + typed[mid - 1]! + typed.slice(mid + 1)];
+  const costOf = (word: string): number => {
+    if (!parts.some((p) => word.includes(p)) || HAS_NON_LETTER.test(word)) return 0;
+    const cost = slipCost(typed, word);
+    if (cost || !/^[a-z]+$/.test(word)) return cost;
+    // "inteview" is one slip from "interview", so it also means "interviews" and "interviewing".
+    let best = 0;
+    for (const w of wordsOf(word, true)) {
+      const c = w[0] === typed[0] && Math.abs(w.length - typed.length) < 3 ? slipCost(typed, w) : 0;
+      if (c && (!best || c < best)) best = c;
     }
-    return cost;
+    return best;
   };
-  /** The word around `at`, when it has the right first letter and about the right length. */
-  const consider = (text: string, at: number) => {
-    let a = at;
-    while (a > 0 && at - a <= typed.length && isWordAt(text, a - 1)) a--;
-    if (text[a] !== typed[0]) return;
-    let z = at;
-    while (z - a <= typed.length + 2 && isWordAt(text, z)) z++;
-    if (z - a >= typed.length - 1 && z - a <= typed.length + 2) costOf(text.slice(a, z));
-  };
-  for (const { text } of view.blocks) {
-    for (let i = text.indexOf(head); i >= 0; i = text.indexOf(head, i + 1)) if (i === 0 || !isWordAt(text, i - 1)) consider(text, i);
-    for (let i = text.indexOf(tail); i >= 0; i = text.indexOf(tail, i + 1)) consider(text, i);
-    if (!long) for (let i = text.indexOf(swapped); i >= 0; i = text.indexOf(swapped, i + 1)) consider(text, i);
+  const first = bucketAt(`${typed[0]}a`, 0);
+  const costs = new Map<string, { cost: number; times: number }>();
+  for (const block of view.blocks) {
+    const { text } = block;
+    const { at, from } = wordsIn(block);
+    for (let k = from[first]!; k < from[first + 26]!; k++) {
+      const a = at[k]!;
+      let z = a + 1;
+      while (z - a <= typed.length + LONGER && isWordAt(text, z)) z++;
+      if (z - a < typed.length - 3 || z - a > typed.length + LONGER) continue;
+      const word = text.slice(a, z);
+      const known = costs.get(word);
+      if (known) known.times++;
+      else costs.set(word, { cost: costOf(word), times: 1 });
+    }
   }
-  const best = Math.min(...[...costs.values()].filter(Boolean));
-  const words = [...costs].filter(([, cost]) => cost === best).map(([w]) => w);
-  if (words.length < 2) return words;
-  const posts = (w: string) => {
-    const scores = new Float32Array(view.list.length);
-    scan(view, w, scores, (text, i) => (isForm(text, i, { base: w, tails: WHOLE }) ? 1 : 0));
-    return scores.reduce((n, s) => n + (s ? 1 : 0), 0);
-  };
-  return words
-    .slice(0, 12)
-    .map((w): [string, number] => [w, posts(w)])
-    .sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+  const cost = Math.min(...[...costs.values()].map((c) => c.cost).filter(Boolean));
+  const words = [...costs]
+    .filter(([, c]) => c.cost === cost)
+    .sort((x, y) => y[1].times - x[1].times || (x[0] < y[0] ? -1 : 1))
     .slice(0, 3)
     .map(([w]) => w);
+  return { words, cost };
 }
 
 export const searchIndex = new SearchIndex();

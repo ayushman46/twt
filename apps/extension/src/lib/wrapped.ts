@@ -11,7 +11,7 @@
  * same tests Insights uses, so the two pages cannot disagree.
  */
 import { DEFAULT_CATEGORIES, FALLBACK_CATEGORY_ID } from '@twtdash/shared';
-import { clearPeak, RANK_MIN, WHEN_MIN, whenCounter, type When } from './habits';
+import { clearPeak, neverOpened, RANK_MIN, WHEN_MIN, whenCounter, type When } from './habits';
 import { savedTimeKnown } from './saved-time';
 import type { Bookmark } from './types';
 
@@ -219,6 +219,9 @@ export function periodRange(period: WrappedPeriod, now: number, offset: OffsetFn
 /** X launched in 2006: an older date is corrupt. */
 const FIRST_YEAR = 2006;
 
+/** Wrapped is about bookmarks: a post that is only a like is left out. One removed from X but kept has no source left, and stays. */
+export const isLikeOnly = (b: Pick<Bookmark, 'sources'>): boolean => b.sources.length === 1 && b.sources[0] === 'like';
+
 export interface WrappedYear {
   year: number;
   count: number;
@@ -320,15 +323,15 @@ export const PERSONAS: Record<PersonaId, PersonaDef> = {
   fresh: { id: 'fresh', name: 'The Fresh Start', emoji: '🌱', line: 'Every legendary library starts with a single bookmark.' },
   hoarder: { id: 'hoarder', name: 'The Hoarder', emoji: '🐉', line: 'Dragon energy: guarding a mountain of posts you’ll “definitely read later”.' },
   'night-owl': { id: 'night-owl', name: 'The Night Owl Researcher', emoji: '🦉', line: 'While the city sleeps, you’re three threads deep.' },
-  'early-bird': { id: 'early-bird', name: 'The Early Bird', emoji: '🌅', line: 'Saving gems before the chai is even ready.' },
-  completionist: { id: 'completionist', name: 'The Completionist', emoji: '🏆', line: 'You actually read what you save. Rare. Legendary, even.' },
+  'early-bird': { id: 'early-bird', name: 'The Early Bird', emoji: '🌅', line: 'You do much of your saving early in the day.' },
+  completionist: { id: 'completionist', name: 'The Completionist', emoji: '🏆', line: 'Most of what you save, you go back and open.' },
   weekend: { id: 'weekend', name: 'The Weekend Scholar', emoji: '🛋️', line: 'Weekdays are for work. Weekends are for tabs, threads and deep dives.' },
-  prompt: { id: 'prompt', name: 'The Prompt Whisperer', emoji: '🤖', line: 'Half your saves are prompts. The other half are about prompts.' },
+  prompt: { id: 'prompt', name: 'The AI Collector', emoji: '🤖', line: 'AI comes up in your saves more than most topics.' },
   builder: { id: 'builder', name: 'The Builder', emoji: '🛠️', line: 'You don’t bookmark posts. You bookmark future side projects.' },
   aesthete: { id: 'aesthete', name: 'The Aesthete', emoji: '🎨', line: 'Kerning, colour, craft — your bookmarks could pass a design review.' },
   market: { id: 'market', name: 'The Market Mind', emoji: '📈', line: 'Charts, cap tables and conviction. You read the market before it reads you.' },
   learner: { id: 'learner', name: 'The Lifelong Learner', emoji: '📚', line: 'Your bookmarks are a university with no fees and no exams.' },
-  optimizer: { id: 'optimizer', name: 'The Optimizer', emoji: '⚡', line: 'Zone 2, deep work, eight hours of sleep — min-maxing being human.' },
+  optimizer: { id: 'optimizer', name: 'The Optimizer', emoji: '⚡', line: 'You save a lot about health or productivity.' },
   sports: { id: 'sports', name: 'The Superfan', emoji: '🏏', line: 'Every match, every stat, every hot take — saved before the final whistle.' },
   culture: { id: 'culture', name: 'The Culture Curator', emoji: '🎬', line: 'Memes, movies and moments — you save what the group chat talks about tomorrow.' },
   news: { id: 'news', name: 'The News Hound', emoji: '📰', line: 'First to know, last to log off.' },
@@ -378,11 +381,11 @@ const GROUP_REASON: Record<Group, string> = {
 
 /** Custom (user-made) categories join a group by name. */
 const CUSTOM_GROUP_RE: Array<[Group, RegExp]> = [
-  ['sports', /sport|cricket|\bipl\b|football|soccer|kabaddi|hockey|tennis|badminton|chess|\bnba\b|\bf1\b/i],
-  ['culture', /gaming|games?\b|anime|music|film|movie|cinema|bollywood|meme|comedy|art\b/i],
+  ['sports', /\b(?:e-?|motor)?sports?\b|cricket|\bipl\b|football|soccer|kabaddi|hockey|tennis|badminton|chess|\bnba\b|\bf1\b/i],
+  ['culture', /gaming|games?\b|anime|music|film|movie|cinema|bollywood|meme|comedy|\barts?\b/i],
   ['market', /financ|invest|stock|trading|crypto|money|startup|business|market/i],
   ['builder', /code|coding|program|dev\b|engineer|software|\bai\b|\bml\b|tool/i],
-  ['learner', /learn|study|science|book|research|career|job|course|edu/i],
+  ['learner', /learn|study|science|book|research|career|job|course|\bedu/i],
   ['optimizer', /health|fitness|gym|workout|nutrition|diet|productiv|habit|mindset/i],
   ['aesthete', /design|\bui\b|\bux\b|typograph|illustrat|photo/i],
   ['news', /news|politic|world|elections?/i],
@@ -446,7 +449,7 @@ export function pickPersona(f: PersonaFeatures): Persona {
   }
   if (f.total >= 500 && f.perDay >= 3 && f.readShare < 0.1) {
     const perDay = f.perDay >= 10 ? String(Math.round(f.perDay)) : f.perDay.toFixed(1);
-    candidates.push({ id: 'hoarder', strength: 1.25 + Math.min(0.5, (f.perDay - 3) / 10), reason: `${perDay} saves a day — and only ${pct(f.readShare)}% opened`, why: { key: 'hoarder', vars: { perDay, pct: pct(f.readShare) } }, category: false });
+    candidates.push({ id: 'hoarder', strength: 1.25 + Math.min(0.5, (f.perDay - 3) / 10), reason: `${perDay} saves a day, and ${pct(f.readShare) ? `only ${pct(f.readShare)}%` : 'less than 1%'} opened in twtdash`, why: { key: 'hoarder', vars: { perDay, pct: pct(f.readShare) } }, category: false });
   }
   if (f.habit.night && f.nightShare >= NIGHT_OWL) {
     candidates.push({ id: 'night-owl', strength: (f.nightShare / NIGHT_OWL) * 1.1, reason: `${pct(f.nightShare)}% of your saves happened between 11 PM and 5 AM`, why: { key: 'nightOwl', vars: { pct: pct(f.nightShare) } }, category: false });
@@ -455,7 +458,7 @@ export function pickPersona(f: PersonaFeatures): Persona {
     candidates.push({ id: 'early-bird', strength: (f.morningShare / 0.3) * 1.05, reason: `${pct(f.morningShare)}% of your saves happened before 9 AM`, why: { key: 'earlyBird', vars: { pct: pct(f.morningShare) } }, category: false });
   }
   if (f.total >= 15 && f.readShare >= 0.7) {
-    candidates.push({ id: 'completionist', strength: (f.readShare / 0.7) * 1.05, reason: `You opened ${pct(f.readShare)}% of what you saved`, why: { key: 'completionist', vars: { pct: pct(f.readShare) } }, category: false });
+    candidates.push({ id: 'completionist', strength: (f.readShare / 0.7) * 1.05, reason: `You opened ${pct(f.readShare)}% of your saves in twtdash`, why: { key: 'completionist', vars: { pct: pct(f.readShare) } }, category: false });
   }
   if (f.habit.weekend && f.weekendShare >= 0.5) {
     candidates.push({ id: 'weekend', strength: f.weekendShare / 0.5, reason: `${pct(f.weekendShare)}% of your saves happened on weekends`, why: { key: 'weekend', vars: { pct: pct(f.weekendShare) } }, category: false });
@@ -736,7 +739,7 @@ export function computeWrapped(bookmarks: readonly Bookmark[], opts: WrappedOpti
       else authorMap.set(handle, { handle, name: b.author.name, avatar: b.author.avatar, verified: !!b.author.verified, count: 1, share: 0 });
     }
 
-    if (b.read) readCount++;
+    if (!neverOpened(b)) readCount++;
     if (b.starred) starred++;
     if (b.archived) archived++;
     chars += b.text?.length ?? 0;
@@ -1057,8 +1060,9 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
   }
 
   const read = pct(s.readShare);
-  if (s.readShare >= 0.5) facts.push({ id: 'read', emoji: '👀', text: `You actually opened ${read}% of what you saved. Respect.`, key: 'readRespect', vars: { pct: read }, score: 0.5 });
-  else if (n >= 50 && s.readShare < 0.1) facts.push({ id: 'read', emoji: '👀', text: `You opened ${read}% of your saves. The rest are “for later”.`, key: 'readLater', vars: { pct: read }, score: 0.58 });
+  if (s.readShare >= 0.5) facts.push({ id: 'read', emoji: '👀', text: `You opened ${read}% of your saves in twtdash.`, key: 'readRespect', vars: { pct: read }, score: 0.5 });
+  // Reading on X leaves no trace here, so "0%" would say nothing about the reader.
+  else if (n >= 50 && read > 0 && s.readShare < 0.1) facts.push({ id: 'read', emoji: '👀', text: `You opened ${read}% of your saves in twtdash.`, key: 'readLater', vars: { pct: read }, score: 0.58 });
 
   if (s.when.part === 'night' && s.nightShare >= 0.3) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, key: 'night', vars: { pct: pct(s.nightShare) }, score: 0.5 + s.nightShare / 5 });
 
@@ -1079,7 +1083,8 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
  * most-liked post; the persona's own reason covers late-night saving.
  */
 export function storyFacts(s: WrappedStats, max = 3): FunFact[] {
-  const told = new Set(['author', 'growth', 'weekday', 'read', 'most-liked']);
+  const told = new Set(['author', 'growth', 'weekday', 'read']);
+  if (hasStreakSlide(s)) told.add('most-liked');
   if (s.timeline.unit === 'day') told.add('big-day');
   if (s.persona.id === 'night-owl') told.add('night');
   return s.allFacts.filter((f) => !told.has(f.id)).slice(0, max);
@@ -1106,6 +1111,12 @@ export function topInterest(s: Pick<WrappedStats, 'categories'>): WrappedCategor
 
 /** Enough dated posts for the longest streak to mean something. */
 export const hasStreak = (s: Pick<WrappedStats, 'timed' | 'streak'>): boolean => s.timed >= RANK_MIN && !!s.streak;
+
+/** Share of the saves opened in twtdash, as the story prints it. */
+export const openedPct = (s: Pick<WrappedStats, 'readShare'>): number => pct(s.readShare);
+
+/** The streak slide has something to say: a streak, or saves opened in twtdash. */
+export const hasStreakSlide = (s: Pick<WrappedStats, 'timed' | 'streak' | 'readShare'>): boolean => hasStreak(s) || openedPct(s) > 0;
 
 /** The topic a "mostly …" sentence may name: the top interest, if it is at least 30% of the saves and no other ties with it. */
 export function mostlyCategory(s: Pick<WrappedStats, 'categories'>): WrappedCategory | null {

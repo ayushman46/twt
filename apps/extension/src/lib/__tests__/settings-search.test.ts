@@ -11,6 +11,7 @@ describe('settings search', () => {
     expect(ids('csv')).toContain('export-csv');
     expect(ids('api key')).toContain('ai-nvidia');
     expect(ids('हिन्दी')).toContain('language');
+    expect(ids('contrast')).toContain('contrast');
     expect(ids('zzzz')).toEqual([]);
   });
 

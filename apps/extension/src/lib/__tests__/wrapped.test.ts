@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { t } from '@/i18n/core';
 import { rangeStart, whenSaved } from '@/components/insights/analyze';
 import type { Bookmark, Facet } from '../types';
 import {
@@ -9,7 +10,9 @@ import {
   countByPeriod,
   daysFromCivil,
   hasStreak,
+  hasStreakSlide,
   hourLabel,
+  isLikeOnly,
   pickPersona,
   shareIntentUrl,
   storyFacts,
@@ -442,6 +445,10 @@ describe('personas', () => {
     expect(p.id).toBe('sports');
     expect(p.why).toEqual({ key: 'group.sports', vars: { pct: 45 } });
     expect(pickPersona({ ...base, categoryShares: { 'c-9': 0.45, other: 0.55 }, categoryNames: { 'c-9': 'Bollywood & music' } }).id).toBe('culture');
+    const why = (name: string) => pickPersona({ ...base, categoryShares: { 'c-9': 0.45, other: 0.55 }, categoryNames: { 'c-9': name } }).why?.key;
+    expect(['Smart money', 'Art', 'Arts & culture', 'Esports', 'Motorsport', 'Education'].map(why)).toEqual(['group.market', 'group.culture', 'group.culture', 'group.sports', 'group.sports', 'group.learner']);
+    // Part of another word is not the topic.
+    for (const name of ['Transport', 'Scheduling']) expect(why(name) ?? '').not.toMatch(/^group\./);
   });
 
   it('breaks category ties in the reader’s own category order, whatever order the posts arrive in', () => {
@@ -622,6 +629,48 @@ describe('uncategorised saves and lopsided shares', () => {
     const half = lib(10, (i) => ({ author: author(i % 2 ? 'a' : `u${i}`), facets: i % 2 ? ['thread'] : [] }));
     expect(half.allFacts.find((f) => f.id === 'author')).toMatchObject({ key: 'author', vars: { every: 2 } });
     expect(half.allFacts.find((f) => f.id === 'threads')).toMatchObject({ key: 'threads', vars: { every: 2 } });
+  });
+});
+
+describe('what was opened in twtdash', () => {
+  const at = Date.UTC(2026, 2, 3, 9);
+  /** `n` posts with no known save time (so no streak), `read` of them opened. */
+  const lib = (n: number, read: number, timed = false) =>
+    computeWrapped(
+      Array.from({ length: n }, (_, i) => bm(timed ? at + i * 60_000 : NaN, { read: i < read ? 1 : 0, metrics: { likes: 5000, retweets: 0, replies: 0, quotes: 0, views: 0, bookmarks: 0 } })),
+      { period: 'all', now: NOW, timeZone: UTC },
+    );
+  const opened = (s: WrappedStats) => s.allFacts.find((f) => f.id === 'read');
+
+  it('never prints 0%, also when a few opened posts round down to it', () => {
+    for (const s of [lib(300, 0), lib(300, 1)]) {
+      expect(opened(s)).toBeUndefined();
+      expect(hasStreakSlide(s)).toBe(false);
+      // The slide that names the most-liked post is not shown, so the last slide may.
+      expect(storyFacts(s).map((f) => f.id)).toContain('most-liked');
+    }
+    const some = lib(300, 6);
+    expect(opened(some)?.text).toBe('You opened 2% of your saves in twtdash.');
+    expect(hasStreakSlide(some)).toBe(true);
+    expect(storyFacts(some).map((f) => f.id)).not.toContain('most-liked');
+  });
+
+  it('gives the Hoarder no 0% either', () => {
+    const why = (readShare: number) => pickPersona({ total: 4000, perDay: 11, readShare, nightShare: 0, morningShare: 0, weekendShare: 0, habit: { night: false, morning: false, weekend: false }, categoryShares: { other: 1 } }).why;
+    expect(why(0).key).toBe('hoarder');
+    expect(t('wrapped.why.hoarder', why(0.001).vars)).toBe('11 saves a day, and less than 1% opened in twtdash');
+    expect(t('wrapped.why.hoarder', why(0.02).vars)).toBe('11 saves a day, and only 2% opened in twtdash');
+  });
+
+  it('keeps the slide for a streak alone', () => {
+    expect(hasStreakSlide(lib(300, 0, true))).toBe(true);
+  });
+});
+
+describe('which posts count as bookmarks', () => {
+  it('leaves out a post that is only a like, and keeps one that was removed from X', () => {
+    expect(isLikeOnly({ sources: ['like'] })).toBe(true);
+    for (const sources of [['bookmark'], ['bookmark', 'like'], ['like', 'bookmark'], []] as Bookmark['sources'][]) expect(isLikeOnly({ sources })).toBe(false);
   });
 });
 

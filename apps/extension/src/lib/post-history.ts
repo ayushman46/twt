@@ -33,6 +33,24 @@ function write(entry: PostEntry | null, method: 'pushState' | 'replaceState') {
   }
 }
 
+/**
+ * A link that asks for one post (`#/library/all?post=123`, from the popup): this entry shows it from now on. The
+ * address goes back to the view's own, so that what is read, shared or searched there later does not carry the post.
+ */
+export function takePostLink(): string | null {
+  const [path, query] = location.hash.split('?');
+  const params = new URLSearchParams(query ?? '');
+  const id = params.get('post');
+  if (!id || !isLibraryHash(location.hash)) return null;
+  params.delete('post');
+  try {
+    history.replaceState({ ...(history.state as object | null), [KEY]: { id, step: false } satisfies PostEntry }, '', params.size ? `${path}?${params}` : path);
+  } catch {
+    /* some browsers limit how often this may be called: the post still opens */
+  }
+  return id;
+}
+
 export const pageOf = (hash: string) => hashPath(hash).split('/')[1] || 'home';
 
 /** Until when a step back we asked for may still be on its way (it is not immediate). */

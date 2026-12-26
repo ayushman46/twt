@@ -1,5 +1,8 @@
+import { parseHTML } from 'linkedom';
+import { act, createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cutAtWord, highlightRegex, postSummary } from '@/components/TweetText';
+import { TweetText, cutAtWord, highlightRegex, postSummary } from '@/components/TweetText';
 import { shareLabel, sharePost, shareWords, whatsappUrl } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
 
@@ -12,6 +15,10 @@ describe('what a search marks', () => {
     expect(marks('c++', 'C++ and Objective-C++, not abc++')).toEqual(['C++', 'C++']);
     expect(marks('10', '10 of 100, 210')).toEqual(['10']);
   });
+  it('a word with any kind of hyphen', () => {
+    expect(marks('gpt-4', 'GPT-4, GPT\u20104, GPT\u20114, GPT\u22124, GPT 4')).toEqual(['GPT-4', 'GPT\u20104', 'GPT\u20114', 'GPT\u22124']);
+    expect(marks('gpt\u20114', 'GPT-4')).toEqual(['GPT-4']);
+  });
   it('a longer one where a word begins', () => {
     expect(marks('fund', 'Fund, funding, #fund, refund, mutual_fund')).toEqual(['Fund', 'fund', 'fund']);
     expect(marks('padhai', 'Padhai karo, padhaiwala')).toEqual(['Padhai', 'padhai']);
@@ -23,6 +30,59 @@ describe('what a search marks', () => {
   it('the longest of several words first, and nothing for single letters', () => {
     expect('design systems'.match(highlightRegex(['design', 'design systems'])!)).toEqual(['design systems']);
     expect(highlightRegex(['a', ' '])).toBeNull();
+  });
+});
+
+describe('links in a post', () => {
+  const html = (text: string, more = {}) => renderToStaticMarkup(createElement(TweetText, { text, ...more }));
+  const hrefs = (text: string) => [...html(text).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  const plain = (s: string) => s.replace(/<[^>]+>/g, '');
+
+  it.each([
+    ['https://en.wikipedia.org/wiki/Raft_(algorithm)', 'https://en.wikipedia.org/wiki/Raft_(algorithm)'],
+    ['Read https://en.wikipedia.org/wiki/Raft_(algorithm).', 'https://en.wikipedia.org/wiki/Raft_(algorithm)'],
+    ['(https://en.wikipedia.org/wiki/Apple_(Inc.)).', 'https://en.wikipedia.org/wiki/Apple_(Inc.)'],
+    ['(see https://a.co/x)', 'https://a.co/x'],
+    ['(https://en.wikipedia.org/wiki/Raft_(algorithm))', 'https://en.wikipedia.org/wiki/Raft_(algorithm)'],
+    ['[https://a.co/x[1]] #go', 'https://a.co/x[1]'],
+  ])('brackets at the end: %s', (text, url) => {
+    expect(hrefs(text)).toEqual([url]);
+    // Nothing of the post is lost or said twice.
+    expect(plain(html(text, { fullLinks: true }))).toBe(text);
+  });
+
+  it('a long address is cut on a tile and whole in the reader', () => {
+    const url = 'https://example.com/a/very/long/path/to/some/page';
+    expect(plain(html(url))).toMatch(/…$/);
+    expect(plain(html(url, { fullLinks: true }))).toBe(url);
+  });
+
+  it('a hashtag is a button only where it does something', () => {
+    expect(html('#rust and $TSLA')).not.toContain('<button');
+    expect(html('#rust and $TSLA', { onHashtag: () => {} }).match(/<button/g)).toHaveLength(2);
+  });
+
+  it('a click on a mention searches; with Ctrl, Cmd, Shift or Alt the browser opens the profile', async () => {
+    const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
+    for (const [name, value] of Object.entries({ window, document, HTMLElement: window.HTMLElement, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })) vi.stubGlobal(name, value);
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(document.getElementById('root')!);
+      const onMention = vi.fn();
+      await act(async () => root.render(createElement(TweetText, { text: 'by @maya', onMention })));
+      const click = async (keys = {}) => {
+        const e = Object.assign(new window.Event('click', { bubbles: true, cancelable: true }), keys);
+        await act(async () => void document.querySelector('a')!.dispatchEvent(e));
+        return e.defaultPrevented;
+      };
+      for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) expect(await click({ [key]: true })).toBe(false);
+      expect(onMention).not.toHaveBeenCalled();
+      expect(await click()).toBe(true);
+      expect(onMention).toHaveBeenCalledWith('maya');
+      await act(async () => root.unmount());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

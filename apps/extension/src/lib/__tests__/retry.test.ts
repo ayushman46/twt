@@ -38,6 +38,14 @@ describe('which failures are retried', () => {
     expect(aiRetryHint(new AiCallError('x', 'http', 503, '4', 'some_future_code'))).toEqual({ retry: true, afterMs: 4_000 });
     expect(aiRetryHint(new TypeError('bug')).retry).toBe(false);
   });
+  it('an answer that was cut off or unreadable is told apart from an outage', async () => {
+    for (const kind of ['refusal', 'truncated', 'invalid_output']) {
+      const err = await apiCallError(new Response(JSON.stringify({ error: { code: kind, message: 'm' } }), { status: 502 }));
+      expect(err).toMatchObject({ kind, status: 502, code: kind });
+      expect(aiRetryHint(err).retry).toBe(false);
+    }
+    expect(await apiCallError(new Response('{"error":{"code":"upstream_error"}}', { status: 502 }))).toMatchObject({ kind: 'http' });
+  });
   it('reads the wait from the header, or from the body when CORS hides the header', async () => {
     const body = JSON.stringify({ error: { code: 'busy', message: 'm', retryAfter: 9 } });
     expect(await apiCallError(new Response(body, { status: 503, headers: { 'retry-after': '3' } }))).toMatchObject({ status: 503, retryAfter: '3', code: 'busy' });

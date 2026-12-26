@@ -1,4 +1,4 @@
-import { Languages } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { isLocale, LANGUAGES, setLocale, useLocale, useT } from '@/i18n';
 import { updateSettings, type Settings } from '@/lib/storage';
 import { Select } from '@/components/ui/primitives';
@@ -11,7 +11,7 @@ export function LanguageSwitch({ settings }: { settings: Settings }) {
     <Select
       size="sm"
       aria-label={t('settings.language')}
-      icon={<Languages />}
+      icon={<Globe />}
       className="field-sizing-content w-auto border-transparent bg-transparent hover:bg-hover"
       value={settings.language === 'auto' ? locale : settings.language}
       onChange={(e) => {

@@ -32,16 +32,17 @@ export interface DemoCopy {
   placeholder: string;
   clear: string;
   tryLabel: string;
-  /** The first three are also offered when nothing matches. */
-  suggestions: string[];
+  /**
+   * Half-memories, and the search each one makes. Every search finds one post, the one described: tests/demo-search.mjs
+   * and tests/unit/site.test.mjs hold them to that. `note` is shown under that post. The first three are also offered
+   * when nothing matches.
+   */
+  suggestions: Array<{ label: string; query: string; note?: string }>;
   categories: string;
   all: string;
   /** {n}, {total} and {words} are filled in by the component. */
   count: string;
   also: string;
-  /** After the count instead of `also`, for the words in `meanings`: {word} and {meaning}. */
-  means: string;
-  meanings: Record<string, string>;
   /** Under the count when no post has every word that was typed. */
   partial: string;
   /** Small screens show three posts until this is tapped. {n} is the number of posts. */
@@ -56,8 +57,8 @@ export interface DemoCopy {
 
 /** One of the real dashboard captures in public/media/product (see scripts/product-shots.mjs). */
 type BaseShot = "library" | "recall" | "shelf";
-/** `-hi` captures show the same screen with the interface in Hindi; "india-hi" is the India section's image. */
-export type ShotName = BaseShot | `${BaseShot}-hi` | "india-hi";
+/** `-hi` captures show the same screen with the interface in Hindi. */
+export type ShotName = BaseShot | `${BaseShot}-hi`;
 
 export interface Dictionary {
   locale: Locale;
@@ -69,7 +70,7 @@ export interface Dictionary {
     description: string;
     keywords: string[];
     ogAlt: string;
-    install: { title: string; description: string };
+    install: { title: string; description: string; ogAlt: string };
   };
   shell: { skipToContent: string };
   header: Omit<HeaderCopy, "cta" | "download">;
@@ -96,6 +97,8 @@ export interface Dictionary {
     titleLine1: string;
     titleLine2: string;
     description: string;
+    /** Under the install button: what people ask before they press it. */
+    assurance: string;
     /** Text link under the primary button. */
     firefox: string;
     otherBrowsers: string;
@@ -103,81 +106,39 @@ export interface Dictionary {
     otherBrowsersEdge: string;
   };
   demo: DemoCopy;
-  /** Phones can't install the extension: their primary action sends the link to a computer. */
-  send: { text: string; cta: string; subject: string; whatsapp: string; copy: string; copied: string; whatsappLong: string; here: string; shareText: string; onComputer: string };
+  /** Phones can't install the extension: their primary action sends the link to a computer. `note` is the home page's, next to the live search. */
+  send: { text: string; note: string; cta: string; subject: string; email: string; copy: string; copied: string; here: string; shareText: string; onComputer: string };
   /** Launch video (public/media/twtdash-launch.mp4). The block is left out while the file is missing. */
   video: { title: string; description: string; play: string; label: string };
-  problem: { title: ReactNode; body: string };
-  /** The three real steps, with how long each one takes. */
-  how: { title: ReactNode; steps: Array<{ title: string; body: string; time: string }>; guide: string };
-  /** What twtdash adds to X's bookmarks page, each shown with a real capture. */
-  features: {
-    title: ReactNode;
-    library: { title: string; body: (n: number) => string; alt: string };
-    pair: Array<{ shot: ShotName; title: string; body: string; alt: string }>;
-    more: { title: string; items: Array<{ title: string; body: string }> };
-  };
-  india: {
-    title: ReactNode;
-    description: string;
-    typed: string;
-    found: string;
-    /** Real results from the live search's posts (by id in components/landing/demo/posts.ts). */
-    examples: Array<{ query: string; lang: string; post: string }>;
-    shotAlt: string;
-    points: Array<{ title: string; body: (price: string) => string }>;
-    languagesLabel: string;
-    beta: string;
-  };
+  /** The library picture: posts sorted into topics. */
+  sorted: { title: ReactNode; body: string; alt: string };
+  /** What people do with a library. The first ones are shown with a real capture. */
+  use: { title: ReactNode; items: Array<{ title: string; body: string; shot?: ShotName; alt?: string }> };
+  /** The three real steps, without promising how long they take. */
+  how: { title: ReactNode; steps: Array<{ title: string; body: string }>; guide: string };
   /** Privacy and trust: verifiable facts only. */
   trust: {
     title: ReactNode;
-    facts: Array<{ title: string; body: ReactNode }>;
+    description: string;
     leaves: {
       title: string;
       caption: string;
       columns: [string, string, string];
       rows: Array<{ when: string; what: string; where: string }>;
+      /** Phones: the line that opens the rows about things one has to use first. */
+      more: (n: number) => string;
     };
-    release: (version: string, date: string) => string;
-    links: { privacy: string; verify: string };
+    links: { permissions: string; source: string; privacy: string };
   };
   pricing: {
     title: ReactNode;
     description: string;
-    periodLabel: string;
-    monthly: string;
-    yearly: string;
-    currencyLabel: string;
-    perMonth: string;
-    perYear: string;
-    yearlyNote: (perMonth: string) => string;
-    monthlyNote: (perYear: string, pct: number) => string;
-    free: {
-      name: string;
-      tagline: string;
-      forever: string;
-      aiBanner: string;
-      aiBannerNote: string;
-      features: string[];
-    };
-    pro: {
-      name: string;
-      badge: string;
-      tagline: string;
-      cta: string;
-      /** Shown instead of the checkout button while NEXT_PUBLIC_CHECKOUT_URL is unset. */
-      soon: string;
-      soonNote: string;
-      features: string[];
-      fine: string;
-    };
   };
   faq: {
     title: ReactNode;
     description: ReactNode;
-    /** `text` is the same answer as plain text, for FAQPage structured data. */
-    items: Array<{ q: string; a: ReactNode; text: string; id?: string }>;
+    /** `a` is only given when the answer has a link in it; `text` is the same answer as plain text, for FAQPage structured data too. */
+    items: Array<{ id: string; q: string; text: string; a?: ReactNode }>;
   };
   cta: { title: ReactNode; body: string };
 }

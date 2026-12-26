@@ -3,7 +3,7 @@ import { Section, SectionHeading } from "@/components/ui/section-heading";
 import { localePath } from "@/lib/i18n/config";
 import type { Dictionary } from "@/lib/i18n/types";
 
-/** The real steps, manual install included, and how long each one takes. Side by side on wide screens, a list below that. */
+/** The real steps, manual install included. Side by side on wide screens, a list below that. */
 export function How({ t, locale }: { t: Dictionary["how"]; locale: Dictionary["locale"] }) {
   return (
     <Section id="how" labelledBy="how-title">
@@ -16,7 +16,6 @@ export function How({ t, locale }: { t: Dictionary["how"]; locale: Dictionary["l
             </span>
             <h3 className="pt-1 text-balance text-[1.25rem] font-semibold leading-snug tracking-[-0.02em] text-fg sm:text-[1.5rem] lg:mt-3 lg:pt-0">{step.title}</h3>
             <p className="col-start-2 mt-2 text-pretty text-[15.5px] leading-relaxed text-fg-2">{step.body}</p>
-            <p className="col-start-2 mt-2 text-[14px] leading-relaxed text-muted">{step.time}</p>
           </li>
         ))}
       </ol>

@@ -11,8 +11,9 @@
  *   - the results, and their order, for every word in the posts, the starts of
  *     those words, every word in the extension's Hindi/Hinglish dictionary, and
  *     phrases with words like "in" and "ki" between the ones that matter.
- * Also checks that every search the page suggests has results, and that
- * everyday searches put a post on the subject first (EVERYDAY).
+ * Also checks that every example the page offers finds the one post it is
+ * about (REMEMBERED), and that everyday searches put a post on the subject
+ * first (EVERYDAY).
  * No build or server needed. Exit code 1 on any difference.
  */
 import { createRequire } from "node:module";
@@ -32,23 +33,27 @@ const postFile = join(web, "components/landing/demo/posts.ts");
 
 /**
  * What people type first, and the posts that would be a sensible first hit. The site shows what the extension's search
- * gives, so a miss here is a miss there: "study" and "movie" find nothing, because its dictionary goes from Hindi to
+ * gives, so a miss here is a miss there: "money" and "study" find nothing, because its dictionary goes from Hindi to
  * English and not from one English word to the next. Raise EVERYDAY_LEAST when it learns more.
  */
-const EVERYDAY_LEAST = 37;
+const EVERYDAY_LEAST = 40;
 const EVERYDAY = {
-  padhai: ["in-03", "048", "034", "043"], study: ["in-03", "048", "034", "035"], upsc: ["in-03"], exam: ["in-03", "048"], course: ["048", "034"], "free course": ["048", "034"],
-  naukri: ["051", "038"], job: ["051", "038"], hiring: ["051", "038"], interview: ["007"], remote: ["038"], bangalore: ["051", "in-11"],
-  cricket: ["in-01"], ipl: ["in-01"], chai: ["in-10", "in-08"], recipe: ["in-10"], food: ["in-10"], monsoon: ["in-10"], music: ["in-12", "in-07"], song: ["in-12", "in-07"], movie: ["in-05"], film: ["in-05"],
-  sleep: ["028"], neend: ["028"], walk: ["031", "in-09"], gym: ["027", "029"], health: ["027", "028", "029", "031"], protein: ["029"], habit: ["024", "in-06", "in-07", "031"], focus: ["025"],
-  paisa: ["019", "in-02", "021"], sip: ["in-02"], invest: ["019", "in-02"], stocks: ["020", "in-02"], bitcoin: ["023", "022"], startup: ["in-04", "012", "013", "014", "015"], kitab: ["033", "in-07"], books: ["033", "in-07"],
-  react: ["005"], python: ["048", "044"], figma: ["009"], ai: ["001", "002", "003", "040", "049"], podcast: ["050"], coding: ["044", "007", "037"],
+  paper: ["045", "043"], research: ["035", "048", "en-10"], study: ["en-05", "en-10"], dataset: ["048"], replication: ["en-05"], trial: ["en-10"], medicine: ["en-10"],
+  database: ["en-02", "006"], sqlite: ["en-02"], postgres: ["006", "051"], postmortem: ["en-01"], "pull request": ["en-08"], "code review": ["en-08"], react: ["005"], python: ["048", "044"], ai: ["001", "002", "003", "040", "049"],
+  startup: ["en-03", "en-06", "en-09", "012", "013", "014", "015"], "cap table": ["en-03"], retention: ["en-06", "014"], pricing: ["013"], marketplace: ["en-09"], "user interviews": ["en-04"], customers: ["en-06", "012"],
+  investing: ["019", "en-12"], money: ["019", "021"], stocks: ["020"], semiconductor: ["en-12"], bitcoin: ["023", "022"], wallet: ["022"],
+  writing: ["en-07", "en-11"], memo: ["en-07"], editing: ["en-11"], newsletter: ["017", "046"], books: ["033"], course: ["034"], podcast: ["050"],
+  job: ["051", "038"], hiring: ["051", "038"], remote: ["051", "038"], interview: ["007", "en-04"], figma: ["009"], sleep: ["028"], focus: ["025"],
 };
 
-/** The order of “All posts”: a mix of subjects and languages first, then the rest as the extension has them. */
-const FIRST = ["in-01", "051", "019", "in-10", "028", "009", "048", "in-02", "012", "005", "024", "in-03", "038", "033", "016", "034", "in-05", "031", "025", "032", "041", "002", "006", "in-09"];
-/** X calls these English; they are Hindi in Latin letters. */
-const HINGLISH = ["in-02", "in-05", "in-08", "in-11"];
+/** The order of "All posts": a mix of subjects first, then the rest as the extension has them. */
+const FIRST = ["045", "en-02", "en-11", "019", "009", "en-01", "048", "en-03", "028", "en-07", "012", "005", "en-05", "051", "033", "en-12", "en-08", "030", "en-04", "034", "en-06", "006", "en-10", "041"];
+
+/**
+ * The half-memories the page offers, and the one post each is about. The words on the page say that this post is the
+ * answer, so each search must find it and nothing else, with every typed word marked in what is shown.
+ */
+const REMEMBERED = { "2017 attention paper": "045", "postgres diff": "006", "annual pricing": "013", "earnings cash flow": "020" };
 
 /** demo.ts keeps its seeds private: this exposes them to the test only. */
 const demoSource = readFileSync(join(ext, "src/lib/demo.ts"), "utf8");
@@ -70,6 +75,8 @@ async function load(name, contents) {
     platform: "node",
     outfile,
     logLevel: "error",
+    // The build tool fills these in; here the extension is the one from the website, not a store's.
+    define: { "import.meta.env": "{}" },
     alias: { "@twtdash/shared": resolve(ext, "../../packages/shared/src/index.ts") },
     plugins: [expose],
   });
@@ -98,7 +105,7 @@ try {
      export { EQUIVALENTS, equivalentsOf, soundOf } from "./src/lib/crossscript";
      export { SEEDS, PEOPLE } from "./src/lib/demo";
      export { demoPicture } from "./src/lib/demo-images";
-     export { buildIndiaDemoPosts } from "./src/lib/demo-india";`,
+     export { buildMoreDemoPosts } from "./src/lib/demo-more";`,
   );
   const categories = app.defaultCategories();
   const compiled = app.compileCategories(categories);
@@ -118,14 +125,14 @@ try {
     const picture = s.media?.length ? app.demoPicture(`${i}-0`) : s.link?.image ? app.demoPicture(`card-${i}`) : undefined;
     return { ...tweet, picture, tags: s.tags ?? [], note: "", collections: [], updatedAt: 1, category: app.classifyTweet(tweet, compiled).category };
   });
-  for (const b of app.buildIndiaDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", ""), picture: b.media[0]?.url });
+  for (const b of app.buildMoreDemoPosts()) library.push({ ...b, id: b.id.replace("demo-", ""), picture: b.media[0]?.url });
 
   // The site's copy of the posts, written from the app's.
   const sample = [...FIRST.map((id) => library.find((b) => b.id === id)), ...library.filter((b) => !FIRST.includes(b.id))].map((b) => ({
     id: b.id,
     name: b.author.name,
     handle: b.author.handle,
-    lang: HINGLISH.includes(b.id) ? "hi-Latn" : (b.lang ?? "en"),
+    lang: b.lang ?? "en",
     category: b.category,
     text: b.text,
     tags: b.tags,
@@ -135,7 +142,7 @@ try {
   }));
   const postSource = `/**
  * Generated by \`node tests/demo-search.mjs --write\`: the fictional sample
- * posts the extension ships (apps/extension/src/lib/demo.ts and demo-india.ts),
+ * posts the extension ships (apps/extension/src/lib/demo.ts and demo-more.ts),
  * each in the category the extension's own classifier gives it.
  */
 import type { DemoPost } from "./mark";
@@ -211,10 +218,10 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
   same("aliases.ts is up to date (run with --write)", unix(aliasFile) === source, true);
 
   const site = await load("site", `export * from "${slash(web)}/components/landing/demo/search";`);
-  const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_sipnotes", "#sip", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम",
+  const queries = new Set(["", "free course", "naukri bengaluru", "chai or coffee", "sleep walk", "zzz", "हिन्दी", "10", "@demo_clear_memos", "#sqlite", "typograhy", "naukri salry", "chrome naukri", "monson", "क्रिकेट मौसम",
     // Names every object has: not words of the dictionary.
     "constructor", "constructors", "class constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]);
-  const phrases = ["jobs in bangalore", "how to sleep better", "hiring in bangalore", "UPSC ki taiyari", "ipl ka toss", "sip ke fayde", "नींद की आदत", "what is the best way to learn", "sleep and habits in the morning", "naukri bangalore mein", "kitaben", "gaane", "nind"];
+  const phrases = ["the 2017 paper about attention", "how to write a clear memo", "a map of the supply chain", "tool for the postgres schemas", "jobs in bangalore", "how to sleep better", "hiring in bangalore", "UPSC ki taiyari", "ipl ka toss", "sip ke fayde", "नींद की आदत", "what is the best way to learn", "sleep and habits in the morning", "naukri bangalore mein", "kitaben", "gaane", "nind"];
   for (const q of [...phrases, "in", "how to", "ki", "in and"]) queries.add(q);
   for (const w of words) for (const n of [2, 3, 4, 5, w.length]) queries.add(w.slice(0, n));
   for (const s of crossSource.match(/const SYNONYM_SOURCE[\s\S]*?\n\];/)[0].matchAll(/'([^']+)'/g)) for (const w of s[1].split(" ")) queries.add(w);
@@ -234,7 +241,6 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
       const marked = posts.flatMap((p) => site.markWords(p.text, terms).filter((r) => r.hit).map((r) => r.text.toLowerCase()));
       same(`"${q}" (${lang}) marks no filler`, marked.filter((w) => app.FILLERS.has(w)), []);
     }
-    same(`"bangalore" (${lang}) finds the Bengaluru post`, site.search(DEMO_POSTS, siteIndex, "bangalore").posts.length > 0, true);
   }
 
   // Everyday searches: is the first post about what was typed?
@@ -249,19 +255,24 @@ ${deva.map(([w, s]) => `  ${JSON.stringify([w, s.key, s.vowels])},\n`).join("")}
     same(`at least ${EVERYDAY_LEAST} everyday searches start with a post on the subject`, asked.length - off.length >= EVERYDAY_LEAST, true);
   }
 
-  // Every search the page itself suggests finds something, and every example shows its post with a word marked.
+  // Every example on the page finds the post it describes, alone, and marks each word in what a visitor sees.
   for (const [lang, names] of [["en", labels], ["hi", labelsHi]]) {
     const copy = readFileSync(join(web, `lib/i18n/${lang}.tsx`), "utf8");
     const siteIndex = site.indexPosts(DEMO_POSTS, names);
-    const offered = [copy.match(/initial: "([^"]+)"/)[1], ...[...copy.match(/suggestions: \[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])];
-    for (const q of offered) same(`suggested "${q}" (${lang}) finds posts`, site.search(DEMO_POSTS, siteIndex, q).posts.length > 0, true);
-    const examples = [...copy.matchAll(/\{ query: "([^"]+)", lang: "[^"]+", post: "([^"]+)" \}/g)];
-    same(`examples in the India section (${lang})`, examples.length, 3);
-    for (const [, q, id] of examples) {
-      const { posts, terms } = site.search(DEMO_POSTS, siteIndex, q);
-      const post = posts.find((p) => p.id === id);
-      same(`example "${q}" (${lang}) finds ${id} and marks a word`, !!post && site.markWords(post.text, terms).some((r) => r.hit), true);
+    const offered = [...copy.matchAll(/\{ label: "[^"]+", query: "([^"]+)"/g)].map((m) => m[1]);
+    same(`the examples on the page (${lang})`, offered, Object.keys(REMEMBERED));
+    same(`the box opens on the first example (${lang})`, copy.match(/initial: "([^"]+)"/)[1], offered[0]);
+    for (const [q, id] of Object.entries(REMEMBERED)) {
+      const { posts, terms, partial } = site.search(DEMO_POSTS, siteIndex, q);
+      same(`"${q}" (${lang}) finds ${id} and nothing else`, [posts.map((p) => p.id), !!partial], [[id], false]);
+      const marked = [posts[0]?.text, posts[0]?.title].flatMap((t) => (t ? site.markWords(t, terms).filter((run) => run.hit).map((run) => run.text.toLowerCase()) : []));
+      same(`"${q}" (${lang}) marks every word`, q.split(" ").filter((w) => !marked.some((m) => m.includes(w))), []);
     }
+  }
+  // The sentence under the first example.
+  {
+    const post = DEMO_POSTS.find((p) => p.id === "045");
+    same("post 045 never says “attention”, the title of its link does", [/attention/i.test(post.text), /attention/i.test(post.title)], [false, true]);
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

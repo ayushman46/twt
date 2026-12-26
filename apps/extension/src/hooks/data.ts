@@ -52,6 +52,25 @@ export function useSyncState(): SyncState {
   return useStorageItem(syncStateItem, IDLE_SYNC);
 }
 
+const MORE_CONTRAST = '(prefers-contrast: more)';
+
+/** [data-contrast] on <html>: the setting, or the device's own wish. Changes only when one of them does. */
+export function useContrast(on: boolean) {
+  useEffect(() => {
+    const mq = window.matchMedia(MORE_CONTRAST);
+    const { dataset } = document.documentElement;
+    const apply = () => {
+      const more = on || mq.matches;
+      if ((dataset.contrast === 'more') === more) return;
+      if (more) dataset.contrast = 'more';
+      else delete dataset.contrast;
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [on]);
+}
+
 /** Apply the theme class on <html>, following the OS when set to "system". */
 export function useThemeClass(theme: Settings['theme']) {
   useEffect(() => {

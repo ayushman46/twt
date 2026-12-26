@@ -269,9 +269,13 @@ export class Overlay {
       const stats = el('div', 'stats');
       const s1 = el('div', 'stat');
       s1.append(el('b', 'count', nf.format(view.stats.found)), el('span', '', ot('overlay.found', { count: view.stats.found })));
-      const s2 = el('div', 'stat');
-      s2.append(el('b', 'count', nf.format(view.stats.added)), el('span', '', ot('overlay.new', { count: view.stats.added })));
-      stats.append(s1, s2);
+      stats.append(s1);
+      // On the way, one number is enough while they are the same.
+      if (!(view.state === 'running' || view.state === 'paused') || view.stats.added !== view.stats.found) {
+        const s2 = el('div', 'stat');
+        s2.append(el('b', 'count', nf.format(view.stats.added)), el('span', '', ot('overlay.new', { count: view.stats.added })));
+        stats.append(s2);
+      }
       card.append(stats);
     }
     card.append(bar);

@@ -3,6 +3,9 @@
  * never call a day, an hour or an account "yours" while the other says that nothing stands out.
  */
 
+/** Never opened in twtdash. Posts filed as read by the first import (Bookmark.imported) were not read here. */
+export const neverOpened = (b: { read: 0 | 1; imported?: 1 }): boolean => !b.read || b.imported === 1;
+
 /** Fewer posts than this and no period, topic or account is called the top one. */
 export const RANK_MIN = 10;
 /** Fewer than this and any pattern in the week would be chance. */

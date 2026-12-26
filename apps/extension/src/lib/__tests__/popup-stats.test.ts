@@ -5,7 +5,7 @@ import { excerpt, highlightRegex } from '@/components/TweetText';
 import { cachedStats, countStats, POPUP_STATS_KEY, recentHash } from '@/entrypoints/popup/stats';
 import { db, ensureCategories } from '../db';
 import { loadDemoLibrary, SAMPLE_TILES } from '../demo';
-import { searchIndex } from '../scan-search';
+import { getRecallSummary } from '../recall';
 import { wipeEverything } from '../wipe';
 
 beforeEach(async () => {
@@ -93,17 +93,43 @@ describe('the posts saved last', () => {
     expect((await countStats(null, () => {})).recent).toEqual([]);
   });
 
-  it('open the library with a search that finds the post, whatever its language', async () => {
+  it('open the library with that very post, whatever its id looks like', () => {
+    expect(recentHash({ id: '1872001' })).toBe('#/library/all?post=1872001');
+    expect(new URLSearchParams(recentHash({ id: 'a&b=c #1' }).split('?')[1]).get('post')).toBe('a&b=c #1');
+  });
+});
+
+describe('today’s Recall', () => {
+  const kept = (recall: unknown) => {
+    localStorage.setItem(POPUP_STATS_KEY, JSON.stringify({ total: 5, library: 5, unread: 1, starred: 1, top: [], recall }));
+    return cachedStats()!.recall;
+  };
+
+  it('has the number Recall itself gives, after the other numbers, and is kept', async () => {
     await loadDemoLibrary();
-    const rows = await db.bookmarks.toArray();
-    searchIndex.sync(rows);
-    for (const b of rows) {
-      const hash = recentHash({ text: b.text.replace(/\s+/g, ' ').trim().slice(0, 160), name: b.author.name });
-      const q = new URLSearchParams(hash.split('?')[1]).get('q')!;
-      expect([b.id, searchIndex.search(q).has(b.id)]).toEqual([b.id, true]);
-    }
-    expect(recentHash({ text: '', name: 'Maya "M" Chen' })).toBe(`#/library/all?q=${encodeURIComponent('from:"Maya M Chen"')}`);
-    expect(recentHash({ text: '', name: '' })).toBe('#/library/all');
+    const seen: Array<number | undefined> = [];
+    const stats = await countStats(null, (s) => void seen.push(s.recall?.left));
+    const { dueToday } = await getRecallSummary();
+    expect(dueToday).toBeGreaterThan(0);
+    expect(seen).toEqual([undefined, undefined, dueToday]);
+    expect(cachedStats()!.recall).toEqual(stats.recall);
+  });
+
+  it('is not counted during a sync, and is missing when there is nothing to go over', async () => {
+    expect((await countStats(null, () => {})).recall).toBeUndefined();
+    await loadDemoLibrary();
+    expect((await countStats(null, () => {}, false)).recall).toBeUndefined();
+    await db.bookmarks.toCollection().modify({ archived: 1 });
+    expect((await countStats(null, () => {})).recall).toBeUndefined();
+  });
+
+  it('keeps its row but not its number from another day', () => {
+    const day = new Date().toDateString();
+    expect(kept({ day, left: 0 })).toEqual({ day, left: 0 });
+    expect(kept({ day: 'Thu Jan 01 1970', left: 3 })).toEqual({ day });
+    expect(kept({ day, left: 'x' })).toEqual({ day });
+    expect(kept(undefined)).toBeUndefined();
+    expect(kept({ left: 3 })).toBeUndefined();
   });
 });
 

@@ -15,7 +15,7 @@ import {
   Images,
   Inbox,
   Keyboard,
-  Languages,
+  Globe,
   Layers,
   LayoutGrid,
   Library,
@@ -24,6 +24,7 @@ import {
   MessagesSquare,
   Monitor,
   Moon,
+  Pencil,
   RefreshCw,
   Rows3,
   Rows4,
@@ -37,24 +38,28 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
+import { HAS_AI, HAS_PRO } from '@/lib/build';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { useOverlayHistory } from '@/lib/menu-history';
 import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
-import { foldText, parseQuery } from '@/lib/query';
+import { orderGroups } from '@/lib/palette-order';
+import { applyOperators, foldText, isEmptyQuery, parseQuery, withoutUnfinished } from '@/lib/query';
 import { searchIndex } from '@/lib/scan-search';
 import type { ViewMode } from '@/lib/storage';
-import { useLibrary } from '@/hooks/library';
+import type { Bookmark } from '@/lib/types';
+import { useLibrary, type LibraryData } from '@/hooks/library';
 import { navigate, scopeHash, searchLibrary, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
+import { usePhone } from '@/hooks/media';
 import { useUi } from '@/store/ui';
 import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
+import { MOD } from './Dialogs';
 import { runExport } from './run-export';
 import { startSync } from './SyncControl';
-import { usePhone } from './TabBar';
 import { excerpt, Highlight, highlightRegex, postLang } from './TweetText';
 import { focusOrigin, highlightCls, returnFocus } from './ui/overlays';
 import { Kbd, cn } from './ui/primitives';
@@ -67,6 +72,8 @@ interface Entry {
   words?: string;
   icon: ReactNode;
   hint?: ReactNode;
+  /** Words about the command, not a count: on a phone they go under the label, which would be cut short beside them. */
+  note?: string;
   keys?: string[];
   lang?: string;
   /** A post: who, when, and its words around what was typed, on two lines. */
@@ -85,21 +92,57 @@ const MAX_POSTS = 5;
 const MAX_PEOPLE = 5;
 const MAX_TAGS = 5;
 
-/** 0 = no match. Higher is better: the label starts with the query, then a word does, then anywhere. */
+/** Enter runs the best match only from this score up: the label has the typed words, each at the start of a word. Below it, Enter searches. */
+const SURE = 3;
+
+/**
+ * 0 = no match. Higher is better: 5 is the whole label, 4 its start, 3 the start of a word in it, 2 the start of a
+ * word in `words`, 1 the middle of a word in the label.
+ */
 export function matchScore(query: string, label: string, words = ''): number {
-  const tokens = foldText(query).split(/\s+/).filter(Boolean);
+  return scoreFolded(tokensOf(query), foldText(label), foldText(words));
+}
+
+const tokensOf = (query: string) => foldText(query).split(/\s+/).filter(Boolean);
+
+/** One or two Latin letters are inside too many words ("ui" in "quick"); two characters of Chinese or Japanese are a word. */
+const midWord = (tok: string) => tok.length > 2 || /[^\x00-\x7f]/.test(tok);
+
+/** `matchScore` for text that is folded already: a long list is folded once, not on every key. */
+function scoreFolded(tokens: string[], l: string, words = ''): number {
   if (!tokens.length) return 1;
-  const l = foldText(label);
-  const all = `${l} ${foldText(words)}`;
-  const lw = l.split(/[\s:/·-]+/);
-  const aw = all.split(/[\s:/·-]+/);
+  const all = `${l} ${words}`;
+  // Most of a long list ends here, before the splits.
+  if (!tokens.every((tok) => all.includes(tok))) return 0;
+  if (l === tokens.join(' ')) return 5;
+  const lw = l.split(/[\s:/·()-]+/);
+  const aw = all.split(/[\s:/·()-]+/);
   let score = 4;
   for (const tok of tokens) {
-    const s = l.startsWith(tok) ? 4 : lw.some((w) => w.startsWith(tok)) ? 3 : aw.some((w) => w.startsWith(tok)) ? 2 : all.includes(tok) ? 1 : 0;
+    const s = l.startsWith(tok) ? 4 : lw.some((w) => w.startsWith(tok)) ? 3 : aw.some((w) => w.startsWith(tok)) ? 2 : midWord(tok) && l.includes(tok) ? 1 : 0;
     if (!s) return 0;
     score = Math.min(score, s);
   }
   return score;
+}
+
+/** The best posts for what is typed, read as the Library reads it: its operators filter, its words are searched for. */
+export function palettePosts(typed: string, lib: Pick<LibraryData, 'bookmarks' | 'byId' | 'categories' | 'collections'>): Bookmark[] {
+  const pq = parseQuery(withoutUnfinished(typed));
+  if (isEmptyQuery(pq)) return [];
+  const scores = pq.text.trim() ? searchIndex.search(pq.text) : undefined;
+  const list = scores ? [...scores.keys()].flatMap((id) => lib.byId.get(id) ?? []) : lib.bookmarks;
+  const found = applyOperators(list, pq, { categories: lib.categories, collections: lib.collections, matchText: (text) => searchIndex.search(text) });
+  // One pass, not a sort: a common word or `is:unread` finds most of a big library, and this runs on every key.
+  const order = (a: Bookmark, b: Bookmark) => (scores ? scores.get(b.id)! - scores.get(a.id)! : 0) || b.savedAt - a.savedAt;
+  const best: Bookmark[] = [];
+  for (const b of found) {
+    if (best.length === MAX_POSTS && order(b, best[MAX_POSTS - 1]!) >= 0) continue;
+    const at = best.findIndex((x) => order(b, x) < 0);
+    best.splice(at < 0 ? best.length : at, 0, b);
+    if (best.length > MAX_POSTS) best.pop();
+  }
+  return best;
 }
 
 /** Vowel signs stack above and below the letters: 22px a line instead of 20. */
@@ -113,6 +156,7 @@ function Row({ entry }: { entry: Entry }) {
       className={cn(
         'relative flex cursor-default gap-3 rounded-lg px-2.5 text-[13px] text-fg-2 [&_svg]:size-4 [&_svg]:text-muted',
         entry.post ? 'items-start py-2' : 'h-9 items-center pointer-coarse:h-11',
+        entry.note && 'max-sm:h-11',
         highlightCls,
         'data-[selected=true]:bg-active data-[selected=true]:text-fg data-[selected=true]:before:opacity-100 forced-colors:data-[selected=true]:outline-2 forced-colors:data-[selected=true]:-outline-offset-2 forced-colors:data-[selected=true]:outline-solid',
       )}
@@ -131,8 +175,15 @@ function Row({ entry }: { entry: Entry }) {
           </span>
         </span>
       ) : (
-        <span lang={entry.lang} className="min-w-0 flex-1 truncate">
-          {entry.label}
+        <span lang={entry.lang} className={cn('min-w-0 flex-1 truncate', entry.note && 'flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0')}>
+          {entry.note ? (
+            <>
+              <span className="min-w-0 flex-1 truncate max-sm:w-full max-sm:flex-none max-sm:leading-5">{entry.label}</span>{' '}
+              <span className="shrink-0 text-[12px] text-muted max-sm:leading-[18px]">{entry.note}</span>
+            </>
+          ) : (
+            entry.label
+          )}
         </span>
       )}
       {entry.hint !== undefined ? <span className="shrink-0 text-[12px] text-muted tabular-nums">{entry.hint}</span> : null}
@@ -164,6 +215,8 @@ export function CommandPalette() {
   /** The command moves focus itself (a dialog, the detail panel, another page): don't pull it back. */
   const handedOff = useRef(false);
   const typed = value.trim();
+  const typing = open && !!typed;
+  const foldedAuthors = useMemo(() => (typing ? lib.authors.map((a) => ({ a, name: foldText(a.name), handle: foldText(a.handle) })) : []), [typing, lib.authors]);
 
   const close = () => {
     setOpen(false);
@@ -188,7 +241,8 @@ export function CommandPalette() {
       label: t('palette.layoutNamed', { name: label }),
       words: `layout view ${id} ${t('library.layout')}`,
       icon,
-      keys: [key],
+      // The number keys work only in the Library.
+      keys: onLibrary ? [key] : undefined,
       run: act(() => {
         ui.setView(id);
         if (!onLibrary) navigate('#/library/all');
@@ -207,15 +261,18 @@ export function CommandPalette() {
       { value: `shelf resources repos papers tools ${t('nav.shelf')}`, label: t('nav.shelf'), words: 'shelf resources repos papers tools links', icon: <Library />, keys: ['G', 'L'], run: go('#/shelf') },
       { value: `ask your bookmarks question chat answers ${t('nav.ask')}`, label: t('nav.ask'), words: 'ask question chat answers', icon: <MessagesSquare />, keys: ['G', 'Q'], run: go('#/ask') },
       { value: `wrapped year recap ${t('nav.wrapped')}`, label: t('nav.wrapped'), words: 'wrapped year recap', icon: <Gift />, keys: ['G', 'W'], run: go('#/wrapped') },
+      { value: 'edit categories', label: t('sidebar.manageCategories'), words: 'edit manage categories', icon: <Pencil />, keys: ['G', 'C'], run: go('#/settings/categories') },
       { value: `settings preferences ${t('nav.settings')}`, label: t('nav.settings'), words: 'settings preferences options', icon: <Settings />, keys: ['G', ','], run: go('#/settings/general') },
     ];
 
+    // Every export of the whole library has the private notes in it.
+    const notes = lib.bookmarks.some((b) => b.note.trim()) ? t('export.withNotes') : undefined;
     const commands: Entry[] = [
       { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
       { value: `full sync bookmarks refresh ${t('palette.fullSync')}`, label: t('palette.fullSync'), words: 'full sync bookmarks refresh resync', icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'full')) },
       { value: `import likes ${t('palette.importLikes')}`, label: t('palette.importLikes'), words: 'import likes', icon: <Heart />, run: act(() => void startSync('like', 'full')) },
       { value: `new collection create ${t('sidebar.newCollection')}`, label: t('sidebar.newCollection'), words: 'new collection create folder', icon: <FolderPlus />, run: act(() => ui.openCollectionDialog()) },
-      { value: 'undo last action', label: t('palette.undo'), words: 'undo revert', icon: <Undo2 />, keys: ['Z'], run: act(() => void undoLast(), true) },
+      { value: 'undo last action', label: t('palette.undo'), words: 'undo revert', icon: <Undo2 />, keys: [MOD, 'Z'], run: act(() => void undoLast(), true) },
       ...(onLibrary
         ? [{ value: 'select posts mode', label: ui.selectMode ? t('library.doneSelecting') : t('library.selectPosts'), words: 'select posts multiple bulk', icon: <ListChecks />, keys: ['X'], run: act(() => ui.setSelectMode(!ui.selectMode), true) } satisfies Entry]
         : []),
@@ -244,7 +301,7 @@ export function CommandPalette() {
               label: 'Use English',
               lang: 'en',
               words: `language english ${t('settings.language')}`,
-              icon: <Languages />,
+              icon: <Globe />,
               run: act(() => {
                 void setLocale('en');
                 void update({ language: 'en' });
@@ -259,26 +316,27 @@ export function CommandPalette() {
               label: 'हिन्दी में इस्तेमाल करें',
               lang: 'hi',
               words: `language hindi हिंदी ${t('settings.language')}`,
-              icon: <Languages />,
+              icon: <Globe />,
               run: act(() => {
                 void setLocale('hi');
                 void update({ language: 'hi' });
               }, true),
             } satisfies Entry,
           ]),
-      { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Languages />, run: go('#/settings/general') },
-      { value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: 'ai categorize settings key nvidia pro', icon: <Bot />, run: go('#/settings/ai') },
-      { value: 'copy markdown notion', label: t('palette.copyNotion'), words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void runExport(() => copyMarkdown()), true) },
+      { value: 'language more languages', label: t('sidebar.moreLanguages'), words: `language languages bengali marathi telugu tamil gujarati kannada malayalam punjabi ${t('settings.language')}`, icon: <Globe />, run: go('#/settings/general') },
+      ...(HAS_AI ? [{ value: `ai categorize settings ${t('palette.aiSettings')}`, label: t('palette.aiSettings'), words: `ai categorize settings key nvidia${HAS_PRO ? ' pro' : ''}`, icon: <Bot />, run: go('#/settings/ai') }] : []),
+      { value: 'copy markdown notion', label: t('palette.copyNotion'), note: notes, words: 'copy notion markdown clipboard', icon: <ClipboardCopy />, run: act(() => void runExport(() => copyMarkdown()), true) },
       // Every format Settings → Data offers.
-      { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), words: 'export markdown md notion download', icon: <Download />, run: act(() => void runExport(() => exportMarkdown()), true) },
-      { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void runExport(() => exportCsv()), true) },
-      { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void runExport(() => exportObsidian()), true) },
-      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), words: 'export backup json download', icon: <Download />, run: act(() => void runExport(() => exportJson()), true) },
+      { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), note: notes, words: 'export markdown md notion download', icon: <Download />, run: act(() => void runExport(() => exportMarkdown()), true) },
+      { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), note: notes, words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void runExport(() => exportCsv()), true) },
+      { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), note: notes, words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void runExport(() => exportObsidian()), true) },
+      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), note: notes, words: 'export backup json download', icon: <Download />, run: act(() => void runExport(() => exportJson()), true) },
       { value: `keyboard shortcuts help ${t('palette.shortcuts')}`, label: t('palette.shortcuts'), words: 'keyboard shortcuts help keys', icon: <Keyboard />, keys: ['?'], run: act(() => ui.setShortcutsOpen(true)) },
     ];
 
     const collections: Entry[] = lib.collections.map((c) => ({
-      value: `collection ${c.name}`,
+      // Not the name: two collections may share one, and the arrow keys stop at a value that comes twice.
+      value: `collection:${c.id}`,
       label: c.name,
       words: 'collection',
       icon: <CollectionGlyph collection={c} />,
@@ -289,7 +347,7 @@ export function CommandPalette() {
     const categories: Entry[] = lib.categories
       .filter((c) => c.enabled)
       .map((c) => ({
-        value: `category ${c.name} ${catName(c)}`,
+        value: `category:${c.id}`,
         label: catName(c),
         words: `category ${c.name}`,
         icon: <CategoryGlyph category={c} />,
@@ -307,8 +365,8 @@ export function CommandPalette() {
       ].filter((g) => g.entries.length);
     }
 
-    // Typed: commands, pages, collections and categories that match come first (best group on top),
-    // then up to five posts, and "Search for …" is always the last row.
+    // Typed: the best match on top, then what else matches, group by group in the order of the untyped list (lib/palette-order),
+    // then up to five posts, then "Search …". With no sure match "Search …" is the first row instead, so Enter searches.
     const rank = (id: string, heading: string, entries: Entry[]) => {
       const scored = entries.map((e) => ({ e, s: matchScore(typed, e.label, e.words) })).filter((x) => x.s > 0);
       scored.sort((a, b) => b.s - a.s);
@@ -321,14 +379,14 @@ export function CommandPalette() {
       return { id, heading, entries: scored.slice(0, limit).map((p) => build(p.x)), best: scored[0]?.s ?? 0 };
     };
     // People you saved posts from ("dan" → Dan Ortiz) and your tags ("agents" → #agents), typed with or without @ and #.
-    const bare = typed.replace(/^[@#]/, '') || typed;
+    const bare = tokensOf(typed.replace(/^[@#]/, '') || typed);
     const people = top(
       'people',
       t('palette.people'),
-      lib.authors,
+      foldedAuthors,
       MAX_PEOPLE,
-      (a) => Math.max(matchScore(bare, a.name), matchScore(bare, a.handle)),
-      (a): Entry => ({
+      (x) => Math.max(scoreFolded(bare, x.name), scoreFolded(bare, x.handle)),
+      ({ a }): Entry => ({
         value: `author:${a.handle}`,
         label: a.name || `@${a.handle}`,
         icon: <Avatar src={a.avatar} name={a.name} handle={a.handle} size={20} />,
@@ -341,39 +399,35 @@ export function CommandPalette() {
       t('common.tags'),
       lib.tags,
       MAX_TAGS,
-      ([tag]) => matchScore(bare, tag),
+      ([tag]) => scoreFolded(bare, foldText(tag)),
       ([tag, count]): Entry => ({ value: `tag:${tag}`, label: `#${tag}`, icon: <Hash />, hint: fmtNumber(count), run: go(scopeHash({ kind: 'tag', value: tag })) }),
     );
-    // Groups are ordered by their best match; on a tie the order below wins (what you can do, then where you can go).
-    const matched = [
-      rank('commands', t('palette.actions'), commands),
-      rank('pages', t('palette.goTo'), pages),
-      rank('collections', t('common.collections'), collections),
-      rank('categories', t('sidebar.categories'), categories),
-      people,
-      tags,
-    ]
-      .filter((g) => g.entries.length)
-      .sort((a, b) => b.best - a.best);
+    const { best, rest } = orderGroups(
+      [
+        rank('pages', t('palette.goTo'), pages),
+        rank('commands', t('palette.actions'), commands),
+        rank('collections', t('common.collections'), collections),
+        rank('categories', t('sidebar.categories'), categories),
+        people,
+        tags,
+      ],
+      SURE,
+    );
 
     // What to mark in the posts: the words of the search, not its operators.
     const mark = highlightRegex(parseQuery(typed).highlight);
     const posts: Entry[] =
       typed.length < 2
         ? []
-        : [...searchIndex.search(typed).entries()]
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, MAX_POSTS)
-            .map(([id]) => lib.byId.get(id))
-            .filter((b): b is NonNullable<typeof b> => !!b)
-            .map((b) => ({
-              value: `post:${b.id}`,
-              label: `@${b.author.handle}`,
-              lang: b.text ? postLang(b.lang) : undefined,
-              icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
-              post: { date: fmtShortDate(postDate(b).at), words: excerpt(b.text || b.card?.title || t('common.mediaPost'), mark), mark },
-              run: act(() => ui.openDetail(b.id)),
-            }));
+        : palettePosts(typed, lib).map((b) => ({
+            value: `post:${b.id}`,
+            label: `@${b.author.handle}`,
+            lang: b.text ? postLang(b.lang) : undefined,
+            icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
+            // "Search …" leaves archived posts out, so say which these are.
+            post: { date: [fmtShortDate(postDate(b).at), b.archived ? t('export.col.archived') : ''].filter(Boolean).join(' · '), words: excerpt(b.text || b.card?.title || t('common.mediaPost'), mark), mark },
+            run: act(() => ui.openDetail(b.id)),
+          }));
 
     const search: Entry = {
       value: `search:${typed}`,
@@ -382,7 +436,9 @@ export function CommandPalette() {
       run: act(() => searchLibrary(value)),
     };
 
-    return [...matched, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : []), { id: 'search', heading: t('palette.search'), entries: [search] }];
+    const matches: Group[] = [...rest, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : [])];
+    const searchGroup: Group = { id: 'search', heading: t('palette.search'), entries: [search] };
+    return best ? [{ id: 'top', heading: t('palette.topResult'), entries: [best] }, ...matches, searchGroup] : [searchGroup, ...matches];
   }, [open, typed, value, lib, settings.density, settings.theme, locale, route.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // cmdk tells screen readers which row is selected by its id, and looks the id up only when the selected *value*
@@ -420,7 +476,7 @@ export function CommandPalette() {
               if (lost && !document.querySelector('[role="dialog"]')) returnFocus(from);
             }, 150);
           }}
-          className="fixed top-[min(13vh,6rem)] left-1/2 z-[61] flex max-h-[calc(100dvh-min(13vh,6rem)-1rem)] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-pop outline-none"
+          className="fixed top-[min(13vh,6rem)] left-1/2 z-[61] flex h-[min(560px,70vh)] max-h-[calc(100dvh-min(13vh,6rem)-1rem)] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-pop outline-none"
         >
           <D.Title className="sr-only">{t('palette.title')}</D.Title>
           <D.Description className="sr-only">{t('palette.description')}</D.Description>
@@ -428,15 +484,15 @@ export function CommandPalette() {
             <div className="flex shrink-0 items-center gap-3 border-b border-line px-4">
               <Search aria-hidden className="size-4 shrink-0 text-muted" />
               <Command.Input value={value} onValueChange={setValue} aria-label={t('palette.title')} placeholder={t(phone ? 'palette.placeholderShort' : 'palette.placeholder')} className="h-12 min-w-0 text-ellipsis flex-1 bg-transparent text-[15px] text-fg outline-none max-sm:text-[16px] placeholder:text-muted" />
-              <span aria-hidden>
+              <span aria-hidden className="kbd-hint">
                 <Kbd>Esc</Kbd>
               </span>
             </div>
-            <Command.List aria-label={t('palette.results')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5 pb-2 sm:max-h-[520px]">
+            <Command.List aria-label={t('palette.results')} className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5 pb-2">
               {groups.map((g) => (
                 <Command.Group key={g.id} heading={g.heading} className={groupCls}>
                   {g.entries.map((e) => (
-                    <Row key={e.value} entry={e} />
+                    <Row key={e.value} entry={settings.singleKeyShortcuts || e.keys?.[0] === MOD ? e : { ...e, keys: undefined }} />
                   ))}
                 </Command.Group>
               ))}

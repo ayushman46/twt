@@ -8,6 +8,7 @@ import { App } from './App';
 
 // Avoid a light flash before settings load.
 if (window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark');
+if (window.matchMedia('(prefers-contrast: more)').matches) document.documentElement.dataset.contrast = 'more';
 
 // Load the chosen language before the first paint (English resolves immediately).
 void initI18n().finally(() =>

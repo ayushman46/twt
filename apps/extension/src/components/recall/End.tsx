@@ -1,21 +1,24 @@
 import { Brain, Check, FlaskConical, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { announce } from '@/store/ui';
-import { rich, useT } from '@/i18n';
+import { rich, useT, type MessageKey } from '@/i18n';
 import { navigate } from '@/hooks/route';
 import { loadDemoLibrary } from '@/lib/demo';
 import { nextDayStart, type RecallRating, type RecallStats, type StreakInfo } from '@/lib/recall';
-import type { Bookmark } from '@/lib/types';
 import { startSync, SyncButton } from '../SyncControl';
 import { Button, EmptyState, Kbd, cn } from '../ui/primitives';
+import { postDir, postLang } from '../TweetText';
 import { WeekDays } from './Week';
-import { countdown, postLine, ratingLabel } from './shared';
+import { countdown, postLine, ratingLabel, type EndGroup, type endGroups } from './shared';
+
+const GROUP: Record<EndGroup, MessageKey> = { soon: 'recall.groupSoon', later: 'recall.groupLater', done: 'recall.groupDone', archived: 'recall.rating.notUseful' };
 
 /** The last page of the day: what you went over, the week so far, and a way out. No confetti. */
 export function SessionDone({
   celebrate,
   reviewed,
-  posts,
+  groups,
   streak,
   stats,
   today,
@@ -32,8 +35,8 @@ export function SessionDone({
   /** The session was finished just now, on this screen. */
   celebrate: boolean;
   reviewed: number;
-  /** Today's posts, in the order they were answered (archived ones left out). */
-  posts: Bookmark[];
+  /** Today's posts, by what happens to them next. */
+  groups: ReturnType<typeof endGroups>;
   streak: StreakInfo;
   stats: RecallStats;
   today: string;
@@ -50,17 +53,16 @@ export function SessionDone({
   keys: boolean;
 }) {
   const t = useT();
-  const cta = useRef<HTMLButtonElement>(null);
-  const [all, setAll] = useState(false);
+  // The title gets the focus, not a button: the key that gave the last answer may still be down.
+  const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (celebrate) cta.current?.focus({ preventScroll: true });
+    if (celebrate) title.current?.focus({ preventScroll: true });
   }, [celebrate]);
   const best = streak.current > 1 && streak.current >= streak.longest;
   const line = best ? t('recall.longestYet') : streak.current === 1 ? t('recall.dayOne') : streak.current > 1 ? t('recall.inARow', { count: streak.current }) : '';
-  const shown = all ? posts : posts.slice(0, 5);
   return (
     <section aria-labelledby="recall-done-title" className={cn('py-10', celebrate && 'recall-in')}>
-      <h2 id="recall-done-title" className="text-page text-fg">
+      <h2 ref={title} tabIndex={-1} id="recall-done-title" className="text-page text-fg outline-none">
         {t('recall.doneTitle')}
       </h2>
       <p className="mt-2 text-[15px] leading-[23px] text-muted">
@@ -69,35 +71,12 @@ export function SessionDone({
 
       <WeekDays stats={stats} today={today} className="mt-8 max-w-[288px]" />
 
-      {posts.length ? (
-        <div className="mt-8">
-          <h3 className="text-[13px] font-medium text-muted">{t('recall.doneList')}</h3>
-          <ul className="mt-1">
-            {shown.map((b) => (
-              <li key={b.id}>
-                <button type="button" data-id={b.id} onClick={() => onOpen(b.id)} className="-mx-3 flex min-h-10 w-[calc(100%+24px)] items-baseline gap-4 rounded-lg px-3 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-fg">
-                    {postLine(b)}
-                  </span>
-                  <span className="max-w-[40%] shrink-0 truncate text-[13px] text-muted">{b.author.name || `@${b.author.handle}`}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {posts.length > shown.length ? (
-            <Button size="sm" variant="ghost" className="mt-1 -ml-3 text-muted" onClick={() => setAll(true)}>
-              {t('ask.showAll', { count: posts.length })}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
       <div className="mt-8 flex flex-wrap items-center gap-2">
-        <Button ref={cta} variant="primary" onClick={() => navigate('#/library/all')}>
-          {t('recall.backToLibrary')}
-        </Button>
-        <Button variant="ghost" disabled={!canExtend} loading={extending} onClick={onExtend}>
+        <Button variant="primary" disabled={!canExtend} loading={extending} onClick={onExtend}>
           {t('recall.reviewMore', { count: 5 })}
+        </Button>
+        <Button variant="ghost" onClick={() => navigate('#/library/all')}>
+          {t('recall.backToLibrary')}
         </Button>
         {lastRating ? (
           <Button variant="ghost" className="text-muted hover:text-fg max-sm:-ml-3.5" onClick={onUndo} aria-keyshortcuts={keys ? 'Z' : undefined}>
@@ -109,6 +88,24 @@ export function SessionDone({
         {t('recall.nextSession', { time: countdown(nextDayStart(now) - now) })}
         {dueTomorrow ? ` · ${t('recall.lineTomorrow', { count: dueTomorrow })}` : ''}
       </p>
+
+      {groups.map((g) => (
+        <div key={g.id} data-recall-group={g.id} className="mt-8">
+          <h3 className="text-[13px] font-medium text-muted">{t(GROUP[g.id])}</h3>
+          <ul className="mt-1">
+            {g.posts.map((b) => (
+              <li key={b.id}>
+                <button type="button" data-id={b.id} onClick={() => onOpen(b.id)} className="-mx-3 flex min-h-10 w-[calc(100%+24px)] items-baseline gap-4 rounded-lg px-3 py-2 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
+                  <span lang={postLang(b.lang)} dir={postDir(b.lang)} className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-fg">
+                    {postLine(b)}
+                  </span>
+                  <span className="max-w-[40%] shrink-0 truncate text-[13px] text-muted">{b.author.name || `@${b.author.handle}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </section>
   );
 }
@@ -131,6 +128,8 @@ export function NoLibrary() {
               try {
                 const n = await loadDemoLibrary();
                 announce(`${t('welcome.demoLoaded', { count: n })} ${t('recall.demoReady')}`);
+              } catch {
+                toast.error(t('wrapped.demoFailed'));
               } finally {
                 setLoading(false);
               }
@@ -146,26 +145,49 @@ export function NoLibrary() {
   );
 }
 
-export function CaughtUp({ now, filtered, streak, onIncludeAll }: { now: number; filtered: boolean; streak: number; onIncludeAll: () => void }) {
+export function CaughtUp({
+  now,
+  filtered,
+  streakSafe,
+  onIncludeAll,
+  onExtend,
+  extending,
+}: {
+  now: number;
+  filtered: boolean;
+  /** A streak is running and today cannot break it. */
+  streakSafe: boolean;
+  onIncludeAll: () => void;
+  /** More for today; none when the plan has just found nothing to review. */
+  onExtend?: () => void;
+  extending: boolean;
+}) {
   const t = useT();
   return (
     <EmptyState
       icon={<Check />}
       title={t('recall.caughtUp')}
       action={
-        filtered ? (
-          <Button variant="outline" onClick={onIncludeAll}>
-            {t('recall.includeAllCategories')}
-          </Button>
-        ) : (
-          <Button variant="outline" onClick={() => void startSync('bookmark', 'quick')}>
-            {t('popup.syncNew')}
-          </Button>
-        )
+        <>
+          {onExtend ? (
+            <Button variant="primary" loading={extending} onClick={onExtend}>
+              {t('recall.reviewMore', { count: 5 })}
+            </Button>
+          ) : null}
+          {filtered ? (
+            <Button variant="outline" onClick={onIncludeAll}>
+              {t('recall.includeAllCategories')}
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={() => void startSync('bookmark', 'quick')}>
+              {t('popup.syncNew')}
+            </Button>
+          )}
+        </>
       }
     >
       <p>{rich(t('recall.nothingDue', { time: countdown(nextDayStart(now) - now) }), { b: (s) => <span className="font-medium text-fg tabular-nums">{s}</span> })}</p>
-      {filtered ? <p className="mt-1">{t('recall.filteredHint')}</p> : streak ? <p className="mt-1">{t('recall.streakSafe')}</p> : null}
+      {filtered ? <p className="mt-1">{t('recall.filteredHint')}</p> : streakSafe ? <p className="mt-1">{t('recall.streakSafe')}</p> : null}
     </EmptyState>
   );
 }

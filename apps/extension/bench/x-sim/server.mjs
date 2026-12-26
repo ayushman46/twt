@@ -15,11 +15,15 @@
  *
  * Besides the bookmarks there are the user's likes (/simuser/likes) and one
  * bookmark folder (/i/bookmarks/77).
+ *
+ * `state.variant = 'rebuilt'` serves the site X rebuilt in 2026 instead, with the
+ * same library (./server-new.mjs; its switches are described there and below).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { NEW_FOLDERS, NEW_HOME, NEW_LOCKED, NEW_LOGIN, newList, newListPage, newPost } from './server-new.mjs';
 
 const TWITTER_EPOCH = 1288834974657n;
 const BASE_ID = 1810000000000000000n;
@@ -123,24 +127,28 @@ const entry = (p) => ({
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
-  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, empty: false, requests: [] };
+  const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, empty: false, requests: [], posts };
+  /** The rebuilt site only. opName: X's name for the bookmarks request. end: how a list ends after a full page (cursors, none, repeat).
+   *  exposed: the page may read api.x.com's headers. lockedError: X answers every request with "this account is locked". */
+  Object.assign(state, { variant: 'classic', form: 'a', opName: 'BookmarkTimeline', end: 'cursors', change: '', softRedirect: false, exposed: false, firstDelay: 0, lockedPage: false, lockedError: false, stallAfter: 1e9 });
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
     if (state.empty) return out;
     for (let k = state.extra - 1; k >= 0; k--) out.push(makePost(posts + 100 + k, NOW + (k + 1) * 3_600_000));
-    for (let i = 0; i < posts; i++) out.push(makePost(i, NOW - i * 7_200_000));
+    for (let i = 0; i < state.posts; i++) out.push(makePost(i, NOW - i * 7_200_000));
     return out;
   };
   // Deleted posts are fixed per post (not per position), so adding new posts doesn't change which ones are gone.
-  const isTomb = (p) => BigInt(p.id) - BASE_ID < BigInt(posts) && Number(BigInt(p.id) - BASE_ID) % tombstoneEvery === tombstoneEvery - 1;
+  const isTomb = (p) => BigInt(p.id) - BASE_ID < BigInt(state.posts) && Number(BigInt(p.id) - BASE_ID) % tombstoneEvery === tombstoneEvery - 1;
   const expected = () => library().filter((p) => !isTomb(p));
 
   /** Liked long ago: three bookmarked posts, and 27 that are only liked. */
   const likes = () => [...library().filter((p) => !isTomb(p)).slice(0, 3), ...Array.from({ length: 27 }, (_, i) => makePost(600 + i, NOW))].map((p, i) => ({ ...p, savedAt: NOW - 200 * DAY - i * 3_600_000 }));
   const folder = () => expected().slice(10, 14);
 
-  function bookmarksPage(cursorValue, all = library()) {
+  /** Each list under the key X gives it. */
+  function bookmarksPage(cursorValue, all = library(), op = 'Bookmarks') {
     const offset = cursorValue ? Number(String(cursorValue).replace(/^c/, '')) || 0 : 0;
     const slice = all.slice(offset, offset + PAGE);
     const entries = slice.map((p) => {
@@ -149,7 +157,8 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       return { ...e, content: { ...e.content, itemContent: { ...e.content.itemContent, tweet_results: { result: { __typename: 'TweetTombstone', tombstone: {} } } } } };
     });
     entries.push(cursor(`t${offset}`, 'Top'), cursor(`c${offset + PAGE}`, 'Bottom'));
-    return { data: { bookmark_timeline_v2: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } } } };
+    const list = { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } };
+    return { data: op === 'Likes' ? { user: { result: { __typename: 'User', timeline_v2: list } } } : { [op === 'Bookmarks' ? 'bookmark_timeline_v2' : 'bookmark_collection_timeline']: list } };
   }
 
   const homePosts = () => [makePost(500, NOW - DAY), makePost(501, NOW - DAY - 1000), makePost(505, NOW - DAY - 2000)];
@@ -168,6 +177,55 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     res.end(body);
   };
 
+  /** The rebuilt site. False for what both sites share. */
+  function rebuilt(req, res, url) {
+    const own = (kind) => (kind === 'like' ? (state.empty ? [] : likes()) : kind === 'folder' ? folder() : library().map((p) => ({ ...p, gone: isTomb(p) })));
+    const page = (body) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'twid=u%3D900; Path=/; Domain=x.com; Secure' });
+      const parts = [body].flat();
+      const next = () => (parts.length > 1 ? (res.write(parts.shift()), setTimeout(next, 150)) : res.end(parts[0]));
+      next();
+    };
+    const go = (to) => (res.writeHead(302, { location: to }), res.end());
+    if (req.headers.host?.startsWith('api.')) {
+      const cors = { 'access-control-allow-origin': 'https://x.com', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST', ...(state.exposed ? { 'access-control-expose-headers': 'x-rate-limit-reset' } : {}) };
+      if (req.method === 'OPTIONS') return (res.writeHead(204, cors), res.end());
+      const op = url.pathname.match(/^\/graphql\/[^/]+\/(\w+)$/)?.[1];
+      let body = '';
+      req.on('data', (d) => (body += d));
+      req.on('end', () => {
+        const send = (status, text, extra) => (res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...cors, ...extra }), res.end(typeof text === 'string' ? text : JSON.stringify(text)));
+        const vars = JSON.parse(body || '{}').variables ?? {};
+        if (state.lockedError) return send(403, { errors: [{ message: 'To protect our users from spam and other malicious activity, this account is temporarily locked.', code: 326 }] });
+        const kind = { [state.opName]: 'bookmark', likesQuery: 'like', bookmarkCollectionQuery: 'folder' }[op];
+        if (kind) {
+          state.requests.push(`list ${kind} ${vars.cursor ?? ''}`);
+          const index = vars.cursor ? Number(vars.cursor.slice(1)) / PAGE : 0;
+          if (index === state.ratelimit && !state.rateLimited) {
+            state.rateLimited = true;
+            return send(429, { errors: [{ message: 'Rate limit exceeded', code: 88 }] }, state.retryAfter ? { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + state.retryAfter) } : {});
+          }
+          return void setTimeout(() => send(200, newList(kind, own(kind), vars.cursor, state)), vars.cursor ? state.delay : state.firstDelay);
+        }
+        if (op === 'BookmarkFolders') return send(200, NEW_FOLDERS);
+        if (op === 'HomeTimeline') return send(200, { data: { home: { posts: homePosts().map((p) => ({ result: newPost(p.result) })) } } });
+        if (op === 'BookmarkAdd') return send(200, { data: { tweet_bookmark_put: 'Done' } });
+        if (op === 'BookmarkDelete') return send(200, { data: { tweet_bookmark_delete: 'Done' } });
+        return send(404, { errors: [{ message: `unknown op ${op}` }] });
+      });
+      return true;
+    }
+    const kind = { '/i/history': 'bookmark', '/i/bookmarks': 'bookmark', '/i/history/likes': 'like', '/i/history/bookmarks/77': 'folder' }[url.pathname];
+    if (kind && state.loggedout) return go('/i/jf/onboarding/web?mode=login'), true;
+    if (kind && state.lockedPage) return go('/account/access'), true;
+    if (url.pathname === '/i/bookmarks' && !state.softRedirect) return go('/i/history'), true;
+    if (kind) return page(newListPage(kind, newList(kind, own(kind), '', state), state)), true;
+    if (url.pathname === '/home') return page(NEW_HOME), true;
+    if (url.pathname === '/account/access') return page(NEW_LOCKED), true;
+    if (/^\/i\/(jf\/onboarding|flow\/login)/.test(url.pathname)) return page(NEW_LOGIN), true;
+    return false;
+  }
+
   function handler(req, res) {
     const url = new URL(req.url, 'https://x.com');
     state.requests.push(`${req.method} ${url.pathname}`);
@@ -176,6 +234,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       if ([...url.searchParams].length) state.rateLimited = false;
       return json(res, 200, { ...state, requests: state.requests.length });
     }
+    if (state.variant === 'rebuilt' && rebuilt(req, res, url)) return;
     const gql = url.pathname.match(/^\/i\/api\/graphql\/[^/]+\/(\w+)$/);
     if (gql) {
       const op = gql[1];
@@ -190,7 +249,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
         if (state.delay) return void setTimeout(() => json(res, 200, bookmarksPage(vars.cursor)), state.delay);
         return json(res, 200, bookmarksPage(vars.cursor));
       }
-      if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op !== 'Likes' ? folder() : state.empty ? [] : likes()));
+      if (op === 'Likes' || op === 'BookmarkFolderTimeline') return json(res, 200, bookmarksPage(JSON.parse(url.searchParams.get('variables') || '{}').cursor, op !== 'Likes' ? folder() : state.empty ? [] : likes(), op));
       if (op === 'BookmarkFoldersSlice') return json(res, 200, { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items: [{ __typename: 'BookmarkCollection', id: '77', name: 'Recipes' }] } } } } } });
       if (op === 'HomeTimeline') return json(res, 200, homeTimeline());
       if (state.refuse && /^(Create|Delete)Bookmark$/.test(op)) return json(res, 200, { errors: [{ message: 'refused', code: 37 }], data: {} });
@@ -205,7 +264,8 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       res.writeHead(204);
       return res.end();
     }
-    return html(res, `<!doctype html><title>X</title><p>Sim page ${url.pathname}</p>`);
+    // Like X's "this page doesn't exist": inside the column that every page of the old site has.
+    return html(res, `<!doctype html><title>X</title><main><div data-testid="primaryColumn"><p>Sim page ${url.pathname}</p></div></main>`);
   }
 
   return { state, handler, expected, homePosts, likes, folder, PAGE };
@@ -240,7 +300,8 @@ async function load() {
     s.querySelector('button').onclick = () => { s.innerHTML = ''; loading = false; load(); };
     return;
   }
-  const entries = r.data.data.bookmark_timeline_v2.timeline.instructions[0].entries;
+  const d = r.data.data;
+  const entries = (d.user?.result.timeline_v2 ?? d.bookmark_collection_timeline ?? d.bookmark_timeline_v2).timeline.instructions[0].entries;
   for (const e of entries) {
     if (e.content.entryType === 'TimelineTimelineCursor') { if (e.content.cursorType === 'Bottom') cursor = e.content.value; continue; }
     const res = e.content.itemContent.tweet_results.result;
@@ -297,13 +358,13 @@ const wait = setInterval(async () => {
 }, 300);
 </script></body></html>`;
 
-/** Self-signed certificate for x.com (Chrome runs with --ignore-certificate-errors). */
+/** Self-signed certificate for x.com and api.x.com (Chrome runs with --ignore-certificate-errors). */
 export function ensureCert(dir) {
   mkdirSync(dir, { recursive: true });
-  const key = join(dir, 'x-sim.key');
-  const cert = join(dir, 'x-sim.crt');
+  const key = join(dir, 'x-sim-2.key');
+  const cert = join(dir, 'x-sim-2.crt');
   if (!existsSync(key) || !existsSync(cert)) {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '30', '-subj', '/CN=x.com', '-addext', 'subjectAltName=DNS:x.com,DNS:twitter.com'], { stdio: 'ignore' });
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '30', '-subj', '/CN=x.com', '-addext', 'subjectAltName=DNS:x.com,DNS:api.x.com,DNS:twitter.com'], { stdio: 'ignore' });
   }
   return { key: readFileSync(key), cert: readFileSync(cert) };
 }

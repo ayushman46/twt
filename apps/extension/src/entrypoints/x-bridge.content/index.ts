@@ -5,12 +5,16 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
-import { readMainEnvelope, type CaptureStamp, type MainMessage } from '@/lib/bridge-protocol';
+import { consentEnvelope, isHello, readMainEnvelope, type CaptureStamp, type MainMessage } from '@/lib/bridge-protocol';
+import { consentGivenAt, consentItem } from '@/lib/consent';
 import { LIBRARY_NEW_HASH, send, type SyncPong, type SyncTask } from '@/lib/messages';
 import { getSettings, LOGIN_WAIT_MS } from '@/lib/storage';
-import { belongsToRun, frontierOf, mostlyUnreadable, reachedEnd, reachedFrontier, type SyncPage } from '@/lib/sync-frontier';
+import { belongsToRun, endedQuietly, frontierOf, mostlyUnreadable, pageMissing, reachedEnd, reachedFrontier, type Reader } from '@/lib/sync-frontier';
+import { browserName, syncReport } from '@/lib/sync-report';
 import type { Source, SyncReason } from '@/lib/types';
-import { findRetryButton, findViewerHandle, isLoggedOut, scrapeTweet } from './scrape';
+import { LIKES_PATH, listPath, loginPath, profileLikesPath, routeKind, routePattern } from '@/lib/x-route';
+import { forgetHeard, heard, type LoadedPage } from './heard';
+import { findRetryButton, findViewerHandle, isHeldUp, isLoggedOut, scrapeTweet, siteVersion } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
 import { progressCard, resultCard } from './views';
 
@@ -25,20 +29,30 @@ export default defineContentScript({
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** A timeline page X loaded in this tab. */
-interface LoadedPage extends SyncPage {
-  source: Source;
-  op: string;
-  folderId?: string;
-  /** Posts left out because the user had removed them from twtdash. */
-  skipped?: number;
-}
-type Failure = Extract<MainMessage, { kind: 'failed' }>;
+/** The user has agreed that twtdash reads X (see lib/consent). Unknown until it has been read. */
+let consent: boolean | undefined;
 
-/** Everything X loaded, from page load on, so pages that arrive before the run is claimed aren't missed. */
-const pages: LoadedPage[] = [];
-/** Timeline requests that failed and haven't been followed by a page of the same timeline. */
-let failures: Failure[] = [];
+function setConsent(yes: boolean) {
+  const before = consent;
+  consent = yes;
+  window.postMessage(consentEnvelope(yes), location.origin);
+  if (yes) {
+    if (before === false) void reportViewer();
+    return;
+  }
+  viewerFound = false;
+  // Without the background nobody can be told how it ended.
+  if (contextAlive()) runner?.abort();
+  else runner?.abandon();
+  forget();
+}
+
+/** Consent has ended: what this page remembers of X goes too, once a run has told how it ended. */
+function forget() {
+  if (consent !== false || runner?.active) return;
+  forgetHeard();
+}
+
 let lastPageAt = 0;
 /** The background has said whether this page is to run a sync. */
 let claimed = false;
@@ -82,13 +96,14 @@ const sameTimeline = (a: { source: Source; op: string; folderId?: string }, b: t
 
 /** Store a timeline page, and keep count of what it brought (or that it couldn't be stored). */
 async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>, stamp: CaptureStamp) {
-  const { source, op, folderId, tweets, entryCount, cursor, bottom, unreadable = 0 } = msg;
-  const page: LoadedPage = { source, op, folderId, cursor, bottom, entryCount, unreadable, posts: tweets.map((t) => ({ id: t.tweet.id, sortIndex: t.sortIndex })) };
-  pages.push(page);
+  const { source, op, folderId, tweets, entryCount, cursor, bottom, top, last, empty, unreadable = 0, shape } = msg;
+  if (shape?.length && !heard.shape.length) heard.shape = shape;
+  const page: LoadedPage = { source, op, folderId, account: stamp.account, cursor, bottom, top, last, empty, entryCount, unreadable, posts: tweets.map((t) => ({ id: t.tweet.id, sortIndex: t.sortIndex })) };
+  heard.pages.push(page);
   lastPageAt = Date.now();
-  failures = failures.filter((f) => !sameTimeline(f, msg));
+  heard.failures = heard.failures.filter((f) => !sameTimeline(f, msg));
   try {
-    const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId, ...stamp }));
+    const res = await insist(() => send('capture/timeline', { source, op, tweets, entryCount, folderId, unreadable, ...stamp }));
     page.added = res.addedIds ?? [];
     page.skipped = res.skipped;
   } catch (err) {
@@ -99,11 +114,21 @@ async function storePage(msg: Extract<MainMessage, { kind: 'timeline' }>, stamp:
   if (overlay?.pillVisible) void refreshPill();
 }
 
+/** Remember X's name for a request, once. */
+function note(op: string | undefined, status: number, list?: string, embedded?: boolean) {
+  if (!op || heard.requests.length >= 100 || heard.requests.some((r) => r.op === op && r.status === status && r.list === list)) return;
+  heard.requests.push({ op, status, list, embedded });
+}
+const listName = (m: { source: Source; op: string }) => (m.op === 'BookmarkFolderTimeline' ? 'folder' : m.source);
+
 async function forward(msg: MainMessage, stamp: CaptureStamp) {
-  if (!contextAlive()) return;
+  if (!consent) return;
+  // The extension was updated or removed, and nothing on the page says so: the script in it has to stop as well.
+  if (!contextAlive()) return setConsent(false);
   try {
     switch (msg.kind) {
       case 'timeline': {
+        note(msg.asked, 200, listName(msg), msg.embedded);
         const stored = storePage(msg, stamp);
         pending.add(stored);
         try {
@@ -114,14 +139,20 @@ async function forward(msg: MainMessage, stamp: CaptureStamp) {
         return;
       }
       case 'failed':
+        note(msg.asked, msg.status, listName(msg));
+        if (msg.locked) heard.locked = true;
+        if (msg.shape?.length && !heard.shape.length) heard.shape = msg.shape;
         // Shown to the user but not to us, and not asked for again: a hole, not something to retry.
-        if (msg.lost) pages.push({ source: msg.source, op: msg.op, folderId: msg.folderId, entryCount: 0, unreadable: 0, cursor: '', posts: [], failed: true });
-        else failures = [...failures.filter((f) => !sameTimeline(f, msg)), msg];
+        if (msg.lost) heard.pages.push({ source: msg.source, op: msg.op, folderId: msg.folderId, entryCount: 0, unreadable: 0, cursor: '', posts: [], failed: true, lost: true });
+        else heard.failures = [...heard.failures.filter((f) => !sameTimeline(f, msg)), msg];
         return;
       case 'saved':
         return await onSaved(msg, stamp);
       case 'removed':
         return await onRemoved(msg.source, msg.tweetId, stamp);
+      case 'heard':
+        note(msg.op, msg.status);
+        return;
       case 'folders':
         await send('capture/folders', { folders: msg.folders, ...stamp });
         return;
@@ -175,13 +206,22 @@ async function onRemoved(source: Source, tweetId: string, stamp: CaptureStamp) {
 
 async function start(ctx: ContentScriptContext) {
   const listener = (e: MessageEvent) => {
+    if (e.source === window && isHello(e.data) && consent !== undefined) window.postMessage(consentEnvelope(consent), location.origin);
     const data = e.source === window ? readMainEnvelope(e.data) : null;
     if (!data) return;
     const { msg, ...stamp } = data;
     void forward(msg, stamp);
   };
   window.addEventListener('message', listener);
-  ctx.onInvalidated(() => window.removeEventListener('message', listener));
+  const unwatchConsent = consentItem.watch((at) => setConsent(at > 0));
+  ctx.onInvalidated(() => {
+    setConsent(false);
+    window.removeEventListener('message', listener);
+    unwatchConsent();
+  });
+  const known = consentGivenAt().then((at) => {
+    if (consent === undefined) setConsent(at > 0);
+  });
 
   browser.runtime.onMessage.addListener((msg: unknown, _sender: unknown, sendResponse: (r: SyncPong) => void) => {
     const type = (msg as { type?: string })?.type;
@@ -194,10 +234,12 @@ async function start(ctx: ContentScriptContext) {
   ctx.addEventListener(window, 'pagehide', () => {
     if (runner?.active && contextAlive()) void send('sync/leaving', { runId: runner.runId }).catch(() => undefined);
   });
-  // Back again from the browser's page cache: the run may have been ended meanwhile.
-  ctx.addEventListener(window, 'pageshow', (e) => {
+  // Back again from the browser's page cache, where no change of storage is heard: consent may have ended meanwhile, and the run too.
+  ctx.addEventListener(window, 'pageshow', async (e) => {
+    if (!e.persisted) return;
+    setConsent((await consentGivenAt()) > 0);
     const r = runner;
-    if (!e.persisted || !r?.active) return;
+    if (!r?.active) return;
     void send('sync/claim', {})
       .then(({ task }) => task?.runId !== r.runId && r.abandon())
       .catch(() => undefined);
@@ -205,6 +247,7 @@ async function start(ctx: ContentScriptContext) {
 
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
 
+  await known;
   void reportViewer();
 
   const { task } = await insist(() => send('sync/claim', {})).catch(() => ({ task: null }));
@@ -228,12 +271,13 @@ let viewerFound = false;
 
 /** Tell the background who is logged in, once per page and login: when it opens, or after a login in it. */
 async function reportViewer() {
+  if (!consent) return;
   // X can log out and in again without loading a page: the next login is news.
   if (isLoggedOut()) viewerFound = false;
   if (viewerFound) return;
   const search = ++viewerSearch;
   const stamp: CaptureStamp = { at: Date.now() };
-  for (let i = 0; i < 20 && search === viewerSearch && contextAlive(); i++) {
+  for (let i = 0; i < 20 && consent && search === viewerSearch && contextAlive(); i++) {
     // On its way to the login page, X can still show the navigation bar of the account that was logged out.
     const handle = isLoggedOut() ? null : findViewerHandle();
     if (handle) {
@@ -249,7 +293,8 @@ const PILL_DISMISSED_KEY = 'twtdash:pill-dismissed';
 
 async function refreshPill() {
   if (!contextAlive()) return;
-  const onBookmarks = /^\/i\/bookmarks/.test(location.pathname);
+  const place = routeKind(location.pathname);
+  const onBookmarks = place === 'bookmark' || place === 'folder';
   const settings = await getSettings().catch(() => null);
   if (!onBookmarks || !settings?.pageButton || sessionStorage.getItem(PILL_DISMISSED_KEY)) {
     overlay?.hidePill();
@@ -278,6 +323,12 @@ const MAX_RETRIES = 6;
 /** The same for waits of more than a minute. */
 const MAX_LONG_WAITS = 2;
 
+/** Pages can take long on a slow line; the rebuilt site has been seen to need more than 15 seconds. */
+const FIRST_PAGE_MS = 30_000;
+const SAY_WAITING_MS = 6000;
+/** Endings that X caused by being different from what we know. */
+const REPORTED: SyncReason[] = ['xChanged', 'pageMissing', 'noList', 'loadFailed'];
+
 class SyncRunner {
   private stopped = false;
   private finished = false;
@@ -285,6 +336,9 @@ class SyncRunner {
   private message = '';
   private retries = 0;
   private longWaits = 0;
+  /** X stopped asking for more after a page that was not full. */
+  private endedQuietly = false;
+  private report?: string;
   /** Hides the card that says the sync starts by itself after a login, while it is there. */
   private closeLoginCard?: () => void;
 
@@ -300,21 +354,37 @@ class SyncRunner {
 
   /** The pages of the timeline being synced. A folder or another list opened in this tab says nothing about it. */
   private get pages() {
-    return pages.filter((p) => belongsToRun(this.task.source, p));
+    return heard.pages.filter((p) => belongsToRun(this.task.source, p));
   }
 
   private get failure() {
-    return failures.find((f) => belongsToRun(this.task.source, f));
+    return heard.failures.find((f) => belongsToRun(this.task.source, f));
   }
 
   private get stats() {
     const stored = this.pages.filter((p) => p.added);
-    return { found: stored.reduce((n, p) => n + p.posts.length, 0), added: stored.reduce((n, p) => n + p.added!.length, 0), skipped: stored.reduce((n, p) => n + (p.skipped ?? 0), 0) };
+    return {
+      found: stored.reduce((n, p) => n + p.posts.length, 0),
+      added: stored.reduce((n, p) => n + p.added!.length, 0),
+      skipped: stored.reduce((n, p) => n + (p.skipped ?? 0), 0),
+      unread: this.pages.reduce((n, p) => n + p.unreadable, 0),
+    };
+  }
+
+  /** Whose list this is, as far as the page tells. */
+  private get reader(): Reader {
+    return { handle: findViewerHandle(), account: this.pages.find((p) => p.account)?.account };
   }
 
   private onTimeline() {
-    const p = location.pathname;
-    return this.likes ? /\/likes\/?$/.test(p) : /^\/i\/bookmarks(?!\/\d)/.test(p);
+    return routeKind(location.pathname) === this.task.source;
+  }
+
+  /** X has put something in the way that only its user can or may deal with. Ends the run at once, without another scroll. */
+  private stopIfHeldUp(): boolean {
+    if (heard.locked || isHeldUp()) this.stop('error', 'locked');
+    else if (isLoggedOut()) this.stop('error', 'loggedOut');
+    return this.stopped;
   }
 
   /** The run no longer exists (ended elsewhere, or the extension was updated): leave quietly. */
@@ -323,6 +393,7 @@ class SyncRunner {
     this.finished = true;
     document.removeEventListener('visibilitychange', this.onVisibility);
     overlay?.hideSync();
+    forget();
   }
 
   private get likes() {
@@ -371,15 +442,53 @@ class SyncRunner {
     if (reason === 'loggedOut') viewerFound = false;
     document.removeEventListener('visibilitychange', this.onVisibility);
     const run = this.pages;
+    // A page X showed and we did not get: what came is kept, and the posts in the gap are not taken for read.
+    if (status === 'done' && (run.some((p) => p.lost) || pageMissing(run))) {
+      status = 'stopped';
+      reason = 'pageMissing';
+    }
     // Every page has to be in the library before a run may count as complete: a later quick sync
     // would never go back for one that is missing.
     if (status === 'done' && run.some((p) => !p.added)) status = 'error';
     const done = status === 'done';
-    const ended = done && reachedEnd(run);
-    const frontier = done ? frontierOf(run, findViewerHandle()) : undefined;
-    await insist(() => send('sync/finish', { runId: this.task.runId, status, reason, ended, frontier })).catch(() => undefined);
+    const ended = done && (this.endedQuietly || reachedEnd(run));
+    const frontier = done ? frontierOf(run, this.reader) : undefined;
+    try {
+      this.report = this.makeReport(status, reason);
+    } catch (err) {
+      // The run must end, with a report or without.
+      console.debug('[twtdash] no report', err);
+    }
+    await insist(() => send('sync/finish', { runId: this.task.runId, status, reason, ended, frontier, report: this.report })).catch(() => undefined);
     this.showResult(status, reason, ended);
+    forget();
     window.scrollTo({ top: 0 });
+  }
+
+  /** Something could not be read, or X did not do what it always did: what a developer needs to know about it. */
+  private makeReport(status: FinishStatus, reason?: SyncReason): string | undefined {
+    const run = this.pages;
+    const { found, unread } = this.stats;
+    if (!unread && !(reason && REPORTED.includes(reason))) return undefined;
+    const top = run.find((p) => p.cursor === undefined);
+    return syncReport({
+      version: browser.runtime.getManifest().version,
+      browser: browserName(navigator.userAgent),
+      site: siteVersion(),
+      place: routePattern(location.pathname),
+      source: this.task.source,
+      mode: this.task.mode,
+      status,
+      reason,
+      firstPage: !run.length ? 'none' : !top ? 'missing' : heard.requests.some((r) => r.embedded && r.list === this.task.source) ? 'in the page' : 'read',
+      pages: run.length,
+      entries: run.reduce((n, p) => n + p.entryCount, 0),
+      read: found,
+      unread,
+      failedPages: run.filter((p) => p.failed).length,
+      requests: heard.requests,
+      shape: heard.shape,
+    });
   }
 
   private showResult(status: FinishStatus, reason: SyncReason | undefined, ended: boolean) {
@@ -402,7 +511,7 @@ class SyncRunner {
     o.showSync(
       resultCard(
         this.task,
-        { status, reason, ended, stats: this.stats, atLogin: /^\/(i\/flow\/)?login/.test(location.pathname) },
+        { status, reason, ended, stats: this.stats, atLogin: routeKind(location.pathname) === 'signedOut', report: !!this.report },
         {
           restart: () => void this.restart(),
           logIn: () => this.logIn(),
@@ -416,6 +525,7 @@ class SyncRunner {
           },
           // The library, search cleared, newest saves first.
           open: () => void send('open/dashboard', { hash: this.likes ? LIBRARY_NEW_HASH.replace('/all', '/likes') : LIBRARY_NEW_HASH }).catch(() => undefined),
+          openReport: () => void send('open/dashboard', { hash: '#/settings/sync?at=recent-syncs' }).catch(() => undefined),
           closeTab: () => void send('sync/closeTab', {}).catch(() => undefined),
           close,
         },
@@ -431,8 +541,7 @@ class SyncRunner {
 
   /** X's login page, coming back to the timeline afterwards. */
   private logIn() {
-    const back = this.likes && this.task.viewerHandle ? `/${this.task.viewerHandle}/likes` : '/i/bookmarks';
-    location.assign(`/i/flow/login?redirect_after_login=${encodeURIComponent(back)}`);
+    location.assign(loginPath(listPath(this.task.source)));
   }
 
   async run() {
@@ -441,25 +550,25 @@ class SyncRunner {
     document.addEventListener('visibilitychange', this.onVisibility);
     if (this.paused) void send('sync/progress', { runId: this.task.runId, paused: true }).catch(() => undefined);
 
-    if (isLoggedOut()) {
-      this.stop('error', 'loggedOut');
+    if (this.stopIfHeldUp()) return;
+
+    // The old site has likes on the profile, the rebuilt one next to the bookmarks. Which one this is, the page itself says.
+    if (this.likes && !this.onTimeline() && siteVersion() === 'rebuilt') {
+      this.moveTo(LIKES_PATH);
       return;
     }
-
-    // Likes live on the profile — navigate there first if needed.
-    if (this.likes && !/\/likes\/?$/.test(location.pathname)) {
+    if (this.likes && (!this.onTimeline() || (location.pathname.startsWith(LIKES_PATH) && (await this.onOldSite())))) {
+      if (this.stopped) return;
       let handle = this.task.viewerHandle ?? null;
       for (let i = 0; !handle && i < 20; i++) {
         await sleep(500);
         handle = findViewerHandle();
       }
       if (!handle) {
-        this.stop('error', isLoggedOut() ? 'loggedOut' : 'noProfile');
+        if (!this.stopIfHeldUp()) this.stop('error', 'noProfile');
         return;
       }
-      this.finished = true; // this page goes away; the next one claims the run
-      document.removeEventListener('visibilitychange', this.onVisibility);
-      location.assign(`/${handle}/likes`);
+      this.moveTo(profileLikesPath(handle));
       return;
     }
 
@@ -468,14 +577,17 @@ class SyncRunner {
 
     // Give the first page time to load (time in the background doesn't count: X waits too).
     let waited = 0;
-    while (!this.pages.length && !this.failure && waited < 12_000 && !this.stopped) {
+    while (!this.pages.length && !this.failure && waited < FIRST_PAGE_MS && !this.stopped) {
       await sleep(300);
       if (!document.hidden) waited += 300;
-      if (isLoggedOut()) {
-        this.stop('error', 'loggedOut');
-        return;
+      if (this.stopIfHeldUp()) return;
+      if (waited >= SAY_WAITING_MS && !this.message) {
+        this.message = ot('overlay.waiting');
+        this.render();
       }
     }
+    this.message = '';
+    if (!this.stopped) this.render();
 
     let lastHeight = 0;
     let idleRounds = 0;
@@ -489,8 +601,8 @@ class SyncRunner {
         await sleep(500);
         continue;
       }
+      if (this.stopIfHeldUp()) return;
       if (onTimeline && !this.onTimeline()) {
-        if (isLoggedOut()) return this.stop('error', 'loggedOut');
         // The user opened something else in this tab: don't scroll that.
         if (++awayRounds > 2) return this.stop('stopped', 'userStopped');
         await sleep(500);
@@ -516,9 +628,9 @@ class SyncRunner {
         this.retries = 0;
         this.longWaits = 0;
       }
-      if (mostlyUnreadable(run)) return this.stop('error', 'loadFailed');
+      if (mostlyUnreadable(run)) return this.stop('error', 'xChanged');
       if (reachedEnd(run)) return this.stop('done');
-      if (this.task.mode === 'quick' && reachedFrontier(run, this.task.frontier, findViewerHandle())) return this.stop('done');
+      if (this.task.mode === 'quick' && reachedFrontier(run, this.task.frontier, this.reader)) return this.stop('done');
 
       const height = document.documentElement.scrollHeight;
       const quietFor = Date.now() - lastPageAt;
@@ -541,17 +653,48 @@ class SyncRunner {
 
     // X went quiet before the end, or before the posts an earlier sync covered: not a finished sync.
     if (this.stopped) return;
+    if (endedQuietly(this.pages)) {
+      this.endedQuietly = true;
+      return this.stop('done');
+    }
     if (this.pages.length) this.stop('stopped', 'loadFailed');
-    else this.stop('error', isLoggedOut() ? 'loggedOut' : 'loadFailed');
+    // Nobody was refused anything: X opened, and never asked for the list, or not in a way we know.
+    else if (!this.stopIfHeldUp()) this.stop('error', 'noList');
+  }
+
+  /** This page goes away; the next one claims the run. */
+  private moveTo(path: string) {
+    this.finished = true;
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    location.assign(path);
+  }
+
+  /** The old site has no list at the rebuilt one's address. Its column shows up within a second or two. */
+  private async onOldSite(): Promise<boolean> {
+    for (let i = 0; i < 20 && !this.stopped && !this.pages.length; i++) {
+      const site = siteVersion();
+      if (site !== 'unknown') return site === 'classic';
+      if (this.stopIfHeldUp()) return false;
+      await sleep(500);
+    }
+    return false;
   }
 
   /** X refused a page: wait as long as it asks (or a little longer each time), then have it try again. */
   private async backOff() {
     const f = this.failure;
+    // Asking again would bring the same.
+    if (f?.changed) return this.stop('error', 'xChanged');
     const limited = !f || f.status === 429;
-    const wait = limited && f?.retryAfterMs !== undefined ? Math.min(MAX_WAIT_MS, Math.max(5000, f.retryAfterMs + 2000)) : Math.min(60, 5 * (this.retries + 1)) * 1000;
+    const wait =
+      limited && f?.retryAfterMs !== undefined
+        ? Math.min(MAX_WAIT_MS, Math.max(5000, f.retryAfterMs + 2000))
+        : f?.status === 429
+          ? // It limits us and does not say for how long: the rebuilt site's answers come from an address that hides it.
+            Math.min(MAX_WAIT_MS, 60_000 * 2 ** this.retries)
+          : Math.min(60, 5 * (this.retries + 1)) * 1000;
     if (++this.retries > MAX_RETRIES || (wait > 60_000 && ++this.longWaits > MAX_LONG_WAITS)) {
-      this.stop('error', limited ? 'rateLimited' : isLoggedOut() ? 'loggedOut' : 'loadFailed');
+      if (!this.stopIfHeldUp()) this.stop('error', limited ? 'rateLimited' : 'loadFailed');
       return;
     }
     const until = Date.now() + wait;
@@ -559,6 +702,7 @@ class SyncRunner {
     while (!this.stopped && this.failure === f && contextAlive()) {
       const left = Math.ceil((until - Date.now()) / 1000);
       if (left <= 0) break;
+      if (this.stopIfHeldUp()) return;
       // Every change is read out by screen readers, so count down in steps.
       const step = left > 60 ? 15 : 5;
       const seconds = Math.ceil(left / step) * step;
@@ -573,7 +717,7 @@ class SyncRunner {
     if (this.stopped) return;
     this.render();
     const button = findRetryButton(!!f);
-    failures = failures.filter((x) => x !== f);
+    heard.failures = heard.failures.filter((x) => x !== f);
     if (button) button.click();
     else window.scrollBy({ top: -900 });
     lastPageAt = Date.now();

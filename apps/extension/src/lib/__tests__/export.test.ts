@@ -207,7 +207,7 @@ describe('Markdown (Notion, notes apps)', () => {
     expect(md).toContain('![Diwali poster](https://pbs.twimg.com/media/abc.jpg)');
     // A stray "#" or "---" must not become a heading or a divider; the author's lists stay lists.
     expect(md).toContain('> \\# Not a heading');
-    expect(md).toContain('> 1. first\n> - second\n> \\---\n> #hashtag stays');
+    expect(md).toContain('> 1. first  \n> - second  \n> \\---  \n> #hashtag stays');
     expect(md).toContain('[Open on X](https://x.com/priya/status/10)');
     expect(md).toContain('#festive-ideas');
     expect(md).toContain('Collections: Q4 campaigns');
@@ -215,6 +215,57 @@ describe('Markdown (Notion, notes apps)', () => {
     expect(md).not.toContain('utm_');
     expect(md).toContain('**Note:** line one  \nline two');
     expect(md).not.toMatch(/undefined|\[object Object\]|NaN/);
+  });
+});
+
+describe('all that a post says', () => {
+  const article = { title: 'How to price a course', preview: 'Start with the outcome.' };
+  const link = 'https://x.com/i/article/1';
+  const csvPost = async (patch: Partial<Bookmark>) => parseCsv((await buildCsv([post('1', patch)])).slice(1))[1]![0];
+
+  it('includes the title and preview of an article', async () => {
+    const md = await buildMarkdown([post('1', { text: link, article })]);
+    expect(md).toContain(`> ${link}\n>\n> **How to price a course**\n>\n> Start with the outcome.\n`);
+    const bare = await buildMarkdown([post('1', { text: '', article })]);
+    expect(bare).toContain('\n> How to price a course\n>\n> Start with the outcome.\n');
+    expect(bare).not.toContain('(photo or video)');
+    expect(await csvPost({ text: link, article })).toBe(`${link}\nHow to price a course\nStart with the outcome.`);
+    for (const text of ['', link]) expect(unzip(await buildVault([post('1', { text, article })]))[1]!.name).toMatch(/@priya How to price a course\.md$/);
+    expect(unzip(await buildVault([post('1', { text: '' })]))[1]!.name).toMatch(/@priya \(photo or video\.md$/);
+  });
+
+  it('includes poll choices, and the quoted post in a spreadsheet too', async () => {
+    const poll = { options: [{ label: 'Tabs', votes: 3 }, { label: 'Spaces', votes: 4 }] };
+    const quoted = { id: '2', url: 'https://x.com/a/status/2', text: 'Which one?', createdAt: T0, author: post('2').author, media: [] };
+    expect(await buildMarkdown([post('1', { text: 'Vote', poll })])).toContain('> Vote\n>\n> - Tabs\n> - Spaces\n');
+    const odd = { options: ['> 5 years', '# 1', '* none'].map((label) => ({ label, votes: 0 })) };
+    expect(await buildMarkdown([post('1', { text: 'Vote', poll: odd })])).toContain('> - \\> 5 years\n> - \\# 1\n> - \\* none\n');
+    expect(await csvPost({ text: 'Vote', poll, quoted })).toBe('Vote\n- Tabs\n- Spaces\nQuoting @priya: Which one?');
+  });
+
+  it('leaves links working: only the tracking goes', async () => {
+    const pairs = [
+      ['https://excalidraw.com/#json=AbC,key', 'https://excalidraw.com/#json=AbC,key'],
+      ['https://docs.python.org/3/library/asyncio-task.html?utm_source=x#asyncio.gather', 'https://docs.python.org/3/library/asyncio-task.html#asyncio.gather'],
+      ['https://www.example.com/a/?b=2&utm_source=x&a=1%202', 'https://www.example.com/a/?b=2&a=1%202'],
+      ['https://www.youtube.com/results?search_query=cats&si=abc', 'https://www.youtube.com/results?search_query=cats'],
+    ];
+    const links = pairs.map(([url]) => ({ url: url!, display: '', domain: '' }));
+    const [header, row] = parseCsv((await buildCsv([post('1', { links })])).slice(1)) as [string[], string[]];
+    expect(row[header.indexOf('Links in post')]!.split('\n')).toEqual(pairs.map((p) => p[1]));
+  });
+
+  it('keeps code, tickers and symbols as they were typed', async () => {
+    const text = 'edit __init__.py a*b*c\n* item\n$TSLA/$NVDA %%x%% ~~y~~ a==b==c 5% ~3 snake_case\n* * *\n***\n#read_later #पढ़ना_है https://a.example/_x_*y*';
+    const md = await buildMarkdown([post('1', { text, tags: ['read_later'] })]);
+    expect(md).toContain(
+      ['> edit \\_\\_init\\_\\_.py a\\*b\\*c', '> * item', '> \\$TSLA/\\$NVDA \\%\\%x\\%\\% \\~\\~y\\~\\~ a\\=\\=b\\=\\=c 5% ~3 snake_case', '> \\* \\* \\*', '> \\*\\*\\*', '> #read_later #पढ़ना_है https://a.example/_x_*y*'].join('  \n'),
+    );
+    expect(md).toMatch(/ · #read_later\n/);
+  });
+
+  it('keeps line breaks, and adds nothing at the end of a paragraph', async () => {
+    expect(await buildMarkdown([post('1', { text: 'one\ntwo\n\nthree' })])).toContain('> one  \n> two\n> \n> three\n');
   });
 });
 
@@ -292,7 +343,7 @@ describe('backup import', () => {
       fileOf(
         backup({
           recall: [
-            { id: '30', due: T0 + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0, state: 'review', lastReviewedAt: T0 },
+            { id: '30', due: T0 + DAY, interval: 3, ease: 2.5, reps: 2, lapses: 0, state: 'review', lastReviewedAt: T0, postponed: true },
             { id: 'not-in-library', due: T0, interval: 1, ease: 2.5, reps: 1, lapses: 0, state: 'review', lastReviewedAt: T0 },
           ],
           recallStats: { totalReviews: 12, longest: 4, activeDays: ['2026-10-15', '2026-10-16'], restDays: [], daily: { '2026-10-16': 5 } },
@@ -301,7 +352,7 @@ describe('backup import', () => {
       ),
     );
     expect(r).toMatchObject({ recall: 1, settings: true });
-    expect((await db.recall.toArray()).map((c) => c.id)).toEqual(['30']);
+    expect((await db.recall.toArray()).map((c) => [c.id, c.postponed])).toEqual([['30', true]]);
     expect((await recallStatsItem.getValue()).totalReviews).toBe(12);
     const s = await getSettings();
     expect(s).toMatchObject({ theme: 'dark', density: 'compact', singleKeyShortcuts: false, currency: 'usd', language: 'hi', toasts: true, license: null });

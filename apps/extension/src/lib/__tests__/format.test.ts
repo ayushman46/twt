@@ -1,6 +1,6 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { getFormatLocale, setLocale, t } from '@/i18n/core';
-import { fmtDate, fmtHour, fmtLongDate, fmtMonthDay, fmtMonthHeading, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
+import { fmtDate, fmtDuration, fmtHour, fmtLongDate, fmtMonthDay, fmtMonthHeading, fmtRelative, fmtShortDate, fmtTime, hindiDayPeriod } from '../format';
 
 const DAY = 86_400_000;
 /** 29 Oct 2026, 17:35 in the test machine's zone. */
@@ -15,7 +15,6 @@ describe('English stays as it was', () => {
     expect(fmtLongDate(EVENING)).toBe(intl({ dateStyle: 'medium', timeStyle: 'short' }));
     expect(fmtTime(EVENING)).toBe(intl({ hour: 'numeric', minute: '2-digit' }));
     expect(fmtMonthDay(EVENING)).toBe(intl({ month: 'short', day: 'numeric' }));
-    expect([0, 1, 12, 18].map(fmtHour)).toEqual([0, 1, 12, 18].map((h) => intl({ hour: 'numeric' }, new Date(2020, 0, 1, h))));
     if (getFormatLocale() === 'en-US') {
       expect(fmtLongDate(EVENING)).toBe('Oct 29, 2026, 5:35 PM');
       expect([0, 1, 12, 18].map(fmtHour)).toEqual(['12 AM', '1 AM', '12 PM', '6 PM']);
@@ -25,6 +24,23 @@ describe('English stays as it was', () => {
     const year = new Date().getFullYear();
     expect(fmtMonthHeading(new Date(year, 2, 9).getTime())).toBe('March');
     expect(fmtMonthHeading(new Date(year - 1, 11, 9).getTime())).toBe(`December ${year - 1}`);
+  });
+});
+
+describe('hours in English', () => {
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    await setLocale('en');
+  });
+
+  it.each([
+    ['en-US', '12 AM,9 AM,3 PM'],
+    ['en-GB', '00:00,09:00,15:00'],
+    ['de-DE', '00:00,09:00,15:00'],
+  ])('%s: never a bare number', async (lang, want) => {
+    vi.stubGlobal('navigator', { language: lang, languages: [lang] });
+    await setLocale('en');
+    expect([0, 9, 15].map(fmtHour).join().replace(/\s/g, ' ')).toBe(want);
   });
 });
 
@@ -97,5 +113,11 @@ describe('the other Indian languages', () => {
     await setLocale('bn');
     expect(fmtMonthDay(new Date(2026, 11, 9))).toBe('9 ডিসেম্বর');
     expect(fmtShortDate(Date.now() - 2 * 3_600_000)).toBe('2 ঘণ্টা');
+  });
+});
+
+describe('the length of a video', () => {
+  it('has hours from the first one on', () => {
+    expect([45, 605, 3599, 3605, 7965].map((s) => fmtDuration(s * 1000))).toEqual(['0:45', '10:05', '59:59', '1:00:05', '2:12:45']);
   });
 });

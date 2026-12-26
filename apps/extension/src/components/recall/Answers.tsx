@@ -27,7 +27,7 @@ const MAX_LINES = { label: 2, hint: 1 };
  * The four answers. Each says what it is and what happens next ("Again · later today").
  * One row of four. On a phone, where a language's hints do not fit a quarter of the width on one line, two rows of two.
  */
-export function Answers({ id, card, said, chosen, alone, now, onRate, disabled, keys }: { /** The post the answers are for. */ id: string; card?: RecallCard; /** Its words, read once when a screen reader enters the answers. */ said?: string; /** The answer just given, while its post is on its way out. */ chosen?: RecallRating; alone: boolean; now: number; onRate: (r: RecallRating) => void; disabled: boolean; keys: boolean }) {
+export function Answers({ id, card, said, chosen, alone, now, onRate, disabled, waiting, keys }: { /** The post the answers are for. */ id: string; card?: RecallCard; /** Its words, read once when a screen reader enters the answers. */ said?: string; /** The answer just given, while its post is on its way out. */ chosen?: RecallRating; alone: boolean; now: number; onRate: (r: RecallRating) => void; disabled: boolean; /** The post is still hidden: the answers hold their place, out of sight and out of reach. */ waiting?: boolean; keys: boolean }) {
   const t = useT();
   const locale = useLocale();
   const group = useRef<HTMLDivElement>(null);
@@ -75,8 +75,8 @@ export function Answers({ id, card, said, chosen, alone, now, onRate, disabled, 
   }, [locale]);
 
   return (
-    <div className="relative">
-      <div ref={group} role="group" aria-label={t('recall.rate')} aria-describedby={said ? 'recall-said' : undefined} className="group/answers grid grid-cols-4 gap-1.5 data-pairs:grid-cols-2 sm:gap-2">
+    <div className={cn('relative', waiting && 'invisible')} inert={waiting}>
+      <div ref={group} tabIndex={-1} role="group" aria-label={t('recall.question')} aria-describedby={said ? 'recall-said' : undefined} className="group/answers grid grid-cols-4 gap-1.5 rounded-xl data-pairs:grid-cols-2 sm:gap-2">
         {RATINGS.map((r) => {
           const suggested = r.id === 'good';
           return (

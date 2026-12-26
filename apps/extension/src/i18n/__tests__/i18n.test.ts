@@ -50,7 +50,7 @@ describe('runtime', () => {
     expect(t('common.posts', { count: 1 })).toBe('1 post');
     expect(t('common.posts', { count: 12345 })).toMatch(/^12,345 posts$|^12,345 posts$/);
     expect(t('home.summary', { posts: 2, cats: 1 })).toBe('2 posts saved across 1 category');
-    expect(t('palette.searchAll', { query: 'rust' })).toBe('Search all bookmarks for “rust”');
+    expect(t('palette.searchAll', { query: 'rust' })).toBe('Search your Library for “rust”');
     expect(interpolate('{n, select, a {A} other {O}}', { n: 'a' })).toBe('A');
     expect(interpolate('{n, plural, =0 {none} one {# one} other {# many}}', { n: 0 })).toBe('none');
     expect(interpolate('keep {missing}', {})).toBe('keep {missing}');
@@ -79,7 +79,7 @@ describe('runtime', () => {
     expect(plain('sync.resultAdded', 0)).toBe('0 बुकमार्क जुड़े');
     expect(plain('sync.resultAdded', 1200)).toBe('1,200 बुकमार्क जुड़े');
     expect(plain('sync.resultAddedLikes', 1)).toBe('1 लाइक जुड़ा');
-    expect(plain('sync.statusInterrupted', 1)).toBe('1 इंपोर्ट हुआ · इंपोर्ट बीच में रुक गया');
+    expect(plain('sync.syncingCount', 1)).toBe('1 मिला…');
     expect(plain('overlay.addedBookmarks', 1)).toBe('1 नया बुकमार्क जुड़ा और छंट गया।');
     expect(plain('overlay.addedLikes', 1)).toBe('1 नया लाइक जुड़ा और छंट गया।');
     expect(plain('overlay.seeNewBookmarks', 1)).toBe('1 नया बुकमार्क देखें');
@@ -126,7 +126,6 @@ describe('dictionaries', () => {
     expect(english).toEqual([]);
     expect(hi['settings.proFeatureAsk']).toContain(`“${hi['sidebar.ask']}”`);
     expect(hi['deleteAll.recall']).toContain(hi['nav.recall']);
-    expect(hi['shortcuts.sayPost']).toContain(hi['nav.recall']);
   });
 
   for (const code of LOCALES.filter((l) => l !== 'en')) {

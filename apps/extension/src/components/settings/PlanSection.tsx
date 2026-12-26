@@ -1,14 +1,16 @@
 import { BRAND, PRO_PRICES, type PriceCurrency } from '@twtdash/shared';
 import { Check, ExternalLink, Minus } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { getFormatLocale, useT, type MessageKey } from '@/i18n';
 import { fmtDate } from '@/lib/format';
+import { rememberActivation } from '@/lib/license';
 import { formatMoney } from '@/lib/pricing';
 import type { Settings } from '@/lib/storage';
 import { Button } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/segmented';
 import { LICENSE_STATUS, LicenseForm, perMonthLabel, useLicenseRecheck, usePrices } from './license';
-import { Group, openTab, Row, Section, type Update } from './parts';
+import { ConfirmDialog, Group, openTab, Row, Section, type Update } from './parts';
 
 /** "₹ INR", "$ USD": the symbol comes from the browser, so no price string carries a currency sign. */
 function currencyLabel(currency: PriceCurrency): string {
@@ -29,7 +31,6 @@ const FEATURES: ReadonlyArray<[MessageKey, free: Cell, pro: Cell]> = [
   ['settings.freeFeature4', 'yes', 'yes'],
   ['settings.planAi', 'ownKey', 'yes'],
   ['settings.proFeatureAsk', 'ownKey', 'yes'],
-  ['settings.proFeature4', 'no', 'yes'],
 ];
 
 function Mark({ cell }: { cell: Cell }) {
@@ -50,6 +51,7 @@ export function PlanSection({ settings, update }: { settings: Settings; update: 
   const { currency, labels } = usePrices(settings);
   const { busy, recheck } = useLicenseRecheck(update);
   const currencyId = useId();
+  const [removing, setRemoving] = useState(false);
   const head = (name: string, current: string | null, price: ReactNode, note?: string) => (
     <th scope="col" className="w-[28%] py-3 pr-2 text-left align-top font-normal">
       <span className="block text-[13px] leading-5 font-medium text-fg">{name}</span>
@@ -143,7 +145,7 @@ export function PlanSection({ settings, update }: { settings: Settings; update: 
             <Button size="sm" variant="outline" loading={busy} onClick={() => void recheck(lic)}>
               {t('settings.recheck')}
             </Button>
-            <Button size="sm" variant="danger" onClick={() => void update((s) => ({ license: null, ai: { ...s.ai, provider: s.ai.provider === 'pro' ? 'off' : s.ai.provider } }))}>
+            <Button size="sm" variant="danger" onClick={() => setRemoving(true)}>
               {t('common.remove')}
             </Button>
           </Row>
@@ -154,6 +156,21 @@ export function PlanSection({ settings, update }: { settings: Settings; update: 
           </div>
         )}
       </Group>
+
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t('settings.licenseRemoveTitle')}
+        body={t('settings.licenseRemoveBody')}
+        confirmLabel={t('settings.licenseRemove')}
+        destructive
+        onConfirm={async () => {
+          if (!lic) return;
+          rememberActivation(lic);
+          await update((s) => ({ license: null, ai: { ...s.ai, provider: s.ai.provider === 'pro' ? 'off' : s.ai.provider } }));
+          toast(t('settings.licenseRemoved'));
+        }}
+      />
     </Section>
   );
 }

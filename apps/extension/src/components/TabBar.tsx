@@ -1,28 +1,18 @@
 import { Brain, House, Layers, Menu, MessagesSquare } from 'lucide-react';
-import { useSyncExternalStore, type ReactNode, type Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { useT } from '@/i18n';
 import { loadAsk, loadRecall } from '@/lazy-screens';
 import { openTab } from '@/lib/tab-places';
 import type { Route } from '@/hooks/route';
 import { cn } from './ui/primitives';
 
-/** Below 768px the app is laid out for a thumb: the tab bar at the bottom, the menu as a sheet. */
-const PHONE = '(max-width: 767.98px)';
-
-function subscribePhone(cb: () => void) {
-  const mq = window.matchMedia(PHONE);
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
-}
-
-export function usePhone(): boolean {
-  return useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches, () => false);
-}
 
 function Tab({ icon, label, on, ...props }: { icon: ReactNode; label: string; on: boolean; ref?: Ref<HTMLButtonElement> } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
+      // In a short window only the icon is drawn.
+      aria-label={label}
       className={cn(
         'flex min-w-0 flex-col items-center justify-center gap-[3px] rounded-lg select-none transition-opacity duration-[120ms] active:opacity-60 focus-visible:-outline-offset-2 [&_svg]:size-5',
         on ? 'font-semibold text-fg [&_svg]:!stroke-[2.25px]' : 'font-medium text-muted',

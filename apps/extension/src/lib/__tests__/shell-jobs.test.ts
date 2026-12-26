@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LicenseInfo } from '../storage';
-import { licenseAnswer, watchAutoAi } from '../shell-jobs';
+import { AskError } from '../ai-errors';
+import { aiBroke, licenseAnswer, watchAutoAi } from '../shell-jobs';
 
 const lic = (key: string, over: Partial<LicenseInfo> = {}): LicenseInfo => ({ key, instanceId: 'i1', status: 'active', validatedAt: 1, ...over }) as LicenseInfo;
 
@@ -13,6 +14,22 @@ describe('licenseAnswer', () => {
     expect(licenseAnswer(null, lic('a'), lic('a'))).toEqual({});
     expect(licenseAnswer(lic('b'), lic('a'), lic('a'))).toEqual({});
     expect(licenseAnswer(lic('a', { instanceId: 'i2' }), lic('a'), lic('a'))).toEqual({});
+  });
+});
+
+describe('aiBroke', () => {
+  const rate = new AskError('ask.error.rate', undefined, 'rate', true);
+  it('says how far it got, why, and how to go on', () => {
+    expect(aiBroke(rate, 40, true)).toEqual({ title: 'AI sorting stopped. 40 posts are sorted and kept.', reason: rate.message, description: `${rate.message} To carry on, press “Sort now” in Settings → AI features.` });
+    expect(aiBroke(rate, 0, true).title).toBe('AI couldn’t sort your posts');
+  });
+  it('does not send posts chosen by hand to "Sort now", which would sort others', () => {
+    expect(aiBroke(rate, 1, false)).toMatchObject({ title: 'AI sorting stopped. 1 post is sorted and kept.', description: rate.message });
+  });
+  it('points to Settings when something must be put right first, and never shows raw error text', () => {
+    const key = new AskError('ask.error.badKey', undefined, 'auth');
+    expect(aiBroke(key, 3, true)).toMatchObject({ description: key.message, settings: '#/settings/ai' });
+    expect(aiBroke(new Error('Failed to fetch chunk'), 0, true)).toMatchObject({ reason: 'Something went wrong. Try again.', description: 'Something went wrong. Try again.' });
   });
 });
 

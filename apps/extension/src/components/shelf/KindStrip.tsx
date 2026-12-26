@@ -1,7 +1,8 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useT } from '@/i18n';
 import { fmtNumber } from '@/lib/format';
 import { cn } from '../ui/primitives';
+import { ScrollStrip } from '../ui/scroll-strip';
 
 export interface StripKind {
   id: string;
@@ -13,26 +14,13 @@ export interface StripKind {
 /** The kinds on the shelf in one row of links, the shown one filled. Scrolls sideways when they do not fit. */
 export function KindStrip({ kinds, active, onPick }: { kinds: readonly StripKind[]; active: string; onPick: () => void }) {
   const t = useT();
-  const nav = useRef<HTMLElement>(null);
-
-  // Only sideways, and only as far as needed: scrollIntoView would move the page as well.
-  useEffect(() => {
-    const el = nav.current;
-    const link = el?.querySelector<HTMLElement>('[aria-current]');
-    if (!el || !link) return;
-    const box = el.getBoundingClientRect();
-    const at = link.getBoundingClientRect();
-    const room = 40; // enough of the next kind to show that there is one
-    if (at.left < box.left + room) el.scrollLeft += at.left - box.left - room;
-    else if (at.right > box.right - room) el.scrollLeft += at.right - box.right + room;
-  }, [active]);
-
   const pick = (e: MouseEvent) => {
     if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onPick();
   };
 
   return (
-    <nav ref={nav} aria-label={t('shelf.filterByType')} className="-mx-5 flex gap-1 overflow-x-auto px-2.5 pt-1.5 pb-2.5 [scrollbar-width:none] sm:-mx-8 sm:px-[22px] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label={t('shelf.filterByType')} className="-mx-5 sm:-mx-8">
+      <ScrollStrip className="px-2.5 pt-1.5 pb-2.5 sm:px-[22px]">
       {kinds.map((k) => {
         const on = k.id === active;
         return (
@@ -48,6 +36,7 @@ export function KindStrip({ kinds, active, onPick }: { kinds: readonly StripKind
           </a>
         );
       })}
+      </ScrollStrip>
     </nav>
   );
 }

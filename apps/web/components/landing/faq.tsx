@@ -19,7 +19,7 @@ export function Faq({ t }: { t: Dictionary["faq"] }) {
         </div>
         <div className="border-t border-line-strong">
           {t.items.map((item, i) => (
-            <details key={item.q} id={item.id} name="faq" open={i === 0} className="faq-item group border-b border-line-strong">
+            <details key={item.id} id={item.id} name="faq" open={i === 0} className="faq-item group border-b border-line-strong">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-md py-5 text-left text-fg transition-colors duration-150 hover:text-fg-2 [&::-webkit-details-marker]:hidden">
                 <h3 className="text-[17px] font-medium leading-snug tracking-[-0.015em]">{item.q}</h3>
                 <Plus
@@ -27,7 +27,7 @@ export function Faq({ t }: { t: Dictionary["faq"] }) {
                   aria-hidden="true"
                 />
               </summary>
-              <div className="max-w-2xl pb-7 pr-6 text-[15.5px] leading-relaxed text-fg-2 sm:pr-10">{item.a}</div>
+              <div className="max-w-2xl pb-7 pr-6 text-[15.5px] leading-relaxed text-fg-2 sm:pr-10">{item.a ?? item.text}</div>
             </details>
           ))}
         </div>

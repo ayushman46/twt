@@ -3,10 +3,150 @@ import { join } from 'node:path';
 import { launch, newPage } from '../lib/browser.mjs';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, ariaIn, clickText, icon, idbAll, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, ariaIn, axeViolations, clickText, icon, idbAll, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, detailOpen, detailPosition, search } from './shared.mjs';
 
 export const name = 'detail';
+
+/** The picture viewer, and how large the reader sets a post (1.2.5). */
+export async function pictures(suite, browser, base) {
+  const four = [1, 2, 3, 4].map((n) => ({ type: 'photo', url: `https://pbs.twimg.com/media/QA${n}.jpg`, width: 1600, height: 1000, alt: `Picture number ${n}` }));
+  /** A library whose first post has four pictures. `large(route)`: 'go', 'hold' or 'fail' for the large size. */
+  const open = async (viewport, label) => {
+    const c = suite.track(await newPage(browser, { viewport, label, intercept: false }));
+    const { page } = c;
+    const net = { mode: 'go', held: [] };
+    await page.setRequestInterception(true);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    page.on('request', (r) => {
+      const u = new URL(r.url());
+      if (['127.0.0.1', 'localhost'].includes(u.hostname) || !/^https?:$/.test(u.protocol)) return void r.continue();
+      const give = () => r.respond({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }, body: png }).catch(() => undefined);
+      if (r.resourceType() !== 'image') return void r.abort();
+      if (!/name=(large|orig)/.test(u.search) || net.mode === 'go') return void give();
+      if (net.mode === 'fail') return void r.abort();
+      net.held.push(give);
+    });
+    await openApp(page, base, { query: 'demo', hash: '#/library/all' });
+    const id = await page.$eval('main article[data-id]', (e) => e.dataset.id);
+    await idbPut(page, 'bookmarks', [{ ...(await idbGet(page, 'bookmarks', id)), media: four, updatedAt: Date.now() }]);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(`main article[data-id="${id}"] button[aria-label$="Picture number 1"]`);
+    await settle(page);
+    return { c, page, id, net };
+  };
+  const state = (page, s) => page.waitForFunction((s) => document.querySelector('[data-lightbox-picture]')?.dataset.state === s, { timeout: 4000 }, s);
+  const closed = (page) => page.waitForFunction(() => !document.querySelector('[data-lightbox]'), { timeout: 3000 });
+  const where = (page) => page.$eval('[data-lightbox] [role="status"]', (e) => e.textContent.split(',')[0]);
+
+  await suite.check('pictures: the small one fills the box while the large one loads, and nothing moves when it comes', async () => {
+    const { c, page, id, net } = await open('desktop', 'detail:pictures');
+    net.mode = 'hold';
+    await page.click(`main article[data-id="${id}"] button[aria-label$="Picture number 1"]`);
+    await state(page, 'slow');
+    await sleep(250);
+    const look = () => page.$eval('[data-lightbox-picture]', (e) => { const r = e.getBoundingClientRect(); return { box: [r.left, r.top, r.width, r.height], small: e.querySelector('img').naturalWidth }; });
+    const before = await look();
+    assert(before.small > 0 && before.box[2] > 600, `while loading: ${JSON.stringify(before)}`);
+    net.mode = 'go';
+    net.held.forEach((give) => give());
+    await state(page, 'ready');
+    const after = await look();
+    assert(after.box.every((x, i) => Math.abs(x - before.box[i]) <= 1), `moved from ${before.box} to ${after.box}`);
+    assertEq(await where(page), '1 of 4', 'at first');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => /^2 of 4/.test(document.querySelector('[data-lightbox] [role="status"]').textContent), { timeout: 3000 });
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => /^4 of 4/.test(document.querySelector('[data-lightbox] [role="status"]').textContent), { timeout: 3000 });
+    assertEq((await axeViolations(page, '[data-lightbox]')).join(), '', 'axe');
+    // Closing on the wall must not reach the tile under it.
+    await page.click(ariaIn('[data-lightbox]', 'close', 'button'));
+    await closed(page);
+    await sleep(300);
+    assert(!(await page.$('[data-detail]')), 'the close button opened the post');
+    await page.click(`main article[data-id="${id}"] button[aria-label$="Picture number 1"]`);
+    await state(page, 'ready');
+    await page.mouse.click(20, 500);
+    await closed(page);
+    await sleep(300);
+    assert(!(await page.$('[data-detail]')), 'the backdrop opened the post');
+    await page.close();
+    suite.untrack(c);
+  });
+
+  await suite.check('a picture that fails says so and comes with "Try again"', async () => {
+    const { c, page, id, net } = await open('desktop', 'detail:picture-fails');
+    net.mode = 'fail';
+    await page.click(`main article[data-id="${id}"] button[aria-label$="Picture number 2"]`);
+    await state(page, 'failed');
+    assert((await page.$eval('[data-lightbox] [role="alert"]', (e) => e.innerText)).length > 10, 'no words');
+    net.mode = 'go';
+    await clickText(page, '[data-lightbox] [role="alert"] button', /^Try again$/);
+    await state(page, 'ready');
+    assert(!(await page.$('[data-lightbox] [role="alert"]')), 'still says it failed');
+    await page.close();
+    suite.untrack(c);
+  });
+
+  await suite.check('390px: Back closes the picture and nothing else', async () => {
+    const { c, page, id } = await open('mobile', 'detail:picture-back');
+    await page.$eval(`main article[data-id="${id}"] h2, main article[data-id="${id}"]`, (e) => e.closest('article').click());
+    await page.waitForSelector('[data-detail] button[aria-label$="Picture number 1"]', { timeout: 3000 });
+    await sleep(400);
+    const hash = await page.evaluate(() => location.hash);
+    await page.$eval('[data-detail] button[aria-label$="Picture number 1"]', (b) => b.click());
+    await state(page, 'ready');
+    await page.evaluate(() => history.back());
+    await closed(page);
+    await sleep(300);
+    assert(await page.$('[data-detail]'), 'the post closed too');
+    assertEq(await page.evaluate(() => location.hash), hash, 'address');
+    await page.close();
+    suite.untrack(c);
+  });
+
+  await suite.check('the reader sets a short post large and a long one at reading size; nothing is wider than a phone', async () => {
+    const { c, page, id } = await open('mobile', 'detail:sizes');
+    const post = await idbGet(page, 'bookmarks', id);
+    const sizes = [];
+    for (const text of ['Ship it.', `${'A sentence of a middling post. '.repeat(6)}`, `${'A sentence of a long post that goes on for a while. '.repeat(14)}https://example.com/${'a'.repeat(120)}`]) {
+      await idbPut(page, 'bookmarks', [{ ...post, text, lang: 'en', media: [], updatedAt: Date.now() }]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`main article[data-id="${id}"]`);
+      await settle(page);
+      await page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
+      await page.waitForSelector('[data-detail] [data-reader-words]', { timeout: 3000 });
+      await sleep(100);
+      await page.$eval('[data-detail]', (d) => Promise.all(d.getAnimations().map((a) => a.finished.catch(() => undefined)))); // it slides in
+      sizes.push(await page.$eval('[data-reader-words]', (e) => Math.max(...[e, ...e.querySelectorAll('*')].map((x) => parseFloat(getComputedStyle(x).fontSize)))));
+      const over = await page.$eval('[data-detail]', (d) => [...d.querySelectorAll('*')].filter((e) => e.getClientRects().length && !e.closest('.sr-only') && e.getBoundingClientRect().right > innerWidth + 1).map((e) => `${e.tagName} ${e.className} ${e.textContent}`.slice(0, 160)).join(' | '));
+      assertEq(over, '', `parts wider than the phone (${text.slice(0, 20)})`);
+      await page.keyboard.press('Escape');
+    }
+    assert(sizes[0] > sizes[1] && sizes[1] > sizes[2] && sizes[2] >= 17, `sizes ${sizes}`);
+    await page.close();
+    suite.untrack(c);
+    return { note: sizes.join(' / ') };
+  });
+
+  await suite.check('the docked reader shows a line on its edge while the keyboard is in it', async () => {
+    const c = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'detail:line' });
+    const { page } = c;
+    await page.$eval('main article[data-id]', (e) => e.click());
+    await page.waitForSelector('[data-detail]');
+    await sleep(400);
+    const line = () => page.$eval('[data-detail]', (e) => getComputedStyle(e, '::before').opacity);
+    await page.focus('[data-detail] header button:not([disabled])');
+    await sleep(250);
+    assertEq(await line(), '1', 'with the focus inside');
+    await page.focus('main article[data-id]');
+    await sleep(250);
+    assertEq(await line(), '0', 'with the focus on a tile');
+    await page.close();
+    suite.untrack(c);
+  });
+}
 
 export async function run({ base, suite }) {
   const { browser, close } = await launch('detail');
@@ -271,7 +411,9 @@ export async function run({ base, suite }) {
       await page.waitForSelector('[role="menu"]', { timeout: 3000 });
       const author = (await idbGet(page, 'bookmarks', firstId)).author.handle;
       const shareName = (await page.evaluate(() => typeof navigator.share === 'function')) ? 'Share…' : 'Share on WhatsApp';
-      assertEq(await page.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join()), `${shareName},More from @${author},Category,Add to collection,Remove from twtdash`, 'the menu');
+      // The post turns read a moment after it opens, and the first row follows.
+      const rows = await page.$$eval('[role="menuitem"]', (l) => l.map((e) => e.textContent.trim()).join());
+      assertEq(rows.replace(/^Mark as (read|unread)R,/, 'READ,'), `READ,Copy link,${shareName},More from @${author},Category,Add to collection,Remove from twtdash`, 'the menu');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
       await sleep(300);
@@ -704,6 +846,20 @@ export async function run({ base, suite }) {
       assertEq(await page.evaluate(() => Math.round(scrollY)), 0, 'the next view starts at the top');
     });
 
+    await suite.check('a link to one post (the popup) opens it, from another page and in the library; the address and a reload do not lose it', async () => {
+      const ids = (await idbAll(page, 'bookmarks')).filter((b) => !b.archived).sort((a, b) => b.savedAt - a.savedAt).slice(0, 2).map((b) => b.id);
+      const shows = (i) => page.waitForFunction((i) => document.querySelector('[data-detail]') && document.querySelector(`main [data-id="${i}"]`)?.getAttribute('aria-current') === 'true' && location.hash === '#/library/all', { timeout: 4000 }, i).catch(async () => { throw new Error(`${i} is not open at ${await page.evaluate(() => location.hash)}`); });
+      const follow = (i) => page.evaluate((i) => void (location.hash = `#/library/all?post=${encodeURIComponent(i)}`), i);
+      await setHash(page, '#/home');
+      await follow(ids[0]);
+      await shows(ids[0]);
+      await follow(ids[1]);
+      await shows(ids[1]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await shows(ids[1]);
+      await closePost(page);
+    });
+
     // [window, how far down, with a post open beside the list]
     for (const [width, height, down, open] of [[1366, 768, 900, true], [1600, 900, 900, true], [1366, 768, 6000, true], [1366, 768, 900, false], [390, 844, 900, false]]) {
       await suite.check(`${width}px, ${down} down, ${open ? 'a post open' : 'no post open'}: leaving for Shelf and coming Back, twice, and a reload land on the same place`, async () => {
@@ -825,7 +981,7 @@ export async function run({ base, suite }) {
       reader(390, 844, 'phone-archive', async (p) => {
         const ids = async () => (await idbAll(p, 'bookmarks')).filter((b) => !b.archived).sort((a, b) => b.savedAt - a.savedAt).map((b) => b.id);
         const at = (text) => p.waitForFunction((x) => document.querySelector('[data-detail] header')?.textContent.replace(/\s/g, '').includes(x), { timeout: 4000 }, text).catch(async () => { throw new Error(`expected ${text}, the bar says ${await p.$eval('[data-detail] header', (h) => h.textContent)}`); });
-        const words = () => p.$eval('[data-detail]', (d) => d.querySelector('.text-read')?.textContent ?? '');
+        const words = () => p.$eval('[data-detail]', (d) => d.querySelector('[data-reader-words]')?.textContent ?? '');
         const off = () => p.$$eval('[data-detail] footer button', (l) => l.slice(4).map((b) => b.disabled).join());
         const n = (await ids()).length;
         await openFirst(p);
@@ -1022,6 +1178,7 @@ export async function run({ base, suite }) {
         }
       });
     }
+    await pictures(suite, browser, base);
   } finally {
     await close();
   }

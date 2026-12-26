@@ -9,7 +9,8 @@ export const metadata: Metadata = pageMetadata({
   path: "/install",
   locale: "hi",
   translated: "/install",
-  ogAlt: hi.meta.ogAlt,
+  card: "install",
+  ogAlt: hi.meta.install.ogAlt,
 });
 
 export default function HindiInstallPage() {

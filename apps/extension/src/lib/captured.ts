@@ -3,7 +3,7 @@
  * nothing is stored as it arrives: a post is rebuilt from the fields we know, each of the right type,
  * with addresses that can only lead where a post's addresses lead.
  */
-import { domainOf, snowflakeToMs, tweetUrl, type TimelineTweet, type XFolder } from './parse';
+import { domainOf, isBlankPost, placeOf, snowflakeToMs, tweetUrl, type TimelineTweet, type XFolder } from './parse';
 import type { Author, LinkCard, LinkRef, Media, Metrics, Poll, TweetData } from './types';
 
 type Row = Record<string, unknown>;
@@ -12,7 +12,6 @@ const MAX_TEXT = 100_000;
 const MAX_SHORT = 5_000;
 const MAX_LIST = 200;
 const MAX_POSTS = 1_000;
-const DAY = 86_400_000;
 
 const isRow = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -137,15 +136,16 @@ export function rebuildTweet(t: Row): TweetData {
   };
 }
 
-/** A captured post that may be stored, or undefined. */
+/** A captured post that may be stored, or undefined. One with nothing in it is a post we failed to read, not an empty one. */
 export function readTweet(v: unknown): TweetData | undefined {
-  return wellFormed(v) && isPostId(v.id) ? rebuildTweet(v as unknown as Row) : undefined;
+  const tweet = wellFormed(v) && isPostId(v.id) ? rebuildTweet(v as unknown as Row) : undefined;
+  return tweet && !isBlankPost(tweet) ? tweet : undefined;
 }
 
 /** A position in the future would make every later quick sync stop too early. */
 function readSortIndex(v: unknown): string | undefined {
   if (typeof v !== 'string' || !/^\d{1,20}$/.test(v)) return undefined;
-  return (snowflakeToMs(v) ?? 0) > Date.now() + DAY ? undefined : v;
+  return v.length >= 15 && placeOf(v) === undefined ? undefined : v;
 }
 
 /** The posts of a page that may be stored. A bad one is left out alone. */

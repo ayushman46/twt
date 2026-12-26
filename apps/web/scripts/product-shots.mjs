@@ -14,12 +14,10 @@ const SCREENS = [
   { name: "shelf", hash: "#/shelf", clip: "main" },
 ];
 
-/** Every screen in English and again with the interface in Hindi ("<name>-hi"), plus the India section's image. */
+/** Every screen in English and again with the interface in Hindi ("<name>-hi"). */
 export const SHOTS = [
   ...SCREENS,
   ...SCREENS.map((s) => ({ ...s, name: `${s.name}-hi`, lang: "hi" })),
-  // Hindi interface, searching for posts written in Hindi (the `lang:` operator).
-  { name: "india-hi", hash: `#/library/all?q=${encodeURIComponent("lang:hi")}`, lang: "hi", clip: "main", wall: true },
 ];
 
 export const FORMATS = {
@@ -64,8 +62,8 @@ export function readLayout() {
     const x = (r.left + r.right) / 2;
     const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
     const top = document.elementFromPoint(x, y);
-    // The phone's own bar at the bottom and the page bar may lie over the wall; a dialog, a toast or another card may not.
-    if (top && !el.contains(top) && !top.contains(el) && !top.closest("nav, header")) covered.push(label(el));
+    // The phone's own bar at the bottom, the page bar and the answers in Recall may lie over the posts; a dialog, a toast or another card may not.
+    if (top && !el.contains(top) && !top.contains(el) && !top.closest("nav, header, [data-recall-dock]")) covered.push(label(el));
   }
 
   const edge = main.getBoundingClientRect().right;

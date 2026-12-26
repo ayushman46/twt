@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regenerate the pictures of the product on the website (features and the India
- * section) from the real dashboard.
+ * Regenerate the pictures of the product on the website from the real dashboard.
  *
  *   node apps/web/scripts/capture-product.mjs [--skip-build] [--only=library,shelf-hi] [--out=<folder>]
  *

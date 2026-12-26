@@ -8,7 +8,8 @@ export const metadata: Metadata = pageMetadata({
   description: en.meta.install.description,
   path: "/install",
   translated: "/install",
-  ogAlt: en.meta.ogAlt,
+  card: "install",
+  ogAlt: en.meta.install.ogAlt,
 });
 
 export default function InstallPage() {

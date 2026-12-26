@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useLocale, useT } from '@/i18n';
 import { fmtDate } from '@/lib/format';
+import { HAS_UPDATE_CHECK } from '@/lib/build';
 import type { Settings } from '@/lib/storage';
 import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, EMPTY_UPDATE_STATE, notesIn, updateStateItem, type UpdateState } from '@/lib/update-check';
 import { Button, cn } from '@/components/ui/primitives';
@@ -41,14 +42,19 @@ function LinkRow({ label, description, href }: { label: string; description?: st
 export function AboutSection({ settings, update, updateState }: { settings: Settings; update: Update; updateState: UpdateState }) {
   const t = useT();
   const version = currentVersion();
-  const newer = availableUpdate(updateState, version);
+  const newer = HAS_UPDATE_CHECK ? availableUpdate(updateState, version) : null;
   const locale = useLocale();
   const notes = newer ? notesIn(newer, locale) : undefined;
   const [checking, setChecking] = useState(false);
   return (
     <Section title={t('settings.about')}>
       <Group>
-        {newer ? (
+        {/* A store updates the extension itself. */}
+        {!HAS_UPDATE_CHECK ? (
+          <Row id="version" label={`${t('settings.version')} ${version}`}>
+            {null}
+          </Row>
+        ) : newer ? (
           <Row
             id="version"
             stack
@@ -87,7 +93,7 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
             </Button>
           </Row>
         )}
-        <SwitchRow id="update-check" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesDesc')} checked={settings.updateCheck} onChange={(v) => void update({ updateCheck: v })} />
+        {HAS_UPDATE_CHECK ? <SwitchRow id="update-check" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesDesc')} checked={settings.updateCheck} onChange={(v) => void update({ updateCheck: v })} /> : null}
       </Group>
       <Group>
         <div data-setting="links" className={cn('divide-y divide-line', FOUND)}>

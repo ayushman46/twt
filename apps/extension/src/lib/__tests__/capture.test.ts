@@ -8,7 +8,8 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { toast } from 'sonner';
 import { runExport } from '@/components/run-export';
 import { deleteBookmarks, deleteCollection, restoreBookmarks, setNote, setStarred } from '../actions';
-import { MAIN_SOURCE, readMainEnvelope } from '../bridge-protocol';
+import { consentEnvelope, MAIN_SOURCE, readMainEnvelope } from '../bridge-protocol';
+import { consentItem } from '../consent';
 import { readTimelineTweets, readTweet } from '../captured';
 import { db, ensureCategories } from '../db';
 import { ingestTweets, invalidateCategories, resetOrderCursor } from '../ingest';
@@ -23,7 +24,7 @@ import { idOf, item, range, runSync, startBackground, tweet } from './sync-sim';
 type Background = Awaited<ReturnType<typeof startBackground>>;
 const page = (tweets: unknown[], extra: object = {}) => ({ type: 'capture/timeline', source: 'bookmark', op: 'Bookmarks', tweets, entryCount: tweets.length + 2, ...extra });
 const row = async (i: number) => (await db.bookmarks.get(idOf(i))) as Bookmark;
-const connect = (bg: Background) => Object.assign(fakeBrowser.runtime, { sendMessage: (m: Record<string, unknown>) => bg.call(m) });
+const connect = (bg: Background) => Object.assign(fakeBrowser.runtime, { sendMessage: (m: Record<string, unknown>) => bg.callOwn(m) });
 
 beforeEach(async () => {
   vi.restoreAllMocks();
@@ -44,7 +45,9 @@ describe('the script in the X page', () => {
   async function xPage(answer: { json: unknown; delay?: number }, cookie = 'twid=u%3D900') {
     const posted: Array<{ at: number; account?: string; msg: { kind: string } }> = [];
     const win: Record<string, unknown> = {
-      postMessage: (m: never) => posted.push(m),
+      // The user has agreed (see consent.test.ts for what happens before that).
+      addEventListener: (_: string, f: (e: unknown) => void) => f({ source: win, data: consentEnvelope(true) }),
+      postMessage: (m: { hello?: boolean }) => m.hello || posted.push(m as never),
       fetch: async () => {
         await new Promise((r) => setTimeout(r, answer.delay ?? 0));
         return Response.json(answer.json);
@@ -177,6 +180,8 @@ describe('"Delete everything" while X is still loading (messaging-2, manifest-wi
     const asked = Date.now();
     await bg.call(page([item(1)], { at: asked }));
     await wipeEverything();
+    // Asked again, and agreed to: only what is from before the wipe still has to stay out.
+    await consentItem.setValue(1);
     expect(await bg.call(page([item(2)], { at: asked }))).toMatchObject({ added: 0 });
     // A stopped sync's last scroll makes X ask once more, just after the mark.
     expect(await bg.call(page([item(3)], { at: Date.now() + 1 }))).toMatchObject({ added: 0 });
@@ -210,6 +215,7 @@ describe('"Delete everything" while X is still loading (messaging-2, manifest-wi
     vi.spyOn(fakeBrowser.storage.session, 'set').mockRejectedValue(new Error('full'));
     const asked = Date.now();
     await wipeEverything();
+    await consentItem.setValue(1);
     expect(await bg.call(page([item(1)], { at: asked }))).toMatchObject({ added: 0 });
     expect((await syncStateItem.getValue()).status).toBe('idle');
   });

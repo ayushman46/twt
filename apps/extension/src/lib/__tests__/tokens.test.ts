@@ -38,6 +38,30 @@ describe('colour tokens', () => {
   }
 });
 
+describe('higher contrast', () => {
+  const more = (selector: string, base: Record<string, string>) => {
+    const from = css.indexOf(`\n${selector} {\n`);
+    expect(from, selector).toBeGreaterThan(0);
+    const body = css.slice(from, css.indexOf('\n}', from));
+    // `--muted: var(--fg-2)` is the colour of fg-2.
+    const refs = Object.fromEntries([...body.matchAll(/--([\w-]+): var\(--([\w-]+)\);/g)].map((m) => [m[1]!, base[m[2]!]!]));
+    return { ...base, ...refs, ...tokens(selector) };
+  };
+  for (const [name, c] of [
+    ['light', more(":root[data-contrast='more']", tokens(':root'))],
+    ['dark', more(".dark[data-contrast='more']", tokens('.dark'))],
+  ] as const) {
+    it(`${name}: quiet words at 7:1, icons at 4.5:1, edges at 3:1`, () => {
+      for (const surface of ['ground', 'bg', 'tile', 'panel']) {
+        expect(contrast(c.muted!, c[surface]!), `muted on ${surface}`).toBeGreaterThanOrEqual(7);
+        expect(contrast(c.faint!, c[surface]!), `faint on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(c['line-strong']!, c[surface]!), `line-strong on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrast(c['line-strong']!, c['tile-active']!)).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
+
 describe('a press shows', () => {
   it('every kind of button has a pressed state', () => {
     const block = /const variants[^{]*\{([\s\S]*?)\n\};/.exec(src('components/ui/primitives.tsx'))![1]!;

@@ -2,14 +2,14 @@
 import { launch } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, aria, ariaIn, clickToastAction, dismissToasts, icon, idbAll, idbGet, keys, readCount, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, aria, ariaIn, clickToastAction, dismissToasts, icon, idbAll, idbGet, idbPut, keys, readCount, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, stableCount } from './shared.mjs';
 
 export const name = 'actions';
 
 const strip = (b) => {
-  const { updatedAt, ...rest } = b;
-  void updatedAt;
+  const { updatedAt, editedAt, ...rest } = b;
+  void [updatedAt, editedAt];
   return JSON.stringify(rest);
 };
 
@@ -180,6 +180,31 @@ export async function run({ base, suite }) {
       await clickToastAction(page, L.undo);
       await waitIdb(page, 'bookmarks', (r) => ids.every((id) => r.find((b) => b.id === id)?.archived === 0));
       assertEq(await stableCount(page), total, 'count after undo');
+    });
+
+    await suite.check('a search shows why a tile is here: a tag as a line of its own, a late word inside the clamped text', async () => {
+      const [a, b] = await page.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.dataset.id));
+      const before = [await idbGet(page, 'bookmarks', a), await idbGet(page, 'bookmarks', b)];
+      await idbPut(page, 'bookmarks', [{ ...before[0], tags: ['qazebra'], updatedAt: Date.now() }, { ...before[1], text: `${'Some words that come first. '.repeat(20)}then qagiraffe at last.`, updatedAt: Date.now() }]);
+      const find = async (q, id) => {
+        await setHash(page, `#/library/all?q=${q}`);
+        await page.waitForFunction((id) => { const l = document.querySelectorAll('main article[data-id]'); return l.length === 1 && l[0].dataset.id === id; }, { timeout: 5000 }, id);
+        await settle(page);
+      };
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await find('qazebra', a);
+      assertEq(await page.$eval('main article [data-match="tag"] mark', (e) => e.textContent.toLowerCase()), 'qazebra', 'the tag line');
+      await find('qagiraffe', b);
+      const seen = await page.$eval('main article mark', (m) => {
+        const r = m.getBoundingClientRect();
+        const box = m.closest('[class*="line-clamp"]')?.getBoundingClientRect() ?? m.closest('article').getBoundingClientRect();
+        return r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+      });
+      assert(seen, 'the late word is cut off');
+      await idbPut(page, 'bookmarks', before.map((x) => ({ ...x, updatedAt: Date.now() + 1 })));
+      await setHash(page, '#/library/all');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('main article[data-id]');
     });
 
     await suite.check('opening a post marks it read after a moment', async () => {

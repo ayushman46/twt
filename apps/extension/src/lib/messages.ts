@@ -7,7 +7,7 @@ import type { Source, SyncReason, TweetData } from './types';
 /** Messages sent to the background service worker, with their response types. */
 export interface MessageMap {
   'capture/timeline': {
-    req: { source: Source; op: string; tweets: TimelineTweet[]; entryCount: number; folderId?: string };
+    req: { source: Source; op: string; tweets: TimelineTweet[]; entryCount: number; folderId?: string; /** Posts in it that could not be read. */ unreadable?: number };
     res: IngestSummary;
   };
   'capture/saved': {
@@ -19,13 +19,13 @@ export interface MessageMap {
   'capture/undo': { req: { source: Source; tweetId: string }; res: { ok: boolean } };
   'capture/folders': { req: { folders: XFolder[] }; res: { ok: boolean } };
   'capture/viewer': { req: { handle: string }; res: { ok: boolean } };
-  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode } };
+  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode; /** Nothing was started: the user has not agreed to it yet (see ./consent). */ needsConsent?: boolean } };
   'sync/claim': { req: Record<string, never>; res: { task: SyncTask | null } };
   /** The sync page is going away: if no page of the tab takes the run over, it has stopped. */
   'sync/leaving': { req: { runId: string }; res: { ok: boolean } };
   /** The sync tab went to the background (X stops loading there) or came back. */
   'sync/progress': { req: { runId: string; paused: boolean }; res: { ok: boolean } };
-  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; frontier?: Frontier }; res: { ok: boolean } };
+  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; frontier?: Frontier; report?: string }; res: { ok: boolean } };
   'sync/stop': { req: Record<string, never>; res: { ok: boolean } };
   /** Bring the running sync's X tab to the front. */
   'sync/focus': { req: Record<string, never>; res: { ok: boolean } };

@@ -51,11 +51,11 @@ async function loadGoogleFont(family: string, text: string, axis = ""): Promise<
   }
 }
 
-const HEADLINE = ["Find anything", "you saved on X."];
-const SUBTITLE = "Your X bookmarks, sorted and searchable. Free, and it stays in your browser.";
-const QUERY = "learn";
-/** Real results for QUERY from the home page's live search (Latin script only: Satori can't shape Devanagari). */
-const RESULTS = ["048", "034", "033"].map((id) => DEMO_POSTS.find((p) => p.id === id)!);
+const HEADLINE = ["Find the post", "you saved on X."];
+const SUBTITLE = "Your X bookmarks, sorted by topic and searchable, in your own browser. Free.";
+const QUERY = "2017 attention paper";
+/** What the home page's live search finds for QUERY: this post alone (tests/unit/site.test.mjs). */
+const RESULT = DEMO_POSTS.find((p) => p.id === "045")!;
 const CATEGORIES = categoryNames("en");
 
 type FontOptions = NonNullable<NonNullable<ConstructorParameters<typeof ImageResponse>[1]>["fonts"]>;
@@ -79,7 +79,7 @@ function Words({ text, size, color, oneLine = false }: { text: string; size: num
 
 /** 1200×630 share card: the promise, and a search that has just found something. */
 export async function renderOgImage(): Promise<ImageResponse> {
-  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${QUERY}${RESULTS.map((p) => p.text + p.name + CATEGORIES[p.category]).join("")}`;
+  const text = `${BRAND.name}${HEADLINE.join("")}${SUBTITLE}${QUERY}${RESULT.text}${RESULT.title}${RESULT.name}${CATEGORIES[RESULT.category]}`;
 
   const [geistRegular, geistSemibold] = await Promise.all([
     loadGoogleFont("Geist", text, ":wght@400"),
@@ -101,7 +101,8 @@ export async function renderOgImage(): Promise<ImageResponse> {
           padding: "48px 56px 0",
           backgroundColor: C.ground,
           color: C.fg,
-          fontFamily: geistRegular ? "Geist" : undefined,
+          // Without the key, not undefined: Satori splits whatever it is given.
+          ...(geistRegular && { fontFamily: "Geist" }),
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
@@ -141,16 +142,17 @@ export async function renderOgImage(): Promise<ImageResponse> {
             </svg>
             <span style={{ marginLeft: 16, fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{QUERY}</span>
           </div>
-          <div style={{ display: "flex", gap: 14, padding: 16 }}>
-            {RESULTS.map((p) => (
-              <div key={p.id} style={{ display: "flex", flexDirection: "column", width: 342, padding: 20, borderRadius: 14, backgroundColor: C.tile }}>
-                <Words text={p.text} size={20} color={C.fg} />
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 16, color: C.muted }}>
-                  <span style={{ color: C.fg2 }}>{p.name}</span>
-                  <Words text={CATEGORIES[p.category] ?? ""} size={16} color={C.muted} oneLine />
-                </div>
+          <div style={{ display: "flex", padding: 16 }}>
+            <div style={{ display: "flex", flexDirection: "column", width: "100%", padding: "24px 28px", borderRadius: 14, backgroundColor: C.tile }}>
+              <Words text={RESULT.text} size={30} color={C.fg} />
+              <div style={{ display: "flex", marginTop: 14 }}>
+                <Words text={RESULT.title ?? ""} size={23} color={C.muted} oneLine />
               </div>
-            ))}
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 19, color: C.muted }}>
+                <span style={{ color: C.fg2 }}>{RESULT.name}</span>
+                <span>{CATEGORIES[RESULT.category]}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

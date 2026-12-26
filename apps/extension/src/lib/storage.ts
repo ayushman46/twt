@@ -1,6 +1,7 @@
 import { storage } from 'wxt/utils/storage';
-import { DEFAULT_AI_MODEL, isKnownModel, type LicenseStatus } from '@twtdash/shared';
+import { DEFAULT_AI_MODEL as SHARED_AI_MODEL, isKnownModel, type LicenseStatus } from '@twtdash/shared';
 import { isLanguagePref, type LanguagePref } from '@/i18n/codes';
+import { HAS_AI, HAS_PRO, HAS_UPDATE_CHECK, STORE } from './build';
 import type { Frontier } from './sync-frontier';
 import type { Source, SyncReason } from './types';
 
@@ -27,6 +28,8 @@ export interface LicenseInfo {
 
 export interface Settings {
   theme: 'system' | 'light' | 'dark';
+  /** Stronger words and edges, also when the device does not ask for them. */
+  moreContrast: boolean;
   /** UI language; 'auto' follows the browser. */
   language: LanguagePref;
   defaultView: ViewMode;
@@ -58,8 +61,11 @@ export interface Settings {
   updateCheck: boolean;
 }
 
+const DEFAULT_AI_MODEL = HAS_AI ? SHARED_AI_MODEL : '';
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  moreContrast: false,
   language: 'auto',
   defaultView: 'grid',
   density: 'comfortable',
@@ -82,13 +88,21 @@ export const settingsItem = storage.defineItem<Settings>('local:settings', { fal
 export function mergeSettings(s: Partial<Settings> | null | undefined): Settings {
   const ai = { ...DEFAULT_SETTINGS.ai, ...s?.ai };
   // Earlier builds used Claude: retire stale model ids and Anthropic keys.
-  if (!isKnownModel(ai.model)) ai.model = DEFAULT_AI_MODEL;
+  if (HAS_AI ? !isKnownModel(ai.model) : ai.model) ai.model = DEFAULT_AI_MODEL;
   if (ai.apiKey.startsWith('sk-ant-')) ai.apiKey = '';
   // Earlier builds switched to Pro before a license existed; AI stays off until one is activated.
   if (ai.provider === 'pro' && !s?.license) ai.provider = 'off';
   const language = isLanguagePref(s?.language) ? s.language : DEFAULT_SETTINGS.language;
   const currency = s?.currency === 'inr' || s?.currency === 'usd' ? s.currency : 'auto';
-  return { ...DEFAULT_SETTINGS, ...s, ai, language, currency };
+  const merged: Settings = { ...DEFAULT_SETTINGS, ...s, ai, language, currency };
+  // What this build does not have stays off, whatever another one stored.
+  if (!HAS_AI || (!HAS_PRO && ai.provider === 'pro')) ai.provider = 'off';
+  // No screen of a build without AI shows a key, or could remove one.
+  if (!HAS_AI) ai.apiKey = '';
+  // On the website's build a licence somebody has is kept, though nothing asks for it now.
+  if (STORE) merged.license = null;
+  if (!HAS_UPDATE_CHECK) merged.updateCheck = false;
+  return merged;
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -144,6 +158,10 @@ export interface SyncState {
   ended?: boolean;
   /** Posts left out because the user had removed them from twtdash. */
   skipped?: number;
+  /** Posts X showed that could not be read, and are not in the library. */
+  unread?: number;
+  /** There is a report about this run in the sync history. */
+  report?: boolean;
   /** This run brought the first posts of the user's own, and the sample posts made way for them: none is left. */
   samplesGone?: boolean;
   /** The run ended because nobody is logged in to X: logging in in the same tab starts it again (see `waitsForLogin`). */

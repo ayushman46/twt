@@ -93,6 +93,8 @@ export const virtualRegistry: {
 export function bottomCovered(): number {
   let covered = 0;
   for (const el of document.querySelectorAll('[data-tab-bar], [data-bulk]')) {
+    // In a very low window the tab bar is the first line of the page (globals.css).
+    if (el.matches('[data-tab-bar]') && getComputedStyle(el).position === 'absolute') continue;
     const r = el.getBoundingClientRect();
     if (r.height) covered = Math.max(covered, window.innerHeight - (r.top - risen(el) - risen(el.parentElement)));
   }
@@ -137,8 +139,8 @@ export function stickyBottom(): number {
   const bar = document.querySelector<HTMLElement>('[data-library-toolbar]') ?? document.querySelector<HTMLElement>('[data-page-bar]');
   if (!bar) return 0;
   const style = getComputedStyle(bar);
-  // On a very low window a bar may scroll away with the page.
-  return style.position === 'sticky' ? bar.offsetHeight + (parseFloat(style.top) || 0) : Math.max(0, bar.getBoundingClientRect().bottom);
+  // In a very low window the bar goes with the page (globals.css): it is never over a post.
+  return style.position === 'sticky' ? bar.offsetHeight + (parseFloat(style.top) || 0) : 0;
 }
 
 export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth, maxCols, gap, overscan = 900, keepKey, label, resetKey, isStop, itemClass }: VirtualMasonryProps<T>) {
@@ -187,6 +189,8 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
 
   // Column assignment uses estimates only, so items never jump columns as they get measured.
   const assignment = useMemo(() => {
+    // Once per post: a height correction lays the whole library out again, and must not guess every text anew.
+    const est = Float64Array.from(items, (item) => estimate(item, colWidth));
     const assign = (columnOf?: (key: string) => number | undefined) => {
       const colItems: number[][] = Array.from({ length: cols }, () => []);
       const heights = new Array<number>(cols).fill(0);
@@ -199,9 +203,9 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
         }
         colItems[c]!.push(i);
         colOf[i] = c;
-        heights[c]! += estimate(items[i]!, colWidth) + gap;
+        heights[c]! += est[i]! + gap;
       }
-      return { colItems, colOf, uneven: Math.max(...heights) - Math.min(...heights) };
+      return { colItems, colOf, est, uneven: Math.max(...heights) - Math.min(...heights) };
     };
     // The same list with a post more or less: posts stay in their columns, so one column moves and not the wall.
     // Those more than two screens further down are dealt out again, unseen, which keeps the columns level.
@@ -226,7 +230,7 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     for (const list of assignment.colItems) {
       let y = 0;
       for (const i of list) {
-        const h = measured.current.get(getKey(items[i]!)) ?? estimate(items[i]!, colWidth);
+        const h = measured.current.get(getKey(items[i]!)) ?? assignment.est[i]!;
         tops[i] = y;
         hs[i] = h;
         y += h + gap;
@@ -268,6 +272,8 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     const h = hold.current;
     return !!h?.placed && !standing() && window.scrollY < document.documentElement.scrollHeight - window.innerHeight - 1;
   };
+  /** When the page was last put somewhere from code. */
+  const put = useRef(-Infinity);
   /** Scroll the held post back to its place, if the items around it moved it. */
   const keepHeld = () => {
     const el = ref.current;
@@ -312,7 +318,8 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
       let i = kept;
       // At its top nothing has scrolled away: the list stays there, except for the post just opened or closed beside it.
       const atTop = scrolled <= 0;
-      if (i < 0 || !inView(i) || (atTop && prev.page !== window.innerWidth)) {
+      // Nor does the post whose pane closes because a new list was opened from it pull that list off its top.
+      if (i < 0 || !inView(i) || (atTop && (prev.page !== window.innerWidth || performance.now() - put.current < HOLD_MS))) {
         i = -1;
         if (!atTop) for (let k = 0; k < items.length; k++) if (inView(k) && (i < 0 || tops[k]! < tops[i]!)) i = k;
       }
@@ -342,7 +349,8 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
     const changed = prev?.items !== items;
     const same = !!prev && prev.cols === cols && Math.abs(prev.colWidth - colWidth) <= 0.5 && (!changed || prev.resetKey === resetKey);
     const columns = same ? prev.columns : new Map<string, number>();
-    if (cols > 1 && (changed || !same)) for (const [key, i] of keyIndex) columns.set(key, colOf[i]!);
+    // Other estimates (summaries switched off in another tab) deal the same posts out anew as well.
+    if (cols > 1 && (!same || prev.colOf !== colOf)) for (const [key, i] of keyIndex) columns.set(key, colOf[i]!);
     placed.current = { resetKey: changed ? resetKey : prev?.resetKey, items, cols, colWidth, layout, colOf, keyIndex, columns };
 
     const el = ref.current;
@@ -370,7 +378,12 @@ export function VirtualMasonry<T>({ items, getKey, estimate, render, minColWidth
   // Before the first paint, so a layout that has just replaced another one can be told where to stand.
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    virtualRegistry.look = look;
+    // The page was put elsewhere from code: a post still held from before would pull it back.
+    virtualRegistry.look = () => {
+      hold.current = null;
+      put.current = performance.now();
+      look();
+    };
     virtualRegistry.placeAt = (key, y) => {
       const el = ref.current;
       const { keyIndex, width } = live.current;

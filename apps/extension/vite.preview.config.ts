@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type ViteDevServer } from 'vite';
+import { storeFlags, storeVite } from './scripts/store-flags.mjs';
+
+/** WXT_STORE=1: what the build for the extension stores looks like. */
+const store = storeVite(storeFlags());
 
 /** The preview has its own public folder; the sample pictures come from the extension's. */
 const demoPictures = {
@@ -31,7 +35,8 @@ export default defineConfig({
   root: r('./preview'),
   // Parallel dev servers (one per contributor/agent) each need their own dep-optimizer cache.
   cacheDir: process.env.VITE_CACHE_DIR || r('./node_modules/.vite'),
-  plugins: [react(), tailwindcss(), demoPictures],
+  define: store.define,
+  plugins: [react(), tailwindcss(), demoPictures, ...store.plugins],
   resolve: {
     alias: [
       { find: /^wxt\/browser$/, replacement: r('./preview/browser-shim.ts') },

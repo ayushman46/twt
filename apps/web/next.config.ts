@@ -61,6 +61,13 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  /** Addresses people may have kept or guess: the price is said on the home page. */
+  async redirects() {
+    return [
+      { source: "/pricing", destination: "/#pricing", permanent: false },
+      { source: "/hi/pricing", destination: "/hi#pricing", permanent: false },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

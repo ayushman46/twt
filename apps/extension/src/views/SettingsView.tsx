@@ -2,9 +2,11 @@ import { Search, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '@/i18n';
 import { usePaintMark } from '@/lib/perf';
+import { HAS_AI, HAS_PRO, HAS_UPDATE_CHECK } from '@/lib/build';
 import type { Settings } from '@/lib/storage';
 import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion } from '@/lib/update-check';
 import { searchLibrary, type Route } from '@/hooks/route';
+import { inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { AboutSection, useUpdateState } from '@/components/settings/AboutSection';
 import { AiSection } from '@/components/settings/AiSection';
 import { CategoriesSection } from '@/components/settings/CategoriesSection';
@@ -85,14 +87,29 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
   const [query, setQuery] = useState('');
   const results = query.trim() ? searchSettings(query) : null;
   const updateState = useUpdateState();
-  const hasUpdate = !!availableUpdate(updateState, currentVersion());
+  const hasUpdate = HAS_UPDATE_CHECK && !!availableUpdate(updateState, currentVersion());
   useSectionTop(section);
   useFoundRow(section);
+
+  // "/" goes to the search field, as on the other pages that have one.
+  const keys = settings.singleKeyShortcuts;
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      const ui = useUi.getState();
+      if (e.key !== '/' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
+      e.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keys]);
 
   // The once-a-day version check (a plain GET with no user data). It also runs from here so the
   // About tab is current when someone opens Settings.
   useEffect(() => {
-    if (settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
+    if (HAS_UPDATE_CHECK && settings.updateCheck && canCheckForUpdates()) void checkForUpdate();
   }, [settings.updateCheck]);
 
   return (
@@ -120,6 +137,7 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
                 }}
                 placeholder={t('settings.search')}
                 aria-label={t('settings.search')}
+                aria-keyshortcuts={keys ? '/' : undefined}
                 aria-controls={results ? resultsId : undefined}
                 className="h-8 border-transparent bg-tile pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
               />
@@ -177,10 +195,10 @@ export function SettingsView({ route, settings, update, onAi }: { route: Route; 
           <div className="@container min-w-0 max-w-[680px]">
             {section === 'general' ? <GeneralSection settings={settings} update={update} /> : null}
             {section === 'categories' ? <CategoriesSection /> : null}
-            {section === 'ai' ? <AiSection settings={settings} update={update} onAi={onAi} /> : null}
+            {HAS_AI && section === 'ai' ? <AiSection settings={settings} update={update} onAi={onAi} /> : null}
             {section === 'sync' ? <SyncSection settings={settings} update={update} /> : null}
             {section === 'data' ? <DataSection /> : null}
-            {section === 'plan' ? <PlanSection settings={settings} update={update} /> : null}
+            {HAS_PRO && section === 'plan' ? <PlanSection settings={settings} update={update} /> : null}
             {section === 'about' ? <AboutSection settings={settings} update={update} updateState={updateState} /> : null}
           </div>
         </div>

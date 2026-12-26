@@ -4,14 +4,11 @@ import {
   Bookmark,
   Bot,
   CheckCheck,
-  ChevronRight,
   ClipboardCopy,
   Ellipsis,
   ExternalLink,
-  Film,
   Images,
   LayoutGrid,
-  Link2,
   List,
   ListChecks,
   Pencil,
@@ -19,46 +16,53 @@ import {
   SearchX,
   SlidersHorizontal,
   Star,
-  StickyNote,
   Table2,
   Trash,
   X,
 } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
-import { Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { catDescription, catName, tMaybe, tOr, useLocale, useT, type ExtraKey, type MessageKey } from '@/i18n';
+import { Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { catDescription, catName, tMaybe, tOr, useLocale, useT, type MessageKey } from '@/i18n';
+import { HAS_AI } from '@/lib/build';
 import { DEMO_PREFIX } from '@/lib/demo';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
 import { archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
-import { applyOperators, authorMatches, foldText, matchesScope, OPERATOR_HELP, operatorCount, parseQuery, queryWarnings, SORT_LABELS, SORT_MENU, sortBookmarks, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
+import { applyOperators, asksForArchived, authorMatches, matchesScope, operatorCount, orderInUse, parseQuery, pickedOrder, queryFilters, queryWarnings, resolveByName, SORT_LABELS, SORT_MENU, sortBookmarks, withFilter, withoutUnfinished, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
 import { searchIndex, type SearchHits } from '@/lib/scan-search';
 import { selectingChanged, selectPopped } from '@/lib/select-history';
-import { followSearch, restoreScroll, saveLibraryScroll, takePendingScroll, writeLibraryAddress } from '@/lib/url-state';
+import { followSearch, restoreScroll, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '@/lib/url-state';
 import { updateSettings, type Settings, type ViewMode } from '@/lib/storage';
 import type { Bookmark as Post } from '@/lib/types';
+import { repeatChoice } from '@/lib/repeat-choice';
 import { useLibrary } from '@/hooks/library';
 import { gapAt, type Place } from '@/hooks/post-keys';
-import { navigate, type Route } from '@/hooks/route';
+import { navigate, searchLibrary, type Route } from '@/hooks/route';
 import { announce, inOverlay, isControlTarget, isTypingTarget, rangeIds, useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
 import { BulkBar } from '@/components/BulkBar';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { CollectionGlyph } from '@/components/CollectionGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
-import { runExport } from '@/components/run-export';
-import { usePhone } from '@/components/TabBar';
+import { exportLabels, runExport } from '@/components/run-export';
+import { askToSort } from '@/lib/send-to-ai';
+import { usePhone } from '@/hooks/media';
 import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { joinAuthor, splitAuthor } from '@/components/library/author-filter';
+import { FiltersPopover } from '@/components/library/FiltersPopover';
+import { beginOperator, hasOperator, savedOperator, SAVED_OPTIONS, setOperator, toggleOperator, withoutCategories, withoutFilters, type SavedWithin } from '@/components/library/filter-text';
 import { HeldPosts } from '@/components/library/held';
+import { useSearchSuggestions } from '@/components/library/SearchSuggestions';
+import { StaleHint } from '@/components/library/StaleHint';
 import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
-import { firstOnScreen, focusCard, useKeepPlace } from '@/components/library/use-place';
+import { firstOnScreen, focusCard, isFarAway, useKeepPlace } from '@/components/library/use-place';
 import { barsBottom, stickyBottom, virtualRegistry, type Direction } from '@/components/VirtualMasonry';
-import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, Select, cn } from '@/components/ui/primitives';
+import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverTrigger, Tip } from '@/components/ui/overlays';
+import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Segmented } from '@/components/ui/segmented';
 import { VoiceSearchButton } from '@/components/VoiceSearchButton';
 
@@ -77,31 +81,6 @@ const QUICK_FILTERS: Array<{ op: string; label: MessageKey }> = [
   { op: 'is:long', label: 'facet.long' },
 ];
 
-/** "Contains" toggles in the Filters popover. */
-const HAS_FILTERS: Array<{ op: string; label: MessageKey; icon: ReactNode }> = [
-  { op: 'has:image', label: 'facet.image', icon: <Images /> },
-  { op: 'has:video', label: 'facet.video', icon: <Film /> },
-  { op: 'has:link', label: 'facet.link', icon: <Link2 /> },
-  { op: 'has:note', label: 'facet.note', icon: <StickyNote /> },
-];
-
-/** Presets of the Filters popover's "Saved" picker. Each one is the typed `saved:<value>` operator. */
-type SavedWithin = 'any' | '7d' | '30d' | '90d' | '1y';
-const SAVED_OPTIONS: Array<{ value: SavedWithin; label: MessageKey }> = [
-  { value: 'any', label: 'library.saved.any' },
-  { value: '7d', label: 'library.saved.7d' },
-  { value: '30d', label: 'library.saved.30d' },
-  { value: '90d', label: 'library.saved.90d' },
-  { value: '1y', label: 'library.saved.1y' },
-];
-
-/** A toggle in the Filters popover: a hairline pill that takes the accent tint while it is on. */
-const chipCls = (on: boolean) =>
-  cn(
-    'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 [&_svg]:size-3.5',
-    on ? 'border-transparent bg-accent-soft text-accent forced-colors:border-[Highlight]' : 'border-line-strong text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
-  );
-
 /** A quick filter under the page bar: only a word until it is pointed at or on. */
 const pillCls = (on: boolean) =>
   cn(
@@ -109,36 +88,8 @@ const pillCls = (on: boolean) =>
     on ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-hover hover:text-fg active:bg-active',
   );
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const hasOperator = (query: string, op: string) => new RegExp(`(^|\\s)${escapeRe(op)}(?=\\s|$)`, 'i').test(query);
-
-function toggleOperator(query: string, op: string): string {
-  const re = new RegExp(`(^|\\s)${escapeRe(op)}(?=\\s|$)`, 'i');
-  if (re.test(query)) return query.replace(re, ' ').replace(/\s+/g, ' ').trim();
-  return `${query.trim()} ${op}`.trim();
-}
-
-/** Replace every `key:value` for these keys with one new value (or none). Values with spaces are quoted. */
-export function setOperator(query: string, keys: string[], value: string | null): string {
-  const re = new RegExp(`(^|\\s)(?:${keys.map(escapeRe).join('|')}):(?:"[^"]*"|\\S+)`, 'gi');
-  const rest = query.replace(re, ' ').replace(/\s+/g, ' ').trim();
-  if (!value) return rest;
-  return `${rest} ${keys[0]}:${/\s/.test(value) ? `"${value}"` : value}`.trim();
-}
-
-/** The raw value of the query's `saved:` operator ("7d", "2026-01-01"), or '' when there is none. */
-export function savedOperator(query: string): string {
-  const m = /(?:^|\s)saved(?:_after)?:(?:"([^"]*)"|(\S+))/i.exec(query);
-  return (m?.[1] ?? m?.[2] ?? '').toLowerCase();
-}
-
-/** The query without its filters: every word and phrase stays, the hidden ones (-word, -"two words") too. */
-export function withoutFilters(pq: ParsedQuery): string {
-  const exclude = pq.exclude.map((w) => (pq.excludeExact.includes(w) ? `-"${w}"` : `-${w}`));
-  // `"web apps" OR rust` is parsed apart from the plain words, but it is words all the same.
-  const groups = pq.any.filter((group) => group.every((alt) => !operatorCount(alt))).map((group) => group.map((alt) => alt.raw).join(' OR '));
-  return [pq.text, ...pq.phrases.map((p) => `"${p}"`), ...groups, ...exclude].join(' ').trim();
-}
+// Tested with the other rules for post dates.
+export { withoutFilters } from '@/components/library/filter-text';
 
 const focusTitle = () => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
 
@@ -233,7 +184,7 @@ function ScopeTitle({ route, count, of, fit }: { route: Route; count: number; of
             <MenuItem
               danger
               onSelect={() => {
-                void deleteTagEverywhere(tag).then(() => navigate('#/library/all'));
+                void deleteTagEverywhere(tag);
               }}
             >
               <Trash /> {t('library.deleteTag')}
@@ -257,9 +208,8 @@ function ScopeTitle({ route, count, of, fit }: { route: Route; count: number; of
     }
   }
 
-  const chrome = useContext(PageChromeContext);
   return (
-    <div className={cn('flex h-page-bar items-center gap-2', fit === 'wide' ? 'min-w-[120px] flex-[0.7] @min-[900px]:flex-1' : fit === 'tight' ? 'min-w-[120px] flex-[0_1_auto]' : 'min-w-0 flex-1', chrome?.menu && 'md:max-lg:pl-9')}>
+    <div className={cn('flex h-page-bar items-center gap-2', fit === 'wide' ? 'min-w-[120px] flex-[0.7] @min-[900px]:flex-1' : fit === 'tight' ? 'min-w-[120px] flex-[0_1_auto]' : 'min-w-0 flex-1')}>
       {icon ? <span className="grid size-5 shrink-0 place-items-center text-[16px] leading-none text-muted">{icon}</span> : null}
       <h1 tabIndex={-1} title={description || title} className="text-bar -my-1 min-w-0 truncate py-1 text-fg outline-none">
         {title}
@@ -325,11 +275,12 @@ const WARNING_TEXT: Record<QueryWarning['reason'], MessageKey> = {
   'unknown-value': 'library.warn.unknownValue',
   'bad-date': 'library.warn.badDate',
   'bad-number': 'library.warn.badNumber',
+  'bad-lang': 'library.warn.badLang',
   'unknown-name': 'library.warn.unknownName',
 };
 
 /** One quiet line when the search was not taken exactly as typed: a near spelling was used, only some words matched, or a filter was not understood. */
-function SearchNotes({ pq, hits, found, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; found: number; setQuery: (q: string) => void }) {
+function SearchNotes({ pq, hits, found, offered, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; found: number; offered: boolean; setQuery: (q: string) => void }) {
   const t = useT();
   const lib = useLibrary();
   // The word at the end may still be on its way ("has:vid"): nothing is said about it until typing pauses.
@@ -338,8 +289,9 @@ function SearchNotes({ pq, hits, found, setQuery }: { pq: ParsedQuery; hits: Sea
     const timer = setTimeout(() => setSettled(pq.raw), 900);
     return () => clearTimeout(timer);
   }, [pq.raw]);
-  const warnings = useMemo(() => queryWarnings(pq, { categories: lib.categories, collections: lib.collections }), [pq, lib.categories, lib.collections]);
-  const shown = warnings.filter((w) => !w.atEnd || settled === pq.raw).slice(0, 2);
+  const warnings = useMemo(() => queryWarnings(pq, { categories: lib.categories, collections: lib.collections, tags: lib.partial ? undefined : lib.allTags.map(([name]) => name) }), [pq, lib.categories, lib.collections, lib.partial, lib.allTags]);
+  // While the field offers the values for it, a filter without one needs no line, which would push the posts down.
+  const shown = warnings.filter((w) => !w.atEnd || (settled === pq.raw && !(offered && w.reason === 'missing-value'))).slice(0, 2);
   const corrected = found ? (hits?.corrections ?? []) : [];
   const partial = !!found && !!hits?.partial;
   if (!shown.length && !corrected.length && !partial) return null;
@@ -352,7 +304,7 @@ function SearchNotes({ pq, hits, found, setQuery }: { pq: ParsedQuery; hits: Sea
       ) : null}
       {shown.map((w) => (
         <p key={w.index}>
-          {t(WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value })}
+          {t(w.reason === 'unknown-operator' && w.token.startsWith('-') ? 'library.warn.unknownOperatorHidden' : WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value })}
           {w.suggestion ? (
             <>
               {' '}
@@ -371,150 +323,7 @@ function SearchNotes({ pq, hits, found, setQuery }: { pq: ParsedQuery; hits: Sea
   );
 }
 
-/** One labelled native picker in the Filters popover (keyboard, screen reader and zoom friendly as is). */
-function FilterSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid grid-cols-[minmax(84px,0.4fr)_1fr] items-center gap-3">
-      <label htmlFor={id} className="truncate text-[13px] text-fg-2">
-        {label}
-      </label>
-      {/* A picker that is filtering takes the accent edge, like an active chip. */}
-      <Select id={id} size="sm" value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName="w-full" className={value ? 'border-accent text-fg' : 'text-fg-2'}>
-        {children}
-      </Select>
-    </div>
-  );
-}
-
-/** Point-and-click filters; the typed operators live under "Advanced search". */
-function FiltersPopover({ query, pq, setQuery, onPickOperator }: { query: string; pq: ParsedQuery; setQuery: (q: string) => void; onPickOperator: (example: string) => void }) {
-  const t = useT();
-  const lib = useLibrary();
-  const saved = savedOperator(query);
-  const [advanced, setAdvanced] = useState(false);
-  const advancedId = useId();
-  const hasLabelId = useId();
-  const cleared = withoutFilters(pq);
-  const active = operatorCount(pq) > 0 && cleared !== query.trim();
-
-  const categories = lib.categories.filter((c) => c.enabled);
-  const byName = <T extends { id: string; name: string }>(v: string | undefined, list: T[]) => (v ? list.find((c) => c.id === v || foldText(c.name).startsWith(foldText(v))) : undefined);
-  const category = byName(pq.cats[0], lib.categories)?.id ?? '';
-  const collection = byName(pq.collections[0], lib.collections)?.id ?? '';
-  const tag = pq.tags[0] ?? '';
-  const author = pq.from[0] ?? '';
-  const tags = useMemo(() => {
-    const top = lib.tags.slice(0, 60).map(([name]) => name);
-    return tag && !top.includes(tag) ? [tag, ...top] : top;
-  }, [lib.tags, tag]);
-  const authors = useMemo(() => {
-    const top = [...lib.authors].sort((a, b) => b.count - a.count).slice(0, 60);
-    return author && !top.some((a) => a.handle.toLowerCase() === author) ? [{ handle: author, name: '', avatar: '', verified: false, count: 0 }, ...top] : top;
-  }, [lib.authors, author]);
-
-  return (
-    <PopoverContent align="end" aria-label={t('library.filters')} className="max-h-[min(80vh,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] overflow-y-auto p-4">
-      <div className="space-y-2.5">
-        <FilterSelect label={t('common.category')} value={category} onChange={(v) => setQuery(setOperator(query, ['cat', 'category'], v || null))}>
-          <option value="">{t('library.any')}</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {catName(c)}
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect label={t('common.tag')} value={tag} onChange={(v) => setQuery(setOperator(query, ['tag'], v || null))}>
-          <option value="">{t('library.any')}</option>
-          {tags.map((name) => (
-            <option key={name} value={name}>
-              #{name}
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect
-          label={t('common.collection')}
-          value={collection}
-          onChange={(v) => setQuery(setOperator(query, ['in', 'collection'], v ? (lib.collectionMap.get(v)?.name ?? v).toLowerCase() : null))}
-        >
-          <option value="">{t('library.any')}</option>
-          {lib.collections.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </FilterSelect>
-        {/* Picking one author means that account only: the quoted form is the exact match. */}
-        <FilterSelect label={t('library.filterAuthor')} value={author} onChange={(v) => setQuery(setOperator(query, ['from', 'by', 'author'], v ? `"${v}"` : null))}>
-          <option value="">{t('library.any')}</option>
-          {authors.map((a) => (
-            <option key={a.handle} value={a.handle.toLowerCase()}>
-              {a.name ? `${a.name} (@${a.handle})` : `@${a.handle}`}
-            </option>
-          ))}
-        </FilterSelect>
-        <FilterSelect label={t('library.filterSaved')} value={saved} onChange={(v) => setQuery(setOperator(query, ['saved', 'saved_after'], v || null))}>
-          {SAVED_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value === 'any' ? '' : o.value}>
-              {t(o.label)}
-            </option>
-          ))}
-          {/* A date or period typed by hand (saved:2026-01-01, saved:2w) stays selectable. */}
-          {saved && !SAVED_OPTIONS.some((o) => o.value === saved) ? <option value={saved}>{t('library.saved.custom', { when: saved })}</option> : null}
-        </FilterSelect>
-        <div className="grid grid-cols-[minmax(84px,0.4fr)_1fr] items-start gap-3 pt-0.5">
-          <span id={hasLabelId} className="pt-1 text-[13px] text-fg-2">
-            {t('library.filterHas')}
-          </span>
-          <div role="group" aria-labelledby={hasLabelId} className="flex flex-wrap gap-1.5">
-            {HAS_FILTERS.map((f) => {
-              const on = hasOperator(query, f.op);
-              return (
-                <button key={f.op} type="button" aria-pressed={on} onClick={() => setQuery(toggleOperator(query, f.op))} className={chipCls(on)}>
-                  {f.icon}
-                  {t(f.label)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
-        <button
-          type="button"
-          aria-expanded={advanced}
-          aria-controls={advancedId}
-          onClick={() => setAdvanced((v) => !v)}
-          className="-ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-fg-2 hover:bg-hover hover:text-fg"
-        >
-          <ChevronRight aria-hidden className={cn('size-3.5 transition-transform motion-reduce:transition-none', advanced && 'rotate-90')} />
-          {t('library.advanced')}
-        </button>
-        {active ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => setQuery(cleared)}
-          >
-            {t('library.clearFilters')}
-          </Button>
-        ) : null}
-      </div>
-      <div id={advancedId} hidden={!advanced} className="mt-2">
-        <p className="px-1.5 pb-1.5 text-[12px] text-muted">{t('library.operatorsHint')}</p>
-        {OPERATOR_HELP.map((o) => (
-          <button key={o.op} type="button" onClick={() => onPickOperator(o.example)} className="flex w-full items-center gap-3 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover">
-            <code className="w-36 shrink-0 truncate font-mono text-[12px] text-fg">{o.example}</code>
-            <span className="min-w-0 text-[12px] text-muted">{tOr(`op.${o.op}` as ExtraKey, o.description)}</span>
-          </button>
-        ))}
-      </div>
-    </PopoverContent>
-  );
-}
-
-export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Route; settings: Settings; aiAvailable: boolean; onAi: (ids?: string[]) => void }) {
+export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Route; settings: Settings; aiAvailable: boolean; /** `force`: also posts that are organized already (the default). */ onAi: (ids: string[], force?: boolean) => void }) {
   const t = useT();
   const locale = useLocale();
   const lib = useLibrary();
@@ -533,52 +342,85 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const selectMode = useUi((s) => s.selectMode);
   const setSelectMode = useUi((s) => s.setSelectMode);
   const searchRef = useRef<HTMLInputElement>(null);
-  const view = viewState ?? settings.defaultView;
-  const density = settings.density;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** An operator of the help was chosen: once the filters are closed the field takes over, with the caret this far before its end. */
+  const operatorBegun = useRef<number | null>(null);
+  const phone = usePhone();
+  // A phone has no room for columns: the table is the compact list there, and the table again on a wider window.
+  const wanted = viewState ?? settings.defaultView;
+  const tableAsList = phone && wanted === 'table';
+  const view: ViewMode = tableAsList ? 'list' : wanted;
+  const density = tableAsList ? 'compact' : settings.density;
+  const viewOptions = phone ? VIEW_OPTIONS.filter((v) => v.id !== 'table') : VIEW_OPTIONS;
   const singleKeys = settings.singleKeyShortcuts;
   const docked = useReadingPaneDocked();
 
   // Typing stays instant on big libraries: results follow the latest query at lower priority.
   const deferredQuery = useDeferredValue(query);
-  const pq = useMemo(() => parseQuery(deferredQuery), [deferredQuery]);
+  // A filter that is still being typed ("from:") is no filter yet: the posts stay until it says something.
+  const filterQuery = withoutUnfinished(deferredQuery);
+  const pq = useMemo(() => parseQuery(filterQuery), [filterQuery]);
   const routeKey = `${route.scope.kind}:${route.scope.value ?? ''}`;
   // What you read in Unread stays listed until you go: see components/library/held.
   const [holder] = useState(() => new HeldPosts());
   const onlyUnread = route.scope.kind === 'unread' || pq.is.includes('unread');
   const held = holder.settle(lib.byId, onlyUnread ? `${routeKey}|${deferredQuery}` : null, activeId);
+  const withArchived = asksForArchived(pq);
   const scoped = useMemo(
-    () => lib.bookmarks.filter((b) => matchesScope(b, route.scope) || (route.scope.kind === 'unread' && !b.archived && held.has(b.id))),
-    [lib.bookmarks, route.scope, held],
+    () => lib.bookmarks.filter((b) => matchesScope(b, route.scope, withArchived) || (route.scope.kind === 'unread' && !b.archived && held.has(b.id))),
+    [lib.bookmarks, route.scope, held, withArchived],
   );
-  const filtered = useMemo(() => {
-    const ctx = { categories: lib.categories, collections: lib.collections, matchText: (text: string) => searchIndex.search(text) };
-    if (!held.size || !pq.is.includes('unread')) return applyOperators(scoped, pq, ctx);
-    // `is:unread` lists the held ones too: for the filter they are still what they were.
-    const asOpened = scoped.map((b): Post => (held.has(b.id) ? { ...b, read: 0 } : b));
-    return applyOperators(asOpened, pq, ctx).map((b) => (held.has(b.id) ? lib.byId.get(b.id)! : b));
-  }, [scoped, pq, held, lib.byId, lib.categories, lib.collections]);
+  const ctx = useMemo(() => ({ categories: lib.categories, collections: lib.collections, matchText: (text: string) => searchIndex.search(text) }), [lib.categories, lib.collections]);
+  /** The posts of this view that pass the filters of a search (its words are for the index). */
+  const narrow = useCallback(
+    (pq: ParsedQuery): Post[] => {
+      if (!held.size || !pq.is.includes('unread')) return applyOperators(scoped, pq, ctx);
+      // `is:unread` lists the held ones too: for the filter they are still what they were.
+      const asOpened = scoped.map((b): Post => (held.has(b.id) ? { ...b, read: 0 } : b));
+      return applyOperators(asOpened, pq, ctx).map((b) => (held.has(b.id) ? lib.byId.get(b.id)! : b));
+    },
+    [scoped, held, lib.byId, ctx],
+  );
+  const filtered = useMemo(() => narrow(pq), [narrow, pq]);
   // The "Saved" picker writes the typed saved: operator; its presets get a friendly name wherever they are shown.
   const savedRaw = savedOperator(query);
   const savedName = savedRaw ? (SAVED_OPTIONS.some((o) => o.value === savedRaw) ? t(`library.saved.${savedRaw as Exclude<SavedWithin, 'any'>}`) : t('library.saved.custom', { when: savedRaw })) : '';
   const scores = useMemo(() => (pq.text.trim() ? searchIndex.search(pq.text) : null), [pq.text, lib.bookmarks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const effectiveSort: SortKey = scores && sort === 'saved' ? 'relevance' : !scores && sort === 'relevance' ? 'saved' : sort;
+  const worded = !!scores;
+  const effectiveSort = orderInUse(sort, worded);
+  const pickSort = useCallback((s: SortKey) => setSort(pickedOrder(s, worded)), [setSort, worded]);
   const items = useMemo(() => {
     const matched = scores ? filtered.filter((b) => scores.has(b.id)) : filtered;
     return sortBookmarks(matched, effectiveSort, scores ?? undefined);
   }, [filtered, scores, effectiveSort]);
 
+  /** The categories the search is narrowed to, however they were written. */
+  const chosenCategories = useMemo(() => {
+    const ids = queryFilters(query).flatMap((f) => (f.key === 'cat' && !f.neg && !f.either ? [resolveByName(f.value, lib.categories)?.id] : []));
+    return new Set(ids.filter((id): id is string => !!id));
+  }, [query, lib.categories]);
+  // Counted as if no category were chosen: choosing one changes no other pill's number or place, and a second one is a click away. A tie has a fixed order too.
   const categoryBreakdown = useMemo(() => {
     if (route.scope.kind === 'category') return [];
-    const counts = new Map<string, number>();
-    for (const b of items) counts.set(b.category, (counts.get(b.category) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [items, route.scope.kind]);
+    const open = withoutCategories(filterQuery);
+    let list = items;
+    if (open !== filterQuery) {
+      const all = narrow(parseQuery(open));
+      list = scores ? all.filter((b) => scores.has(b.id)) : all;
+    }
+    // One that is chosen has its pill also with nothing in it: it is the way back.
+    const counts = new Map<string, number>([...chosenCategories].map((id) => [id, 0]));
+    for (const b of list) counts.set(b.category, (counts.get(b.category) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  }, [items, narrow, scores, filterQuery, chosenCategories, route.scope.kind]);
 
-  // Picking one leaves a single category: its pill stays, as the way back.
-  const showCategories = categoryBreakdown.length > 1 || categoryBreakdown.some(([id]) => hasOperator(query, `cat:${id}`));
+  const showCategories = categoryBreakdown.length > 1 || chosenCategories.size > 0;
+  /** The ten biggest, and any other that is chosen. */
+  const pills = categoryBreakdown.filter(([id], i) => i < 10 || chosenCategories.has(id));
+  const toggleCategory = (id: string) => setQuery(chosenCategories.has(id) ? withoutCategories(query, (value) => resolveByName(value, lib.categories)?.id === id) : withFilter(query, 'cat', id));
 
   // With a corrected spelling, what is marked in the posts is the word they really contain.
-  const highlight = useMemo(() => (scores?.corrections.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used)] : pq.highlight), [pq.highlight, scores]);
+  const highlight = useMemo(() => (scores?.corrections.length || scores?.also.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used), ...scores.also] : pq.highlight), [pq.highlight, scores]);
   const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}`;
   const filtering = !!query.trim();
   const activeFilters = operatorCount(pq);
@@ -610,6 +452,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     setFocus(null);
     const y = takePendingScroll();
     window.scrollTo({ top: 0 });
+    // A post the list still held from before (its pane opened or closed a moment ago) may not pull the page off its top.
+    virtualRegistry.look?.();
     if (!y) return;
     // The position belongs to the list as it was: beside the open post, if there was one. Any earlier, and the list would move again as its columns make room.
     return restoreScroll(y, () => {
@@ -682,7 +526,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   );
 
   // On a phone the bulk bar takes the tab bar's place: Back leaves the selection first, then the library (lib/select-history).
-  const phone = usePhone();
   const selecting = selectMode || selection.size > 0;
   // There, "posts by this person" is a chip under the search field, and the field holds only the words.
   const author = useMemo(() => (phone ? splitAuthor(query) : null), [phone, query]);
@@ -694,6 +537,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     const known = lib.authors.find((a) => a.handle.toLowerCase() === who) ?? lib.bookmarks.find((b) => b.author.handle.toLowerCase() === who)?.author;
     return known?.name || (lib.authors.some((a) => a.name.toLowerCase() === who) ? author.who : `@${author.who}`);
   }, [author, lib.authors, lib.bookmarks]);
+  const suggestions = useSearchSuggestions({ query, setQuery, enabled: !phone, found: shown.length, input: searchRef });
   useEffect(() => selectingChanged(selecting, phone), [selecting, phone]);
   useEffect(() => {
     const onPop = () => {
@@ -718,15 +562,12 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   }, [barUp]);
 
   // Tell screen-reader users what a search or filter did (not on first load: the count is in the heading).
+  // One that was typed while the posts were still loading is told of once they are all here.
   const announcedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (lib.loading || lib.partial) return;
     const key = `${routeKey}|${deferredQuery}`;
-    if (announcedFor.current === null) {
-      announcedFor.current = key;
-      return;
-    }
-    if (announcedFor.current === key) return;
+    announcedFor.current ??= key;
+    if (lib.loading || lib.partial || announcedFor.current === key) return;
     announcedFor.current = key;
     const found = t('library.resultsAnnounce', { count: shown.length });
     announce(authorName ? `${t('library.postsBy', { name: authorName })}. ${found}` : found, 700);
@@ -865,6 +706,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       const move = (d: number | Direction, extend = false) => {
         const beside = typeof d === 'string' && current ? virtualRegistry.neighbour?.(current.id, d)?.replace(/:0$/, '') : undefined;
         const step = typeof d === 'number' ? d : 0;
+        // The reader has scrolled well away from the current post: the first key shows it again, the next one goes on from it.
+        if (step && current && !activeId && !extend && isFarAway(current.id)) return goTo(current.id);
         // With no current post (after Back, a reload or a new view) the first key goes to the post under the reader's eyes.
         const start = idx < 0 && !gone ? firstOnScreen(items) : undefined;
         const next = gone ? items[step > 0 ? gap : gap - 1] : idx < 0 ? (items.find((b) => b.id === start) ?? items[0]) : typeof d === 'string' ? items.find((b) => b.id === beside) : items[Math.max(0, Math.min(items.length - 1, idx + step))];
@@ -898,6 +741,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       // On the wall and in the gallery they go where the eye does; in the rows of the list and the table, and inside the open post, up and down are k and j.
       const across = key === 'ArrowLeft' || key === 'ArrowRight';
       const wall = !!onPost && !!virtualRegistry.neighbour;
+      // In a video they wind it and change its volume.
+      if (key.startsWith('Arrow') && target?.closest?.('video')) return;
       if (across ? wall : key === 'ArrowDown' || key === 'ArrowUp') {
         const inWidget = !!target?.closest?.('[role="radiogroup"], [role="toolbar"], [role="tablist"], [role="combobox"], [role="group"]');
         if (inWidget || (!activeId && !onPost)) return;
@@ -914,12 +759,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         return;
       }
       if (key === 'Escape') {
-        if (activeId) return; // the panel closes itself
+        if (activeId || e.repeat) return; // the panel closes itself; the key still held down from that must not also clear the search
         if (selection.size || selectMode) setSelectMode(false);
         else if (query) setQuery('');
         return;
       }
       if (!singleKeys) return;
+      // Held down, a letter acts once: the next post has moved up, and D would remove that one too.
+      if (e.repeat && key !== 'j' && key !== 'k') return;
 
       switch (key) {
         case 'j':
@@ -966,10 +813,17 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             announce(t(selectMode ? 'library.selectOff' : 'library.selectOn'));
           }
           break;
+        case 'c':
         case 't':
         case 'm':
         case 'n': {
-          const intent = key === 't' ? 'tag' : key === 'm' ? 'collection' : 'note';
+          const intent = key === 'c' ? 'category' : key === 't' ? 'tag' : key === 'm' ? 'collection' : 'note';
+          // With Shift: what was chosen last, again. The menu opens when there is nothing to repeat.
+          const exists = (id: string) => (intent === 'category' ? !!lib.categoryMap.get(id)?.enabled : lib.collectionMap.has(id));
+          if (e.shiftKey && intent !== 'note' && acting.length && repeatChoice(intent, acting, exists)) {
+            e.preventDefault();
+            break;
+          }
           if (selected.length && intent !== 'note') {
             e.preventDefault();
             useUi.getState().requestEditor(intent, 'bulk');
@@ -993,6 +847,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || inOverlay(e.target)) return;
       e.preventDefault();
       searchRef.current?.focus({ preventScroll: true });
+      searchRef.current?.select();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1075,7 +930,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     showMetrics: settings.showMetrics,
     density,
     sort: effectiveSort,
-    onSort: setSort,
+    onSort: pickSort,
     onOpen,
     onToggleSelect,
     onSearch,
@@ -1084,18 +939,23 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   usePaintMark('route:library:painted', !lib.loading, routeKey);
   usePaintMark('search:painted', !lib.loading && !!query, query);
 
-  const unread = items.filter((b) => !b.read);
+  // What acts on the whole view acts on the posts it shows, once all of them are here.
+  const cannotAct = lib.partial || !shown.length;
+  const exportNames = useMemo(() => exportLabels(shown), [shown, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unread = shown.filter((b) => !b.read);
   const markAllRead = () => {
     holder.byHand(unread.map((b) => b.id));
     holder.clear();
     void readPosts(unread, true);
   };
-  const pendingAi = items.filter((b) => !b.aiAt && !b.partial).length;
+  /** What "Organize N with AI" sends: these posts and no others. */
+  const pendingAi = shown.filter((b) => !b.aiAt && !b.partial);
   const sortLabel = tOr(`sort.${effectiveSort}`, SORT_LABELS[effectiveSort]);
   // Why a search found nothing, in the user's terms: an operator is never quoted back as a word the posts "don't contain".
   const emptyReason = useMemo(() => {
-    if (items.length || !deferredQuery.trim()) return '';
-    const words = [pq.text, ...pq.phrases].join(' ').trim();
+    if (items.length || !filterQuery.trim()) return '';
+    // A phrase keeps its quotes beside other words.
+    const words = [pq.text, ...pq.phrases.map((p) => (pq.text || pq.phrases.length > 1 ? `"${p}"` : p))].join(' ').trim();
     // from: with nobody in the library to match (alone, or as every side of an OR) is the reason by itself.
     const nobody = (term: AuthorTerm) => !lib.bookmarks.some((b) => authorMatches(b.author, term));
     const unknown =
@@ -1103,10 +963,55 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         ? pq.fromTerms[0]
         : pq.any.find((group) => group.every((alt) => alt.fromTerms.length === 1 && !alt.text && nobody(alt.fromTerms[0]!)))?.[0]?.fromTerms[0];
     if (unknown) return t('library.noAuthorMatch', { name: unknown.value });
-    if (!activeFilters) return t('library.noMatchFor', { query: words || deferredQuery.trim() });
+    if (!activeFilters && pq.exclude.length) {
+      if (!words) return t('library.noFilterMatch');
+      // The posts have the word, and one with a minus hides them all.
+      if (narrow({ ...pq, exclude: [], excludeExact: [] }).some((b) => !scores || scores.has(b.id))) return t('library.noMatchExcluded', { query: words, excluded: withoutFilters({ ...pq, text: '', phrases: [] }) });
+    }
+    if (!activeFilters) return t('library.noMatchFor', { query: words || filterQuery.trim() });
     return words ? t('library.noMatchWithFilters', { query: words }) : t('library.noFilterMatch');
-  }, [items.length, deferredQuery, pq, lib.bookmarks, activeFilters, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items.length, filterQuery, pq, narrow, scores, lib.bookmarks, activeFilters, locale]); // eslint-disable-line react-hooks/exhaustive-deps
   const emptyLibrary = !lib.loading && !lib.partial && !lib.counts.total;
+  const emptyView = !lib.loading && !lib.partial && !items.length;
+  /** Posts that match a search which found nothing in this view: in the library, and in the Archive. */
+  const elsewhere = useMemo(() => {
+    if (!emptyView || !filterQuery.trim()) return { library: 0, archive: 0 };
+    const hits = applyOperators(lib.bookmarks, pq, ctx).filter((b) => !scores || scores.has(b.id));
+    const archive = hits.filter((b) => b.archived).length;
+    return { library: hits.length - archive, archive };
+  }, [emptyView, filterQuery, pq, ctx, scores, lib.bookmarks]);
+  const inLibrary = elsewhere.library > 0 && route.scope.kind !== 'all';
+  const inArchive = !inLibrary && elsewhere.archive > 0 && route.scope.kind !== 'archived';
+  /** This view would have posts, were they not in the Archive. */
+  const allArchived = emptyView && !filtering && route.scope.kind !== 'unread' && lib.bookmarks.some((b) => b.archived && matchesScope(b, route.scope, true));
+  const onlySaved = !!savedName && query.trim() === `saved:${savedRaw}`;
+  const cleared = withoutFilters(pq);
+  const canClearFilters = !!cleared && operatorCount(parseQuery(cleared)) < activeFilters;
+  const searchAgain = (q: string) => {
+    setQuery(q);
+    searchRef.current?.focus({ preventScroll: true });
+  };
+  const emptyBody = (): string => {
+    if (allArchived) return t('library.allArchived');
+    switch (route.scope.kind) {
+      case 'unread':
+        return t('library.caughtUp');
+      case 'archived':
+        return t(singleKeys ? 'library.emptyArchiveKey' : 'library.emptyArchive');
+      case 'starred':
+        return t(singleKeys ? 'library.emptyStarredKey' : 'library.emptyStarred');
+      case 'collection':
+        return t('library.emptyCollection');
+      case 'category':
+        return t('library.emptyCategory');
+      case 'tag':
+        return t('library.emptyTag');
+      case 'author':
+        return t('library.emptyAuthor');
+      default:
+        return t('library.emptyKind');
+    }
+  };
 
   return (
     <Page width="full" className="relative pb-28">
@@ -1127,8 +1032,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   aria-label={t('library.searchLabel')}
                   aria-keyshortcuts={singleKeys ? '/' : undefined}
                   onChange={(e) => setTyped(e.target.value)}
-                  onBlur={dropHidden}
+                  {...suggestions.field}
+                  {...suggestions.listeners}
+                  onBlur={(e) => {
+                    dropHidden();
+                    suggestions.leave(e);
+                  }}
                   onKeyDown={(e) => {
+                    // Enter and the arrows belong to an input method while it is composing (Hindi, for one).
+                    if (e.nativeEvent.isComposing) return;
+                    if (suggestions.onKey(e)) return;
                     if (e.key === 'Escape') {
                       if (typed) setTyped('');
                       else (e.target as HTMLInputElement).blur();
@@ -1146,6 +1059,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   spellCheck={false}
                   autoComplete="off"
                 />
+                {suggestions.panel}
                 <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
                   {typed ? (
                     <Tip label={t('library.clearSearch')} shortcut="Esc">
@@ -1158,7 +1072,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                       <Kbd>/</Kbd>
                     </span>
                   ) : null}
-                  <Popover>
+                  <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
                     <PopoverTrigger asChild>
                       <button
                         type="button"
@@ -1174,9 +1088,22 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                       query={query}
                       pq={parseQuery(query)}
                       setQuery={setQuery}
-                      onPickOperator={(example) => {
-                        setQuery(`${query.trim()} ${example}`.trim());
-                        searchRef.current?.focus({ preventScroll: true });
+                      onPickOperator={(op) => {
+                        const next = beginOperator(query, op);
+                        operatorBegun.current = next.back;
+                        setQuery(next.query);
+                        // On a phone they are a sheet, which keeps the focus for as long as it is open.
+                        setFiltersOpen(false);
+                      }}
+                      onCloseAutoFocus={(e) => {
+                        const back = operatorBegun.current;
+                        const el = searchRef.current;
+                        operatorBegun.current = null;
+                        if (back === null || !el) return;
+                        e.preventDefault();
+                        el.focus({ preventScroll: true });
+                        suggestions.offer();
+                        el.setSelectionRange(el.value.length - back, el.value.length - back);
                       }}
                     />
                   </Popover>
@@ -1190,7 +1117,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             <>
               <MenuLabel>{t('library.layout')}</MenuLabel>
               <MenuRadioGroup value={view} onValueChange={(v) => setView(v as ViewMode)}>
-                {VIEW_OPTIONS.map((v) => (
+                {viewOptions.map((v) => (
                   <MenuRadioItem key={v.id} value={v.id}>
                     {v.icon} {t(v.label)}
                   </MenuRadioItem>
@@ -1218,7 +1145,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                 </MenuTrigger>
                 <MenuContent className="w-48">
                   <MenuLabel>{t('library.sortBy')}</MenuLabel>
-                  <MenuRadioGroup value={effectiveSort} onValueChange={(v) => setSort(v as SortKey)}>
+                  <MenuRadioGroup value={effectiveSort} onValueChange={(v) => pickSort(v as SortKey)}>
                     {/* The table's column headers can pick a few more orders; one of those is listed while it is active. */}
                     {(SORT_MENU.includes(effectiveSort) ? SORT_MENU : [...SORT_MENU, effectiveSort])
                       .filter((k) => k !== 'relevance' || scores)
@@ -1233,7 +1160,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
               {/* Layouts: the one segmented control (arrow keys move and pick; 1–4 from anywhere). */}
               {fit === 'wide' ? (
-                <Segmented<ViewMode> label={t('library.layout')} iconOnly value={view} onChange={setView} options={VIEW_OPTIONS.map((v) => ({ value: v.id, label: t(v.label), icon: v.icon }))} />
+                <Segmented<ViewMode> label={t('library.layout')} iconOnly value={view} onChange={setView} options={viewOptions.map((v) => ({ value: v.id, label: t(v.label), icon: v.icon }))} />
               ) : fit === 'tight' ? (
                 <Menu>
                   <Tip label={`${t('library.layout')}: ${t(VIEW_OPTIONS.find((v) => v.id === view)!.label)}`}>
@@ -1271,33 +1198,42 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                         <MenuSeparator />
                       </>
                     ) : null}
-                    <MenuItem disabled={!unread.length} onSelect={markAllRead}>
+                    <MenuItem disabled={lib.partial || !unread.length} onSelect={markAllRead}>
                       <CheckCheck /> {t('library.markAllRead')}
                     </MenuItem>
-                    {aiAvailable ? (
-                      <MenuItem disabled={!items.length} onSelect={() => onAi(items.map((b) => b.id))}>
+                    {HAS_AI && aiAvailable ? (
+                      <MenuItem disabled={cannotAct} onSelect={() => askToSort(shown)}>
                         <Bot /> {t('library.reorganizeAi')}
                       </MenuItem>
                     ) : null}
-                    <MenuCheckItem checked={density === 'compact'} onCheckedChange={(on) => void updateSettings({ density: on ? 'compact' : 'comfortable' })}>
-                      {t('library.compact')}
-                    </MenuCheckItem>
+                    {view === 'list' || view === 'table' ? (
+                      <MenuCheckItem
+                        checked={density === 'compact'}
+                        onCheckedChange={(on) => {
+                          // On a phone the table is compact by itself: roomier rows are the list.
+                          if (tableAsList) setView('list');
+                          void updateSettings({ density: on ? 'compact' : 'comfortable' });
+                        }}
+                      >
+                        {t('library.compact')}
+                      </MenuCheckItem>
+                    ) : null}
                     <MenuSeparator />
                     <MenuLabel>{t('library.exportView')}</MenuLabel>
-                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => copyMarkdown(items, exportCtx))}>
-                      <ClipboardCopy /> {t('export.copyNotion')}
+                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => copyMarkdown(shown, exportCtx))}>
+                      <ClipboardCopy /> {exportNames.notion}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportMarkdown(items, exportCtx))}>
-                      {t('common.exportMd')}
+                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportMarkdown(shown, exportCtx))}>
+                      {exportNames.md}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportCsv(items, exportCtx))}>
-                      {t('common.exportCsv')}
+                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportCsv(shown, exportCtx))}>
+                      {exportNames.csv}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportObsidian(items, exportCtx))}>
-                      {t('export.obsidian')}
+                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportObsidian(shown, exportCtx))}>
+                      {exportNames.obsidian}
                     </MenuItem>
-                    <MenuItem disabled={!items.length} onSelect={() => void runExport(() => exportJson(items, exportCtx))}>
-                      {t('common.exportJson')}
+                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportJson(shown, exportCtx))}>
+                      {exportNames.json}
                     </MenuItem>
                   </MenuContent>
                 </Menu>
@@ -1309,7 +1245,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       </LibraryBar>
 
       {/* Nothing here to filter: an empty Archive is its title and how to use it. */}
-      {emptyLibrary || (!lib.loading && !scoped.length && !filtering) ? null : (
+      {emptyLibrary || (!lib.loading && !lib.partial && !scoped.length && !filtering) ? null : (
         <>
           <FilterRow label={t('library.quickFilters')} start={author?.who}>
             {author ? (
@@ -1337,32 +1273,32 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
             })}
             {showCategories ? <span aria-hidden className="mx-1.5 h-3.5 w-px shrink-0 bg-line-strong" /> : null}
             {showCategories
-              ? categoryBreakdown.slice(0, 10).map(([id, n]) => {
+              ? pills.map(([id, n]) => {
                 const c = lib.categoryMap.get(id);
                 if (!c) return null;
-                const op = `cat:${id}`;
-                const on = hasOperator(query, op);
+                const on = chosenCategories.has(id);
                 return (
-                  <Toolbar.Button key={id} aria-pressed={on} data-op={op} onClick={() => setQuery(toggleOperator(query, op))} className={pillCls(on)}>
+                  <Toolbar.Button key={id} aria-pressed={on} data-op={`cat:${id}`} onClick={() => toggleCategory(id)} className={pillCls(on)}>
                     {catName(c)}
                     <span className="text-[12px] font-normal tabular-nums">{n}</span>
                   </Toolbar.Button>
                 );
               })
               : null}
-            {aiAvailable && pendingAi > 0 ? (
+            {HAS_AI && aiAvailable && !lib.partial && pendingAi.length > 0 ? (
               <Toolbar.Button
-                onClick={() => onAi()}
+                onClick={() => askToSort(pendingAi, false)}
                 className={cn(pillCls(false), 'ml-auto font-medium text-fg-2')}
               >
-                {t('library.organizeAi', { count: pendingAi })}
+                {t('library.organizeAi', { count: pendingAi.length })}
               </Toolbar.Button>
             ) : null}
           </FilterRow>
         </>
       )}
 
-      <SearchNotes pq={pq} hits={scores} found={items.length} setQuery={setQuery} />
+      {/* The whole text: a filter left without its value is said so here. */}
+      <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} found={items.length} offered={!!suggestions.panel} setQuery={setQuery} />
       {view === 'gallery' && shown.length > 0 && shown.length < items.length ? (
         <p data-gallery-note className="mt-2 text-[13px] leading-5 text-muted">
           {t('library.galleryOnly')}{' '}
@@ -1373,7 +1309,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       ) : null}
 
       {/* Before the results in the DOM, so the actions are one Shift+Tab from a selected post. */}
-      <BulkBar items={shown} aiAvailable={aiAvailable} onAi={(ids) => onAi(ids)} exportContext={exportCtx} />
+      <BulkBar items={shown} aiAvailable={aiAvailable} onAi={onAi} exportContext={exportCtx} />
 
       <span ref={beforeList} tabIndex={-1} className="sr-only" />
       <div
@@ -1395,7 +1331,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           if (id && id !== useUi.getState().focusId) setFocus(id);
         }}
       >
-        {lib.loading ? (
+        {lib.loading || (lib.partial && !shown.length) ? (
           <LoadingPosts rows={view === 'list' || view === 'table'} />
         ) : !lib.counts.total ? (
           <EmptyState icon={<Bookmark />} title={t('library.emptyTitle')} action={<EmptyLibraryActions />}>
@@ -1404,17 +1340,34 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         ) : !items.length ? (
           <EmptyState
             icon={filtering ? <SearchX /> : route.scope.kind === 'archived' ? <Archive /> : route.scope.kind === 'starred' ? <Star /> : route.scope.kind === 'unread' ? <CheckCheck /> : <Bookmark />}
-            title={filtering ? t('library.noMatches') : t('library.nothingHere')}
+            title={t(filtering ? 'library.noMatches' : route.scope.kind === 'unread' ? 'library.noUnread' : 'library.nothingHere')}
             action={
               filtering ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setQuery('');
-                    searchRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  {pq.text || pq.phrases.length ? t('library.clearSearch') : t('library.clearFilters')}
+                // Two at most: where the search does find something, then the way back from it.
+                <>
+                  {inLibrary ? (
+                    <Button variant="secondary" onClick={() => searchLibrary(query)}>
+                      {t('library.searchAll')}
+                    </Button>
+                  ) : inArchive ? (
+                    <Button variant="secondary" onClick={() => navigate(withLibraryAddress('#/library/archived', { q: query, sort: 'saved' }))}>
+                      {t('library.searchArchive')}
+                    </Button>
+                  ) : null}
+                  {canClearFilters ? (
+                    <Button variant={inLibrary || inArchive ? 'ghost' : 'secondary'} onClick={() => searchAgain(cleared)}>
+                      {t('library.clearFilters')}
+                    </Button>
+                  ) : null}
+                  {canClearFilters && (inLibrary || inArchive) ? null : (
+                    <Button variant={canClearFilters || inLibrary || inArchive ? 'ghost' : 'secondary'} onClick={() => searchAgain('')}>
+                      {t(pq.text || pq.phrases.length ? 'library.clearSearch' : 'library.clearFilters')}
+                    </Button>
+                  )}
+                </>
+              ) : allArchived ? (
+                <Button variant="secondary" onClick={() => navigate('#/library/archived')}>
+                  {t('home.openArchive')}
                 </Button>
               ) : (
                 <Button variant="secondary" onClick={() => navigate('#/library/all')}>
@@ -1423,19 +1376,15 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
               )
             }
           >
-            {savedName && query.trim() === `saved:${savedRaw}`
-              ? t('library.noneSaved', { when: savedName })
-              : query
-                ? emptyReason
-                : route.scope.kind === 'unread'
-                  ? t('library.caughtUp')
-                  : route.scope.kind === 'archived'
-                    ? t(singleKeys ? 'library.emptyArchiveKey' : 'library.emptyArchive')
-                    : route.scope.kind === 'starred'
-                      ? t(singleKeys ? 'library.emptyStarredKey' : 'library.emptyStarred')
-                      : route.scope.kind === 'collection'
-                        ? t('library.emptyCollection')
-                        : t('library.addHere')}
+            {filtering ? (
+              <>
+                {onlySaved ? t('library.noneSaved', { when: savedName }) : emptyReason}
+                {inArchive ? <p>{t('library.archivedMatch', { count: elsewhere.archive })}</p> : null}
+                {inLibrary || inArchive || onlySaved ? null : <StaleHint />}
+              </>
+            ) : (
+              emptyBody()
+            )}
           </EmptyState>
         ) : view === 'grid' ? (
           <MasonryGrid {...layoutProps} />
@@ -1455,62 +1404,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   );
 }
 
-/** How wide a filter fades out where the row goes on. */
-const FADE = 32;
-
-/**
- * The quick filters: one Tab stop, ←/→ move between them. Their words line up with the title. The row
- * scrolls sideways, also with a plain mouse wheel, and fades at an edge that hides more, never cutting a word.
- */
+/** The quick filters: one Tab stop, ←/→ move between them. Their words line up with the title. */
 function FilterRow({ label, start, children }: { label: string; start?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   // Something new stands first: the row shows its beginning.
   useLayoutEffect(() => void (start && ref.current?.scrollTo({ left: 0 })), [start]);
-  const [more, setMore] = useState({ left: false, right: false });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => {
-      const left = el.scrollLeft > 1;
-      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-      setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const before = el.scrollLeft;
-      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      // At its end the row lets the page scroll on.
-      if (el.scrollLeft !== before) e.preventDefault();
-    };
-    const size = new ResizeObserver(read);
-    const observe = () => {
-      size.disconnect();
-      size.observe(el);
-      for (const child of el.children) size.observe(child);
-    };
-    // A pill came, went or changed its count: the row's own box does not change, its content does.
-    const content = new MutationObserver(observe);
-    observe();
-    content.observe(el, { childList: true });
-    el.addEventListener('scroll', read, { passive: true });
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      size.disconnect();
-      content.disconnect();
-      el.removeEventListener('scroll', read);
-      el.removeEventListener('wheel', onWheel);
-    };
-  }, []);
-  const mask = more.left || more.right ? `linear-gradient(to right, ${more.left ? `transparent, #000 ${FADE}px` : '#000'}, ${more.right ? `#000 calc(100% - ${FADE}px), transparent` : '#000'})` : undefined;
   return (
-    <Toolbar.Root
-      ref={ref}
-      aria-label={label}
-      data-more={[more.left && 'left', more.right && 'right'].filter(Boolean).join(' ') || undefined}
-      style={{ maskImage: mask, scrollPaddingInline: FADE }}
-      className="-mx-2.5 flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-    >
-      {children}
+    <Toolbar.Root asChild>
+      <ScrollStrip ref={ref} label={label} className="-mx-2.5 gap-0.5">
+        {children}
+      </ScrollStrip>
     </Toolbar.Root>
   );
 }

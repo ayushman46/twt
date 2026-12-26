@@ -1,11 +1,13 @@
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { RefreshCw } from 'lucide-react';
+import { Copy, RefreshCw } from 'lucide-react';
 import { rich, useT } from '@/i18n';
 import { db } from '@/lib/db';
 import { fmtLongDate } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
 import { syncFixText, syncRunText } from '@/lib/sync-text';
 import { useSyncView } from '@/hooks/sync';
+import { copyText } from '@/components/BookmarkMenu';
 import { startSync } from '@/components/SyncControl';
 import { Button, cn } from '@/components/ui/primitives';
 import { FOUND, Group, Row, Section, SwitchRow, type Update } from './parts';
@@ -70,7 +72,8 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
                     </span>
                     {note ? <span className={cn('block', r.status === 'error' ? 'text-bad' : 'text-muted')}>{note}</span> : null}
                   </span>
-                  <span className="text-muted tabular-nums">{rich(t('settings.runCounts', { found: r.found, added: r.added }), { b: (s) => <b className="font-medium text-fg">{s}</b> })}</span>
+                  <span className="text-right text-muted tabular-nums">{rich(t('settings.runCounts', { found: r.found, added: r.added }), { b: (s) => <b className="font-medium text-fg">{s}</b> })}</span>
+                  {r.report ? <SyncReport id={r.id} text={r.report} /> : null}
                 </li>
               );
             })}
@@ -78,5 +81,29 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
         </Group>
       ) : null}
     </Section>
+  );
+}
+
+/** The report of a sync that could not read something: shown in full before it can be copied. */
+function SyncReport({ id, text }: { id: string; text: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="col-span-2 mt-1">
+      <Button variant="outline" size="sm" aria-expanded={open} aria-controls={`report-${id}`} onClick={() => setOpen(!open)}>
+        {t('sync.report')}
+      </Button>
+      {open ? (
+        <div id={`report-${id}`} className="mt-2">
+          <p className="max-w-[62ch] text-muted">{t('sync.reportNote')}</p>
+          <pre tabIndex={0} lang="en" dir="ltr" aria-label={t('sync.report')} className="mt-2 max-h-64 overflow-auto rounded-lg border border-line p-3 text-[12px] leading-5 whitespace-pre-wrap text-fg-2">
+            {text}
+          </pre>
+          <Button variant="primary" size="sm" className="mt-2" onClick={() => void copyText(text, t('sync.reportCopied'))}>
+            <Copy /> {t('sync.reportCopy')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }

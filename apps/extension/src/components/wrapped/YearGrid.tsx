@@ -63,7 +63,7 @@ export function YearGrid({ s, className, style }: { s: WrappedStats; className?:
             const day = first + i;
             // Days still to come, and the 31st of a short month, stay empty.
             const real = day <= today && civilFromDays(day).m === m;
-            return <span key={day} data-day={real || undefined} className="aspect-square rounded-[3px]" style={{ gridRow: m, gridColumn: i + 2, background: real ? shade(s.byDay.get(day) ?? 0) : undefined }} />;
+            return <span key={day} data-day={real || undefined} className={cn('aspect-square rounded-[3px]', real && (s.byDay.get(day) ? 'forced-colors:bg-[CanvasText]!' : 'forced-colors:border forced-colors:border-[GrayText]'))} style={{ gridRow: m, gridColumn: i + 2, background: real ? shade(s.byDay.get(day) ?? 0) : undefined }} />;
           }),
         ];
       })}

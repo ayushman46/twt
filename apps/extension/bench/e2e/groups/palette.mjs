@@ -44,6 +44,7 @@ export async function run({ base, suite }) {
       ['unread inbox', '#/library/unread'],
       ['starred favorites', '#/library/starred'],
       ['archive', '#/library/archived'],
+      ['edit categories', '#/settings/categories'],
       ['settings preferences', '#/settings/general'],
       ['ai categorize settings', '#/settings/ai'],
       ['home', '#/home'],
@@ -80,6 +81,59 @@ export async function run({ base, suite }) {
       assert(!values.some((v) => v?.startsWith('archive ')), 'unrelated items still listed');
       await page.keyboard.press('Escape');
       await closed(page);
+    });
+
+    await suite.check('the window keeps its height and the groups their order while typing; the best match is on top', async () => {
+      await setHash(page, '#/home');
+      await open(page);
+      await sleep(300);
+      const heights = {};
+      const heads = {};
+      for (const q of ['', 's', 'star', 'design', 'flashcards', 'zzzz']) {
+        await page.$eval('[cmdk-input]', (i) => i.select());
+        await page.keyboard.press('Backspace');
+        if (q) await page.type('[cmdk-input]', q, { delay: 10 });
+        await sleep(150);
+        heights[q] = await page.$eval('[role=dialog]:has([cmdk-input])', (d) => Math.round(d.getBoundingClientRect().height));
+        heads[q] = await page.$$eval('[cmdk-group-heading]', (l) => l.map((e) => e.textContent));
+        const values = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+        assertEq(new Set(values).size, values.length, `a row twice for "${q}"`);
+      }
+      assertEq(new Set(Object.values(heights)).size, 1, `heights ${JSON.stringify(heights)}`);
+      const order = ['Top result', 'Go to', 'Actions', 'Collections', 'Categories', 'People', 'Tags', 'Bookmarks', 'Search'];
+      for (const [q, list] of Object.entries(heads)) {
+        // "flashcards" is only a hidden word of Recall, "zzzz" is nowhere: no sure match, so Search comes first and Enter searches.
+        const sure = !!q && q !== 'zzzz' && q !== 'flashcards';
+        assertEq(list[0] === 'Search', !!q && !sure, `Search first for "${q}"`);
+        const at = (q && !sure ? list.slice(1) : list).map((h) => order.indexOf(h));
+        assert(at.every((n, i) => n >= 0 && (!i || n > at[i - 1])), `"${q}": ${list.join()}`);
+        assertEq(list.includes('Top result'), sure, `a top result for "${q}"`);
+      }
+      await page.keyboard.press('Escape');
+      await closed(page);
+    });
+
+    await suite.check('a word that is only a hidden word of a page: Enter searches for it', async () => {
+      await setHash(page, '#/home');
+      await open(page);
+      await page.type('[cmdk-input]', 'flashcards', { delay: 10 });
+      await sleep(150);
+      await page.keyboard.press('Enter');
+      await closed(page);
+      await page.waitForFunction(() => location.hash.startsWith('#/library/all?') && new URLSearchParams(location.hash.split('?')[1]).get('q') === 'flashcards', { timeout: 3000 });
+    });
+
+    await suite.check('layout rows show their number key only in the Library, where it works', async () => {
+      const keys = async (at) => {
+        await setHash(page, at);
+        await open(page);
+        const found = await page.$$eval('[cmdk-item][data-value^="layout "]', (l) => l.map((e) => e.querySelector('kbd')?.textContent ?? '-').join(''));
+        await page.keyboard.press('Escape');
+        await closed(page);
+        return found;
+      };
+      assertEq(await keys('#/library/all'), '1234', 'in the Library');
+      assertEq(await keys('#/home'), '----', 'on Home');
     });
 
     await suite.check('typing text + Enter searches all bookmarks', async () => {
@@ -249,7 +303,7 @@ export async function run({ base, suite }) {
       const cats = await idbAll(page, 'categories');
       const c = cats.find((x) => x.enabled && x.id !== 'other');
       await open(page);
-      await page.click(item(`category ${c.name}`));
+      await page.click(item(`category:${c.id}`));
       await closed(page);
       await page.waitForFunction((h) => location.hash === h, { timeout: 3000 }, `#/library/category/${c.id}`);
     });

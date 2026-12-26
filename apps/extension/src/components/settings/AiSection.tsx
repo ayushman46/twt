@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { toast } from 'sonner';
 import { useT, type MessageKey } from '@/i18n';
 import { aiReady, aiStoppedUntil, requestAiAccess, resumeAutoAi } from '@/lib/ai-config';
+import { HAS_PRO } from '@/lib/build';
 import { fmtNumber } from '@/lib/format';
 import { stopAiRun } from '@/lib/shell-jobs';
 import type { Settings } from '@/lib/storage';
@@ -17,7 +18,7 @@ import { ConfirmDialog, Group, openTab, Row, Section, SwitchRow, type Update } f
 function useSetupParam(): 'nvidia' | 'pro' | null {
   const read = (): 'nvidia' | 'pro' | null => {
     const v = new URLSearchParams(location.hash.split('?')[1] ?? '').get('setup');
-    return v === 'nvidia' || v === 'pro' ? v : null;
+    return v === 'nvidia' || (HAS_PRO && v === 'pro') ? v : null;
   };
   const [value, setValue] = useState(read);
   useEffect(() => {
@@ -65,6 +66,9 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
 
 const MODEL_LABEL: MessageKey[] = ['settings.modelFast', 'settings.modelBalanced', 'settings.modelBetter', 'settings.modelBest'];
 
+/** What a build is makes no difference between two renders, so the hook below is always or never called. */
+const NO_RECHECK: ReturnType<typeof useLicenseRecheck> = { busy: false, recheck: async () => undefined };
+
 export function AiSection({ settings, update, onAi }: { settings: Settings; update: Update; onAi: (ids?: string[], force?: boolean) => void }) {
   const t = useT();
   const ai = useUi((s) => s.ai);
@@ -75,20 +79,20 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
   const pending = waiting ?? 0;
   const { labels } = usePrices(settings);
   const lic = settings.license;
-  const isPro = lic?.status === 'active';
+  const isPro = HAS_PRO && lic?.status === 'active';
   const savedKey = settings.ai.apiKey;
   const mode = settings.ai.provider;
   const on = aiReady(settings);
-  const who = mode === 'pro' ? t('settings.whoPro') : 'NVIDIA';
+  const who = HAS_PRO && mode === 'pro' ? t('settings.whoPro') : 'NVIDIA';
   const setup = useSetupParam();
 
-  const [open, setOpen] = useState<'pro' | 'nvidia' | null>(() => setup ?? (on ? null : mode === 'byok' || savedKey ? 'nvidia' : 'pro'));
+  const [open, setOpen] = useState<'pro' | 'nvidia' | null>(() => setup ?? (on ? null : !HAS_PRO || mode === 'byok' || savedKey ? 'nvidia' : 'pro'));
   const [key, setKey] = useState('');
   const [checking, setChecking] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [confirmRerun, setConfirmRerun] = useState(false);
-  const { busy: rechecking, recheck } = useLicenseRecheck(update);
+  const { busy: rechecking, recheck } = HAS_PRO ? useLicenseRecheck(update) : NO_RECHECK;
   const keyRef = useRef<HTMLInputElement>(null);
   const licenseRef = useRef<HTMLInputElement>(null);
   const keyId = useId();
@@ -145,11 +149,11 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
   /** Switch to a provider that is already set up. Refused by the browser: AI stays as it was. */
   const turnOn = async (provider: 'pro' | 'byok') => {
     if (!(await requestAiAccess(provider))) {
-      toast.error(t(provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission'));
+      toast.error(t(HAS_PRO && provider === 'pro' ? 'ask.error.consent' : 'ask.error.permission'));
       return;
     }
     await update((s) => ({ ai: { ...s.ai, provider } }));
-    toast.success(t(provider === 'pro' ? 'settings.proOn' : 'settings.byokOn'));
+    toast.success(t(HAS_PRO && provider === 'pro' ? 'settings.proOn' : 'settings.byokOn'));
   };
 
   // After Stop, the pause ends with AI itself: turning it on again starts afresh.
@@ -169,13 +173,13 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
   }, [ai.running]);
 
   const progress = ai.running ? (ai.total ? t('settings.organizing', { done: ai.done, total: ai.total }) : t('settings.countingPosts')) : null;
-  const proInUse = on && mode === 'pro';
+  const proInUse = HAS_PRO && on && mode === 'pro';
   const keyInUse = on && mode === 'byok';
-  const getPro = (
+  const getPro = HAS_PRO ? (
     <Button variant={on ? 'outline' : 'primary'} onClick={() => openTab(`${BRAND.website}/#pricing`)}>
       {t('settings.getPro')} <ExternalLink />
     </Button>
-  );
+  ) : null;
 
   return (
     <Section title={t('settings.aiFeatures')} description={t('settings.aiDesc')}>
@@ -188,7 +192,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
       </div>
 
       <Group title={t('settings.aiChoose')}>
-        <Option
+        {HAS_PRO ? <Option
           name="pro"
           open={open === 'pro'}
           onToggle={() => setOpen(open === 'pro' ? null : 'pro')}
@@ -230,7 +234,7 @@ export function AiSection({ settings, update, onAi }: { settings: Settings; upda
               <LicenseForm update={update} switchToPro="always" inputRef={licenseRef} />
             </div>
           )}
-        </Option>
+        </Option> : null}
 
         <Option
           name="nvidia"

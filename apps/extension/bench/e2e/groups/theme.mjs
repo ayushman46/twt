@@ -80,6 +80,8 @@ function lowContrast(page, root, min = 4.5) {
         }
         return layers.reverse().reduce((under, c) => over(c, under), [255, 255, 255]);
       };
+      // A filled icon (the verified badge, with its tick cut out of it) is seen by its fill.
+      const filled = (el) => (el.tagName === 'svg' && /(^| )fill-/.test(el.getAttribute('class')) ? getComputedStyle(el).fill : null);
       const out = [];
       let seen = 0;
       for (const el of document.querySelectorAll(`${rootSel} *`)) {
@@ -89,9 +91,9 @@ function lowContrast(page, root, min = 4.5) {
         if (r.width < 2 || r.height < 2) continue;
         seen++;
         const bg = surface(el);
-        const [a, b] = [lum(over(rgba(getComputedStyle(el).color), bg)), lum(bg)].sort((x, y) => y - x);
+        const [a, b] = [lum(over(rgba(filled(el) ?? getComputedStyle(el).color), bg)), lum(bg)].sort((x, y) => y - x);
         const ratio = (a + 0.05) / (b + 0.05);
-        if (ratio < (text ? floor : 3)) out.push(`${el.tagName.toLowerCase()} "${el.textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}:1`);
+        if (ratio < (text ? floor : 3)) out.push(`${text ? el.tagName.toLowerCase() : `svg.${el.getAttribute('class')} in ${el.parentElement.className}`.slice(0, 120)} "${el.textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}:1`);
       }
       return seen ? out : [`nothing to measure in ${rootSel}`];
     },
@@ -205,6 +207,33 @@ export async function run({ base, suite }) {
             .filter((r) => Math.min(...r) < 3);
         });
         assert(!low.length, `track and knob contrast: ${JSON.stringify(low)}`);
+      });
+
+      await suite.check(`higher contrast: Library and Settings pass axe and AA (${system})`, async () => {
+        await setHash(page, '#/settings/general');
+        const sw = '[data-setting="contrast"] [role="switch"]';
+        await page.waitForSelector(sw);
+        await page.click(sw);
+        await page.waitForFunction(() => document.documentElement.dataset.contrast === 'more', { timeout: 3000 });
+        await new Promise((r) => setTimeout(r, 300));
+        try {
+          const problems = [];
+          for (const h of ['#/settings/general', '#/library/all']) {
+            await setHash(page, h);
+            problems.push(...(await axeViolations(page, 'main')), ...(await lowContrast(page, 'main')), ...(await lowContrast(page, 'aside')));
+          }
+          assert(!problems.length, problems.slice(0, 8).join('; '));
+        } finally {
+          await setHash(page, '#/settings/general');
+          await page.click(sw);
+          await page.waitForFunction(() => !document.documentElement.dataset.contrast, { timeout: 3000 });
+          // The switch saved the whole of the settings, the theme of the check above with them.
+          await page.evaluate(() => {
+            const kept = JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}');
+            if (kept.settings) delete kept.settings.theme;
+            localStorage.setItem('__twtdash_preview_storage', JSON.stringify(kept));
+          });
+        }
       });
 
       await suite.check(`toasts are ink: words, icon and button are readable (${system})`, async () => {

@@ -161,6 +161,31 @@
   --star: #b86e00;
 }
 
+/* Higher contrast: the switch in Settings, or the device asks for it (hooks/data useContrast). Same surfaces, stronger words and edges. */
+:root[data-contrast='more'] {
+  --muted: var(--fg-2);
+  --faint: #5d5c59;
+  --line: rgb(17 17 17 / 0.35);
+  --line-strong: #6f6e6a;
+  --hover: rgb(17 17 17 / 0.1);
+  --active: rgb(17 17 17 / 0.16);
+}
+.dark[data-contrast='more'] {
+  --muted: #cfcfcb;
+  --faint: #a3a39e;
+  --line: rgb(255 255 255 / 0.35);
+  --line-strong: #a3a39e;
+  --hover: rgb(255 255 255 / 0.1);
+  --active: rgb(255 255 255 / 0.16);
+}
+[data-contrast='more'] .bg-tile {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+[data-contrast='more'] :is(p, dd, li, blockquote) a[href] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /*
  * Page geometry. The window scrolls, not the sheet: the sheet's edge is drawn by a fixed-size sticky
  * frame (.sheet-frame, in App.tsx) that masks what scrolls past it. Everything that sticks, sticks inside:
@@ -187,8 +212,25 @@
     --toast-bottom: 24px;
   }
 }
+/* A short window (300 to 400% zoom, a phone on its side): the bars scroll away with the page, the content gets the height. */
+@media (max-height: 420px) and (max-width: 767.98px) {
+  :root {
+    --tab-bar-h: calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-height: 260px) and (max-width: 767.98px) {
+  :root {
+    --tab-bar-h: 0px;
+  }
+}
 
 @theme {
+  /* In px, as every matchMedia in the app is. In rem they would move with the browser's font size and the two would disagree. */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
   --spacing-page-bar: var(--page-bar-h);
   --spacing-under-bar: calc(var(--sheet-gap) + var(--page-bar-h));
 }
@@ -384,6 +426,12 @@
   }
 }
 
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
+
 @keyframes pop {
   0% {
     transform: scale(1);
@@ -565,6 +613,10 @@
   .dot-grid {
     background: none;
   }
+  /* A placeholder for a short wait: nothing for 200ms, then it is there. */
+  .late {
+    animation: late 1ms linear 200ms both;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -673,6 +725,38 @@ body {
 }
 [data-page-bar] ~ div > nav {
   top: calc(var(--spacing-under-bar) + 16px);
+}
+
+/* The short window of the page geometry above. */
+@media (max-height: 420px) {
+  html {
+    scroll-padding-top: 12px;
+  }
+  /* Heavier than, and after, `[data-page-bar] ~ [data-library-toolbar]`, or its `top` would push the bar down. */
+  [data-page-bar],
+  [data-page-bar] ~ [data-library-toolbar],
+  [data-library-toolbar],
+  .top-under-bar.sticky,
+  .bottom-page.sticky {
+    position: relative;
+    inset-block: auto;
+  }
+  [data-tab-bar] span {
+    display: none;
+  }
+}
+/* Shorter still: the tab bar is the first line of the page. Home, and it is there. */
+@media (max-height: 260px) {
+  .on-ground:has(> [data-tab-bar]) {
+    position: relative;
+    padding-top: 40px;
+  }
+  [data-tab-bar] {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 40px;
+    border-block: 0 1px;
+  }
 }
 
 /*

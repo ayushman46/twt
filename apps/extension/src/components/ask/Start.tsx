@@ -4,6 +4,7 @@ import { useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
 import { aiReady } from '@/lib/ai-config';
+import { HAS_AI, HAS_PRO } from '@/lib/build';
 import type { SavedAnswer, Suggestion } from '@/lib/ask';
 import { fmtShortDate } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
@@ -15,11 +16,15 @@ const ROW = '-mx-3 flex min-h-10 w-[calc(100%+24px)] items-baseline gap-4 rounde
 export const TEXT_LINK =
   'rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-[3px] transition-colors duration-150 hover:text-fg hover:decoration-current';
 
-/** What leaves this browser, and who answers. Said before the first question, not in a policy. */
-export function PrivacyLine({ settings }: { settings: Settings }) {
+function SearchedHere(_: { settings: Settings }) {
+  const t = useT();
+  return <p className="text-[13px] leading-5 text-muted">{t('ask.searchedHere')}</p>;
+}
+
+function WhoAnswers({ settings }: { settings: Settings }) {
   const t = useT();
   const ready = aiReady(settings);
-  const pro = settings.ai.provider === 'pro';
+  const pro = HAS_PRO && settings.ai.provider === 'pro';
   const model = AI_MODELS.find((m) => m.id === settings.ai.model)?.label ?? settings.ai.model;
   return (
     <p className="text-[13px] leading-5 text-muted">
@@ -32,6 +37,9 @@ export function PrivacyLine({ settings }: { settings: Settings }) {
     </p>
   );
 }
+
+/** What leaves this browser, and who answers. Said before the first question, not in a policy. */
+export const PrivacyLine = HAS_AI ? WhoAnswers : SearchedHere;
 
 function List({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -56,7 +64,7 @@ export function Start({ composer, settings, suggestions, recent, onPick, onResto
       <h2 className="text-page text-balance text-fg">{t('ask.startTitle', { count: lib.counts.total })}</h2>
       {/* The library's own count leaves archived posts out. */}
       {lib.counts.archived ? <p className="mt-1 text-[13px] leading-5 text-muted">{t('common.includesArchived', { count: lib.counts.archived })}</p> : null}
-      <p className="mt-2 text-[15px] leading-[23px] text-muted">{aiReady(settings) ? t('ask.startBody') : t('ask.startBodyLocal')}</p>
+      <p className="mt-2 text-[15px] leading-[23px] text-muted">{HAS_AI && aiReady(settings) ? t('ask.startBody') : t('ask.startBodyLocal')}</p>
       <div className="mt-6">{composer}</div>
       <div className="mt-3">
         <PrivacyLine settings={settings} />

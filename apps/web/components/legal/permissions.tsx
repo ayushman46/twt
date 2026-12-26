@@ -36,10 +36,11 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
         code: ["https://x.com/*", "https://twitter.com/*"],
         body: (
           <>
-            This is how Chrome words it when you install. On x.com, twtdash reads the posts X loads for you in memory; only
+            Browsers word it much like this when you install. On x.com, twtdash reads the posts X loads for you in memory; only
             the ones you bookmark (or like, if you turn that on) are saved, on your device. It also reads which X account is
-            signed in, so it only imports your own likes. “Change” covers the sync panel it shows on the page, scrolling your
-            bookmarks page during a sync, and pressing X’s own “Retry” button if X asks it to slow down. twtdash never posts,
+            signed in, to save only your own likes and keep your accounts apart, and stores your X handle and account
+            number in this browser. “Change” covers the sync panel it shows on the page, opening and scrolling your
+            bookmarks or likes page during a sync, opening X’s login page if you’re logged out, and pressing X’s own “Retry” button if X asks it to slow down. twtdash never posts,
             likes, follows or deletes anything on X.
           </>
         ),
@@ -48,7 +49,7 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
         icon: KeyRound,
         name: "Talk to NVIDIA (optional)",
         code: ["https://integrate.api.nvidia.com/*"],
-        body: "Your browser asks you first, and only if you use AI with your own free NVIDIA key. It lets posts go straight from your browser to NVIDIA. Say no and everything else keeps working. Pro needs no extra permission.",
+        body: "Only in the version from this website. Your browser asks you first, and only if you use AI with your own NVIDIA key. It lets posts go straight from your browser to NVIDIA. Say no and everything else keeps working.",
       },
     ],
     notAsked: {
@@ -77,10 +78,11 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
         code: ["https://x.com/*", "https://twitter.com/*"],
         body: (
           <>
-            इंस्टॉल करते समय Chrome इसे इन्हीं शब्दों में दिखाता है। x.com पर twtdash उन पोस्ट को मेमोरी में पढ़ता है जो X आपके
+            इंस्टॉल करते समय ब्राउज़र इसे लगभग इन्हीं शब्दों में दिखाते हैं। x.com पर twtdash उन पोस्ट को मेमोरी में पढ़ता है जो X आपके
             लिए लोड करता है; सेव सिर्फ़ वही होती हैं जिन्हें आप बुकमार्क करते हैं (या लाइक करते हैं, अगर आपने यह चालू किया हो),
-            और वे भी आपके डिवाइस पर। यह यह भी पढ़ता है कि कौन-सा X अकाउंट साइन इन है, ताकि सिर्फ़ आपके अपने लाइक इंपोर्ट हों।
-            “बदलना” का मतलब: पेज पर सिंक का पैनल दिखाना, सिंक के दौरान बुकमार्क पेज स्क्रॉल करना, और X के धीमा करने को कहने पर
+            और वे भी आपके डिवाइस पर। यह यह भी पढ़ता है कि कौन-सा X अकाउंट साइन इन है, ताकि सिर्फ़ आपके अपने लाइक सेव
+            हों और आपके अलग-अलग अकाउंट की पोस्ट अलग रहें। आपका X हैंडल और अकाउंट नंबर इसी ब्राउज़र में सेव होते हैं।
+            “बदलना” का मतलब: पेज पर सिंक का पैनल दिखाना, सिंक के दौरान आपका बुकमार्क या लाइक पेज खोलना और स्क्रॉल करना, लॉग इन न होने पर X का लॉगिन पेज खोलना, और X के धीमा करने को कहने पर
             X का अपना “Retry” बटन दबाना। twtdash X पर कभी कुछ पोस्ट, लाइक, फ़ॉलो या डिलीट नहीं करता।
           </>
         ),
@@ -89,7 +91,7 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
         icon: KeyRound,
         name: "NVIDIA से जुड़ना (आपकी मर्ज़ी से)",
         code: ["https://integrate.api.nvidia.com/*"],
-        body: "ब्राउज़र पहले आपसे पूछता है, और सिर्फ़ तब जब आप अपनी मुफ़्त NVIDIA key से AI इस्तेमाल करें। इससे पोस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं। मना कर दें तो बाकी सब चलता रहता है। Pro के लिए किसी अलग अनुमति की ज़रूरत नहीं।",
+        body: "यह सिर्फ़ इस वेबसाइट वाले वर्शन में है। ब्राउज़र पहले आपसे पूछता है, और सिर्फ़ तब जब आप अपनी NVIDIA key से AI इस्तेमाल करें। इससे पोस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं। मना कर दें तो बाकी सब चलता रहता है।",
       },
     ],
     notAsked: {

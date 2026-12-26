@@ -27,12 +27,14 @@ import {
   cleanCitations,
   defaultTranslateTarget,
   isSummaryRequest,
+  markWords,
   needTopicMessage,
   normalizeText,
   notSavedMessage,
   parseCitations,
   parseMarkdownLite,
   rankBookmarks,
+  matchTotal,
   retrieveForQuestion,
   selectContext,
   skeleton,
@@ -122,6 +124,60 @@ describe('question analysis', () => {
     expect(analyzeQuestion('is hafte kya save kiya', NOW).since).toBe(NOW - 7 * DAY);
     expect(analyzeQuestion('पिछले महीने क्या सेव किया?', NOW)).toMatchObject({ since: new Date(2026, 8, 1).getTime(), until: new Date(2026, 9, 1).getTime() });
     expect(analyzeQuestion('posts from the last 3 days', NOW).since).toBe(NOW - 3 * DAY);
+  });
+
+  it('months, years and "since" are a time only when the question is about saving', () => {
+    const local = (y: number, m: number) => new Date(y, m, 1).getTime();
+    const now = new Date(2026, 6, 15).getTime();
+    const at = (q: string) => analyzeQuestion(q, now);
+    for (const [q, since, until] of [
+      ['What did I save in March?', local(2026, 2), local(2026, 3)],
+      ['What did I save in December', local(2025, 11), local(2026, 0)],
+      ['posts I saved in July', local(2026, 6), local(2026, 7)],
+      ['what I bookmarked during May 2024', local(2024, 4), local(2024, 5)],
+      ['what did I save in march last year', local(2025, 2), local(2025, 3)],
+      ['What did I save in 2025?', local(2025, 0), local(2026, 0)],
+      ['what have I saved since October', local(2025, 9), undefined],
+      ['saved since 2024', local(2024, 0), undefined],
+      ['what did I save since March 5', new Date(2026, 2, 5).getTime(), undefined],
+      ['what did I save since March 5th, 2024', new Date(2024, 2, 5).getTime(), undefined],
+      ['saved since July 20', new Date(2025, 6, 20).getTime(), undefined],
+    ] as const) {
+      expect(at(q), q).toMatchObject({ since, terms: [] });
+      expect(at(q).until, q).toBe(until);
+    }
+    expect(at('what did I save about rust in March').terms).toEqual(['rust']);
+    for (const q of ['rust posts from 2023', 'GPT 2023 paper', 'papers in 2023', 'saved posts from 2023', 'What did I save about the march on Rome', 'how to save tax in March', 'why it may fail, saved', 'what did I save in 2031']) expect(at(q).since, q).toBeUndefined();
+    expect(at('GPT 2023 paper').terms).toContain('2023');
+  });
+
+  it('counts hours and years too, and numbers written as words', () => {
+    for (const [q, days] of [
+      ['AI in the last 24 hours', 1], ['AI in the last 2 years', 730], ['AI posts from the last two weeks', 14], ['AI from the past few days', 3], ['AI in the last couple of months', 60], ['pichle do hafte AI', 14], ['पिछले 24 घंटे AI', 1], ['पिछले दो साल AI', 730], ['पिछले 3 दिनों AI', 3],
+    ] as const) expect(analyzeQuestion(q, NOW), q).toMatchObject({ since: NOW - days * DAY, until: undefined, terms: ['ai'] });
+  });
+
+  it('"what is month over month growth" names no month', () => {
+    for (const q of ['What is month over month growth?', 'What is week over week growth', 'is year-over-year growth', 'what is month to month growth']) expect(analyzeQuestion(q, NOW), q).toMatchObject({ since: undefined, terms: ['growth'] });
+    expect(analyzeQuestion('is month kya save kiya', NOW).since).toBe(new Date(2026, 9, 1).getTime());
+    expect(analyzeQuestion('is week kya save kiya', NOW).since).toBe(NOW - 7 * DAY);
+  });
+
+  it('C++, C#, F#, C and R are topics', () => {
+    const code = [bm('cpp', 'Modern C++ in one page'), bm('cpp2', 'Notes #cpp'), bm('cs', 'C# records, explained'), bm('c', 'Pointers in C are fine'), bm('r', 'Plotting with R.'), bm('rust', 'Rust lifetimes'), bm('no', 'abc++ R&D, C-suite, 30°C, vitamin c')];
+    const find = (q: string, previous?: { question: string; citedIds: string[]; vagueOnly: boolean }) => {
+      const r = retrieveForQuestion(q, code, { now: NOW, previous, substringSearch: () => new Map() });
+      expect(r.needsTopic, q).toBe(false);
+      return r.ranked.map((x) => x.b.id).sort();
+    };
+    expect(find('What did I save about C++?')).toEqual(['cpp', 'cpp2']);
+    expect(find('cpp')).toEqual(['cpp', 'cpp2']);
+    expect(find('C# posts')).toEqual(['cs']);
+    expect(find('posts about R')).toEqual(['r']);
+    expect(find('What did I save about C?')).toEqual(['c']);
+    expect(find('and C++?', { question: 'Rust', citedIds: [], vagueOnly: true })).toEqual(['cpp', 'cpp2']);
+    expect(analyzeQuestion('posts about c', NOW).terms).toEqual([]);
+    expect(markWords('Modern C++ here', ['c++'])).toEqual([{ text: 'Modern ', hit: false }, { text: 'C++', hit: true }, { text: ' here', hit: false }]);
   });
 
   it('last week is the Monday to Sunday before this one; the past week is the last seven days', () => {
@@ -448,6 +504,17 @@ describe('citations', () => {
   it('normalises and cleans citations in the text', () => {
     expect(cleanCitations('A [1, 3] B [7] C [Post 2] D 【4】', 4)).toBe('A [1][3] B  C [2] D [4]');
   });
+
+  it('leaves the numbers in code alone', () => {
+    const answer = 'Use `argv[1]` and `items[0]` here [2].\n```\nx = a[3]\n```\nSee `[4]` and [9].';
+    expect(cleanCitations(answer, 4)).toBe(answer.replace('[9]', ''));
+    expect(parseCitations(answer, ids)).toEqual({ numbers: [2, 4], ids: ['b', 'd'], invalid: [9] });
+    // Still being written, or cut off.
+    expect(cleanCitations('```\na[0]', 4)).toBe('```\na[0]');
+    // No post is number 0: that is code, not a wrong citation.
+    expect(cleanCitations('Read `[0]` first [1].', 4)).toBe('Read `[0]` first [1].');
+    expect(parseCitations('Read `[0]` first [1].', ids)).toMatchObject({ numbers: [1], invalid: [] });
+  });
 });
 
 /* -------------------------------------------------------- Markdown-lite */
@@ -726,6 +793,41 @@ describe('questions without a topic, and follow-ups', () => {
     expect(r.ranked.map((x) => x.b.id)).not.toContain('protein');
   });
 
+  it('with AI a new question about one topic is not mixed with the last one; "and rust?" is', () => {
+    const more = [...library, bm('rust', 'Rust ownership in one drawing', { savedAt: NOW - 50 * DAY }), bm('rust-2', 'Rust error handling')];
+    const find = (q: string, question?: string) => retrieveForQuestion(q, more, { categories, now: NOW, previous: question ? { question, citedIds: ['agents'], contextIds: ['agents'] } : undefined });
+    const alone = find('What did I save about Rust?');
+    expect(alone.context.map((b) => b.id).sort()).toEqual(['rust', 'rust-2']);
+    for (const before of ['What did I save about AI agents?', 'AI this week', 'what does @mayabuilds think about agents']) {
+      const r = find('What did I save about Rust?', before);
+      expect(r.context, before).toEqual(alone.context);
+      expect(r.analysis, before).toEqual(alone.analysis);
+      for (const q of ['and Rust?', 'What about Rust?', 'और Rust?']) expect(find(q, before).analysis.terms, q).toEqual(expect.arrayContaining(['rust', 'agent'].filter((x) => x === 'rust' || before.includes(x))));
+    }
+    expect(find('and Rust?', 'what does @mayabuilds think about agents').analysis.authors).toEqual([]);
+    // About what was found, not about the words "best" or "example".
+    expect(find('which one is the best?', 'What did I save about AI agents?')).toMatchObject({ topic: 'What did I save about AI agents?', analysis: { terms: ['ai', 'agent'] } });
+    expect(find('any examples?', 'What did I save about AI agents?').context.map((b) => b.id)).toEqual(['agents']);
+  });
+
+  it('nothing on the topic from that time: looks at all times and says so', () => {
+    const r = ask('what did I save about protein this week');
+    expect(r).toMatchObject({ windowEmpty: false, topicNotThen: true, weak: false });
+    expect(r.context[0]!.id).toBe('protein');
+    expect(ask('what did I save about RAG this week')).toMatchObject({ topicNotThen: false });
+    expect(ask('quantum knitting this week')).toMatchObject({ topicNotThen: false, ranked: [] });
+  });
+
+  it('counts the matching posts an answer leaves out, and only when it leaves some out', () => {
+    const many = [...library, ...Array.from({ length: 20 }, (_, i) => bm(`k${i}`, `Kubernetes note number${i} ${i % 2 ? 'cluster' : 'pod'}`, { handle: `u${i}`, savedAt: NOW - DAY }))];
+    const total = (q: string) => matchTotal(retrieveForQuestion(q, many, { categories, now: NOW }));
+    expect(total('kubernetes')).toBe(20);
+    // One word of the two is not a match.
+    expect(total('kubernetes cluster')).toBeUndefined();
+    expect(total('What did I save this week?')).toBe(21);
+    for (const q of ['protein', 'latest posts', 'what did I save today', 'quantum knitting']) expect(total(q), q).toBeUndefined();
+  });
+
   it('IT, US and WHO find the posts that write them in capitals, never the last topic or every "it"', () => {
     const more = [...library, bm('visa', 'US visa interview slots open'), bm('sleep', 'WHO guidelines on sleep'), bm('lower', 'who told us about it')];
     const previous = { question: 'cricket', citedIds: ['cricket'], contextIds: ['cricket'], vagueOnly: true };
@@ -860,6 +962,81 @@ describe('a question for somebody’s posts', () => {
     expect(ids('Virat Kohli ki batting')).toContain('batting');
     expect(ask('what does @leo_ships say about @mayabuilds').people).toMatchObject({ saved: ['leo_ships'], missing: [] });
     expect(ids('what does @leo_ships say about @mayabuilds')).toEqual(['leo-about']);
+  });
+
+  it('leaves out who is to be left out', () => {
+    for (const q of ['pricing but not from @mayabuilds', 'pricing except @mayabuilds', '@mayabuilds के अलावा pricing', 'pricing, not by Maya Chen', 'pricing other than @mayabuilds']) {
+      const r = ask(q);
+      expect(r.ranked.map((x) => x.b.id).sort(), q).toEqual(['leo-about', 'leo-price']);
+      expect(r.analysis, q).toMatchObject({ terms: ['pric'], authors: [] });
+    }
+    expect(ids('posts not from @mayabuilds')).toHaveLength(people.length - 2);
+    expect(ids('pricing except @mayabuilds and @leo_ships')).toEqual([]);
+    expect(ask('tell me more', { question: 'pricing except @mayabuilds', citedIds: [], vagueOnly: true }).ranked.map((r) => r.b.id).sort()).toEqual(['leo-about', 'leo-price']);
+    expect(ask('except @leo_ships', { question: 'pricing', citedIds: [], vagueOnly: true }).ranked.map((r) => r.b.id)).toEqual(['maya-price']);
+  });
+
+  it('leaves them out however it is put, in lists, and in the questions after', () => {
+    for (const q of ['pricing aside from @mayabuilds', "pricing that isn't from @mayabuilds", 'pricing not written by @mayabuilds', 'pricing except posts from @mayabuilds', 'exclude @mayabuilds pricing', 'pricing from everyone except Maya Chen']) {
+      expect(ids(q).sort(), q).toEqual(['leo-about', 'leo-price']);
+      expect(ask(q).analysis.terms, q).toEqual(['pric']);
+    }
+    for (const q of ['pricing not by Maya Chen and Leo Fischer', 'pricing not from Maya Chen and @leo_ships', 'pricing not from @mayabuilds and Leo Fischer']) {
+      expect(ask(q), q).toMatchObject({ ranked: [], analysis: { terms: ['pric'] } });
+    }
+    const narrowed = ask('except @leo_ships', { question: 'pricing', citedIds: [], vagueOnly: true });
+    expect(ask('tell me more', { question: narrowed.topic, citedIds: [], vagueOnly: true }).ranked.map((r) => r.b.id)).toEqual(['maya-price']);
+    expect(ask('except @leo_ships', { question: 'posts from Maya Chen and Leo Fischer', citedIds: [], vagueOnly: true }).people?.saved).toEqual(['mayabuilds']);
+    expect(ask('growth without Machine Learning').analysis.terms).toHaveLength(3);
+  });
+
+  it('"don’t show posts from" and "don’t include" leave them out as well', () => {
+    for (const q of ["pricing, don't show posts from @mayabuilds", 'pricing but don’t include @mayabuilds', 'pricing, do not show me any posts by @mayabuilds', "pricing. I don't want to see anything from @mayabuilds", 'pricing dont include Maya Chen', "pricing, don't show Maya Chen's posts", "pricing, please don't list posts from Maya Chen"]) {
+      expect(ask(q).people, q).toBeUndefined();
+      expect(ids(q).sort(), q).toEqual(['leo-about', 'leo-price']);
+      expect(ask(q).analysis.terms, q).toEqual(['pric']);
+    }
+    expect(ids("don't show posts from @mayabuilds")).toHaveLength(people.length - 2);
+    for (const q of ["pricing, don't show posts from @mayabuilds or @leo_ships", "pricing, don't include Maya Chen and Leo Fischer", "pricing, don't show Maya Chen and Leo's posts"]) {
+      expect(ask(q).people, q).toBeUndefined();
+      expect(ids(q), q).toEqual([]);
+    }
+    for (const q of ["Why don't you show posts from @mayabuilds", "I don't see posts from @mayabuilds", "I don't want to miss posts from @mayabuilds"]) expect(ask(q).people?.saved, q).toEqual(['mayabuilds']);
+  });
+
+  it('"A and B’s posts" is both of them', () => {
+    for (const q of ["Maya Chen and Leo's posts", 'Maya and Leo’s posts', "Compare Maya and Leo Fischer's posts", "Maya's and Leo's posts", "maya chen and leo fischer's posts", "@mayabuilds and @leo_ships's posts", "Maya Chen & @leo_ships's posts", 'Maya Chen aur Leo Fischer ki posts', 'What did Maya Chen and Leo Fischer say?']) {
+      expect(ask(q).people?.saved, q).toEqual(['mayabuilds', 'leo_ships']);
+    }
+    expect(ask("Maya, Leo and Virat Kohli's posts about pricing").people?.saved).toEqual(['mayabuilds', 'leo_ships', 'vk_demo']);
+    for (const q of ["pricing and Leo's posts", "Machine learning and Leo's posts", "Paul Maya and Leo's posts"]) expect(ask(q).people?.saved, q).toEqual(['leo_ships']);
+    for (const q of ["Maya Chen and Leo's startup", 'Maya Chen and the monsoon']) expect(ask(q).people, q).toBeUndefined();
+  });
+
+  it('what others wrote about someone comes before their own posts', () => {
+    for (const q of ['Posts that mention @mayabuilds', 'what did I save about @mayabuilds', 'replies to @mayabuilds', '@mayabuilds का ज़िक्र']) {
+      expect(ids(q)[0], q).toBe('leo-about');
+      expect(ask(q).context[0]!.id, q).toBe('leo-about');
+      expect(ask(q, { question: 'monsoon', citedIds: ['india'] }).ranked.map((r) => r.b.id), q).not.toContain('india');
+    }
+  });
+
+  it('a list of people is all of them; a topic after "and" stays a topic', () => {
+    for (const q of ['posts from Maya Chen and Leo', 'posts by Maya Chen and Leo Fischer', 'posts from @mayabuilds and Leo Fischer', 'posts from Maya and Leo', 'posts from maya chen and leo fischer', 'posts from Maya Chen and @leo_ships']) expect(ask(q), q).toMatchObject({ people: { saved: ['mayabuilds', 'leo_ships'], nothing: undefined } });
+    expect(ask('posts from Maya, Leo and Virat Kohli').people?.saved).toEqual(['mayabuilds', 'leo_ships', 'vk_demo']);
+    expect(ask('posts from @mayabuilds, @leo_ships and Virat Kohli').people?.saved).toEqual(['mayabuilds', 'leo_ships', 'vk_demo']);
+    for (const q of ['posts from Maya Chen and pricing', 'posts from maya chen and machine learning', 'posts from Maya Chen and India', 'posts from Maya Chen and Maya Rudolph', 'posts from Maya Chen on Leo']) expect(ask(q).people?.saved, q).toEqual(['mayabuilds']);
+    expect(ids('posts from Maya Chen and pricing')).toEqual(['maya-price']);
+  });
+
+  it('a surname is not the first name of someone else', () => {
+    const graham = [...people, by('gw', 'Graham Weaver', 'gweaver', 'Startups take ten years.'), by('pg', 'Reader', 'reader', 'Paul Graham on startups: do things that do not scale.')];
+    const find = (q: string) => retrieveForQuestion(q, graham, { now: NOW });
+    for (const q of ['what did Paul Graham say about startups', "Paul Graham's posts about startups", 'What does Paul Graham think about startups', 'what did paul graham say about startups', 'WHAT DID PAUL GRAHAM SAY ABOUT STARTUPS', 'Paul Graham ne startups par kya kaha']) {
+      expect(find(q).people, q).toBeUndefined();
+      expect(find(q).ranked[0]!.b.id, q).toBe('pg');
+    }
+    for (const q of ['what did Graham say about startups', "Compare Graham's posts", "compare graham's posts", "Show Graham's posts", "translate graham's posts", 'Startups: what did Graham say']) expect(find(q).people?.saved, q).toEqual(['gweaver']);
   });
 
   it('books and films by someone are searched for everywhere: other people post about them', () => {

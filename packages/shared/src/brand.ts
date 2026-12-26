@@ -1,8 +1,8 @@
 export const BRAND = {
   name: 'twtdash',
-  tagline: 'Your X bookmarks, finally organized.',
+  tagline: 'Find the post you saved on X.',
   description:
-    'twtdash syncs every post you have bookmarked on X, sorts it into smart categories automatically, and gives you a fast, beautiful library to search, tag and rediscover it — stored privately in your browser.',
+    'A free browser extension that turns your X bookmarks into a library you can search. Posts are sorted by topic and kept in your own browser.',
   /** Free Vercel subdomain — swap in a custom domain if you ever buy one. */
   website: 'https://twtdash.vercel.app',
   /** Free support channel: GitHub Issues on the public repo. */

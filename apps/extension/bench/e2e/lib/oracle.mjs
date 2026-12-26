@@ -63,7 +63,8 @@ export function expectCount(rows, parts) {
     if (parts.from && !b.author.handle.toLowerCase().startsWith(parts.from.toLowerCase())) return false;
     if (parts.notFrom && b.author.handle.toLowerCase() === parts.notFrom.toLowerCase()) return false;
     if (parts.cat && b.category !== parts.cat) return false;
-    if (parts.tag && !(b.tags ?? []).some((t) => t === parts.tag || t.startsWith(parts.tag))) return false;
+    // A tag with a space is typed in quotes, and a quoted tag is that tag only.
+    if (parts.tag && !(b.tags ?? []).some((t) => (parts.tag.includes(' ') ? t === parts.tag : t.startsWith(parts.tag)))) return false;
     if (parts.has) {
       const h = parts.has;
       const ok = h === 'note' ? !!b.note?.trim() : h === 'tags' ? (b.tags ?? []).length > 0 : facet(b, h);

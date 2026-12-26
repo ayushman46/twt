@@ -1,7 +1,9 @@
 import { Keyboard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LANGUAGES, resolveLocale, setLocale, useT, type LanguagePref } from '@/i18n';
+import { HAS_AI } from '@/lib/build';
 import type { Settings, ViewMode } from '@/lib/storage';
+import { useMedia } from '@/hooks/media';
 import { useUi } from '@/store/ui';
 import { setSidebarRail, useSidebarRail } from '@/components/Sidebar';
 import { Button, Select } from '@/components/ui/primitives';
@@ -77,6 +79,7 @@ function LanguagePicker({ settings, update }: { settings: Settings; update: Upda
 export function GeneralSection({ settings, update }: { settings: Settings; update: Update }) {
   const t = useT();
   const rail = useSidebarRail();
+  const deviceContrast = useMedia('(prefers-contrast: more)');
   const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   return (
     <Section title={t('settings.general')}>
@@ -85,6 +88,7 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
         <Row id="theme" stack label={t('settings.theme')}>
           <ThemePicker value={settings.theme} onChange={(theme) => void update({ theme })} />
         </Row>
+        <SwitchRow id="contrast" label={t('settings.contrast')} description={t(deviceContrast ? 'settings.contrastDevice' : 'settings.contrastDesc')} checked={deviceContrast || settings.moreContrast} disabled={deviceContrast} onChange={(moreContrast) => void update({ moreContrast })} />
         <Row id="layout" stack label={t('settings.defaultLayout')} description={<span className="kbd-hint">{t('settings.defaultLayoutDesc')}</span>}>
           <RowSegmented<ViewMode>
             value={settings.defaultView}
@@ -110,11 +114,11 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
             ]}
           />
         </Row>
-        {/* The sidebar is a drawer on phones: nothing to collapse there. */}
-        <div className="hidden md:block">
+        {/* Below 1024px there is no choice: a rail, or on a phone the menu. */}
+        <div className="hidden lg:block">
           <SwitchRow id="rail" label={t('settings.sidebarRail')} description={t('settings.sidebarRailDesc')} checked={rail} onChange={(v) => setSidebarRail(v)} />
         </div>
-        <SwitchRow id="gists" label={t('settings.showGists')} description={t('settings.showGistsDesc')} checked={settings.showSummaries} onChange={(v) => void update({ showSummaries: v })} />
+        {HAS_AI ? <SwitchRow id="gists" label={t('settings.showGists')} description={t('settings.showGistsDesc')} checked={settings.showSummaries} onChange={(v) => void update({ showSummaries: v })} /> : null}
       </Group>
 
       <div className="kbd-hint">

@@ -3,9 +3,11 @@
  *
  * X ships schema changes often, so everything here is defensive: unknown
  * shapes are skipped instead of throwing, and fields are read from both the
- * current and legacy locations.
+ * current and legacy locations. Answers of the rebuilt site are first put in
+ * the old layout (see ./x-shape).
  */
 import type { Article, Author, LinkCard, LinkRef, Media, Poll, QuotedTweet, TweetData } from './types';
+import { classicPost, instructionLists, isNewTweet, toClassic } from './x-shape';
 
 // X responses are untyped JSON.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -314,6 +316,8 @@ export interface TimelineTweet {
 export interface TimelineParseResult {
   tweets: TimelineTweet[];
   cursorBottom?: string;
+  /** Asks for posts newer than these. */
+  cursorTop?: string;
   /** Number of timeline entries (including cursors). */
   entryCount: number;
   /** Entries that hold a post in a shape we can't read (deleted posts don't count): X changed its format. */
@@ -326,31 +330,17 @@ function holdsPost(result: Json): boolean {
   return !!r && typeof r === 'object' && (r.__typename === 'Tweet' || (!!r.rest_id && !/Tombstone|Unavailable/.test(String(r.__typename ?? ''))));
 }
 
-function findInstructions(json: Json): Json[] {
-  const out: Json[] = [];
-  const stack: Array<{ v: Json; d: number }> = [{ v: json, d: 0 }];
-  while (stack.length) {
-    const { v, d } = stack.pop()!;
-    if (!v || typeof v !== 'object' || d > 12) continue;
-    if (Array.isArray(v.instructions)) {
-      out.push(...v.instructions);
-      continue;
-    }
-    for (const key of Object.keys(v)) {
-      const child = v[key];
-      if (child && typeof child === 'object') stack.push({ v: child, d: d + 1 });
-    }
-  }
-  return out;
-}
+const findInstructions = (json: Json): Json[] => instructionLists(json).flat();
 
 /** Whether a response holds a timeline at all, even an empty one. */
 export const hasTimeline = (json: Json): boolean => findInstructions(json).length > 0;
 
 /** Parse a timeline response (Bookmarks, Likes, folders…) preserving entry order. */
-export function parseTimeline(json: Json): TimelineParseResult {
+export function parseTimeline(answer: Json): TimelineParseResult {
+  const json = toClassic(answer);
   const tweets: TimelineTweet[] = [];
   let cursorBottom: string | undefined;
+  let cursorTop: string | undefined;
   let entryCount = 0;
   let unreadable = 0;
 
@@ -358,6 +348,7 @@ export function parseTimeline(json: Json): TimelineParseResult {
     if (!ic) return;
     if (ic.cursorType) {
       if (ic.cursorType === 'Bottom') cursorBottom = str(ic.value) ?? cursorBottom;
+      if (ic.cursorType === 'Top') cursorTop = str(ic.value) ?? cursorTop;
       return;
     }
     const res = ic.tweet_results?.result;
@@ -378,7 +369,10 @@ export function parseTimeline(json: Json): TimelineParseResult {
       cursorBottom = str(content.value) ?? str(content.itemContent?.value) ?? cursorBottom;
       return;
     }
+    if (entryId.startsWith('cursor-top') || content.cursorType === 'Top') cursorTop = str(content.value) ?? str(content.itemContent?.value) ?? cursorTop;
     if (entryId.startsWith('cursor-') || content.cursorType) return;
+    // An entry without a name, and without a post where we look, is one X has laid out anew.
+    if (!entryId && !content.itemContent?.tweet_results && !Array.isArray(content.items)) return void unreadable++;
     if (content.itemContent) handleItem(content.itemContent, sortIndex);
     else if (Array.isArray(content.items)) for (const it of content.items) handleItem(it?.item?.itemContent, sortIndex);
   };
@@ -389,7 +383,7 @@ export function parseTimeline(json: Json): TimelineParseResult {
     if (ins.entry) handleEntry(ins.entry);
     if (Array.isArray(ins.moduleItems)) for (const mi of ins.moduleItems) handleItem(mi?.item?.itemContent, undefined);
   }
-  return { tweets, cursorBottom, entryCount, unreadable };
+  return { tweets, cursorBottom, cursorTop, entryCount, unreadable };
 }
 
 /** Collect every post found anywhere in a response (used to cache posts the user sees). */
@@ -400,8 +394,8 @@ export function collectTweets(json: Json, limit = 400): TweetData[] {
   while (stack.length && out.length < limit) {
     const { v, d } = stack.pop()!;
     if (!v || typeof v !== 'object' || d > 40) continue;
-    if (v.__typename === 'Tweet' && v.legacy && v.rest_id && !seen.has(v.rest_id)) {
-      const t = normalizeTweet(v);
+    if (v.__typename === 'Tweet' && (v.legacy || v.details) && v.rest_id && !seen.has(v.rest_id)) {
+      const t = normalizeTweet(isNewTweet(v) ? classicPost(v) : v);
       if (t && !seen.has(t.id)) {
         seen.add(t.id);
         out.push(t);
@@ -421,34 +415,75 @@ export interface XFolder {
   name: string;
 }
 
-/** Bookmark folders (X Premium) from a `BookmarkFoldersSlice` response. */
+/** Bookmark folders (X Premium). The rebuilt site leaves out what kind of thing each is: there the list they are in says it. */
 export function parseBookmarkFolders(json: Json): XFolder[] {
   const out: XFolder[] = [];
-  const stack: Array<{ v: Json; d: number }> = [{ v: json, d: 0 }];
+  const stack: Array<{ v: Json; d: number; inList: boolean }> = [{ v: json, d: 0, inList: false }];
   while (stack.length) {
-    const { v, d } = stack.pop()!;
+    const { v, d, inList } = stack.pop()!;
     if (!v || typeof v !== 'object' || d > 15) continue;
-    if (v.__typename === 'BookmarkCollection' && v.id && v.name) {
+    if (!Array.isArray(v) && (inList || v.__typename === 'BookmarkCollection') && v.id && v.name) {
       out.push({ id: String(v.id), name: String(v.name) });
       continue;
     }
     // Children are pushed last-first so they pop in document order (X's folder order).
     for (const key of Object.keys(v).reverse()) {
       const child = v[key];
-      if (child && typeof child === 'object') stack.push({ v: child, d: d + 1 });
+      if (child && typeof child === 'object') stack.push({ v: child, d: d + 1, inList: inList || /^bookmark_collections?(?:_slice)?$/.test(key) });
     }
   }
   return out;
 }
 
+const DAY = 86_400_000;
+
+/** A post without a word, a picture or an author: what an answer in a layout we can't read would leave. Never stored. */
+export const isBlankPost = (t: TweetData): boolean => !t.text.trim() && !t.author.handle && !t.media.length && !t.article && !t.card && !t.poll && !t.quoted;
+
 /**
- * The bookmark timeline's `sortIndex` is a snowflake of when the post was
- * bookmarked. Returns that time when it's plausible, otherwise undefined.
+ * The two ways to read the `sortIndex` of a saved post as the time it was saved. X does not say what it is. In every sample
+ * whose date is known it is Unix milliseconds times 2^20. Up to version 1.2.4 it was taken for a snowflake, like a post's
+ * id, which gives a time years too early.
  */
-export function bookmarkTimeFromSortIndex(sortIndex: string | undefined, tweetCreatedAt: number): number | undefined {
-  const ms = snowflakeToMs(sortIndex);
-  if (!ms) return undefined;
-  const now = Date.now();
-  if (ms > now + 86_400_000 || ms < tweetCreatedAt - 60_000 || ms < Date.UTC(2011, 0, 1)) return undefined;
-  return ms;
+const unixReading = (n: bigint): number => Number(n >> 20n);
+const snowflakeReading = (n: bigint): number => Number((n >> 22n) + TWITTER_EPOCH);
+const positionNumber = (sortIndex: string | undefined | null): bigint | undefined => (sortIndex && /^\d{15,20}$/.test(sortIndex) ? BigInt(sortIndex) : undefined);
+
+/** A position at this moment. */
+export const positionAt = (ms: number): string => String(BigInt(Math.max(0, Math.floor(ms))) << 20n);
+
+/**
+ * Where a post stands in X's list, for comparing: larger is newer. Undefined for a position that can't be one, such as one
+ * in the future. A position that only makes sense as a snowflake is put on the scale of the others first; versions up to
+ * 1.2.4 wrote such ones themselves (see frontierFromHistory).
+ */
+export function placeOf(sortIndex: string | undefined | null, now = Date.now()): bigint | undefined {
+  const n = positionNumber(sortIndex);
+  if (n === undefined) return undefined;
+  if (unixReading(n) <= now + DAY) return n;
+  return snowflakeReading(n) <= now + DAY ? (n - (n >> 22n << 22n)) / 4n + (BigInt(snowflakeReading(n)) << 20n) : undefined;
+}
+
+const plausible = (ms: number, writtenAt: number, now: number) => ms <= now + DAY && ms >= writtenAt - 60_000 && ms >= Date.UTC(2011, 0, 1);
+
+/**
+ * When a post was saved, from its place in X's list; undefined when no reading of it gives a possible time (before the
+ * post was written, or in the future).
+ */
+export function bookmarkTimeFromSortIndex(sortIndex: string | undefined, tweetCreatedAt: number, now = Date.now()): number | undefined {
+  const n = positionNumber(sortIndex);
+  return n === undefined ? undefined : [unixReading(n), snowflakeReading(n)].find((ms) => plausible(ms, tweetCreatedAt, now));
+}
+
+/** What versions up to 1.2.4 made of a position: needed to find the dates they got wrong (see ./old-dates). */
+export function oldBookmarkTime(sortIndex: string | undefined, tweetCreatedAt: number, now = Date.now()): number | undefined {
+  const n = positionNumber(sortIndex);
+  const ms = n === undefined ? undefined : snowflakeReading(n);
+  return ms !== undefined && plausible(ms, tweetCreatedAt, now) ? ms : undefined;
+}
+
+/** The time a position stands for, when nothing is known about the post. */
+export function positionTime(sortIndex: string | undefined, now = Date.now()): number | undefined {
+  const place = placeOf(sortIndex, now);
+  return place === undefined ? undefined : unixReading(place);
 }

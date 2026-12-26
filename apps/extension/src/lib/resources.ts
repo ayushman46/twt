@@ -12,7 +12,8 @@
  */
 import { getLocale, t, type MessageKey } from '@/i18n/core';
 import { fmtDate } from './format';
-import { isFiller } from './query';
+import { isFiller, sameDomain } from './query';
+import { savedTimeKnown } from './saved-time';
 import { foldText, postText } from './search-text';
 import type { Author, Bookmark } from './types';
 
@@ -105,6 +106,8 @@ export interface Resource extends Classified {
   count: number;
   firstSavedAt: number;
   lastSavedAt: number;
+  /** False when `lastSavedAt` only keeps X's order: the import had no save time to give (see lib/saved-time). */
+  lastSavedKnown: boolean;
   /** Unique sharers, most frequent first. */
   sharers: Sharer[];
 }
@@ -168,7 +171,7 @@ const KEEP_ONLY: Record<string, readonly string[]> = {
   'producthunt.com': [],
   'youtube.com': ['v', 'list', 't'],
   'youtu.be': ['t', 'list'],
-  'vimeo.com': [],
+  'vimeo.com': ['h'],
   'loom.com': ['t'],
   'goodreads.com': [],
   'coursera.org': [],
@@ -215,7 +218,7 @@ function normHost(h: string): string {
   let host = h.toLowerCase().replace(/\.$/, '');
   const wiki = /^([a-z-]+)\.m\.(wiki[a-z]+\.org)$/.exec(host);
   if (wiki) return `${wiki[1]}.${wiki[2]}`;
-  const m = /^(?:www\d{0,3}|m|mobile|amp)\.(.+)$/.exec(host);
+  const m = /^(?:www|m|mobile|amp)\.(.+)$/.exec(host);
   if (m && m[1]!.includes('.')) host = m[1]!;
   return host;
 }
@@ -244,6 +247,16 @@ function unwrapTarget(host: string, path: string, params: URLSearchParams): stri
   if (host === 't.umblr.com' && path === '/redirect') return params.get('z');
   return null;
 }
+
+/** Sites that keep what a link shows after the #: without it, the link opens empty. Elsewhere it is a place on the page. */
+const CONTENT_HASH: Record<string, RegExp> = {
+  'excalidraw.com': /^#(?:json|room|url|addLibrary)=/,
+  'typescriptlang.org': /^#code\//,
+  'mega.nz': /^#[\w!-]/,
+  'mermaid.live': /^#(?:pako|base64):/,
+  'play.vuejs.org': /^#(?:__\w+__)?eN/,
+  'svelte.dev': /^#H4sI/,
+};
 
 function normalize(raw: string, depth = 0): Norm | null {
   if (!raw) return null;
@@ -284,7 +297,7 @@ function normalize(raw: string, depth = 0): Norm | null {
     params.sort();
   }
   const qs = params.toString();
-  const hash = /^#!?\//.test(u.hash) ? u.hash : '';
+  const hash = /^#!?\//.test(u.hash) || CONTENT_HASH[host]?.test(u.hash) ? u.hash : '';
   const port = u.port;
   const href = `${u.protocol}//${host}${port ? ':' + port : ''}${path}${qs ? '?' + qs : ''}${hash}`;
   return { protocol: u.protocol, host, reg, port, path, segs, params, qs, hash, href };
@@ -293,10 +306,21 @@ function normalize(raw: string, depth = 0): Norm | null {
 /**
  * Canonical form of a URL: lowercase host without www./m., no tracking
  * parameters (utm_*, fbclid, si, ref, …), sorted meaningful parameters, no
- * trailing slash, no fragment. Returns null for non-web or malformed URLs.
+ * trailing slash, no fragment unless it is the content. Returns null for non-web or malformed URLs.
  */
 export function canonicalizeUrl(raw: string): string | null {
   return normalize(raw)?.href ?? null;
+}
+
+/**
+ * The same address without its known tracking parameters. Unlike the canonical form, which only has to tell two links
+ * apart, everything else stays as it was: this one is opened, and "www.", a #fragment or a search term can matter.
+ */
+export function stripTracking(url: string): string {
+  const m = /^([^?#]*)\?([^#]*)(.*)$/s.exec(url);
+  if (!m) return url;
+  const kept = m[2]!.split('&').filter((part) => ![...new URLSearchParams(part)].some(([k, v]) => isTracking(k, v, undefined)));
+  return m[1]! + (kept.length ? '?' + kept.join('&') : '') + m[3]!;
 }
 
 /* ------------------------------------------------------------------ */
@@ -391,10 +415,14 @@ const github: Handler = (n) => {
 };
 
 const GL_RESERVED = new Set(['explore', 'users', 'help', 'dashboard', 'groups', 'search', 'projects', 'admin', '-', 'api', 'snippets', 'users']);
+/** Page names of the older addresses, which had no "-" before them: /owner/repo/tree/main. */
+const GL_PAGES = new Set(['tree', 'blob', 'raw', 'blame', 'commit', 'commits', 'compare', 'find_file', 'refs', 'issues', 'merge_requests', 'milestones', 'tags', 'releases', 'wikis', 'pipelines', 'builds', 'badges']);
 const gitlab: Handler = (n) => {
   if (n.host !== 'gitlab.com') return undefined;
   const dash = n.segs.indexOf('-');
-  const parts = (dash >= 0 ? n.segs.slice(0, dash) : n.segs.slice(0, 2)).slice(0, 5);
+  // A project can sit several groups deep.
+  const end = dash >= 0 ? dash : n.segs.findIndex((s, i) => i >= 2 && GL_PAGES.has(s));
+  const parts = end >= 0 ? n.segs.slice(0, end) : n.segs;
   if (parts.length < 2 || GL_RESERVED.has(parts[0]!.toLowerCase())) return null;
   const id = parts.join('/').replace(/\.git$/i, '');
   return mk(n, 'repo', 'gitlab', `gitlab:${id.toLowerCase()}`, { url: `https://gitlab.com/${id}`, id, title: id });
@@ -420,7 +448,8 @@ function pkg(subtype: string, prefix: string[], scoped = false, lower = false): 
     const id = lower ? name.toLowerCase() : name;
     const keyId = subtype === 'pypi' ? id.toLowerCase().replace(/[-_.]+/g, '-') : id.toLowerCase();
     const url = `${n.protocol}//${n.host}/${prefix.join('/')}${prefix.length ? '/' : ''}${name}`;
-    return mk(n, 'repo', subtype, `${subtype}:${keyId}`, { url, id, title: name });
+    // 'package' covers several registries, and the same name in two of them is two packages.
+    return mk(n, 'repo', subtype, `${subtype === 'package' ? n.reg : subtype}:${keyId}`, { url, id, title: name });
   };
 }
 
@@ -533,14 +562,24 @@ function videoAt(subtype: string, idOf: (n: Norm) => string | undefined | null, 
   };
 }
 
+/** An unlisted video opens only with its code: /<id>/<code>, or ?h=<code> in the player. */
+function vimeoVideo(n: Norm, id: string, code: string): Classified {
+  return mk(n, 'video', 'vimeo', `vimeo:${id}`, { url: `https://vimeo.com/${id}${/^[0-9a-f]{8,}$/i.test(code) ? `/${code}` : ''}`, id, title: 'Vimeo video', domain: 'vimeo.com' });
+}
+
 const vimeo: Handler = (n) => {
+  const h = n.params.get('h') ?? '';
   if (n.host === 'player.vimeo.com') {
     const id = lseg(n, 0) === 'video' ? seg(n, 1) : '';
-    return /^\d+$/.test(id) ? mk(n, 'video', 'vimeo', `vimeo:${id}`, { url: `https://vimeo.com/${id}`, id, title: 'Vimeo video', domain: 'vimeo.com' }) : null;
+    return /^\d+$/.test(id) ? vimeoVideo(n, id, h) : null;
   }
-  const num = n.segs.find((s) => /^\d{5,}$/.test(s));
-  if (num) return mk(n, 'video', 'vimeo', `vimeo:${num}`, { url: `https://vimeo.com/${num}`, id: num, title: 'Vimeo video', domain: 'vimeo.com' });
-  if (lseg(n, 0) === 'showcase' && n.segs[1]) return mk(n, 'video', 'vimeo', `vimeo-showcase:${seg(n, 1)}`, { id: seg(n, 1), title: 'Vimeo showcase' });
+  // Showcases (once called albums) and events have numbers of their own.
+  const list = lseg(n, 0) === 'album' ? 'showcase' : lseg(n, 0);
+  const listed = (list === 'showcase' || list === 'event') && !!n.segs[1];
+  const at = n.segs.findIndex((s, i) => (!listed || i > 2) && /^\d{5,}$/.test(s));
+  // Only right after the domain: the code in /<user>/review/<id>/<code> is another one, and does not open the video.
+  if (at >= 0) return vimeoVideo(n, seg(n, at), (at === 0 && seg(n, 1)) || h);
+  if (listed) return mk(n, 'video', 'vimeo', `vimeo-${list}:${seg(n, 1)}`, { id: seg(n, 1), title: `Vimeo ${list}` });
   return null;
 };
 
@@ -611,11 +650,13 @@ const google: Handler = (n) => {
   if (h === 'docs.google.com') {
     const kind = lseg(n, 0);
     const di = n.segs.findIndex((s) => s === 'd' || s === 'e');
-    const id = di >= 0 ? n.segs[di + 1] : undefined;
+    // Published: /d/e/<id>/pub or /viewform, which does not open without its ending.
+    const pub = di >= 0 && n.segs[di + 1] === 'e';
+    const id = di >= 0 ? n.segs[di + (pub ? 2 : 1)] : undefined;
     const sub = kind === 'spreadsheets' ? 'google-sheet' : kind === 'presentation' ? 'google-slides' : kind === 'forms' ? 'google-form' : 'google-doc';
     const label = kind === 'spreadsheets' ? 'Google Sheet' : kind === 'presentation' ? 'Google Slides' : kind === 'forms' ? 'Google Form' : 'Google Doc';
     if (!id) return null;
-    return mk(n, 'other', sub, `gdocs:${id}`, { url: `https://docs.google.com/${kind}/d/${id}`, id, title: label });
+    return mk(n, 'other', sub, `gdocs:${pub ? 'e/' : ''}${id}`, { url: pub ? n.href : `https://docs.google.com/${kind}/d/${id}`, id, title: label });
   }
   if (h === 'drive.google.com') {
     const id = n.params.get('id') ?? (lseg(n, 0) === 'file' || lseg(n, 0) === 'drive' ? n.segs.find((s, i) => i > 0 && s.length > 20) : undefined);
@@ -937,8 +978,10 @@ reg(['reddit.com', 'redd.it'], (n) => {
   if (n.host === 'redd.it') return n.segs[0] ? mk(n, 'other', 'discussion', `reddit:${lseg(n, 0)}`, { url: `https://reddit.com/comments/${seg(n, 0)}`, title: 'Reddit thread' }) : null;
   const ci = n.segs.findIndex((s) => s.toLowerCase() === 'comments');
   const id = ci >= 0 ? n.segs[ci + 1] : undefined;
-  if (!id) return null;
   const sub = lseg(n, 0) === 'r' ? seg(n, 1) : '';
+  // The app's Share button gives /r/<sub>/s/<code>, which names no thread until it is opened.
+  if (!id && /^(?:r|u|user)$/.test(lseg(n, 0)) && lseg(n, 2) === 's' && n.segs[3]) return mk(n, 'other', 'discussion', `reddit-share:${seg(n, 3)}`, { title: sub ? `r/${sub} thread` : 'Reddit thread' });
+  if (!id) return null;
   return mk(n, 'other', 'discussion', `reddit:${id.toLowerCase()}`, { url: `https://reddit.com/${sub ? `r/${sub}/` : ''}comments/${id}`, id, title: prettySlug(n.segs[ci + 2] ?? '') ?? (sub ? `r/${sub} thread` : 'Reddit thread') });
 });
 reg(['lobste.rs'], (n) => (lseg(n, 0) === 's' && n.segs[1] ? mk(n, 'other', 'discussion', `lobsters:${seg(n, 1)}`, { title: prettySlug(seg(n, 2)) ?? 'Lobsters discussion' }) : null));
@@ -1206,8 +1249,26 @@ interface Hit {
   cardDomain?: string;
   /** Raw preview-card text (before cleanup), used for context hints. */
   cardText?: string;
+  /** For a repository: the pages of it that the post links to, '' for its front page. */
+  pages?: string[];
   who: Author;
 }
+
+/** The page of a GitHub or GitLab repository that an address opens, '' for its front page. Undefined for anything else. */
+function repoPage(raw: string, c: Classified): string | undefined {
+  if (c.subtype !== 'github' && c.subtype !== 'gitlab') return undefined;
+  const n = normalize(raw);
+  if (!n) return undefined;
+  // The API or a raw file: known by its repository only.
+  if (n.host !== c.domain) return '';
+  const rest = n.segs.slice(c.id!.split('/').length).filter((s, i) => i > 0 || s !== '-');
+  const front = !rest.length || (rest.length === 2 && rest[0] === 'tree' && /^(?:main|master)$/.test(rest[1]!));
+  // X cuts long addresses in a quoted post's text short: half an address opens nothing.
+  return front || /…|%E2%80%A6/i.test(raw) ? '' : n.href;
+}
+
+/** "discussions/12345": where in the repository a page is. */
+const pagePath = (page: string, id: string) => dec(new URL(page).pathname.split('/').slice(1 + id.split('/').length).join('/')).replace(/^-\//, '');
 
 function refine(h: Hit, text: string): Classified {
   const c = h.c;
@@ -1338,11 +1399,14 @@ function hitsFor(b: Bookmark): Hit[] {
   const add = (raw: string, who: Author): Hit | undefined => {
     const c = classifyUrl(raw);
     if (!c) return undefined;
-    const existing = byKey.get(c.key);
-    if (existing) return existing;
-    const h: Hit = { c, titleRank: 0, who };
-    byKey.set(c.key, h);
-    hits.push(h);
+    let h = byKey.get(c.key);
+    if (!h) {
+      h = { c, titleRank: 0, who };
+      byKey.set(c.key, h);
+      hits.push(h);
+    }
+    const page = repoPage(raw, c);
+    if (page !== undefined) (h.pages ??= []).push(page);
     return h;
   };
 
@@ -1427,6 +1491,7 @@ interface Agg {
   titleRank: number;
   description?: string;
   image?: string;
+  pages?: Set<string>;
   posts: Bookmark[];
   first: number;
   last: number;
@@ -1464,9 +1529,12 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
           a.c = h.c;
           if (a.titleRank <= 0.5) a.title = derivedTitle(h.c);
         }
+        // Saved with and without its code: only the address with the code opens an unlisted video.
+        if (a.c.subtype === 'vimeo' && h.c.url.length > a.c.url.length) a.c = h.c;
         if (b.savedAt < a.first) a.first = b.savedAt;
         if (b.savedAt > a.last) a.last = b.savedAt;
       }
+      if (h.pages) for (const p of h.pages) (a.pages ??= new Set()).add(p);
       a.posts.push(b);
       const hk = h.who.handle.toLowerCase();
       const s = a.sharers.get(hk);
@@ -1485,16 +1553,20 @@ export function buildShelf(bookmarks: readonly Bookmark[], opts: { includeArchiv
     const sharers = [...a.sharers.values()];
     if (sharers.length > 1) sharers.sort((x, y) => y.count - x.count || y.last - x.last);
     const kind = kindLabel(a.c);
+    // Every save is of the same issue, file or folder: that is what the link opens. Otherwise the repository.
+    const page = a.pages?.size === 1 ? [...a.pages][0]! : '';
     const r: Resource = {
       ...a.c,
+      url: page || a.c.url,
       kind,
-      title: a.title,
+      title: page && a.title.toLowerCase() === a.c.id!.toLowerCase() ? `${a.title} · ${pagePath(page, a.c.id!)}` : a.title,
       description: a.description,
       image: a.image,
       postIds: a.posts.map((p) => p.id),
       count: a.posts.length,
       firstSavedAt: a.first,
       lastSavedAt: a.last,
+      lastSavedKnown: savedTimeKnown(a.posts[0]!),
       sharers,
     };
     counts[r.type]++;
@@ -1585,10 +1657,17 @@ type FitTest = (r: Resource) => Fit;
  * through the posts that shared them, each in the order given. Supports `from:@handle`,
  * `site:`/`domain:` and `type:` operators and "quoted phrases". As in the library, joining words
  * ("jobs for postgres") are not looked for, `-word` hides and uppercase OR (or |) means either side.
+ * A pasted link finds the same thing saved under another form of its address.
  */
 export function filterResources(list: readonly Resource[], query: string, type: ResourceType | 'all' = 'all'): Resource[] {
   const own = (test: (r: Resource) => boolean): FitTest => (r) => (test(r) ? 2 : 0);
   const word = (w: string): FitTest => (r) => (haystackOf(r).includes(w) ? 2 : postTextOf(r).includes(w) ? 1 : 0);
+  // Read before folding: letter case is part of an id.
+  const links = new Map<string, string>();
+  for (const url of query.match(/https?:\/\/\S+/gi) ?? []) {
+    const c = classifyUrl(url);
+    if (c) links.set(foldText(url), c.key);
+  }
   const tokens: Array<{ fit: FitTest; filler?: boolean; hides?: boolean } | 'or'> = [];
   let typed: ResourceType | null = null;
   const re = /(-?)(\w+):("[^"]*"|\S+)|(-?)"([^"]*)"|(\S+)/g;
@@ -1603,14 +1682,20 @@ export function filterResources(list: readonly Resource[], query: string, type: 
         const f = v.replace(/^@/, '');
         add(own((r) => r.sharers.some((s) => s.handle.toLowerCase().startsWith(f))));
       } else if (m[2] === 'site' || m[2] === 'domain') {
-        const s = v.replace(/^https?:\/\//, '').replace(/^www\./, '');
-        add(own((r) => r.domain.includes(s)));
+        const s = v.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
+        // Only "https://" so far: every domain begins with nothing.
+        if (s) add(own((r) => sameDomain(r.domain, s)));
       } else if (m[2] === 'type' || m[2] === 'is') {
         const kind = typeFromSlug(v);
         if (!kind) continue;
         if (!m[1]) typed = kind;
         add(own((r) => r.type === kind));
-      } else add(word(m[0].slice(m[1]!.length)));
+      } else {
+        const w = m[0].slice(m[1]!.length);
+        const key = links.get(w);
+        const said = word(w);
+        add(key ? (r) => (r.key === key ? 2 : said(r)) : said);
+      }
     } else if (m[5] !== undefined) {
       if (m[5].trim()) add(word(m[5].trim()));
     } else if (m[6] === '|') tokens.push('or');
@@ -1694,6 +1779,21 @@ export function libraryQuery(r: Pick<Resource, 'subtype' | 'id' | 'url' | 'domai
   return `"${needle.toLowerCase().replace(/"/g, '')}"`;
 }
 
+/** Titles that are only a paper's number, or the name of the site it is on. */
+const PAPER_CODE = /^(?:arXiv \S+|DOI \S+|PubMed \d+|PMC\d+|IACR ePrint \S+|(?:OpenReview|SSRN|IEEE|JSTOR) paper|ScienceDirect article)$/;
+export const isUnnamedPaper = (r: Pick<Resource, 'type' | 'title'>) => r.type === 'paper' && PAPER_CODE.test(r.title);
+
+/** The first of these posts that says something besides its links, and what it says, on one line. */
+export function firstWords(posts: readonly Bookmark[]): { post: Bookmark; text: string } | null {
+  for (const post of posts) {
+    const text = post.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+    if (text.length > 12) return { post, text };
+  }
+  return null;
+}
+
+/** A line's worth of someone's words, never ending in half an emoji. */
+export const cut = (s: string) => (s.length > 160 ? s.slice(0, 157).replace(/[\ud800-\udbff]$/, '') + '…' : s);
 const mdText = (s: string) => s.replace(/([\\[\]*_`<>])/g, '\\$1').replace(/\s+/g, ' ').trim();
 const mdUrl = (s: string) => s.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
 /** The reader's own calendar day, written out ("4 Mar 2026"): never a UTC date that can be a day off. */
@@ -1712,11 +1812,16 @@ export function shelfToMarkdown(list: readonly Resource[], o: { heading?: string
     if (!items.length) continue;
     lines.push(`## ${t(`shelf.type.${type}` as MessageKey)} (${items.length})`, '');
     for (const r of items) {
-      const desc = r.description ? ` — ${mdText(r.description.length > 160 ? r.description.slice(0, 157) + '…' : r.description)}` : '';
+      // A number names no paper: what the post said about it does.
+      const said = !r.description && isUnnamedPaper(r) ? firstWords(sharedIn.get(r) ?? []) : null;
+      // The line below names who shared the link. When that is not simply who wrote these words, say whose they are.
+      const by = said?.post.author.handle;
+      const whose = by && !(r.sharers.length === 1 && r.sharers[0]!.handle === by) ? `@${mdText(by)}: ` : '';
+      const desc = r.description ? ` — ${mdText(cut(r.description))}` : said ? ` — ${whose}“${mdText(cut(said.text))}”` : '';
       lines.push(`- [${mdText(r.title)}](${mdUrl(r.url)})${desc}`);
       const names = r.sharers.slice(0, 5).map((s) => `@${s.handle}`).join(', ');
       const who = r.sharers.length > 5 ? t('shelf.mdMore', { names, count: r.sharers.length - 5 }) : names || t('shelf.mdUnknown');
-      lines.push(`  - ${t('shelf.mdShared', { who, count: r.count, date: localDay(r.lastSavedAt) })}`);
+      lines.push(`  - ${r.lastSavedKnown ? t('shelf.mdShared', { who, count: r.count, date: localDay(r.lastSavedAt) }) : t('shelf.mdSharedUndated', { who, count: r.count })}`);
     }
     lines.push('');
   }

@@ -13,6 +13,7 @@
 import { abortableSleep, DAY_MS, parseRetryAfter, VERSION_URL } from '@twtdash/shared';
 import { browser } from 'wxt/browser';
 import { storage } from 'wxt/utils/storage';
+import { getSettings } from './storage';
 
 export interface VersionInfo {
   version: string;
@@ -170,6 +171,8 @@ async function runCheck(opts: UpdateCheckOptions): Promise<UpdateState> {
       if (delay > 0) {
         await abortableSleep(delay);
         now += delay;
+        // Switched off during the wait: nothing is asked.
+        if (!(await getSettings()).updateCheck) return state;
         // Another tab may have checked meanwhile.
         state = await readState();
         if (!updateCheckDue(state, now)) return state;

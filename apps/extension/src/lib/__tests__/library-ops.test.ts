@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUi } from '@/store/ui';
 import { db, ensureCategories } from '../db';
 import type { Bookmark, CategorySource, Collection } from '../types';
+import { bookmarkStore } from '../library-store';
 import { storeNote } from '../store-note';
 import { clearUndo, undoSize } from '../undo';
 
@@ -11,7 +12,7 @@ type Shown = { label: string; description?: string; undo?: () => void };
 const toasts: Shown[] = [];
 vi.mock('sonner', () => {
   const show = (label: string, o?: { description?: string; action?: { onClick: () => void } }) => toasts.push({ label, description: o?.description, undo: o?.action?.onClick });
-  return { toast: Object.assign(show, { success: show, error: show, dismiss: () => undefined }) };
+  return { toast: Object.assign(show, { success: show, error: show, loading: show, dismiss: () => undefined }) };
 });
 
 const ops = await import('../library-ops');
@@ -26,7 +27,7 @@ const post = (id: string, over: Partial<Bookmark> = {}): Bookmark =>
   ({ id, url: '', text: id, author: { handle: 'a', name: 'A', avatar: '' }, sources: ['bookmark'], savedAt: 1, createdAt: 1, updatedAt: 1, category: 'dev', categorySource: 'rule', tags: [], collections: [], starred: 0, archived: 0, read: 0, note: '', facets: [], ...over }) as unknown as Bookmark;
 const all = async () => (await db.bookmarks.toArray()).sort((a, b) => a.id.localeCompare(b.id));
 /** The library without the write times. */
-const state = async () => ({ posts: (await all()).map((b) => ({ ...b, updatedAt: 0 })), collections: await db.collections.toArray(), categories: await db.categories.toArray() });
+const state = async () => ({ posts: (await all()).map((b) => ({ ...b, updatedAt: 0, editedAt: undefined })), collections: await db.collections.toArray(), categories: await db.categories.toArray() });
 const col = (over: Partial<Collection> = {}): Collection => ({ id: 'c1', name: 'Wedding', emoji: '', icon: 'rocket', color: '#000', description: 'venues', createdAt: 5, order: 3, ...over });
 
 beforeEach(async () => {
@@ -110,6 +111,22 @@ describe('category', () => {
   });
 });
 
+describe('"Sort again"', () => {
+  it('counts the posts that moved, not every post the worker wrote', async () => {
+    await db.bookmarks.bulkAdd([post('1'), post('2', { category: 'ai', categorySource: 'author' })]);
+    const run = (category: string) => async () => {
+      await db.bookmarks.update('1', { category, updatedAt: Date.now() });
+      await db.bookmarks.update('2', { updatedAt: Date.now() });
+      return 2;
+    };
+    expect(await ops.sortAgain(await all(), run('dev'))).toBe(0);
+    expect(toasts).toEqual([]);
+    expect(undoSize()).toBe(0);
+    expect(await ops.sortAgain(await all(), run('news'))).toBe(1);
+    expect(last().undo).toBeTypeOf('function');
+  });
+});
+
 describe('Settings > Categories: every change is a step of its own', () => {
   const cats = async () => (await db.categories.orderBy('order').toArray()).map((c) => c.id);
   const starredFirst = async () => {
@@ -137,6 +154,16 @@ describe('Settings > Categories: every change is a step of its own', () => {
     await ops.undoLast();
     expect(await cats()).toEqual(before);
     expect((await all())[0]!.starred).toBe(1);
+  });
+
+  it('adding after several were deleted: last of the categories, before Other', async () => {
+    const made: string[] = [];
+    for (const name of ['A', 'B', 'C', 'D']) made.push((await ops.newCategory({ name, emoji: '', color: '#000', keywords: '' })).id);
+    for (const id of made.slice(0, 3)) await ops.removeCategory(id, id);
+    const added = await ops.newCategory({ name: 'E', emoji: '', color: '#000', keywords: '' });
+    expect((await cats()).slice(-3)).toEqual([made[3], added.id, 'other']);
+    const orders = (await db.categories.toArray()).map((c) => c.order);
+    expect(new Set(orders).size).toBe(orders.length);
   });
 
   it('adding: its toast does not take away a category that has posts or was edited since', async () => {
@@ -237,6 +264,22 @@ describe('collections', () => {
     expect(await state()).toEqual(before);
   });
 
+  it('making one with posts that fails leaves nothing behind: trying again makes one', async () => {
+    await db.bookmarks.add(post('1'));
+    const input = { name: 'Trip', icon: 'folder', emoji: '', color: '#000' };
+    const fail = () => {
+      throw new Error('quota');
+    };
+    db.bookmarks.hook('updating', fail);
+    await expect(ops.newCollection(input, await all())).rejects.toThrow();
+    db.bookmarks.hook('updating').unsubscribe(fail);
+    expect(await db.collections.count()).toBe(0);
+    expect(undoSize()).toBe(0);
+    const made = await ops.newCollection(input, await all());
+    expect((await db.collections.toArray()).map((c) => c.id)).toEqual([made.id]);
+    expect((await all())[0]!.collections).toEqual([made.id]);
+  });
+
   it('says so when every post is in it already, instead of offering an Undo for nothing', async () => {
     await db.bookmarks.add(post('1', { collections: ['c1'] }));
     await ops.addPostsToCollection(await all(), col());
@@ -254,6 +297,7 @@ describe('tags', () => {
     ]);
     const before = await state();
     await ops.renameTagEverywhere('clients', 'friends');
+    expect(last().label).toBe('Merged #clients into #friends');
     expect((await all()).map((b) => b.tags)).toEqual([['a', 'friends', 'z'], ['friends'], ['friends']]);
     // A tag added since stays.
     await db.bookmarks.update('3', { tags: ['friends', 'new'] });
@@ -266,6 +310,7 @@ describe('tags', () => {
     await db.bookmarks.add(post('1', { tags: ['old'] }));
     location.hash = '#/library/tag/old';
     await ops.renameTagEverywhere('old', 'new');
+    expect(last().label).toBe('Renamed #old to #new');
     expect(location.hash).toBe('#/library/tag/new');
     await ops.undoLast();
     expect(location.hash).toBe('#/library/tag/old');
@@ -280,6 +325,22 @@ describe('tags', () => {
     await ops.deleteTagEverywhere('x');
     await ops.undoLast();
     expect(await state()).toEqual(before);
+  });
+
+  it('deleting a tag leaves its page, and no other page opened meanwhile', async () => {
+    await db.bookmarks.bulkAdd([post('1', { tags: ['x'] }), post('2', { tags: ['y'] })]);
+    location.hash = '#/library/tag/x';
+    await ops.deleteTagEverywhere('x');
+    expect(location.hash).toBe('#/library/all');
+    location.hash = '#/library/tag/y';
+    const deleting = ops.deleteTagEverywhere('y');
+    location.hash = '#/home';
+    await deleting;
+    expect(location.hash).toBe('#/home');
+    // Its last post was untagged before: there is nothing to delete, and the page still closes.
+    location.hash = '#/library/tag/x';
+    await ops.deleteTagEverywhere('x');
+    expect(location.hash).toBe('#/library/all');
   });
 
   it('undoing a tag takes it only from posts that did not have it', async () => {
@@ -314,7 +375,7 @@ describe('order and honesty', () => {
   it('archiving says where the post went; archiving what is archived does not claim anything', async () => {
     await db.bookmarks.add(post('1'));
     await ops.archivePosts(await all(), true);
-    expect(last()).toMatchObject({ label: 'Archived', description: 'Find it under Archive.' });
+    expect(last()).toMatchObject({ label: 'Archived', description: 'Now under Archive.' });
     toasts.length = 0;
     await ops.archivePosts(await all(), true);
     expect(toasts).toEqual([]);
@@ -350,6 +411,20 @@ describe('order and honesty', () => {
     expect(last().label).toMatch(/^Not undone/);
   });
 
+  it('a note typed and erased again leaves no step: Ctrl+Z takes back the action before it', async () => {
+    await db.bookmarks.add(post('1'));
+    await ops.archivePosts(await all());
+    await ops.saveNote('1', 'a');
+    await ops.saveNote('1', '');
+    expect(undoSize()).toBe(1);
+    await ops.undoLast();
+    expect((await all())[0]!.archived).toBe(0);
+    // The next words are a step of their own.
+    await ops.saveNote('1', 'b');
+    await ops.undoLast();
+    expect((await all())[0]!.note).toBe('');
+  });
+
   it('Ctrl+Z on a note never takes away what another tab wrote between two saves', async () => {
     await db.bookmarks.add(post('1'));
     await ops.saveNote('1', 'Tab A.');
@@ -360,6 +435,25 @@ describe('order and honesty', () => {
     await ops.undoLast();
     expect((await all())[0]!.note).toBe('Tab A. Tab B.');
     expect(last().label).toMatch(/^Not undone/);
+  });
+});
+
+describe('"Removed from collection"', () => {
+  it('is not undone into a collection deleted since, but is once that is back', async () => {
+    await db.collections.add(col());
+    await db.bookmarks.add(post('1', { collections: ['c1'] }));
+    const before = await state();
+    await ops.removePostsFromCollection(await all(), col());
+    expect(last().label).toBe('Removed from Wedding');
+    const first = last();
+    await ops.removeCollection('c1');
+    first.undo!();
+    await vi.waitFor(() => expect(last().label).toMatch(/^Not undone/));
+    expect((await all())[0]!.collections).toEqual([]);
+    await ops.undoLast();
+    await ops.undoLast();
+    expect((await state()).collections).toEqual(before.collections);
+    expect((await all())[0]!.collections).toEqual(['c1']);
   });
 });
 
@@ -379,5 +473,80 @@ describe('removing many posts', () => {
     await vi.waitFor(async () => expect(await db.bookmarks.count()).toBe(15));
     await ops.undoLast();
     expect(await db.bookmarks.count()).toBe(40);
+  });
+});
+
+describe('what a bulk change says', () => {
+  it('names the tag, and counts the posts', async () => {
+    await db.collections.add(col());
+    await db.bookmarks.bulkAdd([post('1', { collections: ['c1'] }), post('2', { collections: ['c1'] })]);
+    await ops.tagPosts(await all(), ['x', 'y']);
+    expect(last().label).toBe('Added #x, #y to 2 posts');
+    await ops.untagPosts(await all(), 'x');
+    expect(last().label).toBe('Removed #x from 2 posts');
+    await ops.untagPosts([(await all())[0]!], 'y');
+    expect(last().label).toBe('Removed #y');
+    await ops.removePostsFromCollection(await all(), col());
+    expect(last().label).toBe('2 posts removed from Wedding');
+  });
+
+  it('removing that fails is said, and the posts are selected again', async () => {
+    await db.bookmarks.bulkAdd([post('1'), post('2')]);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const spy = vi.spyOn(db, 'transaction').mockImplementation((() => Promise.reject(new Error('quota'))) as never);
+    useUi.getState().setSelection(['1', '2']);
+    ops.removeSelected(['1', '2']);
+    await vi.waitFor(() => expect(last()?.label).toMatch(/^Couldn’t save that change/));
+    await vi.waitFor(() => expect([...useUi.getState().selection]).toEqual(['1', '2']));
+    expect(await ops.removePosts(['1'])).toBe(false);
+    spy.mockRestore();
+    log.mockRestore();
+    expect(await db.bookmarks.count()).toBe(2);
+    expect(undoSize()).toBe(0);
+  });
+});
+
+describe('a change shows before it is stored', () => {
+  const live = async () => {
+    const off = bookmarkStore.subscribe(() => undefined);
+    await db.bookmarks.bulkPut(['1', '2', '3'].map((id) => post(id, { links: [], media: [], updatedAt: Date.now() } as never)));
+    await vi.waitFor(() => expect(bookmarkStore.get().list).toHaveLength(3));
+    return { posts: bookmarkStore.get().list, off };
+  };
+  const starred = () => bookmarkStore.get().list.filter((b) => b.starred).length;
+  const noDatabase = () => vi.spyOn(db, 'transaction').mockImplementation((() => Promise.reject(new Error('quota'))) as never);
+
+  it('at once, and Undo in the same tick leaves everything as it was', async () => {
+    const { posts, off } = await live();
+    const done = ops.starPosts(posts, true);
+    expect(starred()).toBe(3);
+    await Promise.all([done, ops.undoLast()]);
+    expect(starred()).toBe(0);
+    expect((await all()).some((b) => b.starred)).toBe(false);
+    off();
+  });
+
+  it('nothing stored: says so, the screen goes back and there is nothing to undo', async () => {
+    const { posts, off } = await live();
+    const n = undoSize();
+    const spy = noDatabase();
+    // It still rejects, as before: the tag field keeps the word that was typed.
+    await expect(ops.tagPosts(posts, ['x'])).rejects.toThrow('quota');
+    spy.mockRestore();
+    expect(undoSize()).toBe(n);
+    expect(bookmarkStore.get().list.some((b) => b.tags.length)).toBe(false);
+    off();
+  });
+
+  it('an Undo that fails can be asked for again', async () => {
+    const { posts, off } = await live();
+    await ops.starPosts(posts, true);
+    const spy = noDatabase();
+    await ops.undoLast();
+    spy.mockRestore();
+    expect(starred()).toBe(3);
+    await ops.undoLast();
+    expect(starred()).toBe(0);
+    off();
   });
 });

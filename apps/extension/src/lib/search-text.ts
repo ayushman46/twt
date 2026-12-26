@@ -9,13 +9,14 @@ import type { Bookmark } from './types';
  *
  * Makes visually identical / interchangeable spellings compare equal:
  *  - NFKC: precomposed vs combining forms, and "fancy" X text (𝐈𝐏𝐋, ｆｕｌｌｗｉｄｔｈ) → plain
- *  - curly quotes → straight (we’re = we're)
+ *  - curly quotes → straight (we’re = we're); the other hyphens (also the non-breaking one) and the minus sign → "-"
  *  - zero-width joiners/non-joiners, soft hyphens, BOM, emoji variation selectors → removed (zero-width space → space)
  *  - Indic nukta (बाज़ार = बाजार), Devanagari chandrabindu → anusvara (हाँ = हां),
  *    Gurmukhi tippi → bindi and addak dropped, Malayalam atomic chillus → consonant + virama
  *  - danda / double danda (। ॥) → space, so they end words
  *  - Indic digits (२०२६, ২০২৬, ௨௦௨௬ …) → ASCII digits
- *  - Devanagari nasal + virama + consonant → anusvara (हिन्दी = हिंदी)
+ *  - Devanagari nasal + virama + stop, or न् + sibilant → anusvara (हिन्दी = हिंदी, साइन्स = साइंस). Before any other
+ *    letter the nasal is said as written: न्यूज़, तुम्हारा
  * Idempotent, and nothing but lower-casing for ASCII text.
  */
 const FOLD_MAP: Record<string, string> = {
@@ -23,6 +24,9 @@ const FOLD_MAP: Record<string, string> = {
   '\u2019': "'",
   '\u201c': '"',
   '\u201d': '"',
+  '\u2010': '-',
+  '\u2011': '-',
+  '\u2212': '-',
   '\u00ad': '',
   '\u200b': ' ',
   '\u200c': '',
@@ -69,7 +73,7 @@ function applyFoldMap(s: string): string {
   return from ? out + s.slice(from) : s;
 }
 
-const NASAL_RE = /[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0939])/g;
+const NASAL_RE = /[\u0919\u091e\u0923\u0928\u092e]\u094d(?=[\u0915-\u0918\u091a-\u091d\u091f-\u0922\u0924-\u0927\u092a-\u092d])|\u0928\u094d(?=[\u0936-\u0938])/g;
 const NON_ASCII_RE = /[^\x00-\x7f]/;
 const GURMUKHI_SHA_RE = /\u0a38\u0a3c/g;
 
@@ -211,9 +215,12 @@ function trimToken(t: string): string {
   return EMOJI.test(t) ? chars.filter((c) => /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}]/u.test(c)).join('') : '';
 }
 
+/** Between words: spaces and commas, but not the commas inside a number (10,000 or 1,00,000). "15,16" is two numbers. */
+const BETWEEN = /\s+|(?<!\d),|,(?!(?:\d\d,)*\d{3}(?!\d))/;
+
 export function tokenize(text: string): string[] {
   return foldText(text)
-    .split(/[\s,]+/)
+    .split(BETWEEN)
     .map(trimToken)
     .filter(Boolean);
 }

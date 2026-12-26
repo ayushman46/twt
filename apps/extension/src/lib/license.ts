@@ -79,10 +79,33 @@ function toInfo(key: string, r: LicenseResponse, prev?: LicenseInfo | null): Lic
   };
 }
 
+const REMOVED_KEY = 'twtdash:license-removed';
+interface Removed {
+  /** Fingerprint only: the key itself is gone once it is removed. */
+  key: number;
+  instanceId: string;
+}
+const keyPrint = (key: string) => fingerprint(key.trim().toLowerCase());
+
+/** Call when a license is removed from this browser, so that adding the same key again does not use up another of its devices. */
+export function rememberActivation({ key, instanceId }: LicenseInfo): void {
+  if (instanceId) writeLocal(REMOVED_KEY, { key: keyPrint(key), instanceId } satisfies Removed);
+}
+
 export async function activateLicense(key: string): Promise<LicenseInfo> {
   // First, while still inside the click: Firefox asks before a key or a post may be sent.
-  if (!(await requestAiAccess('pro'))) throw new Error(t('ask.error.consent'));
+  if (!(await requestAiAccess('pro'))) throw new Error(t('settings.licenseConsent'));
   const body: LicenseActivateRequest = { licenseKey: key.trim(), instanceName: deviceName() };
+  // Removed here before: its activation still counts as this device, so take that one up again. An outage throws, as below.
+  const removed = readLocal<Removed>(REMOVED_KEY);
+  if (removed.instanceId && removed.key === keyPrint(body.licenseKey)) {
+    const again = await post(API_PATHS.licenseValidate, { licenseKey: body.licenseKey, instanceId: removed.instanceId }, aiRetryHint);
+    if (again.valid) {
+      writeLocal(RETRY_KEY, null);
+      return { ...toInfo(body.licenseKey, again), instanceId: again.instanceId ?? removed.instanceId };
+    }
+    // Not forgotten here: an expired key that is renewed still has it. Removing the license again overwrites it.
+  }
   // Each activation uses up one of the key's devices. After a lost connection or a 502 it may have gone
   // through, so only a request that was turned away at the door is sent again.
   const r = await post(API_PATHS.licenseActivate, body, (err) => (err instanceof AiCallError && (err.status === 429 || err.status === 503) ? aiRetryHint(err) : { retry: false }));

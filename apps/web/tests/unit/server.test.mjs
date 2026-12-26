@@ -623,8 +623,12 @@ describe("licenses", () => {
     for (let min = 11; min < 180; min += 9) {
       clock.mockReturnValue(start + min * 60_000);
       await Promise.allSettled(Array.from({ length: 40 }, (_, i) => validateLicense(`BAD-0000-0000-${min}-${i}`, "", "ip")));
-      if ((await validateLicenseCached(key, instanceId, "ip").catch(() => ({}))).valid) served.push(min);
-      await sleep(50);
+      const asked = ls.stats.total;
+      if (!(await validateLicenseCached(key, instanceId, "ip").catch(() => ({}))).valid) continue;
+      served.push(min);
+      // The check behind that answer has to happen, and gets the time to be read on a busy computer.
+      await vi.waitFor(() => expect(ls.stats.total).toBeGreaterThan(asked), { timeout: 3_000, interval: 5 });
+      await sleep(300);
     }
     expect(served).toEqual([11]);
   });
@@ -898,7 +902,7 @@ describe("routes", () => {
       nvidia.state.latencyMs = 5_000;
       const d = new AbortController();
       const alone = POST(post({ ...batch, requestId: "another-one" }, { signal: d.signal }));
-      await sleep(80);
+      await vi.waitFor(() => expect(nvidia.stats.active).toBe(1), { timeout: 3_000, interval: 5 }); // the AI is at work
       d.abort();
       await alone;
       await sleep(50);
@@ -1022,6 +1026,52 @@ describe("routes", () => {
     expect(aiGate().turnedAway.size).toBe(0);
     expect((await POST(post(ask))).status).toBe(503);
     expect(aiGate().turnedAway.size).toBe(1);
+  });
+
+  it("says when the AI's answer to a batch was cut off or unreadable, so the extension can split it", async () => {
+    const { POST } = await import("@/app/api/categorize/route");
+    const batch = { categories: [{ id: "other", name: "Other" }], tweets: [{ id: "1", author: "a", text: "x" }] };
+    for (const [mode, code] of [["truncated", "truncated"], ["garbled", "invalid_output"]]) {
+      nvidia.state.mode = mode;
+      const res = await POST(post(batch));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ error: { code } });
+    }
+  });
+
+  it.each([400, 413, 422])("a request the provider turns down (%i) is not reported as an outage", async (status) => {
+    const categorize = (await import("@/app/api/categorize/route")).POST;
+    const { POST } = await import("@/app/api/ask/route");
+    Object.assign(nvidia.state, { mode: "rejected", status });
+    const batch = { categories: [{ id: "other", name: "Other" }], tweets: [{ id: "1", author: "a", text: "x" }] };
+    for (const res of [await categorize(post(batch)), await POST(post(ask)), await POST(post({ ...ask, stream: true }))]) {
+      expect(res.status).toBe(422);
+      expect(res.headers.get("retry-after")).toBeNull();
+      expect(await res.json()).toMatchObject({ error: { code: "bad_request" } });
+    }
+  });
+
+  it("NVIDIA's 400 for a model that is down stays a temporary error", async () => {
+    const categorize = (await import("@/app/api/categorize/route")).POST;
+    const { POST } = await import("@/app/api/ask/route");
+    Object.assign(nvidia.state, { mode: "rejected", status: 400, detail: "Function id 'x': DEGRADED function cannot be invoked" });
+    const batch = { categories: [{ id: "other", name: "Other" }], tweets: [{ id: "1", author: "a", text: "x" }] };
+    for (const res of [await categorize(post(batch)), await POST(post(ask))]) {
+      expect(res.status).toBe(502);
+      expect(res.headers.get("retry-after")).toBe("5");
+      expect(await res.json()).toMatchObject({ error: { code: "upstream_error" } });
+    }
+  });
+
+  it("an answer the provider stops sending half-way ends with an error, not as finished", async () => {
+    const { POST } = await import("@/app/api/ask/route");
+    const { aiGate } = await import("@/lib/server/ai-gate");
+    nvidia.state.mode = "cut";
+    const text = await (await POST(post({ ...ask, stream: true }))).text();
+    expect(text).toContain("three posts");
+    expect(text).toMatch(/event: error\ndata: .*"upstream_error"/);
+    expect(text).not.toMatch(/\[DONE\]|"finish_reason":"/);
+    expect(aiGate().stats.running).toBe(0);
   });
 
   it("answers 503 busy with Retry-After in header and body, refunds, and logs nothing private", async () => {

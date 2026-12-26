@@ -2,10 +2,12 @@ import { mark } from '@/lib/perf';
 mark('app:boot');
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { browser } from 'wxt/browser';
 import '@/styles/globals.css';
 import { isLocale, setLocale } from '@/i18n';
 import { overlayStringsItem } from '@/i18n/overlay-en';
 import { db, ensureCategories } from '@/lib/db';
+import { consentItem, giveConsent, withdrawConsent } from '@/lib/consent';
 import { loadDemoLibrary } from '@/lib/demo';
 import { backfillItem, lastSyncItem, syncStateItem } from '@/lib/storage';
 import { App } from '@/entrypoints/dashboard/App';
@@ -18,6 +20,9 @@ if (params.get('theme') === 'dark' || (!params.get('theme') && matchMedia('(pref
 
 await ensureCategories();
 if (params.has('demo') && !(await db.bookmarks.count())) await loadDemoLibrary();
+// Whoever has a library or a sync has agreed to what twtdash saves. ?consent=none: someone who has not.
+if (params.get('consent') === 'none') await withdrawConsent();
+else if (['demo', 'bench', 'sync'].some((k) => params.has(k)) && !(await consentItem.getValue())) await giveConsent();
 if (params.has('bench')) {
   // Benchmark library: seeded once per size, then reused across runs.
   const n = Number(params.get('bench')) || 10_000;
@@ -34,6 +39,8 @@ if (params.has('bench')) {
 }
 if (params.has('reset')) {
   await db.bookmarks.clear();
+  // What is in memory too: the app below may still write it back before the page is gone.
+  await browser.storage.local.clear();
   localStorage.removeItem('__twtdash_preview_storage');
   location.replace(location.pathname + location.hash);
 }

@@ -7,7 +7,7 @@
  * read. A quick sync may stop only when it gets down to the frontier, and only a run that got there (or
  * to the end of the timeline) moves it up.
  */
-import { snowflakeToMs } from './parse';
+import { placeOf, positionAt } from './parse';
 import type { Source, SyncRun } from './types';
 
 export interface Frontier {
@@ -17,6 +17,8 @@ export interface Frontier {
   ids: string[];
   /** X account it was read from: another account's timeline proves nothing. */
   handle?: string;
+  /** The same by its number, which the page knows also where it doesn't show the name. */
+  account?: string;
 }
 
 /** One timeline page X loaded in the sync tab. */
@@ -25,6 +27,12 @@ export interface SyncPage {
   cursor?: string;
   /** Cursor of the next page. */
   bottom?: string;
+  /** Cursor for posts newer than these. */
+  top?: string;
+  /** X said that nothing older follows. */
+  last?: boolean;
+  /** A list we recognised, with nothing at all in it. */
+  empty?: boolean;
   entryCount: number;
   /** Entries that hold a post we could not read. */
   unreadable: number;
@@ -33,27 +41,41 @@ export interface SyncPage {
   added?: string[];
   /** Storing it failed for good. */
   failed?: boolean;
+  /** X showed it, but what came could not be read at all. */
+  lost?: boolean;
 }
 
 const MAX_IDS = 60;
 /** Without positions, this many known top posts must turn up (one could have been re-saved). */
 const MIN_ID_HITS = 5;
 
-const usable = (sortIndex: string | undefined): sortIndex is string => snowflakeToMs(sortIndex) !== undefined;
+const usable = (sortIndex: string | undefined): sortIndex is string => placeOf(sortIndex) !== undefined;
+/** Whose list it is. Either may be unknown. */
+export interface Reader {
+  handle?: string | null;
+  account?: string;
+}
+const otherAccount = (f: Frontier, who: Reader): boolean =>
+  f.account && who.account ? f.account !== who.account : !!f.handle && !!who.handle && f.handle.toLowerCase() !== who.handle.toLowerCase();
 
 /** Does this timeline response belong to a run of `source`? Bookmark folders and other lists don't. */
 export function belongsToRun(source: Source, page: { source: Source; op: string; folderId?: string }): boolean {
   return page.source === source && !page.folderId && page.op === (source === 'like' ? 'Likes' : 'Bookmarks');
 }
 
-/** The run read the page after the last post: it holds nothing but cursors, and continues a page we saw. */
+/**
+ * The run read the page after the last post: it holds nothing but cursors, or nothing, and continues a page we saw. Or X
+ * said that a page was the last one, or offers the same page as the next one again.
+ */
 export function reachedEnd(pages: SyncPage[]): boolean {
   const bottoms = new Set<string>();
   let posts = 0;
   for (const p of pages) {
-    if (!p.posts.length && !p.unreadable && p.entryCount > 0 && p.entryCount <= 3) {
-      // X also asks for *newer* posts (a top cursor), and that answer is usually empty too.
-      if (p.cursor === undefined ? posts === 0 : !p.cursor || !bottoms.size || bottoms.has(p.cursor)) return true;
+    // X also asks for *newer* posts (a top cursor), and that answer is usually empty too.
+    const follows = p.cursor === undefined ? posts === 0 : !p.cursor || !bottoms.size || bottoms.has(p.cursor);
+    if (follows && !p.unreadable) {
+      if (!p.posts.length && (p.empty || (p.entryCount > 0 && p.entryCount <= 3))) return true;
+      if (p.last || (p.cursor && p.bottom === p.cursor)) return true;
     }
     posts += p.posts.length;
     if (p.bottom) bottoms.add(p.bottom);
@@ -61,19 +83,43 @@ export function reachedEnd(pages: SyncPage[]): boolean {
   return false;
 }
 
+/**
+ * A page of the list went past us: one asks for posts after a page that no page we hold comes before. The first page of the
+ * rebuilt site is part of the page itself, so it is the one most easily missed. What is not known is not held against X.
+ */
+export function pageMissing(pages: SyncPage[]): boolean {
+  const known = new Set(pages.flatMap((p) => [p.bottom, p.top]).filter(Boolean));
+  const strays = pages.filter((p) => p.cursor && !known.has(p.cursor));
+  if (!strays.length) return false;
+  if (!pages.some((p) => !p.cursor)) return true;
+  // One of them may just ask for newer posts, where X's cursors for that could not be read.
+  return pages.some((p) => p.top) && strays.some((p) => p.posts.length > 0);
+}
+
+/** How many posts a page of X's lists has: fewer means that there were no more. */
+const PAGE_SIZE = 20;
+/**
+ * X has long stopped asking for more. After a page that was not full it has no reason to: a short list ends without a last,
+ * empty page. After a full one it has stalled.
+ */
+export function endedQuietly(pages: SyncPage[]): boolean {
+  const older = pages.filter((p) => !p.cursor || pages.some((x) => x.bottom === p.cursor));
+  const last = older.at(-1);
+  return !!last && !last.failed && !last.unreadable && last.posts.length > 0 && last.entryCount > 0 && last.entryCount - 2 < PAGE_SIZE;
+}
+
 /** The run got down to posts that an earlier complete sync covered. */
-export function reachedFrontier(pages: SyncPage[], frontier: Frontier | undefined, handle?: string | null): boolean {
-  if (!frontier) return false;
-  if (frontier.handle && handle && frontier.handle.toLowerCase() !== handle.toLowerCase()) return false;
+export function reachedFrontier(pages: SyncPage[], frontier: Frontier | undefined, reader: Reader = {}): boolean {
+  if (!frontier || otherAccount(frontier, reader)) return false;
   const known = new Set(frontier.ids);
   const hits = new Set<string>();
   for (const p of pages) {
     if (!p.added || !p.posts.length) continue;
     const added = new Set(p.added);
     if (usable(frontier.sortIndex)) {
-      const limit = BigInt(frontier.sortIndex);
+      const limit = placeOf(frontier.sortIndex)!;
       const placed = p.posts.filter((x) => usable(x.sortIndex));
-      const covered = placed.filter((x) => BigInt(x.sortIndex!) <= limit);
+      const covered = placed.filter((x) => placeOf(x.sortIndex)! <= limit);
       // A post below the frontier that we didn't have means the frontier was wrong here: read on.
       if (covered.length && covered.at(-1) === placed.at(-1) && !covered.some((x) => added.has(x.id))) return true;
       if (placed.length) continue;
@@ -85,23 +131,22 @@ export function reachedFrontier(pages: SyncPage[], frontier: Frontier | undefine
 }
 
 /** The frontier a finished run leaves behind. */
-export function frontierOf(pages: SyncPage[], handle?: string | null): Frontier | undefined {
+export function frontierOf(pages: SyncPage[], reader: Reader = {}): Frontier | undefined {
   // Only what was there when the run started at the top: later pages X loads on top may leave a gap.
   const start = Math.max(0, pages.findIndex((p) => p.cursor === undefined));
   const top = pages.slice(start).find((p) => p.posts.length);
   if (!top) return undefined;
   let sortIndex: string | undefined;
-  for (const x of top.posts) if (usable(x.sortIndex) && (!sortIndex || BigInt(x.sortIndex) > BigInt(sortIndex))) sortIndex = x.sortIndex;
+  for (const x of top.posts) if (usable(x.sortIndex) && (!sortIndex || placeOf(x.sortIndex)! > placeOf(sortIndex)!)) sortIndex = x.sortIndex;
   const ids = [...new Set(pages.slice(start).flatMap((p) => p.posts.map((x) => x.id)))].slice(0, MAX_IDS);
-  return { sortIndex, ids, handle: handle || undefined };
+  return { sortIndex, ids, handle: reader.handle || undefined, ...(reader.account ? { account: reader.account } : {}) };
 }
 
 /** Frontiers only move up: what was covered stays covered, even if its newest post was un-saved. */
 export function advanceFrontier(prev: Frontier | undefined, next: Frontier | undefined): Frontier | undefined {
   if (!prev || !next) return next ?? prev;
-  const sameAccount = !prev.handle || !next.handle || prev.handle.toLowerCase() === next.handle.toLowerCase();
-  if (!sameAccount || !usable(prev.sortIndex) || !usable(next.sortIndex)) return next;
-  return BigInt(prev.sortIndex) > BigInt(next.sortIndex) ? { ...next, sortIndex: prev.sortIndex } : next;
+  if (otherAccount(prev, next) || !usable(prev.sortIndex) || !usable(next.sortIndex)) return next;
+  return placeOf(prev.sortIndex)! > placeOf(next.sortIndex)! ? { ...next, sortIndex: prev.sortIndex } : next;
 }
 
 /** X changed its format (or sent posts we can't read): most of what it listed could not be stored. */
@@ -114,9 +159,6 @@ export function mostlyUnreadable(pages: SyncPage[]): boolean {
   }
   return bad > good;
 }
-
-const TWITTER_EPOCH = 1288834974657n;
-const snowflakeAt = (ms: number) => String((BigInt(Math.max(0, Math.floor(ms))) - TWITTER_EPOCH) << 22n);
 
 /** The local clock and X's may differ; a day of extra reading is cheap, a hole is not. */
 const CLOCK_SLACK = 86_400_000;
@@ -151,5 +193,5 @@ export function frontierFromHistory(
     .sort((a, b) => b.savedAt - a.savedAt)
     .slice(0, MAX_IDS)
     .map((b) => b.id);
-  return { sortIndex: snowflakeAt(at), ids };
+  return { sortIndex: positionAt(at), ids };
 }

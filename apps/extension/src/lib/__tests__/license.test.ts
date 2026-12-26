@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_PATHS, DAY_MS } from '@twtdash/shared';
 import { writeLocal } from '../ai-config';
-import { activateLicense, hasPro, licenseNeedsCheck, parseLicenseResponse, validateLicense } from '../license';
+import { activateLicense, hasPro, rememberActivation, licenseNeedsCheck, parseLicenseResponse, validateLicense } from '../license';
 import { DEFAULT_SETTINGS, type LicenseInfo } from '../storage';
 
 const NOW = Date.UTC(2026, 11, 25, 9);
@@ -23,6 +23,7 @@ async function settle<T>(p: Promise<T>): Promise<T | Error> {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   writeLocal('twtdash:license-retry', null);
+  writeLocal('twtdash:license-removed', null);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -105,6 +106,39 @@ describe('activation', () => {
     expect(await say(() => json({ valid: false, status: 'active', error: 'This license key has reached the activation limit.' }))).toMatch(/another browser/);
     expect(await say(() => json({ error: { code: 'upstream_error', message: 'x' } }, 502))).toMatch(/on our side/);
     expect(await say(() => json({}, 503))).toMatch(/busy/);
+  });
+});
+
+describe('a key removed and added again on the same browser', () => {
+  it('takes up its old activation instead of using another device', async () => {
+    rememberActivation(paid);
+    const f = stub(() => json({ valid: true, status: 'active', plan: 'Pro' }));
+    expect(await settle(activateLicense(' lic-1 '))).toMatchObject({ key: 'lic-1', instanceId: 'inst-1', status: 'active' });
+    expect(f.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining(API_PATHS.licenseValidate)]);
+    expect(JSON.parse(f.mock.calls[0]![1].body as string)).toEqual({ licenseKey: 'lic-1', instanceId: 'inst-1' });
+  });
+  it('activates anew when the old activation is gone, and for another key', async () => {
+    rememberActivation(paid);
+    const f = vi.fn(async (url: string) => json(url.includes(API_PATHS.licenseValidate) ? { valid: false, status: 'active' } : { valid: true, status: 'active', instanceId: 'new' }));
+    vi.stubGlobal('fetch', f);
+    expect(await settle(activateLicense('LIC-2'))).toMatchObject({ instanceId: 'new' });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(await settle(activateLicense('LIC-1'))).toMatchObject({ instanceId: 'new' });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it('still has its old activation after the key had expired and was renewed', async () => {
+    rememberActivation(paid);
+    stub(() => json({ valid: false, status: 'expired' }));
+    expect(await settle(activateLicense('LIC-1'))).toBeInstanceOf(Error);
+    const f = stub(() => json({ valid: true, status: 'active' }));
+    expect(await settle(activateLicense('LIC-1'))).toMatchObject({ instanceId: 'inst-1', status: 'active' });
+    expect(f.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining(API_PATHS.licenseValidate)]);
+  });
+  it('an outage never turns into a new activation', async () => {
+    rememberActivation(paid);
+    const f = stub(() => json({}, 502));
+    expect(await settle(activateLicense('LIC-1'))).toBeInstanceOf(Error);
+    expect(f.mock.calls.every((c) => c[0].includes(API_PATHS.licenseValidate))).toBe(true);
   });
 });
 

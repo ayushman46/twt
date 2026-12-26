@@ -17,7 +17,7 @@ import {
   type TranslateApiResponse,
 } from "@twtdash/shared";
 import { isRecord } from "./cors";
-import { RETRY_SOON, busyResponse, getModel, upstreamLimited } from "./llm";
+import { RETRY_SOON, busyResponse, getModel, upstreamLimited, upstreamRejected } from "./llm";
 import { ClientGoneError, openWithAiSlot, outcomeOf, withAiSlot, type AiCallContext } from "./server/ai-call";
 import { AiBusyError } from "./server/ai-gate";
 import type { ValidationResult } from "./validate";
@@ -218,6 +218,9 @@ export function mapAskError(err: unknown, model: string, what: "answer" | "trans
       if (err.status === 401 || err.status === 403 || err.status === 404) {
         return new AskError(500, "unavailable", "This feature is not available right now.");
       }
+      if (upstreamRejected(err)) {
+        return new AskError(422, "bad_request", "The AI service did not accept this request.");
+      }
       return new AskError(502, "upstream_error", "The AI service returned an error. Please try again.", RETRY_SOON);
   }
 }
@@ -301,6 +304,8 @@ export async function streamQuestion(req: AskApiRequest, client: AiCallContext, 
             sent = text;
           },
         });
+        // Not a finished answer: the reader is told the connection broke, and keeps the text so far.
+        if (out.interrupted) throw new AiCallError("The connection to the AI service dropped.", "network");
         const done = finishAnswer(out, model);
         send({ model: done.model, choices: [{ index: 0, delta: {}, finish_reason: done.truncated ? "length" : "stop" }], usage: out.usage ? { prompt_tokens: out.usage.input_tokens, completion_tokens: out.usage.output_tokens } : undefined });
         send("[DONE]");

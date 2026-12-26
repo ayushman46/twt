@@ -9,7 +9,11 @@ const svg = await readFile(resolve(here, '../../../packages/shared/assets/logo.s
 const outDir = resolve(here, '../public/icon');
 await mkdir(outDir, { recursive: true });
 
+/** The one the stores show (and the browser when it installs): they ask for 96px of picture with a clear edge around it. */
+const margin = { 128: 16 };
 for (const size of [16, 32, 48, 96, 128]) {
-  await sharp(svg, { density: 384 }).resize(size, size).png({ compressionLevel: 9 }).toFile(resolve(outDir, `${size}.png`));
+  const m = margin[size] ?? 0;
+  const art = sharp(svg, { density: 384 }).resize(size - 2 * m, size - 2 * m);
+  await art.extend({ top: m, bottom: m, left: m, right: m, background: '#0000' }).png({ compressionLevel: 9 }).toFile(resolve(outDir, `${size}.png`));
   console.log(`icon/${size}.png`);
 }

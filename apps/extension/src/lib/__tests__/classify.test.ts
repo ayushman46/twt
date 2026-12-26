@@ -137,6 +137,52 @@ it('leaves a post in "other" when two topics are level on weak signals', () => {
   expect(r.category).toBe('other');
 });
 
+describe('keywords in scripts outside the word class', () => {
+  const list = (...keywords: string[]) => compileCategories(keywords.map((k, i) => ({ id: `k${i}`, name: `zzq${i}`, emoji: '', color: '#000', description: '', keywords: k, builtin: false, enabled: true, order: i })));
+  it.each([
+    ['кот', 'мой кот спит', true],
+    ['кот', '«Кот», сказал он', true],
+    ['кот', 'человек, который ушёл', false],
+    ['кот', 'это скот', false],
+    ['кот*', 'смешные коты', true],
+    ['кот*', 'это скоты', false],
+    ['футбол', 'матч футбола вечером', true],
+    ['φως', 'το φως, εδώ', true],
+    ['φως', 'μια φωςα', false],
+    ['mỹ', 'nước mỹ hôm nay', true],
+    ['كرة', 'مباراة الكرة، اليوم', true],
+    ['كرة', 'وبالكرة يلعب', true],
+    ['كرة', 'هذه فكرة جيدة', false],
+    ['شعر', 'مشعرة', false],
+    ['مدرسة', 'ذهبت لمدرسة قريبة', true],
+    ['כלב', 'ראיתי את הכלב', true],
+    ['כלב', 'הם כלבים', false],
+    ['投資', '今日は投資信託を買った', true],
+    ['c++', 'learning c++20', true],
+  ])('%s in "%s": %s', (keyword, text, hit) => {
+    expect(cat(post(text), list(keyword))).toBe(hit ? 'k0' : 'other');
+  });
+
+  it('keeps "кот" whole in one category while another has "кот*"', () => {
+    const both = list('кот', 'кот*');
+    expect(classifyTweet(post('коты'), both).scores).toEqual({ k1: 3.5 });
+    expect(classifyTweet(post('кот'), both).scores).toEqual({ k0: 3.5, k1: 3.5 });
+  });
+
+  it('counts a word once when one category has it with and without "*"', () => {
+    expect(classifyTweet(post('кот'), list('кот, кот*')).scores).toEqual({ k0: 3.5 });
+    expect(classifyTweet(post('коты'), list('кот, кот*')).scores).toEqual({ k0: 3.5 });
+  });
+
+  it('a very long run of letters without spaces stays quick', () => {
+    const compiled = list('кот*');
+    const text = 'кот'.repeat(20_000);
+    const began = performance.now();
+    expect(classifyTweet(post(text), compiled).scores).toEqual({ k0: 3.5 });
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+});
+
 describe('author affinity', () => {
   it('borrows the dominant category of an author', () => {
     const others = [

@@ -166,7 +166,7 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
  * What the dashboard shell puts around every page bar. The shell provides it; views never touch it.
  * `register` tells the shell a page bar is on screen (it draws a plain one itself for screens without).
  */
-export const PageChromeContext = createContext<{ register: () => () => void; below: ReactNode; menu: boolean } | null>(null);
+export const PageChromeContext = createContext<{ register: () => () => void; below: ReactNode } | null>(null);
 
 const PAGE_WIDTH = {
   /** 1240px: dashboards, lists, settings. */
@@ -223,7 +223,7 @@ export function PageHeader({
     <>
       <header
         data-page-bar
-        className={cn(BAR_SPAN, 'sticky top-page z-20 flex h-page-bar items-center gap-3 bg-bg', chrome?.menu && 'md:max-lg:pl-[68px]', className)}
+        className={cn(BAR_SPAN, 'sticky top-page z-20 flex h-page-bar items-center gap-3 bg-bg', className)}
       >
         {/* The count follows the title directly; whatever a view wraps it in, it is plain muted text here. */}
         <div className="flex min-w-0 flex-1 items-center gap-2 [&>h1+span]:shrink-0 [&>h1+span]:rounded-none [&>h1+span]:bg-transparent [&>h1+span]:px-0 [&>h1+span]:text-[13px] [&>h1+span]:font-normal [&>h1+span]:text-muted">

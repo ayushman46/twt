@@ -1,0 +1,4602 @@
+[
+ {
+  "area": "person-1",
+  "person": "backend engineer (databases)",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Your composite index is only as good as its column order. Put the columns you filter by equality first, then the range column, then whatever you sort on. I spent an afternoon wondering why the planner ignored a perfectly nice index and the answer was that created_at came before tenant_id."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular chore: go and list the indexes nobody has read from since the last stats reset, then drop them. Every one of them slows down inserts and takes up disk. We removed a pile on our orders table and write latency calmed down the same day. Check the replicas first, they keep their own counters.",
+    "linkTitle": "Finding dead indexes before they cost you"
+   },
+   {
+    "id": "p3",
+    "text": "If your app opens a fresh Postgres connection per request, you do not have a database problem, you have a pooling problem. Put PgBouncer in front in transaction mode, keep the pool small, and watch the CPU graph go flat. Just remember that session-level things like advisory locks and SET will bite you."
+   },
+   {
+    "id": "p4",
+    "text": "How big should a connection pool be? Smaller than you think. More connections than cores mostly means more context switching and longer queues inside the database instead of outside it. Start tiny, load test, raise it only when you can show that waiting for a connection is the bottleneck.",
+    "linkTitle": "Sizing a pool without guessing"
+   },
+   {
+    "id": "p5",
+    "text": "Renaming a column with zero downtime, the boring way:\n1. add the new column\n2. write to both\n3. backfill in small batches\n4. switch reads\n5. stop writing the old one\n6. drop it a week later\nSix deploys, no pager. Expand, then contract."
+   },
+   {
+    "id": "p6",
+    "text": "PSA: ALTER TABLE can sit waiting behind one long-running SELECT, and then every query behind it queues up too. That is how a harmless migration takes the site down. Set lock_timeout to a couple of seconds and retry in a loop. Failing fast beats blocking everyone."
+   },
+   {
+    "id": "p7",
+    "text": "A backup you have never restored is a rumour. We now have a job that takes last night's dump every Monday, loads it into a scratch server, runs a few row counts and posts the result in chat. It has already caught one silently truncated file."
+   },
+   {
+    "id": "p8",
+    "text": "User saves their profile, page reloads, old name shows up. Classic replication lag. The cheap fix: after a write, pin that user to the primary for a few seconds, then let them drift back to the read replicas. No need for anything cleverer until you have measured it.",
+    "linkTitle": "Read your own writes on a budget"
+   },
+   {
+    "id": "p9",
+    "text": "Stop using OFFSET for deep pages. The database still walks through every row it throws away, so page 5000 is painfully slow. Remember the last id you showed and ask for rows after it. Keyset pagination: constant time, and no duplicates when new rows arrive mid-scroll."
+   },
+   {
+    "id": "p10",
+    "text": "You probably do not need Kafka yet. A jobs table, SELECT ... FOR UPDATE SKIP LOCKED, and a handful of workers will carry you a surprisingly long way. Jobs commit in the same transaction as your data, and you can debug the whole thing with plain SQL."
+   },
+   {
+    "id": "p11",
+    "text": "Retries without idempotency keys are just a way to charge people twice. Have the client generate a key, store it under a unique constraint along with the response, and hand back the saved response when the same key shows up again. Do it before launch, not after the first angry email."
+   },
+   {
+    "id": "p12",
+    "text": "Finally understood LSM trees versus B-trees by writing a toy version of each over a weekend. B-tree: update pages in place, reads are cheap. LSM: append to memory, flush sorted files, merge them later, so writes are cheap and compaction is the bill you pay. Build the toy, it beats ten diagrams.",
+    "linkTitle": "Two toy storage engines in one weekend"
+   }
+  ],
+  "queries": [
+   {
+    "q": "skip locked",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "lock_timeout",
+    "want": [
+     "p6"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "keyset pagination",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "unused indexes",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "prevent double billing",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "stale data",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "disaster recovery testing",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "message queue postgres",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "pgbouncr",
+    "want": [
+     "p3"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "idempotancy key",
+    "want": [
+     "p11"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "compsite index order",
+    "want": [
+     "p1"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "connection pools",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "restoring backups",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "rename columns no downtime",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "migration that blocked whole site",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "built own storage engine",
+    "want": [
+     "p12"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "graphql schema stitching",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "sourdough starter",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-2",
+  "person": "frontend engineer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Stop reaching for a media query every time a card looks cramped. Container queries let the component respond to the space its parent gives it, so the same card works in a sidebar and in a full width grid without knowing anything about the page.",
+    "linkTitle": "Container queries, explained with one card"
+   },
+   {
+    "id": "p2",
+    "text": "My rule for breakpoints: drag the browser narrower until the layout looks bad, and put the media query there. Do not start from a list of phone sizes. Devices change every year, your content does not."
+   },
+   {
+    "id": "p3",
+    "text": "Spent the whole afternoon on a React component that rendered forever. The culprit was an object literal in the useEffect dependency array. New reference every render, so the effect ran, set state, rendered, ran again. Moved the object outside the component and it went quiet."
+   },
+   {
+    "id": "p4",
+    "text": "Half the useEffect calls I review should not exist. If you can calculate a value from props or state, just calculate it while rendering. Effects are for talking to things outside React: a socket, a chart library, the document title.",
+    "linkTitle": "Effects you can delete today"
+   },
+   {
+    "id": "p5",
+    "text": "When a modal opens, move focus into it. When it closes, send focus back to the button that opened it. While it is open, Tab should not wander off into the page behind. Three small things, and keyboard users can actually use your dialog."
+   },
+   {
+    "id": "p6",
+    "text": "Please stop writing outline: none and walking away. If the default ring clashes with your design, use :focus-visible and draw a better one. People who navigate without a mouse need to see where they are."
+   },
+   {
+    "id": "p7",
+    "text": "Our bundle was huge and nobody knew why. Ran a visualizer and found a full date library imported for one format call, plus every icon in the set. Swapped the first for Intl.DateTimeFormat and imported icons one by one. The page feels noticeably lighter now.",
+    "linkTitle": "What is actually inside your JavaScript bundle"
+   },
+   {
+    "id": "p8",
+    "text": "If text jumps when your web font arrives, try a fallback font with adjusted metrics. size-adjust and ascent-override in @font-face let you match the system font to the real one, so the swap happens and nothing moves."
+   },
+   {
+    "id": "p9",
+    "text": "Always put width and height on your images, even when CSS resizes them. The browser uses the ratio to reserve the space before the file downloads, and the paragraph you were reading stays where it was."
+   },
+   {
+    "id": "p10",
+    "text": "TypeScript trick I use daily: model request state as a discriminated union instead of three booleans. status is 'loading', 'error' or 'success', and data only exists on success. Impossible states stop compiling, and the switch statement tells you when you forgot a case."
+   },
+   {
+    "id": "p11",
+    "text": "Flaky end to end tests are usually a waiting problem. Delete every fixed sleep and wait for something the user would see: a heading, a toast, an enabled button. Select by role and label too, so a renamed class does not break the suite.",
+    "linkTitle": "Making browser tests boring again"
+   },
+   {
+    "id": "p12",
+    "text": "Notes from interviewing frontend people this month: the best conversations came from reading a small messy component together and asking what they would change first. Nobody had to solve a puzzle on a whiteboard, and I learned far more about how they think."
+   }
+  ],
+  "queries": [
+   {
+    "q": "container queries",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "discriminated union",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "useEffect",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "infinite loop",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "layout shift",
+    "want": [
+     "p8",
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "accessibility",
+    "want": [
+     "p5",
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reduce js size",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "hiring developers",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "typscript loading state",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "flakey tests",
+    "want": [
+     "p11"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "brekpoints",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "focusing modals",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "interview",
+    "want": [
+     "p12"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "you dont need useeffect",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "dont remove focus outline",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "font swap without jumping",
+    "want": [
+     "p8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "graphql caching",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "sourdough recipe",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-3",
+  "person": "machine learning researcher",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Lesson from this week: if your loss goes to NaN a few thousand steps in, log the gradient norm per layer before touching the learning rate. Ours was a single layernorm with a tiny epsilon in half precision. Clipping only hid it for longer."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: most people reach for a fancy learning rate schedule when a short linear warmup followed by cosine decay is fine. Spend the tuning budget on batch size and weight decay instead. I have lost whole months to schedules that made no difference across seeds.",
+    "linkTitle": "Notes on schedules that did not matter"
+   },
+   {
+    "id": "p3",
+    "text": "We found test questions sitting in our pretraining crawl, reworded just enough that exact n-gram matching missed them. Embedding similarity plus a manual look at the top pairs caught most of it. If your benchmark score jumps overnight, suspect contamination before you celebrate.",
+    "linkTitle": "Finding leaked eval data in a web crawl"
+   },
+   {
+    "id": "p4",
+    "text": "Using one language model to grade another is handy, but check the judge first. Ours preferred longer answers and whichever response was shown first. Swapping the order and averaging the two verdicts fixed the second problem. The first one needed a rewritten rubric."
+   },
+   {
+    "id": "p5",
+    "text": "Small LoRA tip: before raising the rank, try adapting more of the layers. On our support ticket task a low rank adapter on every linear layer beat a high rank one on attention only, and it still fit on a single consumer GPU.",
+    "linkTitle": "Cheap fine-tuning on one card"
+   },
+   {
+    "id": "p6",
+    "text": "Quantized our model to 4 bits for serving and the averages looked great. Then we read the outputs. Long arithmetic and rare languages had quietly fallen apart. Always slice your evals before you ship a compressed model."
+   },
+   {
+    "id": "p7",
+    "text": "Distillation recipe that worked for us: generate answers with the big teacher, throw away anything the teacher itself is unsure about, then train the small student on what remains. Filtering mattered far more than the temperature we agonised over."
+   },
+   {
+    "id": "p8",
+    "text": "Your RAG system is probably failing at retrieval, not generation. Take fifty bad answers and check whether the right passage was even in the context. For us it usually was not. Adding keyword search next to the vectors and a reranker on top helped more than any prompt change.",
+    "linkTitle": "Debugging retrieval before prompts"
+   },
+   {
+    "id": "p9",
+    "text": "Chunking documents by a fixed number of tokens cuts tables in half and separates headings from the text they describe. Split on the document's own structure, then prepend the section title to every piece before embedding it. Boring, but our search results got noticeably better."
+   },
+   {
+    "id": "p10",
+    "text": "How I read papers now: abstract, then figures, then the limitations section, then the appendix table nobody mentions in the talk. Only after that do I decide whether the method deserves an hour. Most do not, and that is fine. Keep a one-line note for each so you never reread the same one by accident."
+   },
+   {
+    "id": "p11",
+    "text": "To the PhD student whose paper just got rejected: wait two days before opening the reviews again. Then sort every comment into wrong, unclear writing, and fair. The middle pile is usually the biggest, and it is the cheapest to fix before you resubmit."
+   },
+   {
+    "id": "p12",
+    "text": "Reproducibility checklist I tape above my desk: fix and record the seed, pin library versions, save the full config with every checkpoint, log the git commit, and run at least three seeds before claiming an improvement. Future you is the stranger trying to rerun this."
+   }
+  ],
+  "queries": [
+   {
+    "q": "cosine decay",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "gradient norm per layer",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "reranker",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "training blew up",
+    "want": [
+     "p1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "train set overlap",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "position bias llm evaluator",
+    "want": [
+     "p4"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "handling harsh referee feedback",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "quantizaton",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "distilation teacher studnet",
+    "want": [
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "reproducable experiments",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "contaminated benchmarks",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "fine-tuned adapters",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "splitting documents for embeddings",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "improve rag search quality",
+    "want": [
+     "p8",
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "how to read papers figures first",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "run multiple seeds",
+    "want": [
+     "p12"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "protein folding",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "robot arm simulation",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-4",
+  "person": "security engineer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Reminder that rotating a leaked API key is step two. Step one is finding out what it was used for while it was out there. Pull the access logs before you revoke, because some providers drop the history with the key."
+   },
+   {
+    "id": "p2",
+    "text": "We put a pre-commit hook on every laptop to stop credentials landing in git. It helped, but people skip hooks when they are in a hurry. The scan that actually catches things runs on the server at push time, where nobody can pass --no-verify.",
+    "linkTitle": "Blocking secrets at push time, not commit time"
+   },
+   {
+    "id": "p3",
+    "text": "Unpopular view: the quarterly fake phishing email teaches staff that the security team enjoys tricking them. Reward people for reporting odd messages quickly and stop publishing the list of who clicked. You want the phone to ring early, not silence and shame."
+   },
+   {
+    "id": "p4",
+    "text": "Moved the whole company to hardware keys this spring. The tech was easy. The hard part was the lost key process: who verifies you, over what channel, and how do you stop the helpdesk becoming the new weakest link? Write that runbook before you order a single key.",
+    "linkTitle": "Rolling out hardware security keys without locking everyone out"
+   },
+   {
+    "id": "p5",
+    "text": "Passkeys are great until someone changes phones and every account falls back to an SMS code. Your login is only as strong as its recovery flow. Go and test yours today by pretending you dropped your phone in a lake."
+   },
+   {
+    "id": "p6",
+    "text": "Threat modelling does not need a two day workshop. Draw the boxes and arrows on a whiteboard, mark where trust changes, and ask what would ruin our week. Forty minutes, one engineer who knows the system, one who does not. Take a photo and turn the worst three answers into tickets."
+   },
+   {
+    "id": "p7",
+    "text": "Postmortem lesson from last night: our incident channel had 60 people in it and nobody was in charge. Now the first responder names a commander out loud, the commander does not touch a keyboard, and one person writes the timeline as it happens. Boring roles, much calmer 3am."
+   },
+   {
+    "id": "p8",
+    "text": "A dependency we barely use got a new maintainer and, a week later, a strange install script. We only noticed because CI blocks outbound network during builds. Pin your versions, commit the lockfile, and make your build machines unable to phone home.",
+    "linkTitle": "Notes on a suspicious package update"
+   },
+   {
+    "id": "p9",
+    "text": "Stop sorting vulnerabilities by CVSS alone. A critical in a library you never call can wait. A medium on an internet-facing login page cannot. We now ask three things first: is it reachable, is it exposed, is anyone exploiting it? The backlog became something humans can finish."
+   },
+   {
+    "id": "p10",
+    "text": "Detection engineers: if an alert has fired every day for a month and nobody has acted on it, it is not an alert, it is wallpaper. Delete it or fix it. We give each rule an owner and an expiry date, and on-call people finally trust the pager again."
+   },
+   {
+    "id": "p11",
+    "text": "Every cloud account audit I do ends the same way: a service role with admin rights that someone granted on a Friday to unblock a deploy. Start from zero permissions, watch what gets denied for two weeks, and add only those. Slow, dull, and it works."
+   },
+   {
+    "id": "p12",
+    "text": "Tried sourdough again after a week of audit paperwork. Lesson: a cold kitchen needs a much longer first rise, so go by how the dough looks and not by the clock. Overnight in the fridge after shaping gave me the best crust so far."
+   }
+  ],
+  "queries": [
+   {
+    "q": "hardware keys",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "incident commander",
+    "want": [
+     "p7"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "pre-commit hook",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "cvss",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "least privilege",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "noisy notifications",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "supply chain attack",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "bread baking",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "phising simulation",
+    "want": [
+     "p3"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "threat modeling whitebord",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "vulnerabilty prioritisation",
+    "want": [
+     "p9"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "key rotation after leak",
+    "want": [
+     "p1"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "pinning dependencies",
+    "want": [
+     "p8"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "dropped phone in the sea",
+    "want": [
+     "p5"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "alerts are just background noise",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "lost device account recovery",
+    "want": [
+     "p4",
+     "p5"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "kubernetes network policy",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "bug bounty payouts",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-5",
+  "person": "site reliability engineer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Unpopular opinion: if an alert fires and the person on call has nothing to do about it, it is not an alert, it is a notification with a grudge. We deleted every page that had no action attached and nobody has missed a single one."
+   },
+   {
+    "id": "p2",
+    "text": "Our on-call handover used to be a shrug in chat. Now the outgoing person writes three lines every Monday: what broke, what is still shaky, what to ignore. Takes ten minutes and the first night of the new rotation is so much calmer.",
+    "linkTitle": "A three-line template for rotation handovers"
+   },
+   {
+    "id": "p3",
+    "text": "Blameless postmortems do not mean nobody did anything. They mean you write 'the deploy tool allowed a push to all regions at once' instead of 'the new hire pushed to all regions'. The first sentence gives you something to fix."
+   },
+   {
+    "id": "p4",
+    "text": "Most postmortem action items die in the backlog. What worked for us: a maximum of two per incident, each with a named owner and a date, and we read the open ones aloud at the start of the weekly ops meeting. Mild embarrassment is an excellent project management tool."
+   },
+   {
+    "id": "p5",
+    "text": "Spent the afternoon chasing a pod that kept restarting with OOMKilled. The app was fine. The memory limit was copied from a different service two years ago. Check your limits against real usage before you go hunting for a leak.",
+    "linkTitle": "Setting Kubernetes requests and limits without guessing"
+   },
+   {
+    "id": "p6",
+    "text": "Reminder that a liveness probe which checks the database will happily restart every one of your healthy pods the moment the database hiccups. Liveness is 'is this process stuck'. Readiness is 'should it get traffic'. Keep dependencies out of the first one."
+   },
+   {
+    "id": "p7",
+    "text": "Retries without jitter are just a polite way to DDoS yourself. Service goes down, every client waits exactly one second, then they all come back together and knock it over again. Exponential backoff plus randomness, and a cap on total attempts. Please."
+   },
+   {
+    "id": "p8",
+    "text": "Explaining error budgets to product people finally clicked when I stopped saying 'reliability' and said 'you have a monthly allowance of broken. Spend it on shipping fast. When it is gone, we slow down until it refills.' Nobody has argued with me since.",
+    "linkTitle": "SLOs for people who do not run servers"
+   },
+   {
+    "id": "p9",
+    "text": "A backup you have never restored is a rumour. Once a quarter we pick a random database, restore it into an empty account and time the whole thing. The first attempt failed because the decryption key lived on the machine we were pretending to have lost."
+   },
+   {
+    "id": "p10",
+    "text": "The outage was an expired TLS certificate. It is always an expired certificate. Auto-renewal had been working fine, but nothing reloaded the proxy, so it kept serving the old one from memory. Monitor the cert the client actually sees, not the file on disk."
+   },
+   {
+    "id": "p11",
+    "text": "Our logging bill was larger than the compute bill for the thing being logged. Dropped debug lines at the collector, sampled successful requests, kept every error. Cost fell a lot and debugging got easier because there was less noise to scroll past.",
+    "linkTitle": "Sampling logs at the collector"
+   },
+   {
+    "id": "p12",
+    "text": "Terraform tip I learned the hard way: read the plan for the word 'destroy' before anything else. Renaming a resource looks harmless in the diff, but without a moved block it means delete the old one and create a new one. Ours was a production queue."
+   }
+  ],
+  "queries": [
+   {
+    "q": "error budgets",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "liveness probe",
+    "want": [
+     "p6"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "OOMKilled",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "blameless",
+    "want": [
+     "p3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "alarm fatigue",
+    "want": [
+     "p1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "thundering herd",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "disaster recovery drill",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reduce observability spend",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "postmortum",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "expired certifcate",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "terrafrom rename",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "restoring backups",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "retry backoff",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "monday notes next oncall",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "incident follow ups never done",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "pods restarting for no reason",
+    "want": [
+     "p5",
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "kafka partition rebalancing",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "salary negotiation",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-6",
+  "person": "embedded developer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Spent two days on an I2C bus that locked up after every brownout. The sensor was holding SDA low mid-byte because the master reset and the slave did not. Fix: toggle SCL nine times as GPIO before you init the peripheral. Put it in your boot code and forget about it."
+   },
+   {
+    "id": "p2",
+    "text": "If your I2C edges look like shark fins on the scope, your pull-ups are too weak for the bus capacitance. Stop trusting the internal ones. Work out the resistor from the rise time and the length of your traces, then measure again.",
+    "linkTitle": "Choosing I2C pull-up resistors without guessing"
+   },
+   {
+    "id": "p3",
+    "text": "Our battery sensor drew way more in sleep than the datasheet promised. It was not the MCU. A floating input pin was hovering around the threshold and a voltage divider was bleeding the cell all day. Set every unused pin to analog, and put a FET on the divider."
+   },
+   {
+    "id": "p4",
+    "text": "Coin cells hate radio bursts. The voltage sags under the peak current, the chip resets, and you blame the firmware. Put a fat capacitor across the cell and spread the transmissions out so it can recover between them.",
+    "linkTitle": "Running a BLE beacon from a CR2032"
+   },
+   {
+    "id": "p5",
+    "text": "Reminder that a priority inversion does not look like a priority inversion. It looks like a watchdog reset once a week at a customer site. Low task holds the lock, medium task hogs the CPU, high task starves. Use a mutex with inheritance, not a binary semaphore."
+   },
+   {
+    "id": "p6",
+    "text": "How I size RTOS task stacks: fill them with a known pattern at startup, run the ugliest workload I can think of, then check how much of the pattern survived. Add margin. printf will eat more than you expect.",
+    "linkTitle": "Stack painting and high-water marks"
+   },
+   {
+    "id": "p7",
+    "text": "Hard fault on a Cortex-M? Do not just sit in the while(1). Grab the stacked PC and LR, read the fault status registers, save them to RAM that survives reset, and log it on next boot. Then addr2line tells you the exact source line that blew up."
+   },
+   {
+    "id": "p8",
+    "text": "Please, two firmware slots. Write the new image to the inactive one, verify the signature, swap, and only mark it good after it has talked to the server. If it never checks in, the bootloader goes back to the old one. Nobody wants to drive to a field with a debugger.",
+    "linkTitle": "A/B updates for small microcontrollers"
+   },
+   {
+    "id": "p9",
+    "text": "Tried writing a driver in embedded Rust over the weekend. The borrow checker stopped me from handing the same SPI peripheral to two drivers, which is a bug I have shipped in C before. Compile times and the generics soup in the HAL are still rough, but I am coming round to it."
+   },
+   {
+    "id": "p10",
+    "text": "volatile is not a synchronisation primitive. It stops the compiler caching the read, that is all. If your ISR and main loop share a 64-bit counter on a 32-bit core you can still read half of the old value and half of the new one. Disable interrupts around the copy or use atomics."
+   },
+   {
+    "id": "p11",
+    "text": "UART receive without losing bytes: circular DMA into a buffer, plus the idle line interrupt to tell you a packet has ended. No interrupt per character, no guessing the length. I use this for every GPS module and modem now.",
+    "linkTitle": "UART DMA with idle line detection"
+   },
+   {
+    "id": "p12",
+    "text": "Cheap logic analyser plus open source decoder software has saved me more hours than any expensive tool on my bench. Clip onto SPI, I2C or serial, trigger on chip select, and see what the wires really said instead of what your driver thinks it sent."
+   }
+  ],
+  "queries": [
+   {
+    "q": "priority inversion",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "pull-up resistor",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "idle line interrupt",
+    "want": [
+     "p11"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "i2c stuck",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "ota rollback",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "crash debugging",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "race condition",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reduce standby power",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "logic analizer",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "hardfualt cortex",
+    "want": [
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "capcitor coin cell",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "sizing task stack",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "floating pins",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "i2c 9 clock pulses",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "rust vs c drivers",
+    "want": [
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "battery drain",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "can bus termination",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "fpga verilog tutorial",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-7",
+  "person": "data analyst",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Reminder for anyone writing SQL reports: a LEFT JOIN followed by a WHERE filter on the right table quietly turns into an inner join. Your customers with no orders vanish and nobody notices until finance asks. Put the condition in the ON clause instead."
+   },
+   {
+    "id": "p2",
+    "text": "Window functions finally clicked for me when I stopped thinking of them as fancy GROUP BY. You keep every row, and each row gets to peek at its neighbours. ROW_NUMBER for the latest record per customer, LAG for change since last month, SUM OVER for running totals. Those three cover most of my week.",
+    "linkTitle": "Window functions explained with a coffee shop ledger"
+   },
+   {
+    "id": "p3",
+    "text": "If your query is slow, read the execution plan before you touch anything. Last week I spent an hour rewriting subqueries when the real issue was a full table scan on a date column wrapped in a function. Removed the function, the index kicked in, and the thing finished before I could stand up."
+   },
+   {
+    "id": "p4",
+    "text": "Please stop putting eleven slices in a pie chart. Sort the categories, draw horizontal bars, label them directly, delete the legend. Your reader will get the point in seconds and you will never have to pick an eleventh colour again."
+   },
+   {
+    "id": "p5",
+    "text": "Hot take: most dashboards should be deleted. We switched off every one that nobody had opened in a quarter and waited for complaints. Two people wrote in. One of them wanted a spreadsheet anyway. Fewer dashboards, each with an owner and a decision it supports.",
+    "linkTitle": "A quiet cull: how we retired our unused dashboards"
+   },
+   {
+    "id": "p6",
+    "text": "Dashboard layout trick I keep coming back to: one big number top left, the trend beside it, the breakdown underneath. People read it like a page. If the first thing they see is a row of filters, they have already gone back to their inbox."
+   },
+   {
+    "id": "p7",
+    "text": "Peeking at an A/B test every morning and stopping the moment it looks significant is how you ship noise. Decide the sample size up front, write it down, and go do something else until you hit it. Boring, but your winners will still be winners next month."
+   },
+   {
+    "id": "p8",
+    "text": "Our experiment showed a flat result overall, and we almost binned it. Then we split by device: mobile was up, desktop was down, and they cancelled out. Careful though, slice by enough segments and something will always look exciting. Treat it as a new hypothesis and test again."
+   },
+   {
+    "id": "p9",
+    "text": "Pandas tip that saved my laptop: convert repetitive string columns to the category dtype and read only the columns you need with usecols. My notebook went from crashing the kernel to running with a browser open. No cluster required.",
+    "linkTitle": "Shrinking dataframes without buying more RAM"
+   },
+   {
+    "id": "p10",
+    "text": "My first hour with any new dataset: count the rows, check for duplicates in the key, look at how many values are missing per column, then plot every date field. The weird spike on the first of January is always a default value somebody typed in years ago."
+   },
+   {
+    "id": "p11",
+    "text": "Stakeholder asks for \"all the data\". Don't build it. Ask what they will do differently once they have it. Half the time the answer is a single figure for a meeting on Thursday, and the other half there is no answer, which is also useful to know."
+   },
+   {
+    "id": "p12",
+    "text": "Interviewed for an analyst role and the take-home was a messy CSV and one question: what would you tell the sales manager? No trick queries. I wrote one page, one chart, and a list of things I did not trust in the file. Got the offer. Explain your doubts, they like that.",
+    "linkTitle": "What a good analyst take-home looks like"
+   }
+  ],
+  "queries": [
+   {
+    "q": "left join",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "window functions",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "execution plan",
+    "want": [
+     "p3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "pie chart",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "sql performance tuning",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "cumulative calculation sql",
+    "want": [
+     "p2"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reduce memory usage python",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "job application assignment",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "exploratory analysis steps",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "dashbord layout",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "pandas categroy",
+    "want": [
+     "p9"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "segmenting experiments",
+    "want": [
+     "p8"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "deleting unused dashboard",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "stop ab test too early",
+    "want": [
+     "p7"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "rows disappear after join",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "stakeholder wants all the data",
+    "want": [
+     "p11"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "kubernetes autoscaling",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "sourdough starter",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-8",
+  "person": "solo software founder",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Raised my prices on Monday and braced for angry emails. Got two. One was a customer asking if they could switch to annual before it kicked in. If you haven't touched your pricing since launch, you are probably the only person who remembers what it used to be."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: drop the free plan. Mine brought in hundreds of support tickets and almost nobody who upgraded. A 14 day trial with no card asks people to decide, and deciding is what you want them to do.",
+    "linkTitle": "Why I replaced my free tier with a trial"
+   },
+   {
+    "id": "p3",
+    "text": "Small trick for a pricing page: put the plan you want people to pick in the middle, write one sentence about who it is for, and delete the 40 row comparison table. Nobody reads row 23."
+   },
+   {
+    "id": "p4",
+    "text": "When someone cancels, I send one plain text email: \"What were you hoping it would do?\" No survey, no discount. About half reply, and those replies have shaped my roadmap more than any feature request board."
+   },
+   {
+    "id": "p5",
+    "text": "A surprising amount of churn is just expired cards. Turn on payment retries, send a friendly note three days before the card runs out, and give people a link that updates billing without logging in. An afternoon of work, and it keeps paying you back.",
+    "linkTitle": "A simple dunning setup for tiny SaaS products"
+   },
+   {
+    "id": "p6",
+    "text": "How I got my first ten customers: no launch, no ads. I searched forums for people complaining about the exact problem, answered properly, and only mentioned the product if they asked. Slow, slightly embarrassing, and it worked."
+   },
+   {
+    "id": "p7",
+    "text": "Cold email that gets answers, in my experience: under 80 words, one specific thing you noticed about their business, one question they can answer from their phone. No calendar link in the first message. Follow up once, then leave them alone."
+   },
+   {
+    "id": "p8",
+    "text": "Your launch day will be quieter than you imagine. Plan for the week after instead: write to everyone who signed up, fix the first thing they trip over, then launch again with the better version. You are allowed to launch more than once."
+   },
+   {
+    "id": "p9",
+    "text": "Reminder to actually restore your database backup, not just take one. I tried it on a spare server last night and found out the dump had been missing a table since spring. Put a restore drill on the calendar every quarter.",
+    "linkTitle": "Postgres restore drill checklist"
+   },
+   {
+    "id": "p10",
+    "text": "Moved my whole app from a pile of managed cloud services to one boring rented server. The bill dropped to the price of lunch, deploys are a single script, and I finally understand every part of it. You can go a long way before you need Kubernetes."
+   },
+   {
+    "id": "p11",
+    "text": "Working alone, the hard part isn't the code, it's having nobody to say \"good enough, stop\" to. I now finish at six, keep one weekday with no screens, and have a Friday call with two other founders. The burnout I had last winter took months to clear."
+   },
+   {
+    "id": "p12",
+    "text": "My support setup as a team of one: answer twice a day, never live chat, and every time I type the same reply twice it becomes a help page. The inbox went from constant dread to half an hour after lunch."
+   }
+  ],
+  "queries": [
+   {
+    "q": "expired cards",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "cold email",
+    "want": [
+     "p7"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "first ten customers",
+    "want": [
+     "p6"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "charging more",
+    "want": [
+     "p1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "freemium not worth it",
+    "want": [
+     "p2"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "cheap hosting",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "exhausted solo dev",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "failed payments",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "databse backup",
+    "want": [
+     "p9"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "pricng page",
+    "want": [
+     "p3"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "kubernets",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "cancellation email",
+    "want": [
+     "p4"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "restoring backups",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "launching again",
+    "want": [
+     "p8"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "same answer twice help docs",
+    "want": [
+     "p12"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "what did you hope it would do",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "hiring first employee",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "trademark lawyer",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-9",
+  "person": "seed investor",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Pro rata rights only matter if you have the money to use them. I wrote small first checks for years, then watched my best company raise its next round and had no reserves left to keep my ownership. Now I hold back a dollar for every dollar I invest up front."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular view: tiny funds should not keep reserves at all. Put everything into first checks, get more shots, and let dilution happen. Follow-on decisions at our size are mostly emotion dressed up as conviction."
+   },
+   {
+    "id": "p3",
+    "text": "A post-money SAFE is simple until you sign five of them at different caps. Founders, please model the conversion before the priced round. I just sat with a team who discovered they had sold far more of the company than they thought, and nobody had opened a spreadsheet.",
+    "linkTitle": "A plain spreadsheet for stacking SAFEs"
+   },
+   {
+    "id": "p4",
+    "text": "Why I still prefer a priced round over a convertible, even at pre-seed: everyone knows what they own on day one, there is a board conversation, and no surprise at the Series A. Yes, the legal bill is higher. It is worth it."
+   },
+   {
+    "id": "p5",
+    "text": "The best cold email I got this month was four sentences. What we make, who already pays, why us, one clear ask. No deck attached, no 'quick question' subject line. I replied in ten minutes and we met the next day."
+   },
+   {
+    "id": "p6",
+    "text": "Your pitch deck does not need a slide with a giant market number copied from a report. Show me how many customers exist, what each would pay, and multiply. Bottom-up math on one slide beats a trillion-dollar circle every time.",
+    "linkTitle": "Market sizing from the bottom up"
+   },
+   {
+    "id": "p7",
+    "text": "Reference calls: stop asking 'was she good?' Ask 'who else on that team would you hire before her?' and then stay quiet. The pause tells you more than the answer. I do at least three of these on every founder before wiring."
+   },
+   {
+    "id": "p8",
+    "text": "Most cofounder breakups I have seen were not about strategy. They were about one person working weekends and the other not, and nobody saying it out loud for a year. Have the awkward talk early, and put vesting on everyone's shares, including your own."
+   },
+   {
+    "id": "p9",
+    "text": "How to tell a founder no: do it within a week, give the real reason, and do not say 'keep us posted' unless you mean it. A slow maybe is the cruelest thing an investor can send. People remember who respected their time."
+   },
+   {
+    "id": "p10",
+    "text": "Monthly investor update template I send to every portfolio company: cash in bank, months of runway, one chart, what broke, and two specific asks. Keep it under a page. The founders who write when things are going badly are the ones I can actually help.",
+    "linkTitle": "The one-page investor update"
+   },
+   {
+    "id": "p11",
+    "text": "If you have less than nine months of runway, you are already fundraising, whether or not you have admitted it. Cut burn now, while it is a choice. Layoffs done with two months of cash left are worse for everybody involved."
+   },
+   {
+    "id": "p12",
+    "text": "Raising my own small fund taught me more humility than any board seat. Dozens of LP meetings, mostly polite silence. What finally worked was showing my memos on the deals I passed on, including the ones I got wrong."
+   }
+  ],
+  "queries": [
+   {
+    "q": "pro rata",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "reference calls",
+    "want": [
+     "p7"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "investor update template",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "cold email",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "rejecting startups politely",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "background check",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "TAM calculation",
+    "want": [
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "business partner fights",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "startup nearly bankrupt",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "convertable vs priced round",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "cofouder vesting",
+    "want": [
+     "p8"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "runwya",
+    "want": [
+     "p10",
+     "p11"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "reserving for follow-ons",
+    "want": [
+     "p1",
+     "p2"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "safes converting",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "slow maybe is cruel",
+    "want": [
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "showed LPs memos of deals they passed",
+    "want": [
+     "p12"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "sourdough starter",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "visa for founders",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-10",
+  "person": "public-markets analyst",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "When receivables grow faster than revenue for several quarters in a row, I stop reading the press release and start reading the footnotes. Either customers are paying slower or sales are being pulled forward. Both end the same way.",
+    "linkTitle": "Reading the footnotes: a working checklist"
+   },
+   {
+    "id": "p2",
+    "text": "Inventory piling up is not always bad. Ask what kind. Raw materials ahead of a product launch is a plan. Finished goods sitting in the warehouse while management talks about strong demand is a markdown waiting to happen."
+   },
+   {
+    "id": "p3",
+    "text": "Unpopular view: most buybacks are just cleanup for stock compensation. Look at the share count over five years, not the repurchase announcement. If the count is flat, shareholders paid cash to stand still."
+   },
+   {
+    "id": "p4",
+    "text": "A dividend is a promise, a buyback is a mood. Boards will do almost anything to avoid cutting the first and will quietly pause the second on a bad Tuesday. That difference should show up in how you value each one.",
+    "linkTitle": "Capital return, ranked by commitment"
+   },
+   {
+    "id": "p5",
+    "text": "My DCF rule: if more than three quarters of the value sits in the terminal year, I don't have a valuation, I have an opinion about the growth rate. Shorten the forecast, run it backwards from today's price, and ask what you would need to believe."
+   },
+   {
+    "id": "p6",
+    "text": "Comparing multiples across companies without adjusting for leases, cash and accounting choices is how you end up calling an expensive stock cheap. Peer tables look rigorous. Half the time the peers aren't peers.",
+    "linkTitle": "Why your comps table is lying to you"
+   },
+   {
+    "id": "p7",
+    "text": "Earnings call tip: skip the prepared remarks and go straight to the Q&A. Note every question that gets a long answer without a number in it. Then check whether the same question comes up next quarter. Evasion has a pattern."
+   },
+   {
+    "id": "p8",
+    "text": "I keep a file of guidance language for each company I cover. When 'confident' turns into 'comfortable' and then into 'well positioned', the cut usually isn't far behind. Nobody changes adjectives by accident; the lawyers read those sentences too."
+   },
+   {
+    "id": "p9",
+    "text": "An inverted yield curve tells you something about the odds and almost nothing about the date. I have watched people be right about the recession and still lose money because they shorted a year too early."
+   },
+   {
+    "id": "p10",
+    "text": "Refinancing walls matter more than headline debt. A company with heavy borrowings all due a decade out can sleep fine. One with modest debt maturing next spring at double the coupon cannot. Always pull the maturity schedule before you look at leverage.",
+    "linkTitle": "How to read a debt maturity table"
+   },
+   {
+    "id": "p11",
+    "text": "Wrote down why I bought every position on one index card, including what would make me sell. Reread them all this weekend. In a third of cases the original reason was gone and I had invented a new one to keep holding. Painful exercise. Recommended."
+   },
+   {
+    "id": "p12",
+    "text": "Position sizing did more for my results than stock picking ever did. Small when I'm guessing, bigger when I've done the work, and never so large that one bad quarter changes how I sleep."
+   }
+  ],
+  "queries": [
+   {
+    "q": "terminal year",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "yield curve",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "position sizing",
+    "want": [
+     "p12"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "buyback",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "unsold stock warning sign",
+    "want": [
+     "p2"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "clients late on invoices",
+    "want": [
+     "p1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "executives dodging analysts",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "investment thesis journal",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "recievables",
+    "want": [
+     "p1"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "divdend vs buyback",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "refinacing wall",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "adjusted multiples",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "debt matures",
+    "want": [
+     "p10"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "adjectives before guidance cut",
+    "want": [
+     "p8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "right but too early",
+    "want": [
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "paid cash to stay flat",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "crypto staking",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "merger arbitrage spread",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-11",
+  "person": "product manager",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Stop asking customers what they want built. Ask them to walk you through the last time they had the problem. What did they open first? Who did they message? Where did they give up? The past is evidence, the future is politeness.",
+    "linkTitle": "A script for better discovery calls"
+   },
+   {
+    "id": "p2",
+    "text": "Hot take: five user interviews done by the whole team beat twenty done by a lone researcher. When the engineer hears someone sigh at the export screen, you never have to write the ticket justifying the fix."
+   },
+   {
+    "id": "p3",
+    "text": "Our roadmap used to be a list of features with dates. Now it is three columns: now, next, later. Sales hated it for a month. Then they noticed we had stopped breaking promises, and they started showing it to prospects themselves."
+   },
+   {
+    "id": "p4",
+    "text": "Every scoring formula for prioritization is a way of hiding an opinion inside a spreadsheet. Use one if it starts the argument, but never let the number end it. If the top-ranked item surprises everyone in the room, your inputs are wrong, not your instincts.",
+    "linkTitle": "Why I quit scoring my backlog"
+   },
+   {
+    "id": "p5",
+    "text": "How I say no to a stakeholder without burning the relationship: repeat the request back in their words, show what we would have to drop to fit it in, and let them pick. Most of the time they withdraw it on their own. The rest of the time they were right and I learn something."
+   },
+   {
+    "id": "p6",
+    "text": "We removed the product tour completely. New signups now land in a sample project that is already half finished, and the only thing to do is complete it. People learn by touching things, not by clicking Next through seven tooltips.",
+    "linkTitle": "Onboarding without the tour"
+   },
+   {
+    "id": "p7",
+    "text": "Reminder that churn usually starts in week one, not in the month they cancel. By the time someone hits the cancel button they left long ago. Look at what your quiet accounts never did in their first few days and fix that before you build a win-back email."
+   },
+   {
+    "id": "p8",
+    "text": "Raised our price for new customers and left existing ones on the old plan. The scary part was not the number, it was writing the announcement. Tip: say what changes, for whom, and when, in the first two sentences. No paragraph about your journey."
+   },
+   {
+    "id": "p9",
+    "text": "Unpopular pricing page opinion: three tiers is a habit, not a law. We had a middle plan nobody could explain, including us. Cutting down to two made the sales calls shorter and the support inbox calmer.",
+    "linkTitle": "Teardown: a pricing page with one plan too many"
+   },
+   {
+    "id": "p10",
+    "text": "Before kickoff, get everyone in a room and pretend it is six months later and the launch flopped. Each person silently writes down why. You will get the real risks in fifteen minutes, including the one the quiet backend engineer has been worried about since planning."
+   },
+   {
+    "id": "p11",
+    "text": "My PRD template is one page now. Problem, who has it, how we will know it worked, what we are deliberately not doing. That last section saves more meetings than the other three together. If it needs a second page, I have not understood the problem yet.",
+    "linkTitle": "The one-page PRD template"
+   },
+   {
+    "id": "p12",
+    "text": "Cancelled our daily standup and replaced it with a written check-in by 10am. Two weeks in: fewer status monologues, more actual conversations between the people who are blocked. We kept one live call on Mondays because humans still need to see faces."
+   }
+  ],
+  "queries": [
+   {
+    "q": "now next later",
+    "want": [
+     "p3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "one-page PRD",
+    "want": [
+     "p11"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "product tour",
+    "want": [
+     "p6"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "premortem",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "async scrum",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "turning down feature ideas",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "grandfathering legacy users",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "customer retention",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "priortization formula",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "onbording",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "stakehlder",
+    "want": [
+     "p5"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "interviewing users",
+    "want": [
+     "p1",
+     "p2"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "raising prices",
+    "want": [
+     "p8"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "ask about past not future",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "dropped the middle tier",
+    "want": [
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "imagine the launch failed",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "app store screenshots",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "salary negotiation",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-12",
+  "person": "product designer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Empty states are the most neglected screen in every product. A blank list with 'No items yet' tells me nothing. Show what the screen will look like once it has something in it, give one button to get there, and drop the cute illustration if it pushes that button below the fold."
+   },
+   {
+    "id": "p2",
+    "text": "Hot take: skip the onboarding tour. Nobody reads five tooltips in a row before they have touched anything. Put the hint next to the control the first time someone needs it, then never show it again.",
+    "linkTitle": "Teaching the interface without a product tour"
+   },
+   {
+    "id": "p3",
+    "text": "We cut our signup form from nine fields to three and asked for the rest later, when each answer actually unlocked something. The surprise was support: far fewer people writing in confused about why we wanted their phone number."
+   },
+   {
+    "id": "p4",
+    "text": "Naming design tokens: describe the job, not the value. 'text-muted' survives a rebrand, 'gray-500' does not. Keep two layers, raw palette underneath and semantic names on top, and only let components touch the top layer.",
+    "linkTitle": "A naming scheme for colour tokens that lasts"
+   },
+   {
+    "id": "p5",
+    "text": "Dark mode is not inverted light mode. Pure black backgrounds make white text smear when you scroll, and shadows stop working entirely. Use a very dark grey, raise surfaces by making them lighter, and desaturate your accent a little so it stops vibrating."
+   },
+   {
+    "id": "p6",
+    "text": "Quick contrast check I do before every handoff: turn the whole mockup greyscale. If you can no longer tell the primary button from the secondary one, colour was doing all the work and someone with low vision or colour blindness is going to struggle."
+   },
+   {
+    "id": "p7",
+    "text": "My script for user interviews: never ask 'would you use this?' People are polite and will say yes. Ask them to walk you through the last time they had the problem, what they tried, and what they gave up on. Then stay quiet for longer than feels comfortable.",
+    "linkTitle": "Interview questions that get past politeness"
+   },
+   {
+    "id": "p8",
+    "text": "Ran a usability test with five people in a cafe this morning. Paper prototype, one task each, coffee as the thank you. Three of them got stuck on the same label. Cheapest research I have done all year and it saved us from building the wrong menu."
+   },
+   {
+    "id": "p9",
+    "text": "Portfolio advice after reviewing a big pile of applications: two case studies beat eight. Tell me what was messy, which option you killed and why, and what you would do differently. Glossy final screens without the reasoning all blur together by the tenth tab."
+   },
+   {
+    "id": "p10",
+    "text": "How to run a design critique that does not turn into a taste contest: the presenter states the goal and the kind of feedback they want, everyone writes notes silently for five minutes, and comments must refer to the goal. 'I don't like it' goes in the bin."
+   },
+   {
+    "id": "p11",
+    "text": "Animation timing cheat sheet I keep taped to my monitor. Small things like toggles: around 100ms. Menus and popovers: around 200ms. Full page transitions: 300ms at most. Ease out when something enters, ease in when it leaves. And always respect the reduced motion setting."
+   },
+   {
+    "id": "p12",
+    "text": "Skeleton screens only help if they match the layout that arrives. If grey boxes appear and then everything jumps somewhere else, a plain spinner would have been kinder. For anything under a second, show nothing at all."
+   }
+  ],
+  "queries": [
+   {
+    "q": "empty states",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "design tokens",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "usability test",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "loading placeholder",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "accessibility",
+    "want": [
+     "p6",
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "shorter registration",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "getting hired",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "night theme colors",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "onbording tooltips",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "skeliton screen",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "critque feedback",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "interviewing users",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "animated transitions",
+    "want": [
+     "p11"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "black and white mockup trick",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "testing in coffee shop",
+    "want": [
+     "p8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "people too polite in interviews",
+    "want": [
+     "p7"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "variable fonts",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "freelance invoice template",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-13",
+  "person": "newsletter writer on economics",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "People keep asking why groceries still feel expensive when inflation is falling. Falling inflation means prices are climbing more slowly. It does not mean they are going back down. Your shopping basket remembers every increase from the last few years, and so do voters."
+   },
+   {
+    "id": "p2",
+    "text": "Shrinkflation is the sneakiest price rise. Same box, same price, fewer biscuits. I started photographing packets in my kitchen cupboard and comparing them with older ones. Half of my favourites had quietly lost weight.",
+    "linkTitle": "The case of the disappearing biscuits"
+   },
+   {
+    "id": "p3",
+    "text": "A central bank raising rates is like turning the hot tap in an old hotel shower. Nothing happens for ages, so you turn it more, and then you get scalded. The delay is the whole problem with monetary policy."
+   },
+   {
+    "id": "p4",
+    "text": "Fixed-rate mortgages explain why higher interest rates hit some countries fast and others slowly. If most homeowners locked in a cheap deal years ago, the pain only arrives when they have to refinance. Look at the loan structure before you compare two economies.",
+    "linkTitle": "Who actually feels a rate hike?"
+   },
+   {
+    "id": "p5",
+    "text": "Rent control debate in one paragraph: it helps the tenants who already have a flat, and it hurts the ones still looking. Both sides are describing something real. They are just talking about different people."
+   },
+   {
+    "id": "p6",
+    "text": "Unpopular view: the housing shortage is mostly a permission problem. We know how to build homes. We have made it slow and risky to get approval for them. Loosen zoning near train stations first and see what happens to supply."
+   },
+   {
+    "id": "p7",
+    "text": "A tariff is a tax collected at the border, and the importer pays it. Who ends up bearing the cost is a separate question: the foreign seller, the shop, or you at the till. Usually a bit of each. Please stop writing that the other country pays the bill."
+   },
+   {
+    "id": "p8",
+    "text": "Visited a small furniture workshop that moved its suppliers closer to home after one too many stuck containers. Costs went up, sleep improved. The owner called it paying for insurance. That is the best explanation of supply chain resilience I have heard all year."
+   },
+   {
+    "id": "p9",
+    "text": "Newsletter lesson after a long time doing this: the issues where I explain one chart slowly beat the ones where I cover the entire week. Readers do not want more news. They want one thing they can repeat at dinner.",
+    "linkTitle": "One chart, explained slowly"
+   },
+   {
+    "id": "p10",
+    "text": "I moved my newsletter from free to paid and the biggest surprise was who subscribed. It was not the loudest fans in the replies. It was quiet readers who had never once written to me. Ask for money earlier than feels comfortable."
+   },
+   {
+    "id": "p11",
+    "text": "GDP counts the takeaway you order but not the dinner you cook. It counts the nursery but not the grandparent. That does not make it useless, it makes it a measure of market activity. Trouble starts when we treat it as a score for how well a country is living."
+   },
+   {
+    "id": "p12",
+    "text": "Low unemployment can hide a lot. Someone with ten hours a week who wants forty counts as employed. Someone who gave up looking does not count at all. Before you celebrate the headline number, check underemployment and participation.",
+    "linkTitle": "What the jobless rate leaves out"
+   }
+  ],
+  "queries": [
+   {
+    "q": "shrinkflation",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "rent control",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "supply chain resilience",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "snacks getting smaller",
+    "want": [
+     "p2"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "planning rules block construction",
+    "want": [
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "unpaid housework",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "customs duties",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "part time workers needing more shifts",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "morgage refinancing",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "tarrifs",
+    "want": [
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "unemploymnet",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "newsletters",
+    "want": [
+     "p9",
+     "p10"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "explaining charts",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "central bank shower analogy",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "why food still costs more",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "quiet readers who ended up paying",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "crypto regulation",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "pension reform",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-14",
+  "person": "science journalist",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Reminder for anyone covering a preprint this week: put the words \"not yet peer reviewed\" in the first three paragraphs, not at the bottom. Readers leave long before the caveat arrives."
+   },
+   {
+    "id": "p2",
+    "text": "I called four outside experts about one paper today. Two said it was solid, one hated the control group, one hadn't read it but had opinions anyway. The one who hated the controls was the most useful call of my month. Always ask who disagrees.",
+    "linkTitle": "How to find an independent source for a study story"
+   },
+   {
+    "id": "p3",
+    "text": "Mouse study headlines, a small plea. If the animals had tails, say so in the headline. \"New drug reverses memory loss\" and \"New drug reverses memory loss in mice\" are two completely different stories."
+   },
+   {
+    "id": "p4",
+    "text": "Relative risk versus absolute risk, the version I give interns: if something goes from 1 in 10,000 to 2 in 10,000, it doubled, and it is still tiny. Write both numbers or write neither.",
+    "linkTitle": "A reporter's cheat sheet for risk"
+   },
+   {
+    "id": "p5",
+    "text": "A p-value does not tell you the chance that the result is a fluke. I have typed this sentence to editors so often that my keyboard now suggests it. Ask about effect size and sample size instead, then decide whether there is a story."
+   },
+   {
+    "id": "p6",
+    "text": "Spent the night on a research boat watching a remote camera drift over a hydrothermal vent. Pale crabs, black smoke, total silence in the control room. Then someone dropped a sandwich and we all screamed. Feature coming in spring."
+   },
+   {
+    "id": "p7",
+    "text": "Coral bleaching is not the same as coral death. A bleached colony has lost its algae and is starving, but it can recover if the water cools in time. Please stop captioning every white reef photo as a dead one.",
+    "linkTitle": "What bleaching actually means"
+   },
+   {
+    "id": "p8",
+    "text": "Embargo etiquette, since it came up again. An embargo is an agreement, not a law. But if you break one, the press office remembers, and so does every colleague who sat on the story until Thursday like they promised."
+   },
+   {
+    "id": "p9",
+    "text": "Pitching a science feature? Editors want a character, a tension and a reason to run it now. \"Fungi are fascinating\" is a topic. \"A forester is betting her farm on a fungus nobody can grow\" is a pitch.",
+    "linkTitle": "Anatomy of a pitch that sold"
+   },
+   {
+    "id": "p10",
+    "text": "My transcription workflow for long interviews: record on two devices, run the audio through software overnight, then listen back to every line I plan to quote. The machine once turned \"glacial till\" into \"glacial tail\". Never trust it with jargon."
+   },
+   {
+    "id": "p11",
+    "text": "Glaciologist on the phone today explained ice cores to me as a library where the books are stacked by year and the oldest ones are crushed at the bottom. Trapped air bubbles are the text. I am stealing this for the piece."
+   },
+   {
+    "id": "p12",
+    "text": "Got a correction wrong in print, then got the correction to the correction wrong too. New rule at my desk: read every number aloud to a second person before it goes out. Embarrassing, slow, and it has already saved me twice."
+   }
+  ],
+  "queries": [
+   {
+    "q": "embargo",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "absolute risk",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "coral bleaching",
+    "want": [
+     "p7"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "peer reviewed",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "deep sea expedition",
+    "want": [
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "statistical significance",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "fact checking figures",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "rodent research",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "hydrothermel vent",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "transcripton software",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "glaciolgist ice cores",
+    "want": [
+     "p11"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "pitches that sell",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "transcribing interviews",
+    "want": [
+     "p10"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "ice like a library",
+    "want": [
+     "p11"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "memory loss drug but only in mice",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "expert who hated the control group",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "black hole photo",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "vaccine trial",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-15",
+  "person": "historian",
+  "checked": true,
+  "posts": [
+   {
+    "id": "h1",
+    "text": "Spent the morning with a parish burial register where the clerk switched ink halfway through an epidemic. The entries get shorter and shorter until he stops writing causes of death altogether. You can feel the exhaustion in the handwriting."
+   },
+   {
+    "id": "h2",
+    "text": "Reminder for anyone using parish baptism registers: the date is when the child was christened, not when they were born. Families sometimes waited years and brought three siblings on the same day. Do not build a family tree on that column alone.",
+    "linkTitle": "Reading baptism registers without fooling yourself"
+   },
+   {
+    "id": "h3",
+    "text": "My method for deciphering bad secretary hand: find a word you are certain of, copy every letter from it into a little alphabet chart, then go back to the line that beat you. Works far better than staring.",
+    "linkTitle": "A beginner's guide to palaeography"
+   },
+   {
+    "id": "h4",
+    "text": "Tried automatic handwriting recognition on a box of merchant letters. It was great on the tidy clerk and hopeless on his boss. Still worth it: correcting a rough machine transcript is quicker than typing from scratch, as long as you check every number yourself."
+   },
+   {
+    "id": "h5",
+    "text": "Photographing documents in the reading room: turn off the flash, put the shelfmark slip in the first frame of every folder, and shoot the back of each page even when it looks blank. Future you will be grateful when the footnotes are due."
+   },
+   {
+    "id": "h6",
+    "text": "How I name my archive photos: repository, collection, box, folder, then a running number. No clever abbreviations. I once lost a whole week trying to work out what 'misc blue 2' meant.",
+    "linkTitle": "A simple file naming system for researchers"
+   },
+   {
+    "id": "h7",
+    "text": "Old maps are arguments, not pictures. This estate survey draws the landlord's orchard tree by tree and leaves the labourers' cottages off completely. Always ask who paid the surveyor and what they wanted a visitor to see."
+   },
+   {
+    "id": "h8",
+    "text": "Fun afternoon laying a hand-drawn town plan over modern satellite imagery. The river has wandered, the walls are gone, but the crooked lane behind the market still follows exactly the same bend.",
+    "linkTitle": "Georeferencing historical maps with free tools"
+   },
+   {
+    "id": "h9",
+    "text": "We recorded my neighbour talking about the old textile mill before it closed. Best advice I got on oral history: ask about an ordinary Tuesday, then stay quiet. The silence does more work than your next question."
+   },
+   {
+    "id": "h10",
+    "text": "Unpopular opinion: memory is a source about the present as much as the past. When two interviewees disagree about the strike, I don't try to decide who is right. I ask why each version became the one worth telling."
+   },
+   {
+    "id": "h11",
+    "text": "A household recipe book from a country house, and half the pages are not food at all. Cough syrup, ink, something for lame horses, a way to get wax out of velvet. The kitchen was also the pharmacy and the workshop."
+   },
+   {
+    "id": "h12",
+    "text": "Peer review came back on the grain prices article. Reviewer one wants more context, reviewer two wants it cut by a third. Going for a long walk before I open the file again."
+   }
+  ],
+  "queries": [
+   {
+    "q": "secretary hand",
+    "want": [
+     "h3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "estate survey",
+    "want": [
+     "h7"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "parish register",
+    "want": [
+     "h1",
+     "h2"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "plague records",
+    "want": [
+     "h1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "birth date vs christening",
+    "want": [
+     "h2"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "ocr old documents",
+    "want": [
+     "h4"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "paleografy guide",
+    "want": [
+     "h3"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "image labelling convention",
+    "want": [
+     "h6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "no flash reading room",
+    "want": [
+     "h5"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "overlay old map on satellite",
+    "want": [
+     "h8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "cartography bias",
+    "want": [
+     "h7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "interviewing tips stay silent",
+    "want": [
+     "h9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "conflicting memories strike",
+    "want": [
+     "h10"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "home remedies cookbook",
+    "want": [
+     "h11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reveiwer two",
+    "want": [
+     "h12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "histroical maps",
+    "want": [
+     "h7",
+     "h8"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "viking ship burial",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "museum job openings",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-16",
+  "person": "biology postdoc",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Western blot tip that saved my month: if your background is a grey smear, stop blaming the antibody. Swap milk for BSA, block at room temp for an hour, and add one extra long wash after the secondary. My membranes finally look like the ones in papers."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: half of the 'bad antibody' stories are really lot-to-lot differences. Before you rerun everything, write the lot number in your notebook and test the new vial next to the old one on a knockout sample. Boring, but it tells you whether the thing binds what the label says it binds.",
+    "linkTitle": "A simple checklist for validating antibodies in your own lab"
+   },
+   {
+    "id": "p3",
+    "text": "For anyone whose CRISPR edits never show up: check the guide first, then delivery, then the assay. I spent weeks redesigning guides when the real issue was that my cells were barely taking up the plasmid. A cheap GFP control would have told me on day two."
+   },
+   {
+    "id": "p4",
+    "text": "We moved from plasmid to RNP electroporation for our knockouts and I am not going back. The Cas9 protein is gone from the cells quickly, so we see fewer off-target cuts, and there is no cloning step. The downside is cost per reaction, and you need to be gentle with primary cells.",
+    "linkTitle": "Protocol notes: Cas9 RNP delivery in primary cells"
+   },
+   {
+    "id": "p5",
+    "text": "Fellowship application advice from someone who got rejected twice before it worked: write the specific aims page first, show it to a person outside your field, and rewrite until they can explain it back to you. Reviewers are tired. Make aim two survive even if aim one fails."
+   },
+   {
+    "id": "p6",
+    "text": "Reading a stack of faculty job applications this week. The research statements that stand out do one thing: they say what the lab will be known for in five years. Not a list of past papers. Also, please put a figure in it. A wall of text at 11pm is hard on everyone."
+   },
+   {
+    "id": "p7",
+    "text": "How I answer reviewer 2 without losing my mind: paste every comment into a table, sleep on it, then reply to each point with what we changed and where. If we disagree, one polite paragraph and a citation. Never write the response letter on the day the decision arrives.",
+    "linkTitle": "Template: point-by-point response to reviewers"
+   },
+   {
+    "id": "p8",
+    "text": "Posted our manuscript as a preprint before submitting and the best feedback came from a grad student two time zones away who spotted a mislabelled axis. Embarrassing for ten minutes, useful forever. Put your drafts out early, folks."
+   },
+   {
+    "id": "p9",
+    "text": "Single-cell RNA-seq people: please stop reading biology into distances between UMAP clusters. The layout changes with the seed and the neighbour setting. Use it as a map for looking around, then go back to the counts and test your marker genes properly.",
+    "linkTitle": "What a UMAP plot can and cannot tell you"
+   },
+   {
+    "id": "p10",
+    "text": "Small R habit that made my bulk RNA-seq analysis less painful: plot the PCA before running any differential expression. Twice now the samples grouped by extraction day and not by treatment. Batch effects are much easier to face before you have fallen in love with a gene list."
+   },
+   {
+    "id": "p11",
+    "text": "The -80 freezer died on a Saturday and nobody got the alarm because it was still going to a postdoc who left last spring. Lost a rack of tissue samples. Go check who your alarm calls. Do it today. Then split your precious stocks across two freezers."
+   },
+   {
+    "id": "p12",
+    "text": "Nobody tells you that leaving academia feels like a breakup. I did seven years at the bench, then moved to a biotech scientist role. What I miss: following a weird result just because. What I don't miss: renewing my contract every year and working Sundays to feed cells."
+   }
+  ],
+  "queries": [
+   {
+    "q": "western blot background",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "UMAP clusters",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "specific aims page",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "batch effects",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "troubleshooting failed knockout",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "quitting university for industry",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "grant proposal tips",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "cold storage failure",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "referee rebuttal",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "electroportion cas9",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "validating antibdies",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "preprnt feedback",
+    "want": [
+     "p8"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "validate antibody lots",
+    "want": [
+     "p2"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "crispr editing",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "lab known for 5 years",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "alarm went to old postdoc",
+    "want": [
+     "p11"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "cryo-em grid prep",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "zebrafish imaging",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-17",
+  "person": "climate researcher",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Spent the week comparing two ways of bias-correcting regional model rainfall. Quantile mapping fixed the averages nicely and quietly wrecked the trend in the extremes. If you care about future downpours, check the change signal before and after correction, not just the histogram."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: downscaling does not add information just because the map looks sharper. A 2 km grid fed by a coarse model with the storm track in the wrong place gives you a very detailed wrong answer.",
+    "linkTitle": "When is high resolution worth it? Notes on regional downscaling"
+   },
+   {
+    "id": "p3",
+    "text": "Field notes from the glacier: the ablation stakes we drilled in spring had melted out completely by the time we hiked back. Lesson learned, drill deeper and leave a spare set. Also, bring twice as many dry socks as you think."
+   },
+   {
+    "id": "p4",
+    "text": "A nice explainer on why ice shelves matter even though they already float. They act like a cork in a bottle, holding back the glaciers behind them. Lose the shelf and the inland ice speeds up, and that is the part that raises the sea.",
+    "linkTitle": "Buttressing, explained with a bottle and a cork"
+   },
+   {
+    "id": "p5",
+    "text": "Permafrost thaw is not one smooth curve. Some ground sinks slowly over decades, some collapses in a single summer and turns into a pond. The abrupt kind is tiny in area but punches above its weight for methane, and most big models still leave it out."
+   },
+   {
+    "id": "p6",
+    "text": "We walked a wetland with a handheld methane sensor and the readings jumped wildly within a few steps. One chamber measurement per site tells you almost nothing. Put several chambers along a transect and report the spread, please."
+   },
+   {
+    "id": "p7",
+    "text": "How I explain uncertainty to city planners: I stopped showing the fan chart. Now I give three storylines, a mild one, a middle one and a nasty one, and ask which decisions hold up in all three. The conversation gets better immediately.",
+    "linkTitle": "Storylines instead of error bars: a workshop template"
+   },
+   {
+    "id": "p8",
+    "text": "Reviewer asked why our ensemble spread was so narrow. Honest answer: half the models share the same ocean code, so they agree because they are cousins, not because they are right. Weight by independence or at least say so in the caption."
+   },
+   {
+    "id": "p9",
+    "text": "Python tip for anyone opening huge NetCDF files: set your chunks to match how you will read the data, not how it was saved. Time series analysis on map-shaped chunks is why your laptop fan sounds like a jet. Rechunk once, save to Zarr, go home early.",
+    "linkTitle": "A gentle guide to xarray and dask chunking"
+   },
+   {
+    "id": "p10",
+    "text": "Street trees versus reflective roofs is a false choice. Trees cool the person on the pavement through shade, pale roofs cool the building and the top floor flat. Ask who is overheating, and at what hour, before you pick one."
+   },
+   {
+    "id": "p11",
+    "text": "Night-time heat is the bit people forget. Concrete soaks up sun all day and gives it back after dark, so bedrooms in dense neighbourhoods never cool off. If your warning system only looks at the afternoon maximum, it misses the dangerous hours."
+   },
+   {
+    "id": "p12",
+    "text": "Reminder for early career folks writing their first grant: put the question on page one, the method on page two, and cut the three paragraphs on why climate change is important. The panel already knows. Tell them what they will learn if you are funded."
+   }
+  ],
+  "queries": [
+   {
+    "q": "quantile mapping",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "ablation stakes",
+    "want": [
+     "p3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "ensemble spread",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "cities staying hot overnight",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "research proposal advice",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "risk communication for policymakers",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "painting houses white",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "permafrsot methane",
+    "want": [
+     "p5"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "downscalling resolution",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "xaray chunks",
+    "want": [
+     "p9"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "thawing ground collapsing",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "bias corrected extreme rain",
+    "want": [
+     "p1"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "measuring methane wetlands",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "ice shelf like a plug",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "models agree because they're related",
+    "want": [
+     "p8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "detailed but wrong map",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "coral bleaching",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "carbon tax",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-18",
+  "person": "physician who reads studies",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Reminder for journal club: a non-inferiority trial with sloppy adherence is biased toward calling the drugs equivalent. Always look for the per-protocol analysis next to the intention-to-treat one. If they disagree, the conclusion is shakier than the abstract suggests.",
+    "linkTitle": "How to read a non-inferiority trial without fooling yourself"
+   },
+   {
+    "id": "p2",
+    "text": "Composite endpoints deserve suspicion. If the headline benefit is driven by fewer hospital visits while deaths did not budge, say that out loud to the patient. Break the bundle apart before you change your prescribing."
+   },
+   {
+    "id": "p3",
+    "text": "Trials stopped early for benefit tend to exaggerate the effect. You are catching the curve at a random high. I now mentally shrink any result where the monitoring board pulled the plug ahead of schedule, and I wait for a second study before changing what I do on the ward."
+   },
+   {
+    "id": "p4",
+    "text": "We moved our ward to shorter antibiotic courses for uncomplicated pneumonia. The hard part was not the evidence, it was the discharge template that defaulted to ten days. Changed the default, and prescribing followed within weeks.",
+    "linkTitle": "Fix the default, not the doctor: a stewardship story"
+   },
+   {
+    "id": "p5",
+    "text": "Unpopular opinion: most penicillin allergy labels in our charts are wrong. A childhood rash nobody remembers clearly follows people for decades and pushes us to broader drugs. Take a proper history, then offer an oral challenge to the low risk ones."
+   },
+   {
+    "id": "p6",
+    "text": "Night shift survival, from someone who has done far too many: nap before the first one, bright light early on, no caffeine in the last half of the shift, sunglasses on the way home, and a cold dark bedroom. Do not drive if you are nodding off. Pay for the taxi."
+   },
+   {
+    "id": "p7",
+    "text": "For chronic insomnia I start with behavioural therapy, not a tablet. Fixed wake time, less time in bed, get up if you are not sleeping. Patients hate week one and thank me by week six. Sedatives in older adults mostly buy you falls.",
+    "linkTitle": "A clinic handout for sleep restriction"
+   },
+   {
+    "id": "p8",
+    "text": "Tried an AI scribe in clinic for a month. I looked at patients instead of the keyboard, which was lovely. But it once invented a normal chest exam I never performed. Read every note before you sign it. The time saved is real but smaller than the sales pitch."
+   },
+   {
+    "id": "p9",
+    "text": "Our sepsis alert fires so often that nobody reads it any more. A prediction model can have a beautiful AUC and still be useless at the bedside if most alarms are false. Ask about positive predictive value at your own hospital's prevalence, not the developer's.",
+    "linkTitle": "Why good models make bad alarms"
+   },
+   {
+    "id": "p10",
+    "text": "Breaking bad news: sit down, turn the pager over, ask what they already understand, say it in one plain sentence, then stop talking. The silence feels endless to you. It does not feel that way to them. Nobody remembers the statistics you gave afterwards."
+   },
+   {
+    "id": "p11",
+    "text": "Home blood pressure readings beat the one I take in clinic when the patient has just run from the car park. Two readings morning and evening for a week, arm supported, right cuff size, throw away day one. Half my 'resistant' cases vanish."
+   },
+   {
+    "id": "p12",
+    "text": "Deprescribing tip: stop one medicine at a time, start with whatever has no clear reason to be there, and write down who will check for withdrawal. An eighty-something on fourteen pills is not fourteen diagnoses, it is a decade of nobody taking anything away."
+   }
+  ],
+  "queries": [
+   {
+    "q": "non-inferiority trial",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "composite endpoints",
+    "want": [
+     "p2"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "sepsis alert",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "polypharmacy elderly",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "hypertension self monitoring",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "ambient documentation hallucination",
+    "want": [
+     "p8"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "alarm fatigue",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "penicilin alergy",
+    "want": [
+     "p5"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "insomia therapy",
+    "want": [
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "antibotic duration pnuemonia",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "stopping trials early",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "deprescribe",
+    "want": [
+     "p12"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "napping before night shifts",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "sit down then stay silent",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "changed the template default",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "throw away first day bp readings",
+    "want": [
+     "p11"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "knee replacement rehab",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "measles vaccine schedule",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-19",
+  "person": "patent lawyer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Drafting tip I wish I'd learned as a first-year: write the independent claim last. Sketch the fallback positions first, then ask what they all share. That shared core is usually your broadest defensible claim, and the dependents practically write themselves."
+   },
+   {
+    "id": "p2",
+    "text": "Every time you type \"the present invention is\" in a specification, you hand the other side a limiting statement for claim construction. Say \"in some embodiments\" and move on. Your future litigator will thank you.",
+    "linkTitle": "Words that quietly narrow your patent"
+   },
+   {
+    "id": "p3",
+    "text": "My prior art routine: start with the classification codes, not keywords. Find one close document, pull its codes, read everything filed next to it, then walk the citations backwards and forwards. Keywords come last because every inventor names the same widget differently."
+   },
+   {
+    "id": "p4",
+    "text": "Underrated places to look for old disclosures: archived product manuals, conference posters, student theses, hobby forum threads, and video demos. The document that kills a claim is often not a patent at all. Save the page with a timestamp the moment you find it.",
+    "linkTitle": "Non-patent literature: a field checklist"
+   },
+   {
+    "id": "p5",
+    "text": "Before you answer an obviousness rejection, call the examiner. Twenty minutes on the phone with a proposed amendment beats three rounds of paper. Send an agenda the day before, bring one claim, and listen more than you argue."
+   },
+   {
+    "id": "p6",
+    "text": "Got a rejection combining three references? Don't attack them one by one. Ask why a skilled person would have put them together at all. If the only reason comes from your own application, that's hindsight, and that's your response.",
+    "linkTitle": "Responding to obviousness without panic"
+   },
+   {
+    "id": "p7",
+    "text": "Founders: please talk to us BEFORE demo day. Showing your product publicly can start a clock in some countries and end your chances outright in others. A quick provisional filed the week before costs far less than the conversation we'll have after."
+   },
+   {
+    "id": "p8",
+    "text": "A provisional application is only as good as what's in it. Uploading your slide deck and hoping for the best gives you a date with nothing behind it. Include the drawings, the alternatives, and enough detail that an engineer could build the thing."
+   },
+   {
+    "id": "p9",
+    "text": "Tried an AI assistant for a first-pass claim chart this week. Good at lining up the obvious elements, terrible at admitting an element was missing. It cheerfully cited a paragraph that did not exist. Use it to draft, never to conclude, and check client confidentiality terms before you paste anything.",
+    "linkTitle": "Notes from testing AI on claim charts"
+   },
+   {
+    "id": "p10",
+    "text": "Patent or trade secret? My quick test: could a competitor figure it out by taking the product apart? If yes, file. If it lives inside your factory and nobody can see it, consider keeping quiet, but only if you'll actually lock the doors and log who knows."
+   },
+   {
+    "id": "p11",
+    "text": "Docketing horror story: a maintenance fee reminder went to someone who had left the firm months earlier. Nobody noticed until the patent had lapsed. Two people on every deadline, a shared inbox, and a monthly audit. Boring systems save careers."
+   },
+   {
+    "id": "p12",
+    "text": "Billing by the hour for patent drafting punishes you for getting faster. We moved to fixed fees with a clear scope: one invention, one interview, two rounds of edits. Clients stopped dreading the invoice and started calling us earlier."
+   }
+  ],
+  "queries": [
+   {
+    "q": "independent claim last",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "trade secret",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "claim chart",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "maintenance fee",
+    "want": [
+     "p11"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "flat rate pricing",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reverse engineering",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "missed renewal",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "chatbot hallucination",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "provisonal aplication",
+    "want": [
+     "p8",
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "examinr call",
+    "want": [
+     "p5"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "obviosness rejection",
+    "want": [
+     "p5",
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "prior art classifications",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "combined references",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "never say present invention",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "founders file before demo day",
+    "want": [
+     "p7"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "old manuals and theses",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "trademark opposition",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "bar exam study plan",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-20",
+  "person": "secondary school teacher",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Swapped my usual starter for five quick questions: two from last lesson, two from last month, one from last year. No marks, no stress, answers on mini whiteboards. The class now walks in and just gets going, and I can see straight away what has faded.",
+    "linkTitle": "Free retrieval starter template (editable slides)"
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: the starter activity does not need to be clever. A calm task already on the board, same place, same format, every single day. The routine at the door does more for behaviour than any seating plan I have ever drawn up."
+   },
+   {
+    "id": "p3",
+    "text": "I stopped writing comments on every essay. Now I read the whole set, note the three most common problems on one sheet, and we spend a lesson fixing them together. Marking a class of thirty takes me under an hour and the redrafts are better than when I covered the page in green pen.",
+    "linkTitle": "Whole-class feedback sheet, one page"
+   },
+   {
+    "id": "p4",
+    "text": "Teaching pupils to mark each other's work only clicked when I gave them sentence stems. 'You could make this clearer by...' beats 'good job, nice handwriting' every time. Model it with a fake essay first so nobody's feelings are on the line."
+   },
+   {
+    "id": "p5",
+    "text": "Parents' evening tip from an old colleague: start with one specific thing the child did well this fortnight, then one thing to work on, then ask the parent what they are seeing at home. Five minutes, no jargon, and keep a glass of water on the desk."
+   },
+   {
+    "id": "p6",
+    "text": "Script for the phone call home nobody wants to make. Say who you are, say the child is safe, describe what happened without adjectives, say what happens next, and ask for their help. Write it down before you dial. It stops me rambling when I am nervous.",
+    "linkTitle": "Difficult conversations with families: a short script"
+   },
+   {
+    "id": "p7",
+    "text": "If a chatbot could write the homework, the homework was probably the wrong task. I now ask for a photo of handwritten planning plus a two minute chat about their argument. Far easier than playing detective with AI detectors that accuse the wrong kid."
+   },
+   {
+    "id": "p8",
+    "text": "Used an AI assistant to make three versions of the same reading passage at different difficulty levels. Checked every line, fixed two silly errors, still saved my Sunday afternoon. My weaker readers joined the discussion for once because they had actually finished the text."
+   },
+   {
+    "id": "p9",
+    "text": "Showing how the water in a kettle, a cloud and a puddle are the same stuff: I hand out marbles in a tray and get the class to shake it gently, then harder, then wildly. Solid, liquid, gas. Loud, messy, and they still mention it in the summer term.",
+    "linkTitle": "Particle model demo with marbles"
+   },
+   {
+    "id": "p10",
+    "text": "Year 11 revision plan that survives real life: three subjects a night, twenty five minutes each, one evening completely off. Put the topic you dread first. A timetable with every hour coloured in looks lovely and gets abandoned by Wednesday."
+   },
+   {
+    "id": "p11",
+    "text": "To the new teachers crying in the car park in November: it gets easier. Reuse lessons, leave by five twice a week, eat lunch with actual adults, and stop comparing your classroom to the ones online. Tired is not the same as failing."
+   },
+   {
+    "id": "p12",
+    "text": "School trip checklist I wish I had in my first year: medical forms in a waterproof wallet, spare inhaler, printed register, sick bags, a charged phone, and a meeting point everyone can describe. Count heads before the coach moves, then count again.",
+    "linkTitle": "Museum trip packing list and risk assessment"
+   }
+  ],
+  "queries": [
+   {
+    "q": "whole-class feedback",
+    "want": [
+     "p3"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "sentence stems",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "mini whiteboards",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "peer assessment",
+    "want": [
+     "p4"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "burnout advice",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "students cheating chatgpt",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "states of matter",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "excursion",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "retreival starter",
+    "want": [
+     "p1"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "parnets evening",
+    "want": [
+     "p5"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "revison timetable",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "mark essays faster",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "calling parents",
+    "want": [
+     "p6"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "same routine at the door",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "ai easier reading versions",
+    "want": [
+     "p8"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "talking to parents",
+    "want": [
+     "p5",
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "sourdough recipe",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "pension contributions",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-21",
+  "person": "policy analyst",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Hot take from a week of reading zoning codes: parking minimums are the quietest housing policy we have. Every mandatory stall is land, concrete and rent that somebody pays for, whether or not they own a car. Scrap the requirement and let builders decide how many spaces a site actually needs."
+   },
+   {
+    "id": "p2",
+    "text": "Upzoning near train stations only works if the permit desk can keep up. A town can legalise six storeys on paper and still get nothing built because every application waits behind a discretionary hearing. Change the map AND the process, or don't bother with the press release.",
+    "linkTitle": "Why legal density doesn't always become homes"
+   },
+   {
+    "id": "p3",
+    "text": "Rent caps keep current tenants in place, and that's a real benefit. They also tend to discourage people from moving and landlords from maintaining. If you support them, say how you'll handle new supply and repairs. If you oppose them, say what you'd do for the family facing a big increase next month."
+   },
+   {
+    "id": "p4",
+    "text": "Congestion pricing lesson nobody wants to hear: run the extra buses before the charge starts, not after. People will accept paying to drive downtown if the alternative already shows up on time. Announce the toll first and you've spent all your goodwill before the first camera switches on."
+   },
+   {
+    "id": "p5",
+    "text": "Fare-free transit sounds great, but ask riders what they want and it's usually a bus every eight minutes. If the budget only stretches to one, buy frequency. Free and late is still late.",
+    "linkTitle": "Free or frequent? A budget exercise for transit boards"
+   },
+   {
+    "id": "p6",
+    "text": "How to write a one-page policy memo that gets read:\n1. Put the recommendation in the first sentence\n2. Give three options, including doing nothing\n3. State the cost and who pays\n4. Name the strongest objection yourself\n5. Cut the background section in half, then cut it again"
+   },
+   {
+    "id": "p7",
+    "text": "Briefing a minister is not presenting a paper. You have about four minutes, they've read nothing, and they want to know what could go wrong on the evening news. Lead with the decision they need to make, then the risk, then stop talking."
+   },
+   {
+    "id": "p8",
+    "text": "Cash transfers with strings attached cost more to run than people admit. Somebody has to check school attendance, chase paperwork and handle appeals. Before adding a condition, price the checking. Sometimes trusting families is simply the cheaper programme.",
+    "linkTitle": "The hidden admin bill of conditional benefits"
+   },
+   {
+    "id": "p9",
+    "text": "Benefit cliffs explained with a kitchen-table example: you take an extra shift, earn a little more, cross the threshold and lose childcare support worth far more than the raise. Nobody is lazy here. The arithmetic is telling them to stay put. Taper support gradually instead of cutting it off."
+   },
+   {
+    "id": "p10",
+    "text": "Pilot programmes fail in a very specific way: they get the best staff, the keenest site and extra money, then we act surprised when the national rollout flops. Test it in an ordinary office with ordinary funding. If it survives there, scale it."
+   },
+   {
+    "id": "p11",
+    "text": "Please stop calling a before-and-after chart an evaluation. Without a comparison group you can't tell whether your scheme worked or whether things were improving anyway. A staggered launch gives you a control group almost for free, but only if you plan it before day one.",
+    "linkTitle": "Staggered rollouts: a short guide for busy departments"
+   },
+   {
+    "id": "p12",
+    "text": "Public consultations mostly hear from people who are free on a Tuesday evening. If you want renters, shift workers and parents in the room, go to them: school gates, bus stops, laundrettes. Or pick residents by lottery and pay them for their time."
+   }
+  ],
+  "queries": [
+   {
+    "q": "parking minimums",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "congestion pricing",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "benefit cliffs",
+    "want": [
+     "p9"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "rent control",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "welfare trap",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "citizens assembly",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "planning approval delays",
+    "want": [
+     "p2"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "public transport without tickets",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "congeston charge buses",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "polcy memo",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "condtional cash transfer",
+    "want": [
+     "p8"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "evaluating with a control group",
+    "want": [
+     "p11"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "brief ministers",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "consulting the public",
+    "want": [
+     "p12"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "pilots that don't scale",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "memo recommendation first",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "carbon border tax",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "prison sentencing reform",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-22",
+  "person": "philosophy student",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "The trolley problem was never meant to tell you which lever to pull. It is a tool for noticing that your intuitions change when the numbers stay the same. If your seminar ends with a vote, you have missed the point of the exercise."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular view: thought experiments are overrated in ethics. We strip away context, relationships and uncertainty, then act surprised when the answer feels inhuman. Real moral life is mostly messy details. Give me one honest case study from a hospital ward over ten runaway trains.",
+    "linkTitle": "Against tidy cases: why ethics needs mess"
+   },
+   {
+    "id": "p3",
+    "text": "How I finally got through a huge, dense metaphysics classic: read the section once fast without notes, then a second time writing one sentence per paragraph in my own words. Skip nothing, but forgive yourself for understanding half. By the third month the vocabulary stops fighting you."
+   },
+   {
+    "id": "p4",
+    "text": "Advice nobody gave me about reading German idealism: start with a good secondary guide, not the primary text. Keep a running glossary of terms, because these authors use ordinary words in strange ways. And read in a group, since confusion is easier to bear in company.",
+    "linkTitle": "A beginner's route into German idealism"
+   },
+   {
+    "id": "p5",
+    "text": "If every choice you make was fixed by prior causes, does blame still make sense? I think yes. Responsibility tracks whether the act flowed from your own reasons, not whether the universe could have gone otherwise. Compatibilism is not a dodge, it is a better question."
+   },
+   {
+    "id": "p6",
+    "text": "Stop telling me a brain scan disproved free will. A signal showing up before you report a decision tells us something about reporting, and very little about deciding. The leap from lab button presses to choosing a career is enormous.",
+    "linkTitle": "What button-press experiments can't show"
+   },
+   {
+    "id": "p7",
+    "text": "Philosophy essay tip from a tired marker: put your thesis in the first paragraph, in plain words. I should not have to dig through a history of Western thought to learn what you are arguing. Then raise the strongest objection you can, and answer it properly."
+   },
+   {
+    "id": "p8",
+    "text": "Steelmanning is not politeness. You rebuild the other side's argument in its best form because beating a weak version teaches you nothing. My test: would someone who holds the view read your summary and say yes, that's exactly what I think?"
+   },
+   {
+    "id": "p9",
+    "text": "Stoicism has been turned into a productivity hack. The ancient version was about virtue and our duties to other people, not cold showers and ignoring your feelings before a sales call. Please read past the quote cards."
+   },
+   {
+    "id": "p10",
+    "text": "A small Stoic habit that helped me through exam season: each evening I write two columns, what was up to me today and what wasn't. The second column is always longer. I sleep better once I've seen it on paper."
+   },
+   {
+    "id": "p11",
+    "text": "Replace every plank of a ship over the years and we argue about whether it's the same ship. Now do it with yourself: cells, beliefs, friends, taste in music. I suspect what persists is a story we keep retelling, not a thing underneath.",
+    "linkTitle": "Are you the same person you were at ten?"
+   },
+   {
+    "id": "p12",
+    "text": "Thinking about a philosophy PhD? Go only if it's funded, and only if you'd be glad to have spent those years even with no academic job at the end. Ask current students about supervision, not the brochure. Loving the subject is necessary and nowhere near sufficient.",
+    "linkTitle": "Honest notes on grad school in philosophy"
+   }
+  ],
+  "queries": [
+   {
+    "q": "trolley problem lever",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "compatibilism",
+    "want": [
+     "p5"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "steelmanning",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "neuroscience volition",
+    "want": [
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "determinism moral accountability",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "identity through change",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "doctorate pros cons",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "nightly journaling",
+    "want": [
+     "p10"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "stocism",
+    "want": [
+     "p9",
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "how to read german idealsm",
+    "want": [
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "thougt experiments overated",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "philosophy essays",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "replacing ship planks",
+    "want": [
+     "p11"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "tips for reading difficult philosophy",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "read twice one sentence each paragraph",
+    "want": [
+     "p3"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "stoics not cold showers",
+    "want": [
+     "p9"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "nietzsche eternal recurrence",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "sourdough starter",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-23",
+  "person": "open-source maintainer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Closing stale issues with a bot feels productive until you notice the same bug being refiled every quarter by someone new. We turned ours off and replaced it with a monthly triage hour. The backlog is longer, but people trust it again."
+   },
+   {
+    "id": "p2",
+    "text": "My triage routine: label first, reply second, fix last. If an issue has no reproduction after two weeks I ask once, politely, then close it with a note on how to reopen. Nobody has ever been angry about a clear path back.",
+    "linkTitle": "A calm issue triage checklist for small projects"
+   },
+   {
+    "id": "p3",
+    "text": "Burnout in open source rarely comes from the code. It comes from the notification badge. I muted everything except direct mentions, took August off, and told users so in the README. The project survived. So did I."
+   },
+   {
+    "id": "p4",
+    "text": "Unpopular view: sponsorship buttons do not fund maintenance, relationships do. The only steady money I ever got for my library came from emailing the three companies that depended on it and offering a yearly support contract with an invoice their finance team could actually process."
+   },
+   {
+    "id": "p5",
+    "text": "Wrote up how we split donations between contributors. Short version: a flat monthly amount for whoever is on review duty, nothing per commit. Paying per commit gave us lots of tiny commits.",
+    "linkTitle": "Sharing project donations without starting a fight"
+   },
+   {
+    "id": "p6",
+    "text": "Semantic versioning is a promise about intent, not a guarantee. Someone relies on your bug. Before every major release I now publish a migration guide first, and if the guide is painful to write, the breaking change goes back to the drawing board."
+   },
+   {
+    "id": "p7",
+    "text": "Changelogs are for humans. Do not paste your commit log into one. Group by added, changed, fixed, removed, and put the thing that will ruin somebody's Monday at the very top in bold.",
+    "linkTitle": "Writing release notes people read"
+   },
+   {
+    "id": "p8",
+    "text": "Picking a licence at 2am is how I ended up emailing forty contributors for permission to switch from GPL to MIT six years later. Decide early, write down why, and keep a record of who agreed to what."
+   },
+   {
+    "id": "p9",
+    "text": "Small supply chain habit that costs nothing: pin your CI actions to a full commit hash instead of a tag. Tags can be moved by anyone who gets into that repo. Let a bot open the update PRs and read the diff before merging."
+   },
+   {
+    "id": "p10",
+    "text": "Got a vulnerability report through a public issue today because we had no SECURITY.md. Spent the evening patching in a panic. Please add a private contact address to your repo before you need it. Ten minutes now, one ruined evening saved."
+   },
+   {
+    "id": "p11",
+    "text": "The best first contribution is not a typo fix. It is a failing test for a bug that already exists. Newcomers learn the codebase, reviewers get something useful, and nobody argues about style. We tag those issues and keep about ten of them open for beginners."
+   },
+   {
+    "id": "p12",
+    "text": "Our test suite went from flaky to boring after one rule: any test that fails at random gets quarantined the same day, with an owner and a date. No retries. Retrying until green just teaches everybody to ignore red."
+   }
+  ],
+  "queries": [
+   {
+    "q": "stale issues bot",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "migration guide",
+    "want": [
+     "p6"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "SECURITY.md",
+    "want": [
+     "p10"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "maintainer exhaustion",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "monetizing oss",
+    "want": [
+     "p4"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "onboarding junior devs",
+    "want": [
+     "p11"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "unreliable ci builds",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "changlog tips",
+    "want": [
+     "p7"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "vulnerabilty report",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "isue triage",
+    "want": [
+     "p1",
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "licensing",
+    "want": [
+     "p8"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "pinning actions",
+    "want": [
+     "p9"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "splitting donations",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "ruin someone's monday",
+    "want": [
+     "p7"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "someone depends on your bug",
+    "want": [
+     "p6"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "email companies support contract",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "kubernetes autoscaling",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "conference talk slides",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-24",
+  "person": "growth marketer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Your cancel flow is a research tool. Before anyone leaves, ask one open question: what were you hoping this would do for you? We stopped offering discounts there and started reading the answers every Friday. Half our roadmap arguments ended because of it."
+   },
+   {
+    "id": "p2",
+    "text": "Most churn is decided in week one, not at renewal. If a new user never reaches the moment where the product clicks, no win-back campaign will save them. Map the first session, delete every step that isn't needed, and call five people who went quiet.",
+    "linkTitle": "Fixing the first seven days: an onboarding teardown"
+   },
+   {
+    "id": "p3",
+    "text": "Win-back emails that work for us are short and a bit boring. Subject: \"what changed since you left\". Three bullets of new things, one link, no coupon. Send it a couple of months after they cancel, then leave them alone."
+   },
+   {
+    "id": "p4",
+    "text": "Subject line tip I keep coming back to: write it like a message to a colleague. Lowercase, no brackets, no emoji, under six words. If it looks like marketing in the inbox, it gets treated like marketing."
+   },
+   {
+    "id": "p5",
+    "text": "Before you touch the copy, check your emails are even landing. Authenticate the sending domain, warm it up slowly, and drop subscribers who haven't opened in months. A smaller clean list beats a huge one that lives in spam.",
+    "linkTitle": "A plain checklist for email deliverability"
+   },
+   {
+    "id": "p6",
+    "text": "Pricing page rewrite that finally felt right: three plans, not five. Name each one after who it's for, not after a metal. Put the most common question right under the button instead of burying it in an FAQ."
+   },
+   {
+    "id": "p7",
+    "text": "Unpopular opinion: raising prices is the easiest growth experiment and nobody runs it. Start with new customers only, keep existing ones on their old rate, and tell them you did. The goodwill is worth more than the difference."
+   },
+   {
+    "id": "p8",
+    "text": "Referral programs fail when the reward is for the sender only. Give both sides something they'd actually use inside the product, and ask right after a win, not in the footer of an invoice. Timing did more for us than doubling the reward."
+   },
+   {
+    "id": "p9",
+    "text": "Stop calling an A/B test after three days because the line looks nice. Decide the sample size first, write down what would change your mind, and run it over full weeks. Most of my early \"winners\" were just noise.",
+    "linkTitle": "How long should an experiment run?"
+   },
+   {
+    "id": "p10",
+    "text": "Low traffic? Skip split testing. You will wait forever for an answer. Make bigger, bolder changes, watch session recordings, and talk to people who almost bought. Save the statistics for when you have the visitors."
+   },
+   {
+    "id": "p11",
+    "text": "Last-click attribution makes brand look useless and search ads look brilliant. Add one field at signup: \"how did you hear about us?\" Free text, not a dropdown. It's messy, and it told us podcasts were working when the dashboard said zero."
+   },
+   {
+    "id": "p12",
+    "text": "Programmatic SEO is not spinning up a thousand thin pages. Pick a pattern people really search, like \"X template for Y\", and make each page useful alone. If you'd be embarrassed to send someone the link, don't index it.",
+    "linkTitle": "Building template pages that deserve to rank"
+   }
+  ],
+  "queries": [
+   {
+    "q": "cancel flow",
+    "want": [
+     "p1"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "referral programs",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "last-click attribution",
+    "want": [
+     "p11"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "exit survey",
+    "want": [
+     "p1"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "grandfathered plans",
+    "want": [
+     "p7"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "peeking at results",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "reactivate lapsed users",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "newsletter going to junk",
+    "want": [
+     "p5"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "onbaording",
+    "want": [
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "prcing page",
+    "want": [
+     "p6"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "programatic seo",
+    "want": [
+     "p12"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "split tests",
+    "want": [
+     "p9",
+     "p10"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "raise price",
+    "want": [
+     "p7"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "subject lines like a coworker",
+    "want": [
+     "p4"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "where did you find us",
+    "want": [
+     "p11"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "not enough visitors to test",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "influencer contract",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "trade show booth",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ },
+ {
+  "area": "person-25",
+  "person": "typographer",
+  "checked": true,
+  "posts": [
+   {
+    "id": "p1",
+    "text": "Kerning tip I give every junior: flip the word upside down. Once you stop reading it, you see the gaps between letters for what they are, and the bad pair jumps out immediately."
+   },
+   {
+    "id": "p2",
+    "text": "Unpopular opinion: if you are kerning hundreds of pairs, your sidebearings are wrong. Go back and fix the spacing first. Set n and o until a line of them looks like an even grey, then build every other letter from those two. Kerning is for the leftovers, like T next to o, not a bandage for a font that was never spaced properly."
+   },
+   {
+    "id": "p3",
+    "text": "Wrote up how we cut our web font payload: subset to the characters we use, ship one variable file in place of six static ones, and preload only the text face. The page stopped flashing blank on slow phones.",
+    "linkTitle": "Making web fonts load faster without losing the italics"
+   },
+   {
+    "id": "p4",
+    "text": "Variable fonts are not just about file size. The optical size axis is the part I care about: sturdier strokes and looser fit at caption size, finer hairlines at headline size, all handled automatically. Please, foundries, stop shipping only weight and width."
+   },
+   {
+    "id": "p5",
+    "text": "Client asked if they could use the desktop licence for their app and website. No. Desktop, web and app embedding are usually separate rights, and the person who signs off the brand rarely knows that. I now put a one-page font licensing summary in every handover so nobody gets a nasty email two years later.",
+    "linkTitle": "A plain-English font licence checklist for client handovers"
+   },
+   {
+    "id": "p6",
+    "text": "Pairing two typefaces? Match the x-height first, then look for contrast in structure. A calm humanist sans under a sharp serif headline nearly always works. Two serifs that are almost the same look like a mistake."
+   },
+   {
+    "id": "p7",
+    "text": "Three free serifs I would happily set a whole book in, with notes on the italics, small caps and which weights hold up on cheap paper. All open source, all fine for commercial work.",
+    "linkTitle": "Free text serifs worth your time"
+   },
+   {
+    "id": "p8",
+    "text": "Line length is the most ignored setting on the web. Somewhere around 60 to 70 characters is comfortable for body text. Go wider and the eye loses its place on the way back to the left margin. Set max-width in ch and move on with your life."
+   },
+   {
+    "id": "p9",
+    "text": "Leading is not one number. Wide columns want more, narrow columns want less, and big headlines often want lines set nearly touching. If your paragraph looks stripy, close it up a little. If it looks like a brick, open it."
+   },
+   {
+    "id": "p10",
+    "text": "Spent Saturday at a letterpress workshop. Set four lines of metal type by hand, dropped a full tray of 10pt on the floor, and spent an hour sorting tiny letters back into the case. Ink under every fingernail. Best weekend in months."
+   },
+   {
+    "id": "p11",
+    "text": "Photographed fading painted signs around the old harbour before the developers arrive. The hand-lettered R on the rope warehouse has a leg that kicks out like a dancer. No font would dare. Someone should digitise these before they are plastered over.",
+    "linkTitle": "Ghost signs of the harbour: a photo walk"
+   },
+   {
+    "id": "p12",
+    "text": "Accessibility reminder: test your typeface with Il1 and O0 side by side. If a reader cannot tell capital i from lowercase L, do not use it for passwords, codes or serial numbers. A slashed zero and a tailed l solve most of it."
+   }
+  ],
+  "queries": [
+   {
+    "q": "optical size axis",
+    "want": [
+     "p4"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "line length",
+    "want": [
+     "p8"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "ghost signs",
+    "want": [
+     "p11"
+    ],
+    "kind": "exact"
+   },
+   {
+    "q": "combining fonts",
+    "want": [
+     "p6"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "website performance",
+    "want": [
+     "p3"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "lookalike characters",
+    "want": [
+     "p12"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "vertical spacing",
+    "want": [
+     "p9"
+    ],
+    "kind": "synonym"
+   },
+   {
+    "q": "kernning",
+    "want": [
+     "p1",
+     "p2"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "letterpres worksop",
+    "want": [
+     "p10"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "varable fonts",
+    "want": [
+     "p3",
+     "p4"
+    ],
+    "kind": "typo"
+   },
+   {
+    "q": "licensed fonts for clients",
+    "want": [
+     "p5"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "subsetting",
+    "want": [
+     "p3"
+    ],
+    "kind": "word-form"
+   },
+   {
+    "q": "turn word upside down",
+    "want": [
+     "p1"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "fix spacing before kerning",
+    "want": [
+     "p2"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "free book fonts",
+    "want": [
+     "p7"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "dropped type on floor",
+    "want": [
+     "p10"
+    ],
+    "kind": "half-remembered"
+   },
+   {
+    "q": "arabic calligraphy",
+    "want": [],
+    "kind": "none"
+   },
+   {
+    "q": "logo pricing",
+    "want": [],
+    "kind": "none"
+   }
+  ]
+ }
+]

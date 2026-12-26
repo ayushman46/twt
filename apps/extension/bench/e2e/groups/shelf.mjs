@@ -63,9 +63,36 @@ export async function run({ base, suite }) {
       await waitCount(page, (c) => c === total);
     });
 
+    await suite.check('the search is in the address: Back and a reload keep it, other kinds keep it, and an empty kind offers the rest', async () => {
+      const q = 'machine learning';
+      const field = () => page.$eval('main input[type="search"]', (i) => i.value);
+      await page.keyboard.press('/');
+      await page.keyboard.type(q);
+      const n = await waitCount(page, (c) => c > 0 && c < total);
+      await page.waitForFunction(() => location.hash === '#/shelf?q=machine+learning', { timeout: 3000 });
+      await setHash(page, '#/library/all');
+      await page.goBack();
+      await waitCount(page, (c) => c === n);
+      assertEq(await field(), q, 'search after Back');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('main section h2', { timeout: 20_000 });
+      await waitCount(page, (c) => c === n);
+      assertEq(await field(), q, 'search after a reload');
+      const none = await page.$$eval(`${STRIP} a`, (a) => a.find((x) => /\D0$/.test(x.textContent))?.dataset.kind);
+      assert(none, 'every kind matches');
+      await page.click(`${STRIP} a[data-kind="${none}"]`);
+      await waitCount(page, (c) => c === 0);
+      await clickText(page, 'main button', new RegExp(`^Show ${n} match(es)? in all kinds$`));
+      await waitCount(page, (c) => c === n);
+      assertEq(await field(), q, 'search after widening');
+      await setHash(page, '#/shelf');
+      await waitCount(page, (c) => c === total);
+      assertEq(await field(), '', 'a plain link shows the whole shelf');
+    });
+
     await suite.check('a link is found by its post’s words; a dead end hands the search to the library', async () => {
       await page.keyboard.press('/');
-      await page.keyboard.type('data engineering');
+      await page.keyboard.type('machine learning');
       await waitCount(page, (c) => c > 0 && c < total);
       assert(await page.$('main article a[href*="coursera.org"]'), 'the course is not found by its post');
       await page.keyboard.press('Escape');

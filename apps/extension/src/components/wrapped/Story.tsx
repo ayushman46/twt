@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { Tip } from '@/components/ui/overlays';
 import { PageHeader, Select, cn } from '@/components/ui/primitives';
 import { useT, type MessageKey } from '@/i18n';
-import { hasStreak, WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
+import { hasStreak, hasStreakSlide, WRAPPED_MIN_POSTS, type WrappedPeriod, type WrappedStats } from '@/lib/wrapped';
 import { useUi } from '@/store/ui';
 import { GAP, KEYFRAMES, useFillHeight, useReducedMotion } from './shared';
 import { AuthorsSlide, CategoriesSlide, EmptySlide, IntroSlide, PersonaSlide, ShareSlide, StreakSlide, TotalSlide, WhenSlide } from './slides';
@@ -31,8 +31,8 @@ function buildSlides(s: WrappedStats): SlideDef[] {
   if (s.authors.length) out.push({ id: 'authors', title: 'wrapped.slide.authors', ms: 7500 });
   // Too few known save times to say when: no slide about it.
   if (s.when.finding.kind !== 'thin') out.push({ id: 'when', title: 'wrapped.slide.when', ms: 8000 });
+  if (hasStreakSlide(s)) out.push({ id: 'streak', title: hasStreak(s) ? 'wrapped.slide.streak' : 'wrapped.slide.opened', ms: 7500 });
   out.push(
-    { id: 'streak', title: hasStreak(s) ? 'wrapped.slide.streak' : 'wrapped.slide.opened', ms: 7500 },
     { id: 'persona', title: 'wrapped.slide.persona', ms: 11000 },
     { id: 'share', title: 'wrapped.slide.share', ms: 0 },
   );
@@ -51,6 +51,7 @@ export function Story({
   onPeriod,
   handle,
   libraryEmpty,
+  samples,
 }: {
   s: WrappedStats;
   counts: Record<WrappedPeriod, number>;
@@ -59,7 +60,10 @@ export function Story({
   choices: ReadonlyArray<{ value: string; label: string }>;
   onPeriod: (choice: string) => void;
   handle?: string | null;
+  /** No bookmarks at all. */
   libraryEmpty: boolean;
+  /** Nothing else is saved either, so sample posts may be offered. */
+  samples: boolean;
 }) {
   const t = useT();
   const reduced = useReducedMotion();
@@ -67,6 +71,8 @@ export function Story({
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [holding, setHolding] = useState(false);
+  /** The mouse is on a chart column or a link, or keyboard focus is in the slide: the story waits. */
+  const [inspecting, setInspecting] = useState(false);
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
   const [run, setRun] = useState(0);
   const [announce, setAnnounce] = useState('');
@@ -78,14 +84,16 @@ export function Story({
   const slide = slides[i]!;
   const autoplay = !reduced && slide.ms > 0;
   const reading = useUi((s) => !!s.activeId); // a post opened from a slide: the story waits behind it
-  const running = autoplay && !paused && !holding && !hidden && !reading;
+  const running = autoplay && !paused && !holding && !inspecting && !hidden && !reading;
 
   const go = useCallback(
     (to: number, manual = true) => {
       const next = Math.max(0, Math.min(slides.length - 1, to));
       setIndex(next);
       setRun((r) => r + 1);
-      if (manual) setAnnounce(t('wrapped.srSlide', { n: next + 1, total: slides.length, title: t(slides[next]!.title) }));
+      setInspecting(false); // the slide that goes away sends no leave or blur
+      // Only a slide someone asked for. Emptied by the others, so that coming back to the same one is read again.
+      setAnnounce(manual ? t('wrapped.srSlide', { n: next + 1, total: slides.length, title: t(slides[next]!.title) }) : '');
       scroller.current?.scrollTo({ top: 0 });
     },
     [slides, t],
@@ -97,6 +105,7 @@ export function Story({
   useEffect(() => {
     setIndex(0);
     setRun((r) => r + 1);
+    setInspecting(false);
   }, [choice]);
 
   useEffect(() => {
@@ -174,7 +183,7 @@ export function Story({
     ) : slide.id === 'share' ? (
       <ShareSlide s={s} reduced={reduced} handle={handle} onReplay={replay} />
     ) : (
-      <EmptySlide s={s} counts={counts} libraryEmpty={libraryEmpty} onPeriod={(p) => onPeriod(p === 'year' ? String(s.year) : p)} />
+      <EmptySlide s={s} counts={counts} libraryEmpty={libraryEmpty} samples={samples} onPeriod={(p) => onPeriod(p === 'year' ? String(s.year) : p)} />
     );
 
   const multi = slides.length > 1;
@@ -229,16 +238,16 @@ export function Story({
         {multi ? (
           <div className="mt-1 flex gap-1" aria-hidden>
             {slides.map((x, n) => (
-              <div key={x.id} className="h-[2px] flex-1 overflow-hidden rounded-full bg-line-strong">
+              <div key={x.id} className="h-[2px] flex-1 overflow-hidden rounded-full bg-line-strong forced-colors:bg-[GrayText]">
                 {n === i && autoplay ? (
                   <div
                     key={run}
-                    className="h-full origin-left rounded-full bg-fg"
+                    className="h-full origin-left rounded-full bg-fg forced-colors:bg-[Highlight]"
                     style={{ animation: `wr-progress ${x.ms}ms linear both`, animationPlayState: running ? 'running' : 'paused' }}
                     onAnimationEnd={() => go(i + 1, false)}
                   />
                 ) : (
-                  <div className={cn('h-full origin-left rounded-full bg-fg transition-transform duration-150', n <= i ? 'scale-x-100' : 'scale-x-0')} />
+                  <div className={cn('h-full origin-left rounded-full bg-fg transition-transform duration-150 forced-colors:bg-[Highlight]', n <= i ? 'scale-x-100' : 'scale-x-0')} />
                 )}
               </div>
             ))}
@@ -247,7 +256,17 @@ export function Story({
       </div>
 
       {/* Slide */}
-      <div ref={scroller} data-stage-scroll className="relative z-0 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+      <div
+        ref={scroller}
+        data-stage-scroll
+        className="relative z-0 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+        // Move, not over: a pointer lying still must not hold up the slide that comes in under it.
+        onPointerMove={(e) => e.pointerType === 'mouse' && setInspecting(!!e.currentTarget.querySelector(':focus-visible') || !!(e.target as Element).closest('[data-col], a'))}
+        onPointerLeave={(e) => setInspecting(!!e.currentTarget.querySelector(':focus-visible'))}
+        // Keyboard focus only: after a tap or a closed post, focus stays on the link and would hold the story for good.
+        onFocus={(e) => e.target.matches(':focus-visible') && setInspecting(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setInspecting(false)}
+      >
         <div
           key={`${slide.id}-${choice}-${run}`}
           role="group"
@@ -276,7 +295,7 @@ export function Story({
         </footer>
       ) : null}
 
-      <div className="sr-only" aria-live={running ? 'off' : 'polite'}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announce}
       </div>
     </section>

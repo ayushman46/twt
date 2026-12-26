@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
 
 /**
  * Steps that can only be done on a computer: folded on phones, always open
  * elsewhere, in a narrow window too (`.fold` in app/globals.css, from the first
  * paint). A browser that can't do that in CSS has them opened here.
+ * `inSheet`: the line is a row of the sheet it is in, not a button of its own.
  */
-export function PhoneFold({ label, children }: { label: string; children: ReactNode }) {
+export function PhoneFold({ label, inSheet = false, children }: { label: string; inSheet?: boolean; children: ReactNode }) {
   const details = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -29,8 +31,13 @@ export function PhoneFold({ label, children }: { label: string; children: ReactN
   }, []);
 
   return (
-    <details ref={details} className="fold group/fold">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-line-strong bg-panel px-4 text-[15px] font-medium text-fg [&::-webkit-details-marker]:hidden">
+    <details ref={details} className={clsx("fold group/fold", inSheet && "mt-0!")}>
+      <summary
+        className={clsx(
+          "flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-fg [&::-webkit-details-marker]:hidden",
+          inSheet ? "border-t border-line px-5 -outline-offset-2" : "rounded-lg border border-line-strong bg-panel px-4",
+        )}
+      >
         {label}
         <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-150 group-open/fold:rotate-90" aria-hidden="true" />
       </summary>

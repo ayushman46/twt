@@ -12,7 +12,7 @@ import {
   House,
   Images,
   Inbox,
-  Languages,
+  Globe,
   Layers,
   Library,
   Link2,
@@ -23,18 +23,19 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCw,
   Search,
   Settings,
-  SlidersHorizontal,
   Square,
   Star,
   Sun,
 } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
+import { HAS_AI, HAS_PRO } from '@/lib/build';
 import { fmtCompact } from '@/lib/format';
 import type { Scope } from '@/lib/query';
 import { stopAiRun } from '@/lib/shell-jobs';
@@ -43,6 +44,7 @@ import { loggedOutOfX, primaryAction, type SyncView } from '@/lib/sync-status';
 import { syncActionLabel } from '@/lib/sync-text';
 import type { Facet } from '@/lib/types';
 import { useSettings, useStorageItem, useSyncState } from '@/hooks/data';
+import { useShortRail } from '@/hooks/media';
 import { useSyncView } from '@/hooks/sync';
 import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped } from '@/lazy-screens';
 import { useLibrary } from '@/hooks/library';
@@ -73,12 +75,16 @@ const VariantContext = createContext<Variant>('desktop');
 const useRow = () => ({ desktop: ROW, drawer: ROW_DRAWER, sheet: ROW_SHEET })[useContext(VariantContext)];
 
 const ICON_BTN = cn('grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4', HOVER_FADE);
+/** In the icon rail: 36px for a mouse, 44px for a finger. */
+const RAIL_SIZE = 'size-9 pointer-coarse:size-11';
+const RAIL_BTN = cn(ICON_BTN, RAIL_SIZE);
 
 function NavItem({
   icon,
   label,
   name,
   count,
+  busy,
   active,
   rail,
   onClick,
@@ -89,6 +95,8 @@ function NavItem({
   /** Plain-text name, used as the tooltip and accessible name in the icon rail. */
   name?: string;
   count?: number;
+  /** The numbers are being read: a spinner in their place. */
+  busy?: boolean;
   active?: boolean;
   rail?: boolean;
   onClick: () => void;
@@ -107,7 +115,7 @@ function NavItem({
       aria-label={rail ? name : undefined}
       className={cn(
         'group',
-        rail ? cn('grid size-9 shrink-0 place-items-center rounded-lg', HOVER_FADE) : row,
+        rail ? cn('grid shrink-0 place-items-center rounded-lg', RAIL_SIZE, HOVER_FADE) : row,
         active ? 'bg-active font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg active:bg-active',
       )}
     >
@@ -115,7 +123,7 @@ function NavItem({
       {rail ? null : (
         <>
           <span className={cn('min-w-0 flex-1 truncate text-left', sheet && 'group-data-tight/grid:leading-[18px] group-data-tight/grid:whitespace-normal')}>{label}</span>
-          {count ? <span className={cn('tabular font-normal', sheet ? 'text-[13px]' : 'text-[12px]', active ? 'text-fg-2' : 'text-muted')}>{fmtCompact(count)}</span> : null}
+          {busy ? <LoaderCircle aria-hidden className="size-3.5 animate-spin text-muted" /> : count ? <span className={cn('tabular font-normal', sheet ? 'text-[13px]' : 'text-[12px]', active ? 'text-fg-2' : 'text-muted')}>{fmtCompact(count)}</span> : null}
         </>
       )}
     </button>
@@ -200,6 +208,8 @@ function SheetGrid({ children }: { children: ReactNode }) {
 
 const COLLAPSE_KEY = 'twtdash:sidebar-collapsed';
 const RAIL_KEY = 'twtdash:sidebar-rail';
+/** Goes with the library (lib/wipe-signal). */
+const SHAPE_KEY = 'twtdash:sidebar-shape';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -258,6 +268,36 @@ export function setSidebarRail(rail: boolean | null) {
 /** Whether the desktop sidebar is currently the icon rail. Settings can show a toggle with this and setSidebarRail. */
 export function useSidebarRail(): boolean {
   return useSyncExternalStore(subscribeRail, railSnapshot, () => false);
+}
+
+interface Shape {
+  likes: boolean;
+  collections: number;
+  /** Ids of the categories that had posts. */
+  categories: string[];
+  /** The "n empty" row under them. */
+  fold: boolean;
+  smart: boolean;
+  authors: boolean;
+  tags: boolean;
+  upgrade: boolean;
+}
+const NO_SHAPE: Shape = { likes: false, collections: 0, categories: [], fold: false, smart: false, authors: false, tags: false, upgrade: false };
+
+/** What the lists looked like last time, for the first frames of this one, so that no row moves as they fill. Ids and counts, no names. */
+function useShape(now: Shape, settled: boolean): Shape {
+  const [last] = useState(() => ({ ...NO_SHAPE, ...readJson<Partial<Shape>>(SHAPE_KEY, {}) }));
+  const text = JSON.stringify(now);
+  useEffect(() => {
+    if (settled) writeJson(SHAPE_KEY, JSON.parse(text));
+  }, [settled, text]);
+  return settled ? now : last;
+}
+
+/** Rows that are on their way: the room they will take, and nothing to see or focus. */
+function RoomFor({ rows }: { rows: number }) {
+  const row = useRow();
+  return Array.from({ length: Math.max(0, Math.min(rows, 24)) }, (_, i) => <div key={i} aria-hidden className={row} />);
 }
 
 interface NavEntry {
@@ -381,8 +421,7 @@ function RailSync({ outline }: { outline?: boolean }) {
         data-sync={view.kind}
         onClick={() => runSyncAction(next)}
         className={cn(
-          ICON_BTN,
-          'size-9',
+          RAIL_BTN,
           // A run that stopped or failed is worth a filled button (unless the page has it); a routine sync is one more quiet icon.
           !outline && syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg active:bg-ink-active',
         )}
@@ -393,8 +432,8 @@ function RailSync({ outline }: { outline?: boolean }) {
   );
 }
 
-/** 文A: English ↔ हिन्दी in one click; the other languages live in Settings. */
-function LanguageMenu({ rail, onMore }: { rail?: boolean; onMore: () => void }) {
+/** English ↔ हिन्दी in one click; the other languages live in Settings. */
+function LanguageItems({ onMore }: { onMore: () => void }) {
   const t = useT();
   const locale = useLocale();
   const [, update] = useSettings();
@@ -404,27 +443,49 @@ function LanguageMenu({ rail, onMore }: { rail?: boolean; onMore: () => void }) 
     void update({ language: code });
   };
   return (
+    <>
+      <MenuRadioGroup value={locale === 'en' || locale === 'hi' ? locale : ''} onValueChange={choose}>
+        <MenuRadioItem value="en" lang="en">
+          English
+        </MenuRadioItem>
+        <MenuRadioItem value="hi" lang="hi">
+          हिन्दी
+        </MenuRadioItem>
+      </MenuRadioGroup>
+      <MenuSeparator />
+      <MenuItem onSelect={onMore}>{t('sidebar.moreLanguages')}</MenuItem>
+    </>
+  );
+}
+
+function LanguageMenu({ rail, onMore }: { rail?: boolean; onMore: () => void }) {
+  const t = useT();
+  return (
     <Menu>
       <Tip label={t('settings.language')} side={rail ? 'right' : 'top'}>
         <MenuTrigger asChild>
-          <button type="button" className={cn(ICON_BTN, rail && 'size-9')} aria-label={t('settings.language')}>
-            <Languages />
+          <button type="button" className={rail ? RAIL_BTN : ICON_BTN} aria-label={t('settings.language')}>
+            <Globe />
           </button>
         </MenuTrigger>
       </Tip>
       <MenuContent side={rail ? 'right' : 'top'} align="end" className="w-52">
-        <MenuRadioGroup value={locale === 'en' || locale === 'hi' ? locale : ''} onValueChange={choose}>
-          <MenuRadioItem value="en" lang="en">
-            English
-          </MenuRadioItem>
-          <MenuRadioItem value="hi" lang="hi">
-            हिन्दी
-          </MenuRadioItem>
-        </MenuRadioGroup>
-        <MenuSeparator />
-        <MenuItem onSelect={onMore}>{t('sidebar.moreLanguages')}</MenuItem>
+        <LanguageItems onMore={onMore} />
       </MenuContent>
     </Menu>
+  );
+}
+
+/** The theme in a menu. Mounted when the menu opens, so it reads the theme that is on now. */
+function ThemeItem() {
+  const t = useT();
+  const [, update] = useSettings();
+  const dark = document.documentElement.classList.contains('dark');
+  return (
+    <MenuItem onSelect={() => void update({ theme: dark ? 'light' : 'dark' })}>
+      {dark ? <Sun /> : <Moon />}
+      {t(dark ? 'sidebar.lightMode' : 'sidebar.darkMode')}
+    </MenuItem>
   );
 }
 
@@ -434,7 +495,7 @@ function ThemeToggle({ rail }: { rail?: boolean }) {
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   return (
     <Tip label={dark ? t('sidebar.lightMode') : t('sidebar.darkMode')} side={rail ? 'right' : 'top'}>
-      <button type="button" onClick={() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' })} className={cn(ICON_BTN, rail && 'size-9')} aria-label={t('sidebar.toggleTheme')}>
+      <button type="button" onClick={() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' })} className={rail ? RAIL_BTN : ICON_BTN} aria-label={t('sidebar.toggleTheme')}>
         {dark ? <Sun /> : <Moon />}
       </button>
     </Tip>
@@ -447,7 +508,7 @@ function RailAiRun({ done, total }: { done: number; total: number }) {
   const stop = t('settings.stopSorting');
   return (
     <Tip label={`${total ? t('settings.organizing', { done, total }) : t('sidebar.aiOrganizing')} · ${stop}`} side="right">
-      <button type="button" data-ai-run onClick={stopAiRun} aria-label={stop} className={cn(ICON_BTN, 'relative size-9')}>
+      <button type="button" data-ai-run onClick={stopAiRun} aria-label={stop} className={cn(RAIL_BTN, 'relative')}>
         <svg aria-hidden viewBox="0 0 24 24" fill="none" strokeWidth="2" className="size-6! -rotate-90">
           <circle cx="12" cy="12" r="10" className="stroke-line-strong" />
           <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${total ? (done / total) * 100 : 0} 100`} className="stroke-ink transition-[stroke-dasharray] duration-150" />
@@ -490,26 +551,34 @@ function MoreRow({ active, children }: { active: boolean; children: ReactNode })
   );
 }
 
-/** The rail's More group: the same screens as the sidebar's, behind one icon. */
-function RailMore({ items, onGo }: { items: NavEntry[]; onGo: (hash: string) => void }) {
+/** The rail's More group: the same screens as the sidebar's, behind one icon. `extra`: in a short window, what the rail has no room for. */
+function RailMore({ items, extra, onGo }: { items: NavEntry[]; extra?: boolean; onGo: (hash: string) => void }) {
   const t = useT();
   const current = items.some((it) => it.active);
   return (
     <Menu>
       <Tip label={t('common.more')} side="right">
         <MenuTrigger asChild>
-          <button type="button" data-nav-item aria-label={t('common.more')} aria-current={current ? 'page' : undefined} className={cn(ICON_BTN, 'size-9', current && 'bg-active text-fg')}>
+          <button type="button" data-nav-item aria-label={t('common.more')} aria-current={current ? 'page' : undefined} className={cn(RAIL_BTN, current && 'bg-active text-fg')}>
             <Ellipsis />
           </button>
         </MenuTrigger>
       </Tip>
-      <MenuContent side="right" align="start" className="w-48">
+      <MenuContent side="right" align="start" className="w-52">
         {items.map((it) => (
           <MenuItem key={it.key} onSelect={() => onGo(it.hash)} onFocus={it.intent ? () => void it.intent!() : undefined}>
             {it.icon}
             {it.name}
           </MenuItem>
         ))}
+        {extra ? (
+          <>
+            <MenuSeparator />
+            <ThemeItem />
+            <MenuSeparator />
+            <LanguageItems onMore={() => onGo('#/settings/general')} />
+          </>
+        ) : null}
       </MenuContent>
     </Menu>
   );
@@ -519,6 +588,12 @@ interface SidebarProps {
   route: Route;
   variant?: Variant;
   onNavigate?: () => void;
+  /** 768 to 1023px: always the icon rail, whatever is chosen for wider windows. */
+  tablet?: boolean;
+  /** Opens the full list as a drawer, where the rail cannot grow into it. */
+  onExpand?: () => void;
+  expandRef?: Ref<HTMLButtonElement>;
+  expanded?: boolean;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -529,7 +604,7 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
-function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps) {
+function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpand, expandRef, expanded }: SidebarProps) {
   const t = useT();
   const lib = useLibrary();
   const [settings] = useSettings();
@@ -539,14 +614,16 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
   const aiState = useUi((s) => s.ai);
   const [showEmpty, setShowEmpty] = useState(false);
   const [showAllAuthors, setShowAllAuthors] = useState(false);
+  const [showAllTags, setShowAllTags] = useState(false);
   const railPref = useSidebarRail();
   const sheet = variant === 'sheet';
   // The drawer and the sheet always show the full list.
   const drawer = variant !== 'desktop';
   const row = useRow();
-  const rail = railPref && !drawer;
+  const rail = (tablet || railPref) && !drawer;
+  const short = useShortRail();
   const setRail = setSidebarRail;
-  const isPro = settings.license?.status === 'active';
+  const isPro = HAS_PRO && settings.license?.status === 'active';
   const [navRef, moreBelow] = useMoreBelow();
   const syncState = useSyncState();
   const syncView = useSyncView();
@@ -573,8 +650,28 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
   const cats = lib.categories.filter((c) => c.enabled);
   const withCount = cats.filter((c) => (lib.counts.categories.get(c.id) ?? 0) > 0);
   const empty = cats.filter((c) => !(lib.counts.categories.get(c.id) ?? 0));
-  const shownCats = showEmpty || !withCount.length ? cats : withCount;
+  // A read that failed leaves `loading` true for good (hooks/library): the reserved rows must not stay with it.
+  const settled = lib.failed || (!lib.loading && !lib.partial);
+  const shape = useShape(
+    {
+      likes: lib.counts.likes > 0,
+      collections: lib.collections.length,
+      categories: withCount.map((c) => c.id),
+      fold: withCount.length > 0 && empty.length > 0,
+      smart: (Object.keys(FACET_ICONS) as Facet[]).some((f) => lib.counts.facets.get(f)),
+      authors: lib.authors.length > 0,
+      tags: lib.tags.length > 0,
+      upgrade: !isPro && hasData,
+    },
+    settled,
+  );
+  // First run after an update: nothing remembered, so the lists fill as they come.
+  const known = !settled && shape.categories.length > 0;
+  const shownCats = known ? cats.filter((c) => shape.categories.includes(c.id)) : showEmpty || !withCount.length ? cats : withCount;
   const authors = lib.authors.slice(0, showAllAuthors ? 20 : 6);
+  const tagLimit = showAllTags ? 60 : 16;
+  // The tag whose page is open always has its chip.
+  const tags = lib.tags.filter(([tag], i) => i < tagLimit || isScope({ kind: 'tag', value: tag }));
 
   // Always in plain sight, also while it is empty: "Archived" must not look like "gone", and no row moves when the first post is.
   const archive: NavEntry = { key: 'archive', icon: <Archive />, name: t('nav.archive'), count: n(lib.counts.archived), active: isScope({ kind: 'archived' }), hash: '#/library/archived' };
@@ -583,7 +680,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
     { key: 'all', icon: <Layers />, name: t('sidebar.library'), count: n(lib.counts.all), active: isScope({ kind: 'all' }), hash: '#/library/all' },
     { key: 'unread', icon: <Inbox />, name: t('nav.unread'), count: n(lib.counts.unread), active: isScope({ kind: 'unread' }), hash: '#/library/unread' },
     { key: 'starred', icon: <Star />, name: t('nav.starred'), count: n(lib.counts.starred), active: isScope({ kind: 'starred' }), hash: '#/library/starred' },
-    ...(lib.counts.likes ? [{ key: 'likes', icon: <Heart />, name: t('nav.likes'), count: n(lib.counts.likes), active: isScope({ kind: 'likes' }), hash: '#/library/likes' }] : []),
+    ...(shape.likes ? [{ key: 'likes', icon: <Heart />, name: t('nav.likes'), count: n(lib.counts.likes), active: isScope({ kind: 'likes' }), hash: '#/library/likes' }] : []),
     archive,
   ];
   const discover: NavEntry[] = [
@@ -604,6 +701,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
         label={it.name}
         name={it.name}
         count={it.count}
+        busy={lib.partial && it.key === 'all'}
         active={it.active}
         onClick={() => go(it.hash)}
         onIntent={it.intent ? () => void it.intent!() : undefined}
@@ -622,20 +720,20 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
         <div className="flex h-[60px] shrink-0 items-center justify-center pt-2">
           <Logo className="size-6" />
         </div>
-        <nav className="scroll-area flex w-full flex-1 flex-col items-center pb-4">
+        <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area flex w-full flex-1 flex-col items-center pb-4', moreBelow && 'fade-below')}>
           <Tip label={t('sidebar.searchOrJump')} side="right" shortcut={`${mod} K`}>
-            <button type="button" onClick={() => setPaletteOpen(true)} className={cn(ICON_BTN, 'size-9')} aria-label={t('sidebar.searchOrJump')}>
+            <button type="button" onClick={() => setPaletteOpen(true)} className={RAIL_BTN} aria-label={t('sidebar.searchOrJump')}>
               <Search />
             </button>
           </Tip>
-          <RovingGroup className="mt-0.5 flex flex-col items-center gap-0.5">{navItems(primary)}</RovingGroup>
+          <RovingGroup className="mt-0.5 flex flex-col items-center gap-0.5">{navItems(short ? primary.filter((it) => it.key !== 'archive') : primary)}</RovingGroup>
           <RovingGroup label={t('sidebar.discover')} className="mt-4 flex flex-col items-center gap-0.5">
             {navItems(discover)}
-            <RailMore items={more} onGo={go} />
+            <RailMore items={short ? [archive, ...more] : more} extra={short} onGo={go} />
           </RovingGroup>
         </nav>
         <div className="flex w-full flex-col items-center gap-0.5 pt-2 pb-3">
-          {aiState.running ? <RailAiRun done={aiState.done} total={aiState.total} /> : null}
+          {HAS_AI && aiState.running ? <RailAiRun done={aiState.done} total={aiState.total} /> : null}
           {showSync ? <RailSync outline={!hasData} /> : null}
           <Tip label={settingsTip} side="right">
             <button
@@ -643,15 +741,26 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
               onClick={() => go('#/settings/general')}
               aria-label={t('nav.settings')}
               aria-current={settingsActive ? 'page' : undefined}
-              className={cn(ICON_BTN, 'size-9', settingsActive && 'bg-active text-fg')}
+              className={cn(RAIL_BTN, settingsActive && 'bg-active text-fg')}
             >
               <Settings />
             </button>
           </Tip>
-          <LanguageMenu rail onMore={() => go('#/settings/general')} />
-          <ThemeToggle rail />
-          <Tip label={t('sidebar.expand')} side="right">
-            <button type="button" onClick={() => setRail(false)} className={cn(ICON_BTN, 'size-9')} aria-label={t('sidebar.expand')}>
+          {short ? null : (
+            <>
+              <LanguageMenu rail onMore={() => go('#/settings/general')} />
+              <ThemeToggle rail />
+            </>
+          )}
+          <Tip label={t(onExpand ? 'nav.openMenu' : 'sidebar.expand')} side="right">
+            <button
+              ref={expandRef}
+              type="button"
+              onClick={onExpand ?? (() => setRail(false))}
+              className={RAIL_BTN}
+              aria-label={t(onExpand ? 'nav.openMenu' : 'sidebar.expand')}
+              {...(onExpand ? { 'aria-haspopup': 'dialog' as const, 'aria-expanded': !!expanded, 'aria-controls': expanded ? 'app-drawer' : undefined } : {})}
+            >
               <PanelLeftOpen />
             </button>
           </Tip>
@@ -696,10 +805,11 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
         ) : (
           <RovingGroup className="space-y-px">{navItems(primary)}</RovingGroup>
         )}
+        {/* In words for a screen reader; for the eye the Library row has a spinner where its number will be. */}
         {lib.partial ? (
-          <div className="flex h-7 items-center gap-2.5 px-2 text-[12px] text-muted">
-            <LoaderCircle className="size-4 animate-spin" /> {t('sidebar.loading')}
-          </div>
+          <span role="status" className="sr-only">
+            {t('sidebar.loading')}
+          </span>
         ) : null}
         {sheet ? null : (
           <RovingGroup label={t('sidebar.discover')} className="space-y-px pt-4">
@@ -720,8 +830,9 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
               onClick={() => go(scopeHash({ kind: 'collection', value: c.id }))}
             />
           ))}
+          {settled ? null : <RoomFor rows={shape.collections - lib.collections.length} />}
           {/* The first one is asked for in words; after that the plus in the heading is enough. */}
-          {lib.collections.length ? null : (
+          {lib.collections.length || shape.collections ? null : (
             <button type="button" data-nav-item onClick={() => over(() => openCollectionDialog())} className={cn(row, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
               <Plus aria-hidden className={cn('shrink-0', sheet ? 'size-[18px]' : 'size-4')} />
               <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.newCollection')}</span>
@@ -729,7 +840,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
           )}
         </Section>
 
-        <Section id="categories" title={t('sidebar.categories')} action={<SectionAction label={t('sidebar.manageCategories')} onClick={() => go('#/settings/categories')} icon={<SlidersHorizontal />} />}>
+        <Section id="categories" title={t('sidebar.categories')} action={<SectionAction label={t('sidebar.manageCategories')} onClick={() => go('#/settings/categories')} icon={<Pencil />} />}>
           {shownCats.map((c) => (
             <NavItem
               key={c.id}
@@ -740,7 +851,8 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
               onClick={() => go(scopeHash({ kind: 'category', value: c.id }))}
             />
           ))}
-          {empty.length && withCount.length ? (
+          {known ? <RoomFor rows={shape.categories.length - shownCats.length + (shape.fold ? 1 : 0)} /> : null}
+          {!known && empty.length && withCount.length ? (
             <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
               <ChevronRight className={cn('size-3.5 transition-transform', showEmpty && 'rotate-90')} />
               {showEmpty ? t('sidebar.hideEmpty') : t('sidebar.nEmpty', { count: empty.length })}
@@ -748,7 +860,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
           ) : null}
         </Section>
 
-        {(Object.keys(FACET_ICONS) as Facet[]).some((f) => lib.counts.facets.get(f)) ? (
+        {shape.smart ? (
           <Section id="smart" title={t('sidebar.smartViews')} folded>
             {(Object.keys(FACET_ICONS) as Facet[]).map((f) =>
               lib.counts.facets.get(f) ? (
@@ -765,7 +877,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
           </Section>
         ) : null}
 
-        {authors.length ? (
+        {shape.authors ? (
           <Section id="authors" title={t('sidebar.topAuthors')} folded>
             {authors.map((a) => (
               <NavItem
@@ -786,10 +898,10 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
           </Section>
         ) : null}
 
-        {lib.tags.length ? (
+        {shape.tags ? (
           <Section id="tags" title={t('common.tags')} wrap folded>
             <div className="flex flex-wrap gap-0.5 px-0.5">
-              {lib.tags.slice(0, 16).map(([tag, count]) => {
+              {tags.map(([tag, count]) => {
                 const on = isScope({ kind: 'tag', value: tag });
                 return (
                   <button
@@ -811,6 +923,12 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
                 );
               })}
             </div>
+            {lib.tags.length > 16 ? (
+              <button type="button" data-nav-item onClick={() => setShowAllTags((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
+                <ChevronRight className={cn('size-3.5 transition-transform', showAllTags && 'rotate-90')} />
+                {showAllTags ? t('sidebar.showFewer') : t('sidebar.showMore')}
+              </button>
+            ) : null}
           </Section>
         ) : null}
       </nav>
@@ -822,7 +940,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
           variant === 'drawer' && 'pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11',
         )}
       >
-        {aiState.running ? (
+        {HAS_AI && aiState.running ? (
           <div className="px-2 pt-1 pb-2">
             <div className="flex items-center gap-2 text-[12px] text-fg-2">
               <span className="min-w-0 flex-1 truncate">{t('sidebar.aiOrganizing')}</span>
@@ -837,7 +955,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate }: SidebarProps
               <div className="h-full rounded-full bg-ink transition-[width] duration-150" style={{ width: `${aiState.total ? (aiState.done / aiState.total) * 100 : 0}%` }} />
             </div>
           </div>
-        ) : !isPro && hasData ? (
+        ) : HAS_PRO && shape.upgrade ? (
           <button type="button" onClick={() => go('#/settings/plan')} className={cn(row, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
             <span className="min-w-0 flex-1 truncate text-left">{t('sidebar.upgradePro')}</span>
           </button>

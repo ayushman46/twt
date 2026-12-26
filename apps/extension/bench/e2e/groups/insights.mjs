@@ -70,6 +70,26 @@ export async function run({ base, suite }) {
       await range(page, /all time/);
     });
 
+    await suite.check('a row opens the posts of the chosen period, and Back finds that period again', async () => {
+      await range(page, /90 days/);
+      const from = await page.evaluate(() => location.hash);
+      assertEq(from, '#/insights?range=90d', 'address');
+      const row = '[data-insight=topics] li a';
+      const said = await page.$eval(row, (a) => Number(a.lastElementChild.textContent.replace(/\D/g, '')));
+      const to = await page.$eval(row, (a) => a.getAttribute('href'));
+      const [, id, day] = /category\/([^?]+)\?q=saved%3A(\d{4}-\d\d-\d\d)$/.exec(to) ?? [];
+      assert(day, `link "${to}"`);
+      const start = await page.evaluate((d) => new Date(`${d}T00:00`).getTime(), day);
+      assertEq((await idbAll(page, 'bookmarks')).filter((b) => b.category === decodeURIComponent(id) && b.savedAt >= start).length, said, 'posts behind the link');
+      await page.$eval(row, (a) => a.click());
+      await page.waitForFunction(() => location.hash.startsWith('#/library/category/'), { timeout: 5000 });
+      await page.evaluate(() => history.back());
+      await page.waitForFunction((h) => location.hash === h && document.querySelector('[data-insight=topics] li a'), { timeout: 5000 }, from);
+      assertEq(await page.$eval(row, (a) => a.getAttribute('href')), to, 'the first row after Back');
+      await range(page, /all time/);
+      assert(!(await page.$eval(row, (a) => a.getAttribute('href'))).includes('?'), 'all time is not a search');
+    });
+
     await suite.check('few saves: the week is 56 blocks of three hours with their counts, one Tab stop, every block readable', async () => {
       // The demo's hours follow the clock it was loaded at: spread them, so that no time of day stands out.
       const rows = await idbAll(page, 'bookmarks');

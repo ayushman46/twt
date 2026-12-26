@@ -72,6 +72,7 @@ export async function fakeNvidia({ latencyMs = 2_500, rpm = 40, mode = "ok" } = 
     });
     const raw = await readBody(req).catch(() => "");
     if (state.mode === "error") return reply(res, 500, { detail: "boom" });
+    if (state.mode === "rejected") return reply(res, state.status, { detail: state.detail ?? "no" });
     window = window.filter((t) => t > now - MINUTE);
     if (state.mode === "limited" || (state.rpm && window.length >= state.rpm)) {
       stats.limited++;
@@ -95,7 +96,8 @@ export async function fakeNvidia({ latencyMs = 2_500, rpm = 40, mode = "ok" } = 
             timers.push(
               setTimeout(() => {
                 res.write(`data: ${JSON.stringify({ model: body.model, choices: [{ delta: { content: w } }] })}\n\n`);
-                if (i === words.length - 1) res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage })}\n\ndata: [DONE]\n\n`);
+                if (i === words.length - 1 && state.mode === "cut") res.end();
+                else if (i === words.length - 1) res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage })}\n\ndata: [DONE]\n\n`);
               }, (i * state.latencyMs) / 5),
             ),
           );
@@ -104,6 +106,9 @@ export async function fakeNvidia({ latencyMs = 2_500, rpm = 40, mode = "ok" } = 
       return;
     }
     const ids = [...new Set([...prompt.matchAll(/id="(\d+)"/g)].map((m) => m[1]))];
+    if (state.mode === "truncated" || state.mode === "garbled") {
+      return reply(res, 200, { choices: [{ finish_reason: state.mode === "truncated" ? "length" : "stop", message: { content: '{"results":[{"id":"1"' } }], usage });
+    }
     const content = ids.length > 0 ? JSON.stringify({ results: ids.map((id) => ({ id, category: "other", tags: ["load"], summary: "" })) }) : "अनुवाद";
     timers.push(setTimeout(() => reply(res, 200, { model: body.model, choices: [{ finish_reason: "stop", message: { content } }], usage }), state.latencyMs));
   };

@@ -124,6 +124,9 @@ export type ApiErrorCode =
   | 'not_found'
   | 'refusal'
   | 'upstream_error'
+  /** 502: the AI answered, but the answer was cut off or unreadable. Fewer posts at a time may work. */
+  | 'truncated'
+  | 'invalid_output'
   | 'unavailable'
   /** 503: too much traffic right now; nothing was counted against the quota. */
   | 'busy';

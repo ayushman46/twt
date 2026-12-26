@@ -20,7 +20,7 @@ import { PORTS, PREVIEW_DIST, RESULTS_DIR, SCRATCH, arg, listArg } from './lib/e
 import { Suite, printTable, summarize } from './lib/harness.mjs';
 import { buildPreview, serveStatic } from './lib/server.mjs';
 
-export const GROUPS = ['welcome', 'routes', 'home', 'insights', 'library', 'actions', 'bulk', 'detail', 'palette', 'shortcuts', 'organize', 'data', 'theme', 'popup', 'settings', 'wrapped', 'recall', 'shelf', 'ask', 'ai', 'mobile', 'stress'];
+export const GROUPS = ['welcome', 'routes', 'home', 'insights', 'library', 'actions', 'bulk', 'detail', 'palette', 'shortcuts', 'organize', 'data', 'theme', 'popup', 'settings', 'wrapped', 'recall', 'shelf', 'ask', 'ai', 'store', 'mobile', 'stress'];
 
 export async function runE2E({ only, skip = [], skipBuild = false, port = PORTS.e2e, out = join(RESULTS_DIR, 'e2e.json'), opts = {} } = {}) {
   const t0 = Date.now();

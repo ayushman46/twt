@@ -171,7 +171,8 @@ export async function run({ base, suite, opts = {} }) {
         assertEq(await lines(), '0', `${h}, at its top`);
         if (!(await page.evaluate(() => (scrollTo(0, 40), scrollY)))) continue;
         await page.waitForFunction(() => document.documentElement.hasAttribute('data-scrolled'));
-        await sleep(300);
+        // It fades in: on a busy machine the first frame of that can be late.
+        for (let i = 0; i < 10 && (await lines()) !== '1'; i++) await sleep(150);
         assertEq(await lines(), '1', `${h}, scrolled`);
       }
     });
@@ -262,6 +263,85 @@ export async function run({ base, suite, opts = {} }) {
       } finally {
         await page.setViewport({ width: 1440, height: 900 });
       }
+    });
+    await suite.check('a screen visited for the first time: its title at once and focused, no grey blocks once it was fetched ahead', async () => {
+      const { page } = frame;
+      // Cold: gone to right after the page has come up.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await waitMark(page, 'data:complete');
+      const title = await page.evaluate(async () => {
+        location.hash = '#/recall';
+        await new Promise((r) => addEventListener('hashchange', r, { once: true }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return document.querySelector('main h1')?.textContent;
+      });
+      assertEq(title, 'Recall', 'title in the first frames');
+      await sleep(1000);
+      assert(await page.evaluate(() => document.activeElement === document.querySelector('main h1')), 'focus is not on the title of the screen that came');
+      // Warm: after a quiet while the chunks are here.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await waitMark(page, 'data:complete');
+      await page.waitForFunction(() => ['RecallView', 'AskView', 'ShelfView', 'InsightsView'].every((n) => performance.getEntriesByType('resource').some((e) => e.name.includes(n))), { timeout: 15_000 });
+      await sleep(300);
+      await page.evaluate(() => {
+        window.__placeholders = 0;
+        new MutationObserver(() => { if (document.querySelector('main [data-placeholder]')) window.__placeholders++; }).observe(document.body, { childList: true, subtree: true });
+      });
+      for (const h of ['#/home', '#/recall', '#/ask', '#/shelf', '#/insights']) await setHash(page, h);
+      assertEq(await page.evaluate(() => window.__placeholders), 0, 'placeholders after the screens were fetched ahead');
+    });
+    await suite.check('a screen that cannot be fetched says so, and Try again brings it', async () => {
+      const ctx = suite.track(await newPage(browser, { label: 'routes:chunk', intercept: false }));
+      const { page } = ctx;
+      try {
+        await openApp(page, base, { hash: '#/home' });
+        let block = true;
+        await page.setRequestInterception(true);
+        page.on('request', (r) => void (block && /WrappedView/.test(r.url()) ? r.abort() : r.continue()).catch(() => undefined));
+        await page.evaluate(() => { location.hash = '#/wrapped'; });
+        const again = await page.waitForSelector('main [role=alert] button', { timeout: 8000 });
+        block = false;
+        await again.click();
+        await page.waitForFunction(() => !document.querySelector('main [role=alert]') && !document.querySelector('main [data-placeholder]') && document.querySelector('main h1'), { timeout: 8000 });
+      } finally {
+        await page.close();
+        suite.untrack(ctx);
+      }
+    }, { ignoreErrors: true });
+    await suite.check('nothing moves while the library is read (CLS under 0.01), after the first visit', async () => {
+      const seen = {};
+      for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        const ctx = suite.track(await newPage(browser, { viewport, label: 'routes:cls' }));
+        const { page } = ctx;
+        try {
+          await page.evaluateOnNewDocument(() => {
+            window.__shifts = [];
+            new PerformanceObserver((l) => {
+              for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ v: e.value, at: Math.round(e.startTime), what: e.sources.map((s) => `${s.node?.nodeName}.${String(s.node?.className?.baseVal ?? s.node?.className ?? '').slice(0, 50)} ${Math.round(s.previousRect.top)}→${Math.round(s.currentRect.top)}`).slice(0, 3) });
+            }).observe({ type: 'layout-shift', buffered: true });
+          });
+          for (const hash of ['#/home', '#/library/all', '#/recall']) {
+            await openApp(page, base, { query: 'demo', hash });
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await waitMark(page, 'data:complete');
+            await sleep(2000);
+            seen[`${viewport.width} ${hash}`] = await page.evaluate(() => window.__shifts);
+          }
+        } finally {
+          await page.close();
+          suite.untrack(ctx);
+        }
+      }
+      const sums = Object.fromEntries(Object.entries(seen).map(([k, l]) => [k, Math.round(l.reduce((n, s) => n + s.v, 0) * 1e4) / 1e4]));
+      const bad = Object.entries(sums).filter(([, v]) => v >= 0.01);
+      assert(!bad.length, bad.map(([k, v]) => `${k}: ${v} ${JSON.stringify(seen[k].filter((s) => s.v > 0.002).slice(0, 3))}`).join(' || '));
+      return { data: sums };
+    });
+    await suite.check('one icon, one meaning: sliders for filters only, no "translate" icon for the language', async () => {
+      const { page } = frame;
+      await setHash(page, '#/library/all');
+      const n = await page.evaluate(() => ({ sliders: document.querySelectorAll('main svg.lucide-sliders-horizontal').length, side: document.querySelectorAll('aside svg:is(.lucide-sliders-horizontal, .lucide-languages)').length }));
+      assert(n.sliders <= 1 && !n.side, JSON.stringify(n));
     });
     await suite.check('one name per place: Library and Ask in the title, the palette and the shortcuts', async () => {
       const { page } = frame;

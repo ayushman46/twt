@@ -243,7 +243,7 @@ describe('data-search-dates-utc: a date is a day where the user is', () => {
     }
   });
   it('rejects days that do not exist and dates without a year', () => {
-    for (const v of ['2026-02-31', '2026-13-01', '2026-00-10', '20', 'may 5', 'foo5', '0000-01-01']) expect(parseDate(v), v).toBeUndefined();
+    for (const v of ['2026-02-31', '2026-13-01', '2026-00-10', '20', 'may 5', 'foo5', '0000-01-01', '03/04/2025', '3-4-2025', '1.4.2025']) expect(parseDate(v), v).toBeUndefined();
   });
 });
 
@@ -414,5 +414,37 @@ describe('Hindi words in Latin letters, however they are spelt', () => {
       expect([...find([bm('x', `in ${a} now`)], b).keys()], `${b} → ${a}`).toEqual(['x']);
       expect([...find([bm('x', `in ${b} now`)], a).keys()], `${a} → ${b}`).toEqual(['x']);
     }
+  });
+});
+
+describe('search-text: spellings that look the same, and numbers', () => {
+  it.each(['\u2010', '\u2011', '\u2212'])('reads the hyphen %j as the one on the keyboard', (dash) => {
+    const list = [bm('odd', `GPT${dash}4 is out`), bm('plain', 'gpt-4 here'), bm('none', 'gpt 4')];
+    expect([...find(list, 'gpt-4').keys()]).toEqual(['odd', 'plain']);
+    expect([...find(list, `gpt${dash}4`).keys()]).toEqual(['odd', 'plain']);
+    expect(run(list, '"gpt-4"')).toEqual(['odd', 'plain']);
+    expect(run(list, '-gpt-4')).toEqual(['none']);
+  });
+  it('keeps a number with thousands separators in one piece', () => {
+    expect(tokenize('$10,000 1,00,000 1,000,000.')).toEqual(['$10,000', '1,00,000', '1,000,000']);
+    expect(tokenize('a,b 10, 20 2024,2025 gpt4,claude')).toEqual(['a', 'b', '10', '20', '2024', '2025', 'gpt4', 'claude']);
+    expect(tokenize('iphone 15,16')).toEqual(['iphone', '15', '16']);
+    expect([...find([bm('both', 'iPhone 15 and 16 compared')], 'iphone 15,16').keys()]).toEqual(['both']);
+    const list = [bm('steps', 'walk 10,000 steps'), bm('ten', '10 tips to make $50,000'), bm('hundred', 'top 100 books')];
+    expect([...find(list, '10,000').keys()]).toEqual(['steps']);
+    expect(run(list, '-10,000')).toEqual(['ten', 'hundred']);
+  });
+  it('-a,b hides what a,b finds', () => {
+    const list = [bm('both', 'crypto and nft'), bm('one', 'crypto only'), bm('none', 'books')];
+    expect([...find(list, 'crypto,nft').keys()]).toEqual(['both']);
+    expect(run(list, '-crypto,nft')).toEqual(['one', 'none']);
+  });
+  it('a Hindi word keeps its first letter', () => {
+    const list = [bm('news', 'आज की न्यूज़'), bm('law', 'न्याय मिला'), bm('fund', 'म्यूचुअल फंड'), bm('group', 'हमारी कम्युनिटी')];
+    for (const [q, id] of [['न्यूज़', 'news'], ['न्याय', 'law'], ['म्यूचुअल', 'fund'], ['mutual', 'fund'], ['community', 'group']] as const) expect([...find(list, q).keys()], q).toEqual([id]);
+    expect(tokenize('टाइम्स')).toEqual(['टाइम्स']);
+  });
+  it('a nasal written as a letter or as a dot is the same before a stop and before s', () => {
+    for (const [a, b] of [['हिन्दी', 'हिंदी'], ['कम्प्यूटर', 'कंप्यूटर'], ['पञ्च', 'पंच'], ['घण्टा', 'घंटा'], ['साइन्स', 'साइंस']] as const) expect(tokenize(a), a).toEqual(tokenize(b));
   });
 });

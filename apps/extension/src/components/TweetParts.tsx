@@ -14,7 +14,10 @@ import { TweetText } from './TweetText';
 import { Dot } from './PostDate';
 import { cn } from './ui/primitives';
 
-const BLOCK = 'block overflow-hidden rounded-lg bg-hover transition-colors duration-150 ease-out hover:bg-active';
+const FILL = 'block overflow-hidden rounded-lg bg-hover';
+const BLOCK = `${FILL} transition-colors duration-150 ease-out hover:bg-active`;
+/** Saved words of a link or an article, whole. */
+const FULL_TEXT = 'mt-1 break-words text-[13px] leading-5 text-fg-2';
 
 /** `compact`: where it leads and one line of its title, always the same height. For a post that is set as a headline. */
 function CompactLink({ href, source, title, className }: { href: string; source?: ReactNode; title?: string; className?: string }) {
@@ -30,35 +33,55 @@ function CompactLink({ href, source, title, className }: { href: string; source?
   );
 }
 
-export function QuotedPost({ q, highlight, className, compact }: { q: QuotedTweet; highlight?: string[]; className?: string; compact?: boolean }) {
-  if (compact) return <CompactLink href={q.url} source={q.author.name || `@${q.author.handle}`} title={q.text.replace(/\s+/g, ' ')} className={className} />;
+interface QuotedPostProps {
+  q: QuotedTweet;
+  highlight?: string[];
+  className?: string;
+  compact?: boolean;
+  /** All its words, with whole addresses, for the reader. */
+  full?: boolean;
+  onHashtag?: (tag: string) => void;
+  onMention?: (handle: string) => void;
+}
+
+export function QuotedPost({ q, highlight, className, compact, full, onHashtag, onMention }: QuotedPostProps) {
+  const t = useT();
+  if (compact) return <CompactLink href={q.url} source={q.author.name || (q.author.handle ? `@${q.author.handle}` : undefined)} title={q.text.replace(/\s+/g, ' ')} className={className} />;
+  // Only the author's row leads to X: the words have links of their own, and a click on the media opens the picture or plays the video.
   return (
-    <a
-      href={q.url}
-      target="_blank"
-      rel="noreferrer noopener"
-      onClick={(e) => e.stopPropagation()}
-      className={cn(BLOCK, 'p-3', className)}
-    >
-      <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
-        <Avatar src={q.author.avatar} name={q.author.name} handle={q.author.handle} size={18} />
-        <span className={cn(ONE_LINE, 'min-w-0 font-medium text-fg')}>{q.author.name}</span>
-        {q.author.verified ? <Verified className="size-3.5" /> : null}
-        <span className={cn(ONE_LINE, 'min-w-0 text-[12px] text-muted')}>
-          @{q.author.handle}
-          {q.createdAt ? (
-            <>
-              <Dot />
-              <time dateTime={isoTime(q.createdAt)} title={fmtLongDate(q.createdAt)}>
-                {fmtShortDate(q.createdAt)}
-              </time>
-            </>
-          ) : null}
-        </span>
-      </div>
-      {q.text ? <TweetText text={q.text} highlight={highlight} className="mt-1.5 line-clamp-5 text-[13px] leading-5 text-fg-2" /> : null}
-      {q.media.length ? <MediaGrid media={q.media} compact className="mt-2 rounded-md border-0" /> : null}
-    </a>
+    <div className={cn(FILL, className)}>
+      <a
+        href={q.url}
+        target="_blank"
+        rel="noreferrer noopener"
+        onClick={(e) => e.stopPropagation()}
+        className={cn('group/quote block rounded-lg px-3 pt-3 focus-visible:-outline-offset-2', q.text ? 'pb-1.5' : q.media.length ? 'pb-2' : 'pb-3')}
+      >
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
+          <Avatar src={q.author.avatar} name={q.author.name} handle={q.author.handle} size={18} />
+          <span className={cn(ONE_LINE, 'min-w-0 font-medium text-fg group-hover/quote:underline')}>{q.author.name || (q.author.handle ? '' : t('common.openOnX'))}</span>
+          {q.author.verified ? <Verified className="size-3.5" /> : null}
+          <span className={cn(ONE_LINE, 'min-w-0 text-[12px] text-muted')}>
+            {q.author.handle ? `@${q.author.handle}` : null}
+            {q.createdAt ? (
+              <>
+                {q.author.handle ? <Dot /> : null}
+                <time dateTime={isoTime(q.createdAt)} title={fmtLongDate(q.createdAt)}>
+                  {fmtShortDate(q.createdAt)}
+                </time>
+              </>
+            ) : null}
+          </span>
+        </div>
+      </a>
+      {q.text ? (
+        // The space under the words is outside them: a cut sixth line would show in it.
+        <div className={cn('px-3', q.media.length ? 'pb-2' : 'pb-3')}>
+          <TweetText text={q.text} highlight={highlight} fullLinks={full} onHashtag={onHashtag} onMention={onMention} className={cn('text-fg-2', full ? 'text-[15px] leading-6' : 'line-clamp-5 text-[13px] leading-5')} />
+        </div>
+      ) : null}
+      {q.media.length ? <MediaGrid media={q.media} compact className="mx-3 mb-3 rounded-md border-0" /> : null}
+    </div>
   );
 }
 
@@ -95,9 +118,10 @@ function LinkFigure({ card, className, fit }: { card: LinkCard; className?: stri
 
 /**
  * `noImage`: the picture is already shown elsewhere (a tile puts it at its top edge).
+ * `full`: all the saved words, for the reader.
  * `fit` (px): the whole picture instead of a cropped one, no taller than this, with the link under it.
  */
-export function LinkPreview({ card, className, noImage, fit, compact }: { card: LinkCard; className?: string; noImage?: boolean; fit?: number; compact?: boolean }) {
+export function LinkPreview({ card, className, noImage, fit, compact, full }: { card: LinkCard; className?: string; noImage?: boolean; fit?: number; compact?: boolean; full?: boolean }) {
   if (compact) return <CompactLink href={card.url} source={card.domain} title={card.title} className={className} />;
   const large = !!card.image && !noImage;
   if (large && fit !== undefined) return <LinkFigure card={card} className={className} fit={fit} />;
@@ -120,31 +144,31 @@ export function LinkPreview({ card, className, noImage, fit, compact }: { card: 
             <Link2 aria-hidden className="size-3.5 shrink-0" />
             <span className={cn(ONE_LINE, 'min-w-0')}>{card.domain}</span>
           </div>
-          {card.title ? <div className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] font-medium text-fg">{card.title}</div> : null}
-          {card.description && !card.image ? <div className="mt-0.5 line-clamp-1 text-[12px] text-muted">{card.description}</div> : null}
+          {card.title ? <div dir="auto" className={cn('mt-0.5 text-[13px] leading-[18px] font-medium break-words text-fg', !full && 'line-clamp-2')}>{card.title}</div> : null}
+          {card.description && (full || !card.image) ? <div dir="auto" className={full ? FULL_TEXT : 'mt-0.5 line-clamp-1 text-[12px] text-muted'}>{card.description}</div> : null}
         </div>
       </div>
     </a>
   );
 }
 
-/** `compact`: the answers alone, in neutral rows of one height. */
+/** `compact`: the answers alone, in neutral rows of one height. A poll saved without its votes shows its answers and no numbers. */
 export function PollView({ poll, compact }: { poll: Poll; compact?: boolean }) {
   const t = useT();
-  const total = poll.options.reduce((s, o) => s + o.votes, 0) || 1;
+  const total = poll.options.reduce((s, o) => s + o.votes, 0);
   const max = Math.max(...poll.options.map((o) => o.votes));
   if (compact) {
     return (
       <div className="grid gap-1">
         {poll.options.map((o) => {
-          const pct = Math.round((o.votes / total) * 100);
+          const pct = total ? Math.round((o.votes / total) * 100) : 0;
           return (
             <div key={o.label} className="relative flex h-6 items-center justify-between gap-3 overflow-hidden rounded-md bg-hover px-2.5 text-[13px]">
-              <span aria-hidden className="absolute inset-y-0 left-0 bg-active" style={{ width: `${pct}%` }} />
-              <span dir="auto" className={cn(ONE_LINE, 'relative min-w-0 text-fg', o.votes === max && 'font-medium')}>
+              {total ? <span aria-hidden className="absolute inset-y-0 left-0 bg-active" style={{ width: `${pct}%` }} /> : null}
+              <span dir="auto" className={cn(ONE_LINE, 'relative min-w-0 text-fg', !!total && o.votes === max && 'font-medium')}>
                 {o.label}
               </span>
-              <span className="relative text-fg-2 tabular-nums">{pct}%</span>
+              {total ? <span className="relative text-fg-2 tabular-nums">{pct}%</span> : null}
             </div>
           );
         })}
@@ -154,23 +178,24 @@ export function PollView({ poll, compact }: { poll: Poll; compact?: boolean }) {
   return (
     <div className="space-y-1.5">
       {poll.options.map((o) => {
-        const pct = Math.round((o.votes / total) * 100);
+        const pct = total ? Math.round((o.votes / total) * 100) : 0;
         return (
           <div key={o.label} className="relative overflow-hidden rounded-md bg-hover px-3 py-1.5 text-[13px]">
-            <div className={cn('absolute inset-y-0 left-0', o.votes === max ? 'bg-accent/20' : 'bg-active')} style={{ width: `${pct}%` }} />
+            {total ? <div className={cn('absolute inset-y-0 left-0', o.votes === max ? 'bg-accent/20' : 'bg-active')} style={{ width: `${pct}%` }} /> : null}
             <div className="relative flex justify-between gap-3">
-              <span className={cn(ONE_LINE, 'min-w-0', o.votes === max && 'font-medium')}>{o.label}</span>
-              <span className="text-fg-2 tabular-nums">{pct}%</span>
+              <span className={cn(ONE_LINE, 'min-w-0', !!total && o.votes === max && 'font-medium')}>{o.label}</span>
+              {total ? <span className="text-fg-2 tabular-nums">{pct}%</span> : null}
             </div>
           </div>
         );
       })}
-      <div className="text-[12px] text-muted">{t('parts.votes', { count: fmtCompact(total) })}</div>
+      {total ? <div className="text-[12px] text-muted">{t('parts.votes', { count: fmtCompact(total) })}</div> : null}
     </div>
   );
 }
 
-export function ArticleCard({ article, url, compact }: { article: Article; url: string; compact?: boolean }) {
+/** `full`: the whole title and preview, for the reader. */
+export function ArticleCard({ article, url, compact, full }: { article: Article; url: string; compact?: boolean; full?: boolean }) {
   const t = useT();
   if (compact) return <CompactLink href={url} source={t('parts.article')} title={article.title} />;
   return (
@@ -180,8 +205,8 @@ export function ArticleCard({ article, url, compact }: { article: Article; url: 
         <div className="flex items-center gap-1.5 text-[12px] text-muted">
           <FileText className="size-3.5" /> {t('parts.article')}
         </div>
-        <div className="mt-0.5 line-clamp-2 text-[15px] leading-5 font-medium text-fg">{article.title}</div>
-        {article.preview ? <div className="mt-1 line-clamp-2 text-[12px] leading-[18px] text-muted">{article.preview}</div> : null}
+        <div dir="auto" className={cn('mt-0.5 text-[15px] leading-5 font-medium break-words text-fg', !full && 'line-clamp-2')}>{article.title}</div>
+        {article.preview ? <div dir="auto" className={full ? FULL_TEXT : 'mt-1 line-clamp-2 text-[12px] leading-[18px] text-muted'}>{article.preview}</div> : null}
       </div>
     </a>
   );

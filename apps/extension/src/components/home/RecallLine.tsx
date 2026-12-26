@@ -4,8 +4,7 @@ import { countdownParts, nextDayStart, useClock, useRecallSummary } from '@/lib/
 import type { Bookmark } from '@/lib/types';
 import { t, useT } from '@/i18n';
 import { navigate } from '@/hooks/route';
-import { postLang } from '@/components/TweetText';
-import { plainText } from './featured';
+import { postDir, postLang } from '@/components/TweetText';
 
 /** "6h 12m" until the next session (same wording as the Recall screen). */
 function countdown(ms: number): string {
@@ -15,7 +14,7 @@ function countdown(ms: number): string {
 }
 
 /** Today's Recall: the first card's opening words are the invitation. Nothing to review, no block. */
-export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
+export function RecallLine({ first, words = '' }: { first: Bookmark | null | undefined; /** What Home may say of it. */ words?: string }) {
   useT();
   const s = useRecallSummary();
   const now = useClock(60_000);
@@ -23,7 +22,6 @@ export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
   const done = s.doneToday || !first;
   if (done && !s.reviewedToday) return null;
 
-  const words = first ? plainText(first) : '';
   const detail = done
     ? t('recall.widgetDone', { count: s.reviewedToday, time: countdown(nextDayStart(now) - now) })
     : s.reviewedToday
@@ -47,7 +45,7 @@ export function RecallLine({ first }: { first: Bookmark | null | undefined }) {
         </span>
       </span>
       {!done && words ? (
-        <span lang={postLang(first!.lang)} dir="auto" className="fp-words mt-1.5 line-clamp-3 text-body text-pretty break-words text-fg-2">
+        <span lang={postLang(first!.lang)} dir={postDir(first!.lang)} className="fp-words mt-1.5 line-clamp-3 text-body text-pretty break-words text-fg-2">
           {words}
         </span>
       ) : null}

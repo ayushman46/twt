@@ -1,12 +1,13 @@
 import { AI_MODELS, detectQuestionLanguage } from '@twtdash/shared';
-import { Check, ChevronDown, Copy, Crown, KeyRound, RotateCcw, Search } from 'lucide-react';
+import { Check, ChevronDown, Copy, Crown, KeyRound, RotateCcw, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate, searchLibrary } from '@/hooks/route';
 import { aiReady, type AiErrorCode } from '@/lib/ai-config';
-import { answerToClipboard, isSummaryRequest, linkKey, linkKeys, needTopicMessage, noMatchMessage, notSavedMessage, parseMarkdownLite, type PeopleAsked } from '@/lib/ask';
+import { answerToClipboard, isSummaryRequest, linkKey, linkKeys, markWords, needTopicMessage, noMatchMessage, notSavedMessage, parseMarkdownLite, type PeopleAsked } from '@/lib/ask';
+import { HAS_AI, HAS_PRO } from '@/lib/build';
 import { fmtRelative, mediaUrl } from '@/lib/format';
 import { proPrice } from '@/lib/pricing';
 import { fromAuthor } from '@/lib/query';
@@ -25,16 +26,18 @@ type Numbered = { n: number; b: Bookmark };
 function GetAnswers({ settings }: { settings: Settings }) {
   const t = useT();
   // Chose Pro but the licence is missing or lapsed: fix the plan, not the price pitch again.
-  const proInactive = settings.ai.provider === 'pro';
+  const proInactive = HAS_PRO && settings.ai.provider === 'pro';
   return (
     <section className="mt-8 rounded-xl bg-tile p-5">
       <h3 className="text-section text-fg">{proInactive ? t('ask.proTitle') : t('ask.aiTitle')}</h3>
-      <p className="mt-1 text-[13px] leading-5 text-muted">{proInactive ? t('ask.proBody') : t('ask.aiBody')}</p>
+      <p className="mt-1 text-[13px] leading-5 text-muted">{proInactive ? t('ask.proBody') : t(HAS_PRO ? 'ask.aiBody' : 'ask.aiBodyKey')}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={() => navigate('#/settings/plan')}>
-          {proInactive ? t('settings.goToPlan') : t('ask.tryPro', { price: proPrice().monthly })}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => navigate('#/settings/ai?setup=nvidia')}>
+        {HAS_PRO ? (
+          <Button variant="secondary" size="sm" onClick={() => navigate('#/settings/plan')}>
+            {proInactive ? t('settings.goToPlan') : t('ask.tryPro', { price: proPrice().monthly })}
+          </Button>
+        ) : null}
+        <Button variant={HAS_PRO ? 'ghost' : 'secondary'} size="sm" onClick={() => navigate('#/settings/ai?setup=nvidia')}>
           {t('ask.useFreeKey')}
         </Button>
       </div>
@@ -43,8 +46,10 @@ function GetAnswers({ settings }: { settings: Settings }) {
 }
 
 /** One saved post as a line of the list: its words, then who, when and where its link goes. `n` is its number in the answer; those rows stay text only. */
-function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: string) => void }) {
+function PostRow({ n, b, hits, onOpen }: { n?: number; b: Bookmark; /** What the question found in it: marked, and the text starts near the first. */ hits?: string[]; onOpen: (id: string) => void }) {
   const [failed, setFailed] = useState(false);
+  const words = useMemo(() => markWords(postText(b), hits), [b, hits]);
+  const marked = words.some((w) => w.hit);
   const picture = n ? undefined : (b.media[0]?.url ?? b.card?.image);
   const domain = b.card?.domain;
   return (
@@ -52,8 +57,9 @@ function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: strin
       <button type="button" data-id={b.id} onClick={() => onOpen(b.id)} className="group -mx-3 flex w-[calc(100%+24px)] min-w-0 items-start gap-4 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-active">
         {n ? <span className="-mr-1 w-5 shrink-0 text-right text-[13px] leading-[22px] text-muted tabular-nums">{n}</span> : null}
         <span className="min-w-0 flex-1">
-          <span dir="auto" className={cn('line-clamp-2 text-fg', n ? 'text-[13px] leading-[22px]' : 'text-body')}>
-            {postText(b)}
+          <span dir="auto" className={cn('line-clamp-2', marked ? 'text-fg-2' : 'text-fg', n ? 'text-[13px] leading-[22px]' : 'text-body')}>
+            {/* Heavier as well as darker: not told by colour alone. No <mark>: eight rows of yellow would shout. */}
+            {words.map((w, i) => (w.hit ? <span key={i} data-hit className="font-medium text-fg">{w.text}</span> : w.text))}
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={16} />
@@ -75,11 +81,13 @@ function PostRow({ n, b, onOpen }: { n?: number; b: Bookmark; onOpen: (id: strin
 function Working({ turn }: { turn: Turn }) {
   const t = useT();
   const lib = useLibrary();
+  const count = turn.retry?.reading ?? turn.contextIds.length;
+  const total = turn.retry ? turn.retry.total : turn.matchTotal;
   return (
     <div>
       <p role="status" className="flex min-h-6 items-center gap-2 text-[13px] text-muted">
         <Search aria-hidden className="size-3.5" />
-        {turn.status === 'searching' ? t('ask.searching', { count: lib.counts.total }) : t('ask.reading', { count: turn.retry?.reading ?? turn.contextIds.length })}
+        {turn.status === 'searching' ? (lib.partial ? t('ask.searchingAll') : t('ask.searching', { count: lib.counts.total })) : total ? t('ask.readingSome', { count, total }) : t('ask.reading', { count })}
       </p>
       {/* On a retry the previous answer stays in view instead. */}
       {turn.retry ? null : (
@@ -96,11 +104,12 @@ function Working({ turn }: { turn: Turn }) {
 /** The way out of an error only the user can fix. */
 function FixButton({ code }: { code?: AiErrorCode }) {
   const t = useT();
+  if (!HAS_AI) return null;
   return code === 'auth' || code === 'config' ? (
     <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/ai')}>
       <KeyRound /> {t('ask.openAiSettings')}
     </Button>
-  ) : code === 'license' ? (
+  ) : HAS_PRO && code === 'license' ? (
     <Button size="sm" variant="ghost" onClick={() => navigate('#/settings/plan')}>
       <Crown /> {t('ask.checkPlan')}
     </Button>
@@ -202,6 +211,22 @@ function Sources({ cited, uncited, onOpen }: { cited: Numbered[]; uncited: Numbe
   );
 }
 
+/** What the question limited the search to, and the way out of it. */
+function UnreadChip({ onRemove, disabled }: { onRemove: () => void; disabled: boolean }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      onClick={onRemove}
+      disabled={disabled}
+      aria-label={t('ask.unreadOnlyRemove')}
+      className="mb-3 inline-flex h-7 items-center gap-1.5 rounded-lg bg-tile pr-2 pl-2.5 text-[13px] font-medium text-fg-2 transition-colors duration-150 hover:bg-tile-hover hover:text-fg disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:px-3.5"
+    >
+      {t('ask.unreadOnly')} <X aria-hidden className="size-3.5" />
+    </button>
+  );
+}
+
 /** "a, @b": the strings bring the first @ themselves. */
 export const handleList = (handles: string[]) => handles.join(', @');
 
@@ -215,10 +240,11 @@ export function peopleNotes(t: ReturnType<typeof useT>, people: PeopleAsked | un
 }
 
 /** Said when there is no post to show. No AI is answering here, so it is in the language of the screen (an English one still mirrors a Hindi or Hinglish question). */
-function nothingFound(t: ReturnType<typeof useT>, { question, people, needsTopic }: Turn) {
+function nothingFound(t: ReturnType<typeof useT>, { question, people, needsTopic, unread }: Turn) {
   const english = getLocale() === 'en';
   const language = detectQuestionLanguage(question);
   if (people && !people.saved.length) return english ? notSavedMessage(language, handleList(people.missing)) : peopleNotes(t, people).missing;
+  if (unread) return t('ask.noneUnread');
   if (needsTopic) return english ? needTopicMessage(language) : t('ask.needTopic');
   return english ? noMatchMessage(language) : t('ask.noMatch');
 }
@@ -230,19 +256,32 @@ function Matches({ matches, turn, settings, onOpen }: { matches: Bookmark[]; tur
   const t = useT();
   const { nothing } = peopleNotes(t, turn.people);
   const summary = isSummaryRequest(turn.question);
-  const sentence = nothing ?? (summary ? t('ask.summaryPosts') : undefined);
+  const sentence = nothing ?? (summary ? t(HAS_AI ? 'ask.summaryPosts' : 'ask.summaryPostsPlain') : undefined);
   const [all, setAll] = useState(false);
   const more = matches.length > FIRST_MATCHES;
   // A full list may leave posts out: it gives no total, and for one person points to all of theirs in the library.
   const full = matches.length >= MAX_MATCHES;
+  /** Some have every word asked for and some do not: each kind under its own name. */
+  // Counted among the posts still here: one removed since must not move the line between the two.
+  const left = new Set(matches.map((b) => b.id));
+  const every = turn.matchIds.slice(0, turn.full ?? 0).filter((id) => left.has(id)).length;
+  const whole = !sentence && !turn.weak && every < matches.length ? every : 0;
+  const shown = all ? matches : matches.slice(0, FIRST_MATCHES);
+  const rows = (list: Bookmark[]) => (
+    <ul>
+      {list.map((b) => (
+        <PostRow key={b.id} b={b} hits={turn.hits?.[b.id]} onOpen={onOpen} />
+      ))}
+    </ul>
+  );
   const author = full && turn.people?.saved.length === 1 ? turn.people.saved[0] : undefined;
   return (
     <>
       <div className="mb-1 text-[13px] leading-5 text-muted">
-        <h3 className="inline">{sentence ?? (turn.weak ? t('ask.matchesWeak') : t('ask.matchesIntro'))}</h3>
+        <h3 className="inline">{sentence ?? (turn.weak ? t('ask.matchesWeak') : whole ? t('ask.matchAll') : t('ask.matchesIntro'))}</h3>
         {/* After a whole sentence the count reads as an afterthought; "Show all" has it. */}
-        {more && !sentence && !full ? <span className="tabular-nums"> · {t('ask.found', { count: matches.length })}</span> : null}
-        {summary && !nothing && !aiReady(settings) ? (
+        {more && !sentence && !full ? <span className="tabular-nums"> · {t('ask.found', { count: whole || matches.length })}</span> : null}
+        {HAS_AI && summary && !nothing && !aiReady(settings) ? (
           <>
             {' '}
             <button type="button" onClick={() => navigate('#/settings/ai')} className={TEXT_LINK}>
@@ -251,11 +290,13 @@ function Matches({ matches, turn, settings, onOpen }: { matches: Bookmark[]; tur
           </>
         ) : null}
       </div>
-      <ul>
-        {(all ? matches : matches.slice(0, FIRST_MATCHES)).map((b) => (
-          <PostRow key={b.id} b={b} onOpen={onOpen} />
-        ))}
-      </ul>
+      {rows(whole ? shown.slice(0, whole) : shown)}
+      {whole && shown.length > whole ? (
+        <>
+          <h3 className="mt-6 mb-1 text-[13px] leading-5 text-muted">{t('ask.matchPart')}</h3>
+          {rows(shown.slice(whole))}
+        </>
+      ) : null}
       {more ? (
         <Button size="sm" variant="ghost" className="mt-1 -ml-3" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? t('sidebar.showFewer') : t('ask.showAll', { count: matches.length })}
@@ -278,7 +319,7 @@ function Matches({ matches, turn, settings, onOpen }: { matches: Bookmark[]; tur
 const LAST_TURN = 'min-h-[calc(100dvh-var(--spacing-under-bar)-64px-var(--ask-dock,98px)-var(--sheet-gap)-var(--tab-bar-h))]';
 
 /** A question and what came back. `offer`: say here how to get written answers. */
-export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { turn: Turn; settings: Settings; last: boolean; offer: boolean; onRetry: (t: Turn) => void; onOpen: (id: string) => void }) {
+export function TurnView({ turn, settings, last, offer, busy, onRetry, onUnread, onOpen }: { turn: Turn; settings: Settings; last: boolean; offer: boolean; busy: boolean; onRetry: (t: Turn) => void; /** Ask again, of unread posts only or of all. */ onUnread: (t: Turn, only: boolean) => void; onOpen: (id: string) => void }) {
   const t = useT();
   const { byId } = useLibrary();
   const streaming = turn.status === 'streaming';
@@ -308,7 +349,9 @@ export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { tur
       {turn.restoredAt ? <p className="mt-1 text-[12px] text-muted">{t('ask.savedAnswer', { when: fmtRelative(turn.restoredAt) })}</p> : null}
 
       <div className="mt-4">
+        {turn.unread && turn.status !== 'searching' ? <UnreadChip disabled={busy} onRemove={() => onUnread(turn, false)} /> : null}
         {turn.windowEmpty && turn.status !== 'searching' ? <p className="mb-3 text-[13px] leading-5 text-muted">{t('ask.windowEmpty')}</p> : null}
+        {turn.topicNotThen && turn.status !== 'searching' ? <p className="mb-3 text-[13px] leading-5 text-muted">{t('ask.topicNotThen')}</p> : null}
 
         {/* With nobody else to show, this is the whole answer, said below. */}
         {turn.people?.saved.length && turn.people.missing.length ? <p className="mb-3 text-[13px] leading-5 text-muted">{peopleNotes(t, turn.people).missing}</p> : null}
@@ -326,7 +369,7 @@ export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { tur
                 {nothingFound(t, turn)}
               </p>
             )}
-            {offer ? <GetAnswers settings={settings} /> : null}
+            {HAS_AI && offer ? <GetAnswers settings={settings} /> : null}
           </>
         ) : (
           <div className={cn('text-[15px] leading-[26px] text-fg', working && 'mt-4')}>
@@ -345,7 +388,7 @@ export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { tur
           </div>
         )}
 
-        {finished && turn.mode === 'ai' ? (
+        {HAS_AI && finished && turn.mode === 'ai' ? (
           <>
             <div className="mt-3 -ml-2.5 flex flex-wrap items-center gap-0.5">
               {turn.answer ? <CopyButton text={answerToClipboard(turn.answer, cited, t('ask.sources'))} /> : null}
@@ -354,8 +397,9 @@ export function TurnView({ turn, settings, last, offer, onRetry, onOpen }: { tur
                   <RotateCcw /> {turn.restoredAt ? t('ask.askAgain') : t('ask.retry')}
                 </Button>
               )}
-              {turn.model ? <span className="ml-auto truncate pl-2 text-[12px] text-muted">{AI_MODELS.find((m) => m.id === turn.model)?.label ?? turn.model}</span> : null}
+              {HAS_AI && turn.model ? <span className="ml-auto truncate pl-2 text-[12px] text-muted">{AI_MODELS.find((m) => m.id === turn.model)?.label ?? turn.model}</span> : null}
             </div>
+            {turn.answer && turn.matchTotal ? <p className="mt-4 text-[13px] leading-5 text-muted">{t('ask.basedOn', { count: turn.contextIds.length, total: turn.matchTotal })}</p> : null}
             <Sources cited={cited} uncited={uncited} onOpen={onOpen} />
           </>
         ) : null}

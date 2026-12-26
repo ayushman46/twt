@@ -87,7 +87,12 @@ export function ReadingPane({ label, labelledBy, className, children, ...props }
       data-reading-pane
       aria-label={label}
       aria-labelledby={labelledBy}
-      className={cn('sticky top-page flex h-page w-[clamp(440px,36vw,520px)] shrink-0 animate-fade-in flex-col self-start border-l border-line bg-bg outline-none', className)}
+      className={cn(
+        'sticky top-page flex h-page w-[clamp(440px,36vw,520px)] shrink-0 animate-fade-in flex-col self-start border-l border-line bg-bg outline-none',
+        // The keyboard is in here: a line on the edge. The heading that takes focus from code has no ring of its own.
+        'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-0.5 before:bg-accent before:opacity-0 before:transition-opacity before:duration-150 focus-within:before:opacity-100 forced-colors:before:bg-[Highlight]',
+        className,
+      )}
     >
       {children}
     </aside>,

@@ -3,7 +3,7 @@
   "description": "Sync, auto-categorize and beautifully browse your X (Twitter) bookmarks.",
   "private": true,
   "license": "UNLICENSED",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -12,6 +12,7 @@
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
+    "zip:store": "node scripts/zip-store.mjs",
     "compile": "tsc --noEmit",
     "test": "vitest run",
     "test:live": "vitest run nvidia.live",

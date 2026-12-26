@@ -2,7 +2,7 @@
 import { launch } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { ariaIn, axeViolations, clickToastAction, idbAll, idbClear, idbPut, overflowReport, readCount, setHash, settle, waitIdb } from '../lib/ui.mjs';
-import { demoPage, detailPosition } from './shared.mjs';
+import { demoPage, detailPosition, stableCount } from './shared.mjs';
 
 export const name = 'home';
 
@@ -243,6 +243,27 @@ export async function run({ base, suite }) {
       }
     });
 
+    await suite.check('show another: the tile stays, only what stands on it fades', async () => {
+      const count = await page.$eval('[data-home-shuffle]', (e) => Number(e.title.match(/\d+/)?.[0]));
+      let tiles = 0;
+      for (let i = 0; i < count && tiles < 2; i++) {
+        const id = await featured(page);
+        const now = await page.evaluate(() => {
+          document.querySelector('[data-home-shuffle]').click();
+          return new Promise((r) => requestAnimationFrame(() => {
+            const s = document.querySelector('.fp-story');
+            r({ solo: s.classList.contains('fp-solo'), tile: s.getAnimations().length, words: s.firstElementChild.getAnimations().length });
+          }));
+        });
+        await featuredIs(page, id, true);
+        if (!now.solo) continue;
+        tiles++;
+        assertEq(now.tile, 0, 'animations on the tile');
+        assertEq(now.words, 1, 'animations on the words');
+      }
+      assert(tiles > 0, 'no post of words alone came up');
+    });
+
     await suite.check('dismiss hides the post, undo brings it back, and a dismissal outlives a reload', async () => {
       const id = await featured(page);
       assertEq(await page.$eval('[data-home-dismiss]', (e) => e.textContent.trim()), 'Hide from Home', 'the button says what it does');
@@ -274,6 +295,30 @@ export async function run({ base, suite }) {
       }
     });
 
+    await suite.check('first visits: one field, gone after the first search or the third visit', async () => {
+      const memory = (m) => page.evaluate((x) => (localStorage.setItem('twtdash:home', JSON.stringify({ ...JSON.parse(localStorage.getItem('twtdash:home') ?? '{}'), ...x })), localStorage.removeItem('twtdash:recent-searches')), m);
+      const offered = async () => !!(await page.$('[data-first-search]'));
+      await setHash(page, '#/home');
+      await memory({ visits: 0, searched: false });
+      await reload(page);
+      await page.waitForFunction(() => /^Search your \d+ posts$/.test(document.querySelector('[data-first-search] input')?.getAttribute('aria-label') ?? ''), { timeout: 5000 });
+      assertEq(await page.$eval('[data-first-search] input', (i) => i.offsetHeight), 44, 'field height');
+      await page.type('[data-first-search] input', 'design');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => location.hash.startsWith('#/library/all?q=design'), { timeout: 5000 });
+      assert((await stableCount(page)) > 0, 'the search found nothing');
+      await setHash(page, '#/home');
+      await page.waitForSelector(OPEN);
+      assert(!(await offered()), 'still offered after a search');
+      // Three visits without a search are enough too.
+      await memory({ visits: 2, searched: false });
+      await reload(page);
+      await page.waitForSelector('[data-first-search]');
+      await reload(page);
+      await page.waitForSelector(OPEN);
+      assert(!(await offered()), 'offered on a fourth visit');
+    });
+
     await suite.check('five recent posts still make a page', async () => {
       const rows = (await idbAll(page, 'bookmarks')).sort((a, b) => b.savedAt - a.savedAt).slice(0, 5);
       await setHash(page, '#/home');
@@ -300,6 +345,15 @@ export async function run({ base, suite }) {
       await reload(page);
       await page.waitForSelector('main a[href="#/library/archived"]');
       assert(!(await page.$(OPEN)), 'an archived post is featured');
+    });
+
+    await suite.check('a single post leads the page, with no empty list under it', async () => {
+      const [only] = (await idbAll(page, 'bookmarks')).filter((b) => /[a-z]{3}/i.test(b.text.replace(/https?:\S+/g, '')));
+      await idbPut(page, 'bookmarks', [{ ...only, archived: 0 }]);
+      await reload(page);
+      await page.waitForSelector(OPEN);
+      assertEq(await page.$eval(OPEN, (e) => e.dataset.id), only.id, 'the lead');
+      assert(!(await page.$('#home-newest')), 'an empty "Newest saves"');
     });
 
     await suite.check('axe finds nothing on Home, wide and on a phone, light and dark', async () => {

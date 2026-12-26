@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PRICING } from "@twtdash/shared";
 import { LegalPage } from "@/components/legal/legal-page";
 import { pageMetadata } from "@/lib/metadata";
 import { CONTACT, contactNote, LEGAL_EFFECTIVE_DATE, SECURITY_URL } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Terms of Service",
-  description: "The terms for using the twtdash browser extension and twtdash Pro.",
+  description: "The terms for using the twtdash browser extension and website.",
   path: "/terms",
 });
 
@@ -21,17 +20,17 @@ export default function TermsPage() {
       effectiveDate={LEGAL_EFFECTIVE_DATE}
       intro={
         <p>
-          These terms cover your use of the twtdash browser extension, the twtdash website and the optional twtdash Pro
-          subscription. By installing twtdash or buying Pro, you agree to them. They&apos;re short — please read them.
+          These terms cover your use of the twtdash browser extension, the twtdash website and, if you hold a license
+          key, the hosted AI that comes with it. By installing twtdash or using a license key, you agree to them. They&apos;re short — please read them.
         </p>
       }
     >
       <h2 id="the-service">1. The service</h2>
       <p>
         twtdash is a browser extension that syncs the posts you have bookmarked (and, optionally, liked) on X, organizes
-        them into categories, and lets you search and manage them in a local dashboard. The core extension is free.{" "}
-        <strong>twtdash Pro</strong> is an optional paid subscription that adds hosted AI categorization, auto-tagging and
-        one-line gists without needing your own API key, plus priority support and early access to new features.
+        them into categories, and lets you search and manage them in a local dashboard. twtdash is free. A
+        license key from a twtdash Pro subscription adds hosted AI categorization, auto-tagging and one-line gists without
+        your own API key; <a href="#subscriptions">sections 4 and 5</a> are for people who hold one.
       </p>
       <p>
         We grant you a personal, non-exclusive, non-transferable, revocable license to use twtdash for your own purposes,
@@ -47,7 +46,7 @@ export default function TermsPage() {
         its website at any time, some features may stop working until we release an update.
       </p>
       <p>
-        Optional AI features rely on NVIDIA&apos;s API, and payments are handled by LemonSqueezy. Pictures and videos in
+        Optional AI features rely on NVIDIA&apos;s API, and payments for Pro subscriptions are handled by LemonSqueezy. Pictures and videos in
         your saved posts load from X&apos;s servers. Your use of those services is also subject to their terms. See our{" "}
         <Link href="/privacy">Privacy Policy</Link> for what is shared with them and when.
       </p>
@@ -59,12 +58,10 @@ export default function TermsPage() {
         responsible for that key and for complying with NVIDIA&apos;s terms for it.
       </p>
 
-      <h2 id="subscriptions">4. Pro subscriptions and billing</h2>
+      <h2 id="subscriptions">4. If you hold a Pro license: billing</h2>
       <ul>
         <li>
-          Pro costs ${PRICING.pro.monthly} per month or ${PRICING.pro.yearly} per year (in {PRICING.currency}), or ₹{PRICING.inr.monthly} per
-          month or ₹{PRICING.inr.yearly} per year for buyers in India, plus any applicable taxes. The price shown at
-          checkout is the one that applies.
+          You pay the price that was shown at checkout, plus any applicable taxes.
         </li>
         <li>
           Purchases are processed by LemonSqueezy as merchant of record. Your subscription renews automatically at the end

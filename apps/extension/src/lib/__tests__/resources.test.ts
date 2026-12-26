@@ -87,6 +87,17 @@ describe('canonicalizeUrl', () => {
     ['https://www.linkedin.com/jobs/view/123456789/?trk=abc&refId=x', 'https://linkedin.com/jobs/view/123456789'],
     ['http://example.com/plain', 'http://example.com/plain'],
     ['https://foo.substack.com/p/bar?r=2abc&utm_campaign=post&showWelcome=true', 'https://foo.substack.com/p/bar'],
+    // A numbered host is a machine of its own, not another name for the bare domain.
+    ['https://www2.eecs.berkeley.edu/Pubs/TechRpts/2017/EECS-2017-1.html', 'https://www2.eecs.berkeley.edu/Pubs/TechRpts/2017/EECS-2017-1.html'],
+    // Where the part after # is the content, it stays.
+    ['https://excalidraw.com/#json=AAA,key1', 'https://excalidraw.com#json=AAA,key1'],
+    ['https://www.typescriptlang.org/play/?#code/MYewdgzg', 'https://typescriptlang.org/play#code/MYewdgzg'],
+    ['https://mega.nz/file/ID123#KEY_abc', 'https://mega.nz/file/ID123#KEY_abc'],
+    ['https://mermaid.live/edit#pako:eNpV', 'https://mermaid.live/edit#pako:eNpV'],
+    ['https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#arrays', 'https://typescriptlang.org/docs/handbook/2/everyday-types.html'],
+    ['https://excalidraw.com/#:~:text=a=b', 'https://excalidraw.com'],
+    ['https://excalidraw.com/#utm_source=x', 'https://excalidraw.com'],
+    ['https://example.com/post#xtor=RSS-1', 'https://example.com/post'],
   ])('%s → %s', (input, expected) => {
     expect(canonicalizeUrl(input)).toBe(expected);
   });
@@ -118,6 +129,12 @@ const cases: Array<[string, Expect | null]> = [
   ['https://github.com/torvalds', null],
   ['https://docs.github.com/en/actions', { type: 'docs' }],
   ['https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1', { type: 'repo', subtype: 'gitlab', id: 'gitlab-org/gitlab-runner' }],
+  ['https://gitlab.com/group/subgroup/project-a', { type: 'repo', key: 'gitlab:group/subgroup/project-a', url: 'https://gitlab.com/group/subgroup/project-a' }],
+  ['https://gitlab.com/group/subgroup/project-a/-/issues/1', { type: 'repo', key: 'gitlab:group/subgroup/project-a' }],
+  ['https://gitlab.com/owner/repo/tree/master', { type: 'repo', key: 'gitlab:owner/repo', url: 'https://gitlab.com/owner/repo' }],
+  ['https://gitlab.com/owner/repo/blame/master/a.c', { type: 'repo', key: 'gitlab:owner/repo' }],
+  ['https://rubygems.org/gems/http', { type: 'repo', subtype: 'package', key: 'rubygems.org:http' }],
+  ['https://pub.dev/packages/http', { type: 'repo', subtype: 'package', key: 'pub.dev:http' }],
   ['https://www.npmjs.com/package/@tanstack/react-query', { type: 'repo', subtype: 'npm', id: '@tanstack/react-query' }],
   ['https://pypi.org/project/Requests/', { type: 'repo', subtype: 'pypi', key: 'pypi:requests' }],
   // Papers
@@ -147,6 +164,18 @@ const cases: Array<[string, Expect | null]> = [
   ['https://www.youtube.com/watch?v=tooShort', null],
   ['https://vimeo.com/123456789', { type: 'video', key: 'vimeo:123456789' }],
   ['https://player.vimeo.com/video/123456789', { type: 'video', key: 'vimeo:123456789' }],
+  ['https://vimeo.com/123456789/abcdef1234?share=copy', { type: 'video', key: 'vimeo:123456789', url: 'https://vimeo.com/123456789/abcdef1234' }],
+  ['https://player.vimeo.com/video/123456789?h=abcdef1234&badge=0', { type: 'video', key: 'vimeo:123456789', url: 'https://vimeo.com/123456789/abcdef1234' }],
+  ['https://vimeo.com/user123/review/123456789/abcdef1234', { type: 'video', key: 'vimeo:123456789', url: 'https://vimeo.com/123456789' }],
+  ['https://vimeo.com/channels/staffpicks/123456789', { type: 'video', key: 'vimeo:123456789', url: 'https://vimeo.com/123456789' }],
+  ['https://vimeo.com/showcase/7654321', { type: 'video', key: 'vimeo-showcase:7654321', url: 'https://vimeo.com/showcase/7654321' }],
+  ['https://vimeo.com/album/7654321', { type: 'video', key: 'vimeo-showcase:7654321', url: 'https://vimeo.com/album/7654321' }],
+  ['https://vimeo.com/showcase/7654321/video/123456789', { type: 'video', key: 'vimeo:123456789', url: 'https://vimeo.com/123456789' }],
+  ['https://vimeo.com/event/1234567', { type: 'video', key: 'vimeo-event:1234567', url: 'https://vimeo.com/event/1234567' }],
+  ['https://excalidraw.com/#json=AAA,key1', { type: 'tool', key: 'excalidraw.com#json=AAA,key1', url: 'https://excalidraw.com#json=AAA,key1' }],
+  // The Reddit app's Share button.
+  ['https://www.reddit.com/r/LocalLLaMA/s/AbC123xyz', { type: 'other', subtype: 'discussion', key: 'reddit-share:AbC123xyz', url: 'https://reddit.com/r/LocalLLaMA/s/AbC123xyz', title: 'r/LocalLLaMA thread' }],
+  ['https://www.reddit.com/r/LocalLLaMA', null],
   ['https://www.loom.com/share/0123456789abcdef0123456789abcdef', { type: 'video', subtype: 'loom' }],
   ['https://www.ted.com/talks/some_speaker_some_talk', { type: 'video', subtype: 'ted' }],
   // Podcasts & music
@@ -201,6 +230,10 @@ const cases: Array<[string, Expect | null]> = [
   ['https://nextjs.org/docs/app/building-your-application', { type: 'docs' }],
   ['https://react.dev/learn', { type: 'docs' }],
   ['https://docs.google.com/document/d/1AbCdEfGh/edit?usp=sharing', { type: 'other', subtype: 'google-doc', key: 'gdocs:1AbCdEfGh' }],
+  // Published ones live under /d/e/<id>, and only open with what follows the id.
+  ['https://docs.google.com/forms/d/e/1FAIpQLSa/viewform', { type: 'other', subtype: 'google-form', key: 'gdocs:e/1FAIpQLSa', url: 'https://docs.google.com/forms/d/e/1FAIpQLSa/viewform' }],
+  ['https://docs.google.com/forms/d/e/1FAIpQLSb/viewform', { type: 'other', key: 'gdocs:e/1FAIpQLSb' }],
+  ['https://docs.google.com/document/d/e/2PACX-1/pub', { type: 'other', subtype: 'google-doc', key: 'gdocs:e/2PACX-1', url: 'https://docs.google.com/document/d/e/2PACX-1/pub' }],
   // Datasets & models
   ['https://huggingface.co/meta-llama/Llama-3.1-8B', { type: 'dataset', subtype: 'hf-model', key: 'hf:meta-llama/llama-3.1-8b' }],
   ['https://huggingface.co/meta-llama/Llama-3.1-8B/blob/main/config.json', { type: 'dataset', key: 'hf:meta-llama/llama-3.1-8b' }],
@@ -451,6 +484,85 @@ describe('sort, filter, export, library query', () => {
     expect(filterResources(shelf.resources, 'type:courses')).toHaveLength(1);
     expect(filterResources(shelf.resources, 'rust nothing-matches')).toHaveLength(0);
     expect(filterResources(shelf.resources, '')).toHaveLength(3);
+  });
+
+  it('matches a site from the start of its name or of one of its parts', () => {
+    const { resources } = buildShelf([bm({ urls: ['https://netflix.com/title-of-a-show'] }), bm({ urls: ['https://gist.github.com/karpathy/d4dee566867f8291f086'] }), bm({ article: { title: 'Long read' } })]);
+    expect(filterResources(resources, 'site:x.com').map((r) => r.domain)).toEqual(['x.com']);
+    expect(filterResources(resources, 'site:github.com').map((r) => r.domain)).toEqual(['gist.github.com']);
+    expect(filterResources(resources, 'site:https://github.com/').map((r) => r.domain)).toEqual(['gist.github.com']);
+    // Half typed, it hides nothing yet.
+    expect(filterResources(resources, '-site:https://')).toHaveLength(3);
+  });
+
+  it('opens an unlisted video by its code, whichever way it was saved first', () => {
+    const plain = bm({ urls: ['https://vimeo.com/123456789'] });
+    const coded = bm({ urls: ['https://vimeo.com/123456789/abcdef1234'] });
+    for (const list of [[plain, coded], [coded, plain]]) expect(buildShelf(list).resources.map((r) => r.url)).toEqual(['https://vimeo.com/123456789/abcdef1234']);
+  });
+
+  it('opens the page of a repository that was saved, unless the saves differ', () => {
+    const open = (...posts: string[][]) => buildShelf(posts.map((urls) => bm({ urls }))).resources.map((r) => [r.url, r.title]);
+    const issue = 'https://github.com/vercel/next.js/discussions/12345';
+    const front = ['https://github.com/vercel/next.js', 'vercel/next.js'];
+    expect(open([`${issue}?utm_source=x`], [`https://www.github.com/vercel/next.js/discussions/12345`])).toEqual([[issue, 'vercel/next.js · discussions/12345']]);
+    expect(open([issue], ['https://github.com/vercel/next.js/issues/1'])).toEqual([front]);
+    expect(open([issue, 'https://github.com/vercel/next.js'])).toEqual([front]);
+    expect(open([issue], ['https://github.com/vercel/next.js/tree/main'])).toEqual([front]);
+    expect(open(['https://api.github.com/repos/vercel/next.js/issues/1'])).toEqual([front]);
+    expect(open([issue], ['https://raw.githubusercontent.com/vercel/next.js/canary/readme.md'])).toEqual([front]);
+    expect(open(['https://gitlab.com/group/sub/app/-/issues/7'])).toEqual([['https://gitlab.com/group/sub/app/-/issues/7', 'group/sub/app · issues/7']]);
+    // An address cut short in a quoted post opens the front page; a page's own title stays.
+    const quoted = bm({ quoted: { id: '9', author: ben, text: 'see https://github.com/vercel/next.js/discu…' } as Bookmark['quoted'] });
+    expect(buildShelf([quoted]).resources.map((r) => r.url)).toEqual([front[0]]);
+    const carded = bm({ urls: [issue], card: { url: issue, title: 'Partial prerendering · vercel/next.js' } });
+    expect(buildShelf([carded]).resources[0]).toMatchObject({ url: issue, title: 'Partial prerendering · vercel/next.js', key: 'github:vercel/next.js' });
+  });
+
+  it('exports a paper known only by its number with what its post said', () => {
+    const md = (patch: Parameters<typeof bm>[0]) => shelfToMarkdown(buildShelf([bm(patch)]).resources);
+    const urls = ['https://arxiv.org/abs/2401.01234'];
+    expect(md({ urls, text: 'The best *survey* on agents\nso far https://t.co/a' })).toContain('- [arXiv 2401.01234](https://arxiv.org/abs/2401.01234) — “The best \\*survey\\* on agents so far”\n');
+    // A link from the quoted post: the words are not those of the person named as its sharer.
+    const quoted = { id: '9', author: ben, text: urls[0]! } as Bookmark['quoted'];
+    expect(md({ quoted, text: 'The best survey on agents' })).toMatch(/ — @ana: “The best survey on agents”\n {2}- Shared by @ben /);
+    expect(md({ urls, text: 'x'.repeat(156) + '😀 and more' })).toContain(`“${'x'.repeat(156)}…”`);
+    expect(md({ urls, text: 'wow https://t.co/a' })).toContain('(https://arxiv.org/abs/2401.01234)\n');
+    expect(md({ urls, text: 'The best survey on agents', card: { url: urls[0]!, title: 'A Survey' } })).toContain('[A Survey](https://arxiv.org/abs/2401.01234)\n');
+  });
+
+  it('keeps two links apart when only the part after # differs', () => {
+    const pages = ['https://excalidraw.com/#json=', 'https://www.typescriptlang.org/play/?#code/', 'https://mega.nz/folder/ID123#', 'https://mermaid.live/edit#pako:', 'https://play.vuejs.org/#eN', 'https://svelte.dev/playground/hello-world#H4sI'];
+    const { resources } = buildShelf(pages.flatMap((p) => [bm({ urls: [`${p}AAA`] }), bm({ urls: [`${p}BBB`] })]));
+    expect(resources).toHaveLength(pages.length * 2);
+    expect(resources.every((r) => /#.*(?:AAA|BBB)$/.test(r.url))).toBe(true);
+  });
+
+  it('finds a pasted link saved under another form of its address', () => {
+    const { resources } = buildShelf([bm({ urls: ['https://youtu.be/dQw4w9WgXcQ?si=q'] }), bm({ text: 'see', urls: ['https://arxiv.org/abs/2401.01234'] })]);
+    const keys = (q: string) => filterResources(resources, q).map((r) => r.key);
+    expect(keys('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual(['youtube:dQw4w9WgXcQ']);
+    expect(keys('https://arxiv.org/pdf/2401.01234v2')).toEqual(['arxiv:2401.01234']);
+    expect(keys('-https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual(['arxiv:2401.01234']);
+    // Letter case is part of a video's id.
+    expect(keys('https://www.youtube.com/watch?v=dqw4w9wgxcq')).toEqual([]);
+  });
+
+  it('gives no save date when the import had none', async () => {
+    const savedAt = new Date(2026, 9, 24, 12).getTime();
+    const posted = new Date(2024, 2, 4, 12).getTime();
+    const guess = bm({ urls: ['https://github.com/a/guess'], createdAt: posted, savedAt, capturedAt: savedAt + 1000 });
+    const { resources } = buildShelf([guess]);
+    expect(resources[0]).toMatchObject({ lastSavedAt: savedAt, lastSavedKnown: false });
+    expect(shelf.resources.every((r) => r.lastSavedKnown)).toBe(true);
+    expect(shelfToMarkdown(resources, { now: savedAt })).toMatch(/Shared by @ana · saved in 1 post$/m);
+    expect(shelfToMarkdown(shelf.resources)).toMatch(/saved in 1 post · last saved \d/);
+    await setLocale('hi');
+    try {
+      expect(shelfToMarkdown(resources, { now: savedAt })).toMatch(/@ana ने शेयर किया · 1 पोस्ट में सेव$/m);
+    } finally {
+      await setLocale('en');
+    }
   });
 
   it('reads joining words, OR and minus as the library does', () => {

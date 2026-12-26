@@ -1,7 +1,15 @@
 export type Source = 'bookmark' | 'like';
 
 /** Why a sync stopped or failed (shown to people as words, never as raw text). */
-export type SyncReason = 'userStopped' | 'tabClosed' | 'browserClosed' | 'loggedOut' | 'noProfile' | 'rateLimited' | 'loadFailed' | 'couldNotOpen';
+export type SyncReason = 'userStopped' | 'tabClosed' | 'browserClosed' | 'loggedOut' | 'noProfile' | 'rateLimited' | 'loadFailed' | 'couldNotOpen'
+  /** X's answers are not in a form twtdash knows. */
+  | 'xChanged'
+  /** A part of the list went past twtdash. */
+  | 'pageMissing'
+  /** X opened, and its list never came. */
+  | 'noList'
+  /** X wants the user to confirm something first. */
+  | 'locked';
 
 export interface Author {
   id: string;
@@ -108,8 +116,13 @@ export interface Bookmark extends TweetData {
   sources: Source[];
   /** Best estimate of when the user saved it (bookmark time when X exposes it). */
   savedAt: number;
+  /** `savedAt` only keeps X's order: when the user saved it is not known. Only
+   *  set where the times themselves don't show it, on posts that were here before (see lib/saved-time). */
+  savedAtGuess?: 1;
   capturedAt: number;
   updatedAt: number;
+  /** The user's own last change here or on the device it came from; syncing, AI and restores leave it alone. */
+  editedAt?: number;
   sortIndex?: string;
   category: string;
   categorySource: CategorySource;
@@ -120,6 +133,8 @@ export interface Bookmark extends TweetData {
   starred: 0 | 1;
   archived: 0 | 1;
   read: 0 | 1;
+  /** Filed as read by the first import, not opened here. Gone once it is opened, or marked by hand. */
+  imported?: 1;
   note: string;
   facets: Facet[];
   /** Captured from the page without full data; refreshed on next sync. */
@@ -178,6 +193,8 @@ export interface RecallCard {
   firstReviewedAt?: number;
   /** Lifetime number of ratings (reps reset on a lapse; this never does). */
   reviews?: number;
+  /** Put off with "Read later" and not answered since: it goes before every other review. */
+  postponed?: true;
 }
 
 export interface SyncRun {
@@ -195,4 +212,8 @@ export interface SyncRun {
   message?: string;
   /** The run reached the end of the timeline. */
   ended?: boolean;
+  /** Posts X showed that could not be read. */
+  unread?: number;
+  /** What a developer needs to know about them (see ./sync-report): no content of anybody. */
+  report?: string;
 }

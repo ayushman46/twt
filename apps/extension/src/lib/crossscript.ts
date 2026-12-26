@@ -4,6 +4,9 @@
  * light stemming, and consonant "skeletons" for loanwords and names.
  */
 import { foldText } from './search-text';
+import type { WordForm } from './word-forms';
+
+export type { WordForm } from './word-forms';
 
 const ZERO_WIDTH = /[​-‍⁠﻿]/g;
 
@@ -282,12 +285,6 @@ const SEARCH_SOURCE: Array<[string, string]> = [
   ['कोलकाता कलकत्ता calcutta', 'kolkata'],
   ['चेन्नई मद्रास madras', 'chennai'],
 ];
-
-/** A way to write a word: any word made of `base` plus one of `tails`. */
-export interface WordForm {
-  base: string;
-  tails: ReadonlySet<string>;
-}
 
 const PLURAL = new Set(['', 's', 'es']);
 const PLURAL_Y = new Set(['y', 'ies']);

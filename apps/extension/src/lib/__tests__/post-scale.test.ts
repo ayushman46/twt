@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isIndic, postScale } from '@/components/TweetCard';
+import { isForeign } from '@/components/TranslateButton';
+import { isIndic, postScale, readScale } from '@/components/TweetCard';
 import type { Bookmark } from '@/lib/types';
 
 /** Only the fields the two functions read. */
@@ -22,6 +23,23 @@ describe('postScale: how large a post is set', () => {
   it('lists and posts with something attached stay at body size', () => {
     expect(postScale(post('a\nb\nc\nd'))).toBe('body');
     expect(postScale(post('Look', { card: { url: 'https://example.com', title: 'A page' } }))).toBe('body');
+  });
+
+  it('the reader has sizes of its own, at 90 and 280 characters, whatever is attached', () => {
+    expect(readScale({ text: 'a'.repeat(90) })).toBe('short');
+    expect(readScale({ text: 'a'.repeat(91) })).toBe('medium');
+    expect(readScale({ text: 'a'.repeat(280) })).toBe('medium');
+    expect(readScale({ text: 'a'.repeat(281) })).toBe('long');
+    expect(readScale({ text: 'a\nb\nc\nd' })).toBe('medium');
+    expect(readScale({ text: 'https://example.com/a' })).toBe('long');
+  });
+
+  it('Translate stands above a post in another language than the app', () => {
+    const hindi = 'यूपीएससी प्रीलिम्स की तैयारी का सरल रूटीन: सुबह दो घंटे पढ़ाई और दोपहर में नोट्स';
+    const english = 'The best agents share one trait: boring, well defined tools that do what they say';
+    expect([isForeign(hindi, 'en'), isForeign(hindi, 'hi'), isForeign(hindi, 'mr')]).toEqual([true, false, false]);
+    expect([isForeign(english, 'en'), isForeign(english, 'hi')]).toEqual([false, true]);
+    expect(isForeign('12 34 56', 'hi')).toBe(false);
   });
 
   it('Indian scripts are recognised by language tag or by their letters', () => {

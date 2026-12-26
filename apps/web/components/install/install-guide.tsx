@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, Mail, RefreshCw, ShieldCheck } from "lucide-react";
 import { AutoDownload } from "@/components/install/auto-download";
 import { ChecksumDetails } from "@/components/install/checksum-details";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
@@ -20,7 +20,7 @@ import { ButtonLink, buttonClasses } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
 import { DownloadLabel } from "@/lib/install-cta";
-import { whatsappHref } from "@/lib/whatsapp";
+import { mailHref } from "@/lib/send";
 import { BRAND } from "@twtdash/shared";
 import { formatReleaseDate, RELEASE, releaseNotes } from "@/lib/release";
 import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, ISSUES_ARE_PUBLIC, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
@@ -80,23 +80,24 @@ interface Copy {
   copyLabels: CopyLabels;
   chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
   firefox: { title: string; lead: ReactNode; steps: StepCopy[]; note: ReactNode };
-  firstSync: { title: string; lead: string; beta: ReactNode; steps: StepCopy[] };
+  firstSync: { title: string; lead: string; rules: string; beta: ReactNode; steps: StepCopy[] };
   update: { title: string; lead: string; latest: (version: string, date: string) => string; steps: StepCopy[]; empty: ReactNode; firefox: ReactNode; backup: ReactNode };
   permissions: { title: string; lead: string };
+  /** Answers that are not needed to install twtdash, so the home page leaves them to this one. */
+  more: { title: string; items: Array<{ id: string; q: string; a: ReactNode }> };
   help: { title: string; body: ReactNode; cta: { href: string; label: string } };
 }
 
 const EN: Copy = {
-  h1: "Install twtdash in two minutes",
-  lead: "twtdash works in Chrome, Edge, Brave, Arc, Opera and Firefox. No account, no API keys: install it, then run your first sync.",
+  h1: "Install twtdash",
+  lead: "twtdash works in Chrome, Edge, Brave, Arc, Opera and Firefox. No twtdash account and no API keys: install it, then run your first sync.",
   download: { chrome: "Download for Chrome", edge: "Download for Edge", firefox: "Download for Firefox" },
   auto: { started: "Your download has started.", missed: "Didn’t start?", again: "Download again." },
   fold: (n) => `Show the ${n} steps`,
   store: { chrome: "Add from Chrome Web Store", firefox: "Add from Firefox Add-ons", note: "Prefer to install by hand? Manual steps are below." },
   manualNote: (version, date) => (
     <>
-      twtdash isn’t in the Chrome Web Store yet, so this is a manual install: about 2 minutes with the steps below. Version{" "}
-      {version}, released {date}.
+      You install it by hand, from a zip. The steps are below. Version {version}, released {date}.
     </>
   ),
   seeAccess: "See what twtdash can access",
@@ -128,7 +129,7 @@ const EN: Copy = {
   copyLabels: { lang: "en", copy: "Copy", copied: "Copied", announce: "Copied to clipboard" },
   chrome: {
     title: "Manual install: Chrome, Edge, Brave, Arc & Opera",
-    lead: "Load twtdash from a folder on your computer. It takes about two minutes.",
+    lead: "Load twtdash from a folder on your computer.",
     devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256 checksum in step 1.",
     steps: [
       { title: "Download the Chrome build", body: null },
@@ -209,9 +210,9 @@ const EN: Copy = {
     ],
     updateNote: (
       <>
-        Manual installs don’t update by themselves. twtdash tells you when a new version is out, and{" "}
+        twtdash doesn’t update by itself. It tells you when a new version is out;{" "}
         <a href="#update" className="link-inline">
-          updating takes a minute
+          here is how to update
         </a>
         . Your library is kept.
       </>
@@ -248,18 +249,19 @@ const EN: Copy = {
         body: (
           <p>
             Then pick the <code className={code}>manifest.json</code> file inside the folder you unzipped. twtdash appears in
-            your toolbar right away.
+            your toolbar.
           </p>
         ),
       },
     ],
     note: FIREFOX_ADDON_URL
       ? "Firefox removes temporary add-ons when it restarts. The one from Firefox Add-ons stays."
-      : "A permanent Firefox version isn’t available yet.",
+      : "Firefox keeps a temporary add-on only until it restarts. Your browser’s other add-ons are not affected.",
   },
   firstSync: {
     title: "Your first sync",
     lead: "twtdash reads X’s own page data, so there’s no API key or paid X plan involved.",
+    rules: "twtdash scrolls your X bookmarks page to read it; X’s rules restrict automation, and those rules apply to your account.",
     beta: (
       <>
         Sync is new. If it stops early or misses posts, tell us on{" "}
@@ -293,8 +295,7 @@ const EN: Copy = {
         title: "Keep the X tab open and in front until it finishes",
         body: (
           <p>
-            Browsers slow down tabs you aren’t looking at, so stay on the X tab while it scrolls (other windows are fine). Usually
-            a few minutes. You can stop any time and keep what came in. The twtdash panel on the page tells you when it’s done.
+            Browsers slow down tabs you aren’t looking at, so stay on the X tab while it scrolls (other windows are fine). You can stop any time and keep what came in. The twtdash panel on the page tells you when it’s done.
           </p>
         ),
         figure: (
@@ -320,7 +321,7 @@ const EN: Copy = {
         body: (
           <p>
             Search, filter by category, tag and star. From now on, posts you bookmark on X in this browser show up in twtdash
-            instantly. For ones you bookmark on your phone, click the twtdash icon and choose <Kbd>Sync</Kbd>: it only fetches
+            as you save them. For ones you bookmark on your phone, click the twtdash icon and choose <Kbd>Sync</Kbd>: it only fetches
             what’s new. It can import your Likes too.
           </p>
         ),
@@ -329,7 +330,7 @@ const EN: Copy = {
   },
   update: {
     title: "Updating twtdash",
-    lead: "Store installs update by themselves. A manual install doesn’t, so twtdash checks this site once a day and tells you when a new version is out.",
+    lead: "twtdash doesn’t update by itself. It checks this site once a day and tells you when a new version is out.",
     latest: (version, date) => `Latest version: ${version}, released ${date}.`,
     steps: [
       { title: "Download the new zip", body: null },
@@ -381,6 +382,36 @@ const EN: Copy = {
     title: "What twtdash can access",
     lead: "Every permission twtdash asks for, in plain words. The privacy policy has the full details.",
   },
+  more: {
+    title: "Good to know",
+    items: [
+      {
+        id: "nvidia-key",
+        q: "How do I turn on AI with my own NVIDIA key?",
+        a: (
+          <>
+            twtdash works without AI. If you want AI sorting, summaries and Ask, sign in at{" "}
+            <a href="https://build.nvidia.com" className="link-inline" rel="noopener">
+              build.nvidia.com
+            </a>
+            , open any model, click <Kbd>Get API Key</Kbd> and copy the key. It starts with <code className={code}>nvapi-</code>. In
+            twtdash, open <Kbd>Settings → AI features</Kbd>, choose <Kbd>Free NVIDIA key</Kbd> and paste it. Requests then go
+            straight from your browser to NVIDIA.
+          </>
+        ),
+      },
+      {
+        id: "languages",
+        q: "Which languages does twtdash speak?",
+        a: "The extension is complete in English and Hindi. Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi are in beta.",
+      },
+      {
+        id: "x-changes",
+        q: "What happens if X changes its website?",
+        a: "Syncing may stop working until there is a new version. The extension tells you when there is one, and what you have already synced stays in your browser.",
+      },
+    ],
+  },
   help: {
     title: "Stuck?",
     body: SUPPORT_EMAIL ? (
@@ -411,7 +442,7 @@ const EN: Copy = {
 const HI_COPY: CopyLabels = { lang: "hi", copy: "कॉपी करें", copied: "कॉपी हो गया", announce: "क्लिपबोर्ड पर कॉपी हो गया" };
 
 const HI: Copy = {
-  h1: "twtdash, बस दो मिनट में",
+  h1: "twtdash इंस्टॉल करें",
   lead: "twtdash Chrome, Edge, Brave, Arc, Opera और Firefox में चलता है। न अकाउंट, न API key — इंस्टॉल करें और पहला सिंक चलाएं।",
   download: { chrome: "Chrome के लिए डाउनलोड करें", edge: "Edge के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
   auto: { started: "डाउनलोड शुरू हो गया है।", missed: "नहीं हुआ?", again: "फिर से डाउनलोड करें।" },
@@ -419,8 +450,7 @@ const HI: Copy = {
   store: { chrome: "Chrome Web Store से जोड़ें", firefox: "Firefox Add-ons से जोड़ें", note: "ख़ुद इंस्टॉल करना चाहें तो नीचे स्टेप दिए हैं।" },
   manualNote: (version, date) => (
     <>
-      twtdash अभी Chrome Web Store पर नहीं है, इसलिए इसे मैन्युअल इंस्टॉल करना होता है: नीचे दिए स्टेप से लगभग 2 मिनट। वर्ज़न{" "}
-      {version}, {date} को जारी।
+      इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है। स्टेप नीचे दिए हैं। वर्ज़न {version}, {date} को जारी।
     </>
   ),
   seeAccess: "twtdash किन चीज़ों तक पहुंचता है",
@@ -452,7 +482,7 @@ const HI: Copy = {
   copyLabels: HI_COPY,
   chrome: {
     title: "Chrome, Edge, Brave, Arc और Opera",
-    lead: "twtdash को अपने कंप्यूटर के एक फ़ोल्डर से लोड करें — लगभग दो मिनट लगते हैं।",
+    lead: "twtdash को अपने कंप्यूटर के एक फ़ोल्डर से लोड करें।",
     devModeSafe: "Developer mode बस Chrome को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; आपके कंप्यूटर में और कुछ नहीं बदलता। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं, और स्टेप 1 में दिए SHA-256 चेकसम से उसे जांच लें।",
     steps: [
       { title: "Chrome वाला बिल्ड डाउनलोड करें", body: null },
@@ -532,9 +562,9 @@ const HI: Copy = {
     ],
     updateNote: (
       <>
-        मैन्युअल इंस्टॉल अपने-आप अपडेट नहीं होता। नया वर्ज़न आने पर twtdash आपको बता देता है, और{" "}
+        twtdash अपने-आप अपडेट नहीं होता। नया वर्ज़न आने पर आपको बता देता है;{" "}
         <a href="#update" className="link-inline">
-          अपडेट करने में एक मिनट लगता है
+          अपडेट करने का तरीका यह रहा
         </a>
         । आपकी लाइब्रेरी सुरक्षित रहती है।
       </>
@@ -573,7 +603,7 @@ const HI: Copy = {
         title: "“Load Temporary Add-on…” पर क्लिक करें",
         body: (
           <p>
-            फिर खोले गए फ़ोल्डर के अंदर <code className={code}>manifest.json</code> फ़ाइल चुनें। twtdash तुरंत टूलबार में दिखने
+            फिर खोले गए फ़ोल्डर के अंदर <code className={code}>manifest.json</code> फ़ाइल चुनें। twtdash टूलबार में दिखने
             लगेगा।
           </p>
         ),
@@ -581,14 +611,15 @@ const HI: Copy = {
     ],
     note: FIREFOX_ADDON_URL
       ? "Firefox रीस्टार्ट होने पर टेम्पररी ऐड-ऑन हट जाते हैं। Firefox Add-ons वाला बना रहता है।"
-      : "Firefox के लिए हमेशा रहने वाला वर्ज़न अभी नहीं आया है।",
+      : "Firefox टेम्पररी ऐड-ऑन को रीस्टार्ट होने तक ही रखता है। आपके बाकी ऐड-ऑन पर कोई असर नहीं पड़ता।",
   },
   firstSync: {
     title: "आपका पहला सिंक",
     lead: "twtdash X का अपना पेज डेटा पढ़ता है — न API key चाहिए, न पेड X प्लान।",
+    rules: "twtdash आपका X बुकमार्क पेज पढ़ने के लिए उसे स्क्रॉल करता है; X के नियम ऑटोमेशन पर रोक-टोक लगाते हैं, और वे नियम आपके अकाउंट पर लागू हैं।",
     beta: (
       <>
-        सिंक अभी नया है। अगर यह बीच में रुक जाए या पोस्ट छूट जाएं, तो{" "}
+        सिंक नया है। अगर यह बीच में रुक जाए या पोस्ट छूट जाएं, तो{" "}
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>{" "}
@@ -620,7 +651,7 @@ const HI: Copy = {
         body: (
           <p>
             जो टैब आप नहीं देख रहे, ब्राउज़र उसे धीमा कर देता है, इसलिए स्क्रॉल होते समय X वाले टैब पर ही रहें (दूसरी विंडो
-            इस्तेमाल कर सकते हैं)। आम तौर पर कुछ मिनट लगते हैं। कभी भी रोक सकते हैं, जो आ चुका वह रहेगा। पेज पर twtdash का पैनल बता
+            इस्तेमाल कर सकते हैं)। कभी भी रोक सकते हैं, जो आ चुका वह रहेगा। पेज पर twtdash का पैनल बता
             देता है कि सिंक पूरा हो गया।
           </p>
         ),
@@ -648,10 +679,10 @@ const HI: Copy = {
           <p>
             खोजें, कैटेगरी से फ़िल्टर करें, टैग और स्टार करें। twtdash आपके ब्राउज़र की भाषा अपने-आप पकड़ लेता है; चाहें तो
             सेटिंग्स में जाकर हिन्दी चुनें। AI के लिए{" "}
-            <a href="/hi#nvidia-key" className="link-inline">
+            <a href="#nvidia-key" className="link-inline">
               मुफ़्त NVIDIA key
             </a>{" "}
-            लगाएं। इसके बाद इस ब्राउज़र में X पर बुकमार्क की गई हर पोस्ट तुरंत twtdash में आ जाती है। फ़ोन पर किए बुकमार्क के लिए
+            लगाएं। इसके बाद इस ब्राउज़र में X पर बुकमार्क की गई हर पोस्ट सेव करते ही twtdash में आ जाती है। फ़ोन पर किए बुकमार्क के लिए
             twtdash आइकन पर क्लिक करके <Kbd>सिंक करें</Kbd> दबाएं।
           </p>
         ),
@@ -660,7 +691,7 @@ const HI: Copy = {
   },
   update: {
     title: "twtdash अपडेट करना",
-    lead: "स्टोर से इंस्टॉल किया एक्सटेंशन अपने-आप अपडेट होता है। मैन्युअल इंस्टॉल नहीं होता, इसलिए twtdash दिन में एक बार यह साइट देखता है और नया वर्ज़न आने पर आपको बता देता है।",
+    lead: "twtdash अपने-आप अपडेट नहीं होता। यह दिन में एक बार यह साइट देखता है और नया वर्ज़न आने पर आपको बता देता है।",
     latest: (version, date) => `सबसे नया वर्ज़न: ${version}, ${date} को जारी।`,
     steps: [
       { title: "नई ज़िप डाउनलोड करें", body: null },
@@ -712,6 +743,36 @@ const HI: Copy = {
   permissions: {
     title: "twtdash किन चीज़ों तक पहुंचता है",
     lead: "twtdash जो भी अनुमति मांगता है, आसान शब्दों में। पूरी जानकारी प्राइवेसी पॉलिसी में है।",
+  },
+  more: {
+    title: "काम की और बातें",
+    items: [
+      {
+        id: "nvidia-key",
+        q: "अपनी NVIDIA key से AI कैसे चालू करें?",
+        a: (
+          <>
+            twtdash बिना AI के भी चलता है। AI से छंटाई, समरी और “पूछें” चाहिए, तो{" "}
+            <a href="https://build.nvidia.com" className="link-inline" rel="noopener">
+              build.nvidia.com
+            </a>{" "}
+            पर साइन इन करें, कोई भी मॉडल खोलें, <Kbd lang="en">Get API Key</Kbd> दबाएं और key कॉपी करें। यह <code className={code}>nvapi-</code> से
+            शुरू होती है। twtdash में <Kbd>सेटिंग्स → AI फ़ीचर</Kbd> खोलें, <Kbd>फ़्री NVIDIA key</Kbd> चुनें और key पेस्ट करें। इसके बाद
+            रिक्वेस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं।
+          </>
+        ),
+      },
+      {
+        id: "languages",
+        q: "twtdash किन भाषाओं में है?",
+        a: "एक्सटेंशन अंग्रेज़ी और हिन्दी में पूरा है। बांग्ला, मराठी, तेलुगु, तमिल, गुजराती, कन्नड़, मलयालम और पंजाबी बीटा में हैं।",
+      },
+      {
+        id: "x-changes",
+        q: "अगर X अपनी वेबसाइट बदल दे तो?",
+        a: "नया वर्ज़न आने तक सिंक रुक सकता है। नया वर्ज़न आने पर एक्सटेंशन आपको बता देता है, और जो सिंक हो चुका है वह आपके ब्राउज़र में रहता है।",
+      },
+    ],
   },
   help: {
     title: "कहीं अटक गए?",
@@ -909,6 +970,9 @@ export function InstallGuide({ locale }: { locale: Locale }) {
         </GuideSection>
 
         <GuideSection id="first-sync" title={t.firstSync.title} lead={t.firstSync.lead}>
+          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2" data-x-rules="">
+            {t.firstSync.rules}
+          </p>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2" data-sync-is-new="">
             {t.firstSync.beta}
           </p>
@@ -966,13 +1030,24 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           </div>
         </GuideSection>
 
+        <GuideSection id="more" title={t.more.title}>
+          <dl className="mt-6 border-t border-line-strong">
+            {t.more.items.map((item) => (
+              <div key={item.id} id={item.id} className="scroll-mt-20 border-b border-line py-5">
+                <dt className="text-[17px] font-medium leading-snug text-fg">{item.q}</dt>
+                <dd className="mt-2 max-w-2xl text-pretty text-[15.5px] leading-relaxed text-fg-2">{item.a}</dd>
+              </div>
+            ))}
+          </dl>
+        </GuideSection>
+
         {/* At the end of a page a phone can only read: the way to the computer again. */}
         <div className="phone-only mt-14">
           <h2 className="text-[17px] font-semibold text-fg">{dict.send.here}</h2>
           <p className="mt-1 text-pretty text-[15px] leading-relaxed text-muted">{dict.send.text}</p>
-          <a href={whatsappHref(dict.send.shareText, url)} target="_blank" rel="noopener noreferrer" data-send-again="" className={buttonClasses({ variant: "secondary", className: "mt-4 w-full max-w-xl" })}>
-            <MessageCircle aria-hidden="true" className="text-muted" />
-            {dict.send.whatsappLong}
+          <a href={mailHref(dict.send.subject, dict.send.shareText, url)} data-send-again="" className={buttonClasses({ variant: "secondary", className: "mt-4 w-full max-w-xl" })}>
+            <Mail aria-hidden="true" className="text-muted" />
+            {dict.send.email}
           </a>
         </div>
 

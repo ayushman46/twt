@@ -9,7 +9,7 @@ import { Story } from '@/components/wrapped/Story';
 import { useT } from '@/i18n';
 import { perfStat, usePaintMark } from '@/lib/perf';
 import { viewerItem } from '@/lib/storage';
-import { computeWrapped, countByPeriod, WRAPPED_MIN_POSTS, wrappedYears, type WrappedPeriod } from '@/lib/wrapped';
+import { computeWrapped, countByPeriod, isLikeOnly, WRAPPED_MIN_POSTS, wrappedYears, type WrappedPeriod } from '@/lib/wrapped';
 import { useStorageItem } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
 import { useRoute } from '@/hooks/route';
@@ -52,16 +52,18 @@ export function WrappedView() {
   const ready = !lib.loading && !lib.partial;
   const [chosen, setChosen] = useState(() => parseChoice(route.section));
 
-  const counts = useMemo(() => countByPeriod(lib.bookmarks, undefined, undefined, chosen?.year), [lib.bookmarks, chosen?.year]);
-  const years = useMemo(() => wrappedYears(lib.bookmarks), [lib.bookmarks]);
+  // Insights counts the whole library, so with likes imported its totals can be higher.
+  const saved = useMemo(() => lib.bookmarks.filter((b) => !isLikeOnly(b)), [lib.bookmarks]);
+  const counts = useMemo(() => countByPeriod(saved, undefined, undefined, chosen?.year), [saved, chosen?.year]);
+  const years = useMemo(() => wrappedYears(saved), [saved]);
   const period = chosen?.period ?? defaultPeriod(counts);
 
   const stats = useMemo(() => {
     const t0 = performance.now();
-    const s = computeWrapped(lib.bookmarks, { period, year: chosen?.year, categories: lib.categories });
+    const s = computeWrapped(saved, { period, year: chosen?.year, categories: lib.categories });
     perfStat('wrapped', performance.now() - t0);
     return s;
-  }, [lib.bookmarks, lib.categories, period, chosen?.year]);
+  }, [saved, lib.categories, period, chosen?.year]);
 
   const choice = period === 'year' ? String(stats.year) : period;
   usePaintMark('route:wrapped:painted', ready, choice);
@@ -72,5 +74,5 @@ export function WrappedView() {
     ...years.filter((y, i) => i === 0 || y.count >= WRAPPED_MIN_POSTS || y.year === stats.year).map((y) => ({ value: String(y.year), label: String(y.year) })),
     ...ROLLING.map((p) => ({ value: p, label: periodLabel(p) })),
   ];
-  return <Story s={stats} counts={counts} choice={choice} choices={choices} onPeriod={(v) => setChosen(parseChoice(v))} handle={viewer?.handle} libraryEmpty={!lib.counts.total} />;
+  return <Story s={stats} counts={counts} choice={choice} choices={choices} onPeriod={(v) => setChosen(parseChoice(v))} handle={viewer?.handle} libraryEmpty={!saved.length} samples={!lib.bookmarks.length} />;
 }

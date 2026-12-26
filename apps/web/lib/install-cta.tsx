@@ -31,7 +31,7 @@ export function DownloadLabel({ chrome, edge }: { chrome: string; edge: string }
 /**
  * Labels for install buttons. With a store listing live they say "Add to
  * Chrome"; until then they are what actually happens: a download, with a
- * "Manual install · 2 minutes" note next to them.
+ * note next to them that it is installed by hand.
  */
 export function installLabels(dict: Dictionary): Record<"chrome" | "chromeLong" | "chromeShort", ReactNode> & { note: string | null } {
   const { store, manual } = dict.installCta;

@@ -5,6 +5,7 @@
  */
 import { aiPermissions } from './ai-config';
 import { browser } from 'wxt/browser';
+import { withdrawConsent } from './consent';
 import { db, defaultCategories } from './db';
 import { invalidateCategories } from './ingest';
 import { send } from './messages';
@@ -23,10 +24,12 @@ export interface WipeOptions {
   includeSettings?: boolean;
 }
 
-/** Every twtdash key (preferences like the sidebar layout or voice language). */
-const ANY_KEY = /^twtdash:/;
+/** Every twtdash key (preferences like the sidebar layout or voice language). Shelf's own are written with a dot. */
+const ANY_KEY = /^twtdash[:.]/;
 
 export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
+  // First, so that nothing more comes in from X; it is asked again before the next sync.
+  await withdrawConsent().catch(() => undefined);
   // A running sync, or a page X is still loading, would write posts straight back.
   await send('wipe/begin', {}).catch(() => wipedAtItem.setValue(Date.now())).catch(() => undefined);
   await db.transaction('rw', [db.bookmarks, db.collections, db.syncRuns, db.recall, db.categories, db.dismissed], async () => {

@@ -17,7 +17,7 @@ export interface RankedRow {
 const SHOWN = 6;
 
 /** Names, thin bars from one baseline, numbers. The bar carries the rank, the number the value. */
-export function RankedList({ rows, max }: { rows: RankedRow[]; max?: number }) {
+export function RankedList({ rows, max, total = rows.length }: { rows: RankedRow[]; max?: number; /** How many there are, when `rows` is only the top of them. */ total?: number }) {
   useT();
   const [all, setAll] = useState(false);
   const top = max ?? Math.max(1, ...rows.map((r) => r.count));
@@ -58,7 +58,7 @@ export function RankedList({ rows, max }: { rows: RankedRow[]; max?: number }) {
       </ol>
       {rows.length > SHOWN ? (
         <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className="mt-1 rounded text-[13px] font-medium text-muted hover:text-fg hover:underline max-sm:py-2">
-          {all ? t('card.showLess') : t('insights.showAll', { count: rows.length })}
+          {all ? t('card.showLess') : total > rows.length ? t('insights.showTop', { count: rows.length, total }) : t('insights.showAll', { count: rows.length })}
         </button>
       ) : null}
     </>

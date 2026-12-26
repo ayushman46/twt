@@ -1,7 +1,8 @@
 import { Trash } from 'lucide-react';
+import { toast } from 'sonner';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { t, useT, type MessageKey } from '@/i18n';
-import { COLLECTION_COLORS, normalizeTag } from '@/lib/actions';
+import { COLLECTION_COLORS, MAX_TAG, normalizeTag } from '@/lib/actions';
 import { editCollection, newCollection, removeCollection, removePosts, renameTagEverywhere } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useSettings } from '@/hooks/data';
@@ -93,16 +94,33 @@ export function CollectionDialog() {
     setDescription(editing?.description ?? '');
   }, [state.open, state.editId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const submit = async () => {
+  // A save waits for changes still being stored: a second Enter meanwhile must not make a second collection.
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const save = async (change: () => Promise<unknown>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      await change();
+      // Not a dialog opened since.
+      if (useUi.getState().collectionDialog === state) close();
+    } catch (err) {
+      console.error('[twtdash] collection not saved', err);
+      toast.error(t('ops.changeFailed'));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  };
+  const submit = () => {
     if (!name.trim()) return;
-    if (editing) {
-      await editCollection(editing.id, { name: name.trim(), icon, description });
-    } else {
+    void save(async () => {
+      if (editing) return editCollection(editing.id, { name: name.trim(), icon, description });
       const posts = (state.addIds ?? []).map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
       const col = await newCollection({ name, icon, emoji: '', color: COLLECTION_COLORS[0]!, description }, posts);
       if (!state.addIds?.length) navigate(scopeHash({ kind: 'collection', value: col.id }));
-    }
-    close();
+    });
   };
 
   return (
@@ -119,10 +137,8 @@ export function CollectionDialog() {
               variant="danger"
               size="sm"
               className="-ml-2"
-              onClick={async () => {
-                await removeCollection(editing.id);
-                close();
-              }}
+              disabled={saving}
+              onClick={() => void save(() => removeCollection(editing.id))}
             >
               <Trash /> {t('common.delete')}
             </Button>
@@ -131,7 +147,7 @@ export function CollectionDialog() {
             <Button type="button" variant="outline" onClick={close}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" form={formId} variant="primary" disabled={!name.trim()}>
+            <Button type="submit" form={formId} variant="primary" disabled={!name.trim() || saving}>
               {editing ? t('common.save') : t('collection.create')}
             </Button>
           </div>
@@ -142,7 +158,7 @@ export function CollectionDialog() {
         id={formId}
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          submit();
         }}
         className="space-y-4"
       >
@@ -220,7 +236,8 @@ export function RenameTagDialog() {
         <label htmlFor={inputId} className={FIELD_LABEL}>
           {t('library.tagName')}
         </label>
-        <Input id={inputId} data-autofocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} maxLength={60} autoComplete="off" spellCheck={false} />
+        {/* No comma: everywhere else it separates two tags. */}
+        <Input id={inputId} data-autofocus value={value} onChange={(e) => setValue(e.target.value.replace(/,/g, ''))} onFocus={(e) => e.currentTarget.select()} maxLength={MAX_TAG} autoComplete="off" spellCheck={false} />
       </form>
     </Dialog>
   );
@@ -242,8 +259,8 @@ export function RemovePostsDialog() {
       confirmLabel={t('common.remove')}
       destructive
       onConfirm={async () => {
-        await removePosts(removing);
-        clearSelection();
+        // Not removed (it says so): the posts stay selected.
+        if (await removePosts(removing)) clearSelection();
       }}
     />
   );
@@ -251,7 +268,7 @@ export function RemovePostsDialog() {
 
 type Shortcut = { keys: string[][]; label: MessageKey; single?: boolean };
 type ShortcutGroup = { title: MessageKey; items: Shortcut[] };
-const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+export const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
 /** Every shortcut the app has, by job, in the dialog's two columns (one after the other on a phone). `single`: a one-key shortcut that the Settings switch can turn off. */
 const COLUMNS: ShortcutGroup[][] = [
@@ -269,7 +286,17 @@ const COLUMNS: ShortcutGroup[][] = [
         { keys: [['T']], label: 'shortcuts.tag', single: true },
         { keys: [['N']], label: 'shortcuts.note', single: true },
         { keys: [['M']], label: 'shortcuts.collection', single: true },
+        { keys: [['C']], label: 'shortcuts.category', single: true },
         { keys: [['D']], label: 'shortcuts.remove', single: true },
+      ],
+    },
+    {
+      title: 'nav.recall',
+      items: [
+        { keys: [['Space']], label: 'recall.showPost' },
+        { keys: [['1'], ['2'], ['3'], ['4']], label: 'recall.rate', single: true },
+        { keys: [['S']], label: 'recall.skip', single: true },
+        { keys: [['L']], label: 'recall.openLink', single: true },
         { keys: [['R']], label: 'shortcuts.sayPost', single: true },
       ],
     },
@@ -294,6 +321,7 @@ const COLUMNS: ShortcutGroup[][] = [
         { keys: [['⇧', 'Click']], label: 'shortcuts.range' },
         { keys: [[MOD, 'A']], label: 'shortcuts.selectAll' },
         { keys: [['⇧', 'E']], label: 'shortcuts.archiveSelected', single: true },
+        { keys: [['⇧', 'C'], ['⇧', 'M'], ['⇧', 'T']], label: 'shortcuts.repeat', single: true },
         { keys: [['Esc']], label: 'shortcuts.esc' },
       ],
     },
@@ -317,7 +345,7 @@ const COLUMNS: ShortcutGroup[][] = [
   ],
 ];
 
-const SPOKEN: Record<string, MessageKey> = { '↵': 'key.enter', '↑': 'key.up', '↓': 'key.down', '⇧': 'key.shift', '⌘': 'key.command', Esc: 'key.escape', Click: 'key.click', '/': 'key.slash', '?': 'key.question', ',': 'key.comma' };
+const SPOKEN: Record<string, MessageKey> = { '↵': 'key.enter', '↑': 'key.up', '↓': 'key.down', '⇧': 'key.shift', '⌘': 'key.command', Esc: 'key.escape', Space: 'key.space', Click: 'key.click', '/': 'key.slash', '?': 'key.question', ',': 'key.comma' };
 /** "⇧ J" → "Shift J" for screen readers (the keycaps themselves are decorative). */
 const speak = (keys: string[][]) => keys.map((combo) => combo.map((k) => (SPOKEN[k] ? t(SPOKEN[k]) : k)).join(' ')).join(` ${t('key.or')} `);
 

@@ -41,8 +41,8 @@ export async function run({ base, suite }) {
       await page.keyboard.press('?');
       await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"]')].some((d) => d.querySelectorAll('kbd').length > 10), { timeout: 3000 });
       const d = await page.$eval('[role="dialog"]', (x) => ({ rows: x.querySelectorAll('tr').length, groups: [...x.querySelectorAll('h3')].map((h) => h.textContent).join(), top: new Set([...x.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size }));
-      assertEq(d.rows, 36, 'shortcuts listed');
-      assertEq(d.groups, 'Posts,General,Select several,Go to', 'groups in reading order');
+      assertEq(d.rows, 42, 'shortcuts listed');
+      assertEq(d.groups, 'Posts,Recall,General,Select several,Go to', 'groups in reading order');
       assertEq(d.top, 2, 'columns');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
@@ -87,6 +87,19 @@ export async function run({ base, suite }) {
       assert(ok, 'search not focused');
       const v = await page.$eval('main input:not([type=file])', (i) => i.value);
       assertEq(v, '', '"/" was typed into the box');
+    });
+
+    await suite.check('/ opens the palette where a page has no search field', async () => {
+      await setHash(page, '#/insights');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('/');
+      await page.waitForSelector('[cmdk-input]', { timeout: 3000 });
+      await page.waitForFunction(() => document.activeElement?.matches('[cmdk-input]'), { timeout: 3000 });
+      assertEq(await page.$eval('[cmdk-input]', (i) => i.value), '', '"/" was typed into the palette');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[cmdk-input]'), { timeout: 3000 });
+      await setHash(page, '#/library/all');
+      await page.keyboard.press('/');
     });
 
     await suite.check('shortcuts are ignored while typing in the search box', async () => {

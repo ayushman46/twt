@@ -207,6 +207,13 @@ describe('stopping and resuming', () => {
     expect(await settle(runAiCategorization({ force: true }))).toMatchObject({ done: 80, total: 80 });
   });
 
+  it('chosen posts without force: only those of them not sorted yet, also when another run just did some', async () => {
+    await db.bookmarks.bulkAdd([post(1, { aiAt: 5 }), post(2), post(3)]);
+    const s = server(ok);
+    expect(await settle(runAiCategorization({ ids: ['p1', 'p2'] }))).toMatchObject({ total: 1 });
+    expect(s.calls.map((c) => c.ids)).toEqual([['p2']]);
+  });
+
   it('an empty selection does nothing (it used to re-run the whole library)', async () => {
     await db.bookmarks.bulkAdd([post(1, { aiAt: 5 }), post(2)]);
     const s = server(ok);
@@ -228,6 +235,40 @@ describe('posts the AI will not sort', () => {
     expect(next.calls.map((c) => c.ids)).toEqual([['p50']]);
     await settle(runAiCategorization());
     expect(next.calls.at(-1)!.ids).toEqual(['p7']);
+  });
+
+  it('one refused post does not hold back the rest of its batch', async () => {
+    await db.bookmarks.bulkAdd(Array.from({ length: 20 }, (_, i) => post(i)));
+    const s = server((c, n) => (c.ids.includes('p7') ? fail(422, 'refusal') : ok(c, n)));
+    expect(await settle(runAiCategorization())).toEqual({ done: 19, total: 20, failed: 1 });
+    expect((await db.bookmarks.get('p7'))!.aiAt).toBeUndefined();
+    expect(s.calls.length).toBeLessThanOrEqual(11);
+  });
+
+  for (const code of ['truncated', 'invalid_output']) {
+    it(`${code}: a batch the AI cannot answer whole is split at once, not sent again as it is`, async () => {
+      await db.bookmarks.bulkAdd(Array.from({ length: 20 }, (_, i) => post(i)));
+      const s = server((c, n) => (c.ids.length > 10 ? fail(502, code, { 'retry-after': '5' }) : ok(c, n)));
+      expect(await settle(runAiCategorization())).toEqual({ done: 20, total: 20, failed: 0 });
+      expect(s.calls.map((c) => c.ids.length)).toEqual([20, 10, 10]);
+    });
+  }
+
+  it('a provider that refuses everything is not asked about every post one by one', async () => {
+    await db.bookmarks.bulkAdd(Array.from({ length: 200 }, (_, i) => post(i)));
+    const s = server(() => fail(422, 'refusal'));
+    expect(await settle(runAiCategorization())).toEqual({ done: 0, total: 200, failed: 200 });
+    // Ten batches, and two halves for each of the 30 splits.
+    expect(s.calls).toHaveLength(70);
+  });
+
+  it('an automatic run with only declined posts left sends nothing', async () => {
+    await db.bookmarks.add(post(1));
+    server(() => Response.json({ results: [] }));
+    expect(await settle(runAiCategorization())).toMatchObject({ failed: 1 });
+    const s = server(ok);
+    expect(await settle(runAiCategorization({ auto: true }))).toEqual({ done: 0, total: 0, failed: 0 });
+    expect(s.calls).toHaveLength(0);
   });
 
   it('a server that charges but never sorts anything is given up on', async () => {
@@ -290,6 +331,22 @@ describe('hostile replies', () => {
     const [ai, both, same] = (await db.bookmarks.bulkGet(['p1', 'p2', 'p3'])) as Bookmark[];
     expect([ai!.tags, both!.tags, same!.tags]).toEqual([['agents'], ['mine', 'agents'], ['agents']]);
     expect([await isCurated(ai!), await isCurated(both!), await isCurated(same!)]).toEqual([false, true, true]);
+  });
+
+  it('sorting again replaces the AI’s old tags and keeps the user’s', async () => {
+    await db.bookmarks.bulkAdd([post(1, { tags: ['old-a', 'mine', 'old-b'], aiTags: ['old-a', 'old-b'], aiAt: 5 }), post(2, { tags: ['agents', 'mine'], aiTags: ['agents'], aiAt: 5 })]);
+    server(ok);
+    await settle(runAiCategorization({ force: true }));
+    expect(await db.bookmarks.get('p1')).toMatchObject({ tags: ['mine', 'agents'], aiTags: ['agents'] });
+    expect(await db.bookmarks.get('p2')).toMatchObject({ tags: ['agents', 'mine'], aiTags: ['agents'] });
+  });
+
+  it('with summaries switched off, sorting again leaves the summary a post has', async () => {
+    await settingsItem.setValue({ ...PRO, ai: { ...PRO.ai, summaries: false } });
+    await db.bookmarks.add(post(1, { summary: 'Kept.', aiAt: 5 }));
+    server((c) => Response.json({ results: rows(c.ids).map((r) => ({ ...r, summary: '' })) }));
+    await settle(runAiCategorization({ force: true }));
+    expect(await db.bookmarks.get('p1')).toMatchObject({ category: 'ai', summary: 'Kept.' });
   });
 
   it('keeps the current category when the new one was deleted meanwhile, and the user’s own choice always', async () => {
@@ -400,9 +457,35 @@ describe('ending a run', () => {
     expect(await settle(runAiCategorization({ auto: true }))).toEqual({ done: 0, total: 0, failed: 0 });
     expect(s.calls).toHaveLength(sent);
     expect(await pendingAiCount(Date.now() + 86_400_001)).toBe(100 - p.done);
-    // "Organize now" carries on, and lifts the pause.
+    // "Sort now" carries on, and lifts the pause.
     expect(await settle(runAiCategorization())).toMatchObject({ done: 100 - p.done });
     expect(aiStoppedUntil()).toBeNull();
+  });
+
+  const AUTO_OFF: Settings = { ...PRO, ai: { ...PRO.ai, autoRun: false } };
+  it('switching automatic sorting off ends an automatic run, not one the person started', async () => {
+    await db.bookmarks.bulkAdd(Array.from({ length: 100 }, (_, i) => post(i)));
+    const s = server((c, n) => {
+      if (n === 1) void settingsItem.setValue(AUTO_OFF);
+      return ok(c, n);
+    });
+    expect(await settle(runAiCategorization({ auto: true }))).toMatchObject({ total: 100, stopped: true });
+    expect(s.calls.length).toBeLessThanOrEqual(2);
+    await settingsItem.setValue(PRO);
+    const left = 100 - (await sorted());
+    server((c, n) => {
+      if (n === 1) void settingsItem.setValue(AUTO_OFF);
+      return ok(c, n);
+    });
+    expect(await settle(runAiCategorization())).toEqual({ done: left, total: left, failed: 0 });
+  });
+
+  it('an automatic run that waited its turn sends nothing once automatic sorting is off', async () => {
+    await settingsItem.setValue(AUTO_OFF);
+    await db.bookmarks.add(post(1));
+    const s = server(ok);
+    expect(await settle(runAiCategorization({ auto: true }))).toEqual({ done: 0, total: 0, failed: 0 });
+    expect(s.calls).toHaveLength(0);
   });
 
   it('Stop in another tab ends the run here', async () => {
@@ -436,7 +519,7 @@ describe('what automatic sorting may send', () => {
     expect(await pendingAiCount()).toBe(0);
     expect(await settle(runAiCategorization({ auto: true }))).toMatchObject({ total: 0 });
     expect(s.calls).toHaveLength(0);
-    // Pressing "Organize now" is saying so.
+    // Pressing "Sort now" is saying so.
     expect(await settle(runAiCategorization())).toMatchObject({ done: 32 });
   });
 
@@ -480,7 +563,7 @@ describe('the browser\'s own permission', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('Firefox is asked about sending posts and keys, for both providers; Chrome never sees that word', () => {
-    const consent = { data_collection: ['websiteContent', 'authenticationInfo'] };
+    const consent = { data_collection: ['websiteContent', 'personalCommunications', 'authenticationInfo'] };
     expect(aiPermissions('pro', true)).toEqual(consent);
     expect(aiPermissions('byok', true)).toEqual({ origins: ['https://integrate.api.nvidia.com/*'], ...consent });
     expect(aiPermissions('byok', false)).toEqual({ origins: ['https://integrate.api.nvidia.com/*'] });

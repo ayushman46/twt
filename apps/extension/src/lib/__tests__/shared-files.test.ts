@@ -362,7 +362,7 @@ describe('exports of hostile posts', () => {
       expect(body).not.toMatch(/(?<!\\)\]\(|(?<!\\)<(?:iframe|img)|<%|(?<!\\)`|^> ~~~/m);
       expect(body).not.toContain('![[');
       expect(out).not.toMatch(/^# big/m);
-      expect(out).toContain('> 1. one\n> - two');
+      expect(out).toContain('> 1. one  \n> - two');
       expect(out).toContain(url);
       expect(out).toContain('**mine** [ok](https://a.example)');
     }
@@ -377,7 +377,7 @@ describe('exports of hostile posts', () => {
 
   it('keeps the whole post inside its quote, and old pictures of other servers out', async () => {
     const md = await buildMarkdown([post('1', { text: 'one\r# two\r\nthree', summary: 'a\n# b', media: [{ type: 'photo', url: 'https://tracker.example/p.png' }, { type: 'photo', url: 'https://pbs.twimg.com/media/a.jpg' }] })]);
-    expect(md).toContain('> one\n> \\# two\n> three');
+    expect(md).toContain('> one  \n> \\# two  \n> three');
     expect(md).toContain('** a # b');
     expect(md).not.toContain('tracker.example');
     expect(md).toContain('](https://pbs.twimg.com/media/a.jpg)');

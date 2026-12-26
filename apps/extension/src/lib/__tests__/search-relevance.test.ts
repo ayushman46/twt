@@ -20,6 +20,7 @@ import { loadDemoLibrary } from '../demo';
 import { applyOperators, parseQuery, sortBookmarks } from '../query';
 import { SearchIndex } from '../scan-search';
 import type { Bookmark } from '../types';
+import { buildIndiaDemoPosts } from './eval/demo-india';
 import { COLLECTIONS, EXTRA, FALSE_FRIENDS, QUERIES, SAME_WORD, UNSEEN, extraBookmark, type QueryKind } from './eval/search-data';
 import { runQuery, shortId, summarize, type Engine, type QueryResult } from './eval/search-eval';
 
@@ -40,7 +41,7 @@ describe('search relevance', () => {
 
   beforeAll(async () => {
     await loadDemoLibrary();
-    library = [...(await db.bookmarks.toArray()), ...EXTRA.map(extraBookmark)];
+    library = [...(await db.bookmarks.toArray()), ...buildIndiaDemoPosts(), ...EXTRA.map(extraBookmark)];
     index.sync(library);
     const engine: Engine = { parseQuery, applyOperators, sortBookmarks, search: (text) => index.search(text) };
     const score = (q: (typeof QUERIES)[number]) => runQuery(engine, q, library, { categories: [], collections: COLLECTIONS });

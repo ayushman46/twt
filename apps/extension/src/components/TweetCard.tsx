@@ -1,10 +1,11 @@
 import { Check, ExternalLink, Eye, Heart, MessageCircle, Ellipsis, Repeat2, Star, StickyNote } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
 import { catName, useT, type MessageKey } from '@/i18n';
 import { parseHash } from '@/hooks/route';
 import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
-import { postDate, type DateBasis } from '@/lib/post-date';
+import { postDate, type DateBasis, type SortMetric } from '@/lib/post-date';
+import { REASON_LABEL, matchReason, tileText } from '@/lib/match-reason';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark, Category, Collection } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
@@ -12,9 +13,9 @@ import { BookmarkMenu } from './BookmarkMenu';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
-import { PostDate } from './PostDate';
+import { PostDate, SortedCount } from './PostDate';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
-import { postLang, postSummary, TweetText } from './TweetText';
+import { Highlight, highlightRegex, postLang, postSummary, TweetText } from './TweetText';
 import { LazyTip } from './ui/overlays';
 import { cn } from './ui/primitives';
 
@@ -80,10 +81,18 @@ export interface CardProps {
   showSummary?: boolean;
   /** Which date the tile shows: `dateBasis` of the list's order. */
   dateBy?: DateBasis;
+  /** The number the list is in order of, drawn instead of the date. */
+  metric?: SortMetric;
   onOpen: (id: string) => void;
   /** `range`: Shift+click, select everything from the last clicked post to this one. */
   onToggleSelect: (id: string, range?: boolean) => void;
   onSearch?: (q: string) => void;
+}
+
+/** Words in here were just selected, to copy them: the click that ends the drag is not a click on the post. */
+export function hasSelectionIn(el: Node): boolean {
+  const s = window.getSelection();
+  return !!s && !s.isCollapsed && s.containsNode(el, true);
 }
 
 /** Click on a post: open it, or with select mode / Ctrl / ⌘ / Shift, change the selection. */
@@ -92,7 +101,7 @@ export function cardClick(e: MouseEvent, id: string, selectMode: boolean, onOpen
     e.preventDefault();
     onToggleSelect(id, true);
   } else if (selectMode || e.metaKey || e.ctrlKey) onToggleSelect(id);
-  else onOpen(id);
+  else if (!hasSelectionIn(e.currentTarget)) onOpen(id);
 }
 
 /** Quiet category label: glyph and muted name, no background. */
@@ -122,6 +131,19 @@ export function CollectionChip({ ids, collections, className }: { ids: string[];
     </span>
   );
 }
+
+/** The open post: the shorter, the larger, with or without a picture. Addresses do not count. */
+export function readScale(b: Pick<Bookmark, 'text'>): 'short' | 'medium' | 'long' {
+  const words = b.text.replace(/https?:\/\/\S+/g, '').trim();
+  const breaks = newlines(words);
+  return words && words.length <= 90 && breaks <= 2 ? 'short' : words && words.length <= 280 && breaks <= 6 ? 'medium' : 'long';
+}
+/** No medium weight for Indian scripts, as on tiles: their fonts jump to bold. */
+export const READ_TEXT: Record<ReturnType<typeof readScale>, [latin: string, indic: string]> = {
+  short: ['text-[26px] leading-[34px] font-medium tracking-[-0.02em]', 'text-[24px] leading-[38px]'],
+  medium: ['text-[21px] leading-[31px] tracking-[-0.012em]', 'text-[20px] leading-[33px]'],
+  long: ['text-read leading-[29px]', 'text-read leading-[31px]'],
+};
 
 /** "4 replies, 14 reposts, 119 likes, 8.2K views": engagement in words. Empty when X gave no numbers. */
 export function metricsText(b: Bookmark, t: ReturnType<typeof useT>): string {
@@ -173,13 +195,14 @@ export function CheckMark({ checked, className }: { checked: boolean; className?
  * Selection checkbox. The tick is drawn only when checked (in high-contrast mode an
  * invisible tick would show on every card). The hit area is the whole button, not just the box.
  */
-export function SelectBox({ checked, onToggle, label, className }: { checked: boolean; onToggle: (e: MouseEvent) => void; label: string; className?: string }) {
+export function SelectBox({ checked, onToggle, label, describedBy, className }: { checked: boolean; onToggle: (e: MouseEvent) => void; label: string; /** Id of the post's words: posts by one person have the same label. */ describedBy?: string; className?: string }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       onClick={(e) => {
         e.stopPropagation();
         onToggle(e);
@@ -201,6 +224,7 @@ export function AvatarSelect({ b, selected, selectMode, onToggle, size = 20 }: {
         checked={selected}
         onToggle={onToggle}
         label={t('card.selectPost', { name: b.author.name || b.author.handle })}
+        describedBy={`post-w-${b.id}`}
         className={cn(
           'peer absolute -inset-2 z-10 size-auto transition-opacity duration-[120ms] focus-visible:opacity-100 motion-reduce:transition-none',
           showBox ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100',
@@ -244,15 +268,24 @@ export function StarIcon({ b, className }: { b: Pick<Bookmark, 'id' | 'starred'>
 }
 
 /**
- * Accessible name of a post: "Maya Chen, saved 2 days ago, unread, starred. 4 replies, 119 likes". The engagement
- * numbers are not drawn on tiles and rows, so this is where a screen reader hears them. What it says is its description.
+ * Accessible name of a post: "Maya Chen, saved 2 days ago, unread, starred". What it says is its description, and
+ * the engagement numbers come after that (PostNumbers).
  */
 export function postHeading(b: Bookmark, t: ReturnType<typeof useT>, by?: DateBasis): string {
   const { at, basis } = postDate(b, by);
   const base = t(basis === 'saved' ? 'card.headingSaved' : 'card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(at) });
-  const name = [base, !b.read && t('card.unread').toLowerCase(), b.starred && t('card.starred').toLowerCase()].filter(Boolean).join(', ');
+  return [base, !b.read && t('card.unread').toLowerCase(), b.starred && t('card.starred').toLowerCase()].filter(Boolean).join(', ');
+}
+
+/** The engagement numbers are not drawn on tiles and rows (but for the one they are in order of): this is where a screen reader hears them, after the words. */
+export function PostNumbers({ b }: { b: Bookmark }) {
+  const t = useT();
   const numbers = metricsText(b, t);
-  return numbers ? `${name}. ${numbers}` : name;
+  return numbers ? (
+    <span id={`post-n-${b.id}`} className="sr-only">
+      {numbers}
+    </span>
+  ) : null;
 }
 
 /** The 6px accent dot before the author of a post you have not read. */
@@ -358,11 +391,18 @@ const TILE_MEDIA = 'rounded-none rounded-t-xl border-0 [&_button:focus-visible]:
  * A saved post as a tile: media, then the words, then one quiet line about them. No border: the edge is
  * an overlay (`after:`) drawn only for the current or selected post, so media can run to the tile's rim.
  */
-export const TweetCard = memo(function TweetCard({ b, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, onOpen, onToggleSelect, onSearch }: CardProps) {
+export const TweetCard = memo(function TweetCard({ b, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, metric, onOpen, onToggleSelect, onSearch }: CardProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const type = TILE_TEXT[postScale(b)][isIndic(b) ? 1 : 0];
   const long = isLongPost(b);
+  const summary = showSummary ? b.summary : undefined;
+  const reason = useMemo(() => matchReason(b, highlight, 'tile', showSummary), [b, highlight, showSummary]);
+  const re = useMemo(() => (reason || summary ? highlightRegex(highlight) : null), [reason, summary, highlight]);
+  // "Posted Dec 18, 2023" is long for a narrow tile: then the author keeps 40px and the date is what is cut.
+  const wordy = !metric && postDate(b, dateBy).basis !== (dateBy ?? 'saved');
+  // Folded, the words start shortly before a match that would be past the fold. Layouts measures the same text.
+  const words = useMemo(() => (long && !expanded ? tileText(b.text, highlight) : b.text), [long, expanded, b.text, highlight]);
   const linkImage = b.media.length ? undefined : b.card?.image;
   const headingId = `post-h-${b.id}`;
   const wordsId = `post-w-${b.id}`;
@@ -373,14 +413,16 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
       data-id={b.id}
       tabIndex={tabStop ? 0 : -1}
       aria-labelledby={headingId}
-      aria-describedby={wordsId}
+      aria-describedby={`${wordsId} post-n-${b.id}`}
       aria-current={current || undefined}
       onClick={(e) => cardClick(e, b.id, !!selectMode, onOpen, onToggleSelect)}
       className={cn(
-        'group relative cursor-pointer rounded-xl transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
+        'group relative cursor-pointer rounded-xl pointer-coarse:select-none [-webkit-touch-callout:none] transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
         selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-tile hover:bg-tile-hover [&:active:not(:has(:is(a,button):active))]:bg-tile-active',
         // Open beside the wall: a neutral edge, so the reader can find their place again.
-        current && !selected && 'bg-tile-hover after:border-line-strong forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
+        current &&
+          !selected &&
+          'bg-tile-hover before:pointer-events-none before:absolute before:inset-y-3 before:left-0 before:z-10 before:w-0.5 before:rounded-full before:bg-ink after:border-line-strong forced-colors:before:hidden forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
         focused && !current && !selected && 'after:border-accent/60',
       )}
     >
@@ -388,9 +430,11 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
         {postHeading(b, t, dateBy)}
       </h2>
       {/* What the post says, read after its name when it takes focus. Hidden, not "sr-only": the words themselves follow below. */}
-      <span id={wordsId} hidden lang={b.text ? postLang(b.lang) : undefined}>
-        {postSummary(b, 240)}
+      <span id={wordsId} hidden>
+        {reason ? `${t(REASON_LABEL[reason.field])}: ${reason.text}. ` : null}
+        <span lang={b.text ? postLang(b.lang) : undefined}>{postSummary(b, 240)}</span>
       </span>
+      <PostNumbers b={b} />
       {b.media.length ? (
         <MediaGrid media={b.media} className={TILE_MEDIA} />
       ) : linkImage ? (
@@ -405,7 +449,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
           {b.text ? (
             <div>
               <TweetText
-                text={b.text}
+                text={words}
                 lang={b.lang}
                 highlight={highlight}
                 onHashtag={(tag) => onSearch?.(tag)}
@@ -430,11 +474,11 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
           {b.article ? <ArticleCard article={b.article} url={b.url} /> : null}
           {b.poll ? <PollView poll={b.poll} /> : null}
           {!b.media.length && b.card ? <LinkPreview card={b.card} noImage /> : null}
-          {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} /> : null}
+          {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} onHashtag={onSearch} onMention={onSearch && ((h) => onSearch(fromAuthor(h)))} /> : null}
           {/* What was added here rather than on X: the AI summary, your note, where you filed it. */}
-          {showSummary && b.summary ? (
+          {summary ? (
             <p className="text-[13px] leading-5 text-muted">
-              <span className="font-medium">{t('card.aiSummary')}:</span> {b.summary}
+              <span className="font-medium">{t('card.aiSummary')}:</span> <Highlight text={summary} re={re} />
             </p>
           ) : null}
           {b.note.trim() ? (
@@ -450,6 +494,15 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
               <RemovedFromXChip b={b} />
             </div>
           ) : null}
+          {/* One 20px line, counted in the estimate. */}
+          {reason ? (
+            <p data-match={reason.field} className="flex min-w-0 gap-1.5 text-[12px] leading-5 text-muted">
+              <span className="shrink-0">{t(REASON_LABEL[reason.field])}</span>
+              <span dir="auto" className="min-w-0 truncate text-fg-2">
+                <Highlight text={reason.text} re={re} />
+              </span>
+            </p>
+          ) : null}
         </div>
 
         <footer className={cn('flex h-7 items-center gap-2 text-[12px] text-muted pointer-coarse:h-9', b.text || !b.media.length ? 'mt-3' : '')}>
@@ -458,7 +511,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
             {b.read ? null : <UnreadDot />}
             {COARSE ? (
               // A finger on the name means the post; more from its author is in the menu.
-              <span data-author={b.author.handle} className="min-w-0 truncate font-medium text-fg-2">
+              <span data-author={b.author.handle} className={cn('truncate font-medium text-fg-2', wordy ? 'min-w-10 shrink-[1000]' : 'min-w-0')}>
                 {b.author.name || `@${b.author.handle}`}
               </span>
             ) : (
@@ -466,7 +519,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
                 type="button"
                 data-author={b.author.handle}
                 title={`@${b.author.handle}`}
-                className="min-w-0 truncate rounded font-medium text-fg-2 hover:text-fg hover:underline"
+                className={cn('truncate rounded font-medium text-fg-2 hover:text-fg hover:underline', wordy ? 'min-w-10 shrink-[1000]' : 'min-w-0')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSearch?.(fromAuthor(b.author.handle));
@@ -476,7 +529,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
               </button>
             )}
             {b.author.verified ? <Verified className="size-3.5 @max-[228px]:hidden" /> : null}
-            <PostDate b={b} by={dateBy} className="shrink-0 whitespace-nowrap" />
+            {metric ? <SortedCount b={b} metric={metric} className="shrink-0 whitespace-nowrap" /> : <PostDate b={b} by={dateBy} className={wordy ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap'} />}
           </div>
           <PostActions b={b} category={category} />
         </footer>

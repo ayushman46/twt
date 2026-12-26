@@ -5,7 +5,7 @@
  */
 import { launch, newPage } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { aria, ctrlK, dismissToasts, icon, openApp, overflowReport, readCount, setHash, waitCount } from '../lib/ui.mjs';
+import { aria, axeViolations, ctrlK, dismissToasts, icon, openApp, overflowReport, readCount, setHash, waitCount } from '../lib/ui.mjs';
 
 export const name = 'mobile';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -110,7 +110,8 @@ export async function run({ base, suite, opts = {} }) {
         await open.click();
         // The desktop sidebar stays in the DOM (hidden); the sheet is the one inside the fixed overlay.
         await page.waitForSelector('.fixed aside nav', { visible: true, timeout: 3000 });
-        await sleep(300);
+        await sleep(100);
+        await page.$eval('#app-drawer', (d) => Promise.all(d.getAnimations().map((a) => a.finished.catch(() => undefined))));
         const sheet = await page.$eval('#app-drawer', (d) => {
           const rows = [...d.querySelectorAll('nav [data-nav-item]')];
           const r = d.getBoundingClientRect();
@@ -149,8 +150,8 @@ export async function run({ base, suite, opts = {} }) {
         });
         assert(went, 'Insights link not found in the sheet');
         await page.waitForFunction(() => location.hash === '#/insights', { timeout: 3000 });
-        await sleep(300);
-        const stillOpen = await page.evaluate(() => [...document.querySelectorAll('aside')].some((a) => a.getBoundingClientRect().width > 0 && getComputedStyle(a).visibility !== 'hidden' && a.closest('.fixed')));
+        const shown = () => [...document.querySelectorAll('aside')].some((a) => a.getBoundingClientRect().width > 0 && getComputedStyle(a).visibility !== 'hidden' && a.closest('.fixed'));
+        const stillOpen = await page.waitForFunction(`!(${shown})()`, { timeout: 2000 }).then(() => false, () => true);
         assert(!stillOpen, 'sheet stayed open after navigating');
         assert(await page.evaluate(() => !!document.activeElement?.closest('main')), 'focus did not go to the new page');
       });
@@ -288,7 +289,7 @@ export async function run({ base, suite, opts = {} }) {
         // Two layers, and a link from the upper one.
         await page.click(aria('openMenu', '[data-tab-bar] button'));
         await sleep(350);
-        const lang = `#app-drawer button:has(${icon('languages')})`;
+        const lang = `#app-drawer button:has(${icon('globe')})`;
         await page.click(lang);
         await sleep(300);
         await back();
@@ -398,21 +399,177 @@ export async function run({ base, suite, opts = {} }) {
         await page.waitForFunction(() => !document.querySelector('[role=dialog]'), { timeout: 3000 });
       });
 
-      await suite.check(`768px: the menu button is in the page bar and opens a drawer with every screen (${theme})`, async () => {
+      await suite.check(`768px: a rail with every screen, and its last button opens the drawer (${theme})`, async () => {
         const wide = suite.track(await newPage(browser, { viewport: 'tablet', theme, label: `mobile:768-${theme}` }));
         try {
           await openApp(wide.page, base, { query: 'demo', hash: '#/home' });
           assertEq(await wide.page.$('[data-tab-bar]'), null, 'tab bar at 768px');
           assertEq(await visibleMenuButtons(wide.page), 1, 'menu buttons');
-          await wide.page.click(aria('openMenu', 'main button'));
+          assertEq((await wide.page.$$(aria('openMenu', 'main button'))).length, 0, 'menu buttons in the page');
+          const rail = await wide.page.evaluate(() => ({ w: document.querySelector('aside').offsetWidth, h1: Math.round(document.querySelector('main h1').getBoundingClientRect().left), names: [...document.querySelectorAll('aside [data-nav-item]')].map((b) => b.getAttribute('aria-label')) }));
+          assertEq(rail.w, 56, 'rail width');
+          assertEq(rail.h1, 88, 'title left');
+          for (const n of ['Home', 'Library', 'Unread', 'Starred', 'Archive', 'Recall', 'Shelf', 'Ask', 'More']) assert(rail.names.includes(n), `${n} is not in the rail: ${rail.names.join()}`);
+          await wide.page.click(aria('openMenu', 'aside button'));
           await wide.page.waitForSelector('.fixed aside nav', { visible: true, timeout: 3000 });
-          await sleep(250);
+          await wide.page.waitForFunction(() => document.getElementById('app-drawer').getAnimations().every((a) => a.playState === 'finished'), { timeout: 3000 });
           const d = await wide.page.$eval('#app-drawer', (e) => ({ w: e.getBoundingClientRect().width, left: e.getBoundingClientRect().left, names: [...e.querySelectorAll('[data-nav-item]')].map((b) => b.textContent.replace(/[\d,]+$/, '').trim()) }));
           assertEq(`${d.left} ${d.w}`, '0 304', 'drawer left and width');
           for (const n of ['Home', 'Library', 'Unread', 'Starred', 'Recall', 'Shelf', 'Ask', 'Archive', 'Insights', 'Wrapped']) assert(d.names.includes(n), `${n} is not in the drawer: ${d.names.slice(0, 12).join()}`);
+          await wide.page.keyboard.press('Escape');
+          await wide.page.waitForFunction(() => !document.getElementById('app-drawer'), { timeout: 3000 });
+          assert(await wide.page.evaluate((s) => document.activeElement?.matches(s), aria('openMenu', 'aside button')), 'focus is not back on the button');
+          // The last width with a drawer, and the first without.
+          await wide.page.setViewport({ width: 1023, height: 900 });
+          assertEq(await visibleMenuButtons(wide.page), 1, 'menu buttons at 1023px');
+          await wide.page.setViewport({ width: 1024, height: 900 });
+          await wide.page.waitForSelector('aside button[aria-label="Expand sidebar"]', { timeout: 3000 });
+          await wide.page.click('aside button[aria-label="Expand sidebar"]');
+          await wide.page.waitForFunction(() => document.querySelector('aside').offsetWidth === 240 && !document.getElementById('app-drawer'), { timeout: 3000 });
+          await wide.page.evaluate(() => localStorage.removeItem('twtdash:sidebar-rail'));
         } finally {
           await wide.page.close();
           suite.untrack(wide);
+        }
+      });
+
+      await suite.check(`a short rail keeps Settings and the menu in view, the rest is under More (${theme})`, async () => {
+        const low = suite.track(await newPage(browser, { viewport: { width: 820, height: 500 }, theme, label: `mobile:low-${theme}` }));
+        try {
+          await low.page.setViewport({ width: 820, height: 500, isMobile: true, hasTouch: true });
+          await openApp(low.page, base, { query: 'demo', hash: '#/home' });
+          const r = await low.page.evaluate(() => {
+            const b = [...document.querySelectorAll('aside button')];
+            const foot = b.filter((x) => !x.closest('nav')).map((x) => x.getBoundingClientRect());
+            return { small: b.filter((x) => x.offsetWidth < 44 || x.offsetHeight < 44).map((x) => x.getAttribute('aria-label')), below: foot.filter((x) => x.bottom > innerHeight || x.top < 0).length, feet: foot.length };
+          });
+          assertEq(r.small.join(), '', 'buttons under 44px');
+          assert(r.feet >= 2 && !r.below, `foot of the rail: ${JSON.stringify(r)}`);
+          await low.page.$eval('aside nav [aria-haspopup=menu]', (b) => b.scrollIntoView({ block: 'nearest' }));
+          await low.page.tap('aside nav [aria-haspopup=menu]');
+          const menu = await low.page.waitForSelector('[role=menu]', { timeout: 3000 }).then((h) => h.evaluate((e) => e.textContent));
+          for (const n of ['Archive', 'Insights', 'Wrapped', 'हिन्दी', theme === 'dark' ? 'Light mode' : 'Dark mode']) assert(menu.includes(n), `${n} is not under More: ${menu}`);
+        } finally {
+          await low.page.close();
+          suite.untrack(low);
+        }
+      });
+
+      await suite.check(`Filters are a sheet: named, trapped, closed by Back, the scrim or a pull (${theme})`, async () => {
+        const s = suite.track(await newPage(browser, { viewport: { width: 390, height: 844 }, theme, label: `mobile:sheet-${theme}` }));
+        const p = s.page;
+        const opener = 'main button[aria-label^="Filters"]';
+        const gone = () => p.waitForFunction(() => !document.querySelector('[data-sheet]'), { timeout: 3000 });
+        const openIt = async () => {
+          await p.click(opener);
+          await p.waitForSelector('[data-sheet]', { timeout: 3000 });
+          await sleep(350);
+        };
+        const onOpener = (why) => p.waitForFunction((o) => document.activeElement?.matches(o), { timeout: 2000 }, opener).catch(() => { throw new Error(`focus is not back on the button: ${why}`); });
+        const pull = async (px, slow) => {
+          const box = await p.$eval('[data-sheet-head]', (e) => e.getBoundingClientRect().toJSON());
+          await p.mouse.move(100, box.top + 20);
+          await p.mouse.down();
+          for (let i = 1; i <= 6; i++) {
+            await p.mouse.move(100, box.top + 20 + (px * i) / 6);
+            if (slow) await sleep(40);
+          }
+          await p.mouse.up();
+          await sleep(300);
+        };
+        try {
+          await openApp(p, base, { query: 'demo', hash: '#/library/all' });
+          await p.evaluate(() => scrollTo(0, 400));
+          await sleep(300);
+          const y = await p.evaluate(() => scrollY);
+          await openIt();
+          const box = await p.$eval('[data-sheet]', (e) => { const r = e.getBoundingClientRect(); return { left: r.left, width: r.width, bottom: r.bottom, height: r.height, head: e.querySelector('[data-sheet-head]').offsetHeight, title: document.getElementById(e.getAttribute('aria-labelledby')).textContent, self: document.activeElement === e }; });
+          assertEq(`${box.left} ${box.width} ${box.bottom} ${box.head} ${box.title} ${box.self}`, '0 390 844 44 Filters true', 'left, width, bottom, head, title, focus');
+          assert(box.height <= 0.86 * 844 + 1, `height ${box.height}`);
+          for (let i = 0; i < 30; i++) await p.keyboard.press('Tab');
+          assert(await p.evaluate(() => !!document.activeElement.closest('[data-sheet]')), 'Tab left the sheet');
+          const bad = await axeViolations(p, '[data-sheet]');
+          assert(!bad.length, bad.join('; '));
+          await pull(30, true);
+          assertEq(await p.$eval('[data-sheet]', (e) => e.style.transform), '', 'after a short pull');
+          await pull(140, true);
+          await gone();
+          await onOpener('pulled');
+          await openIt();
+          await p.evaluate(() => history.back());
+          await gone();
+          await onOpener('Back');
+          await openIt();
+          await p.touchscreen.tap(195, 40);
+          await gone();
+          assertEq(await p.evaluate(() => scrollY), y, 'the page behind moved');
+          // Decided on opening: a wider window does not swap it for a popover under the finger.
+          await openIt();
+          // Still a touch device: a change of that would reload the page.
+          await p.setViewport({ width: 900, height: 844, isMobile: true, hasTouch: true });
+          await sleep(300);
+          assert(await p.$('[data-sheet]'), 'the sheet went as the window grew');
+          await p.keyboard.press('Escape');
+          await gone();
+          await p.waitForSelector(opener);
+          await p.click(opener);
+          await p.waitForSelector('[role=dialog][aria-label="Filters"]', { timeout: 3000 });
+          assertEq(await p.$('[data-sheet]'), null, 'a sheet at 900px');
+        } finally {
+          await p.close();
+          suite.untrack(s);
+        }
+      });
+
+      await suite.check(`short windows: the bars leave the room to the page (${theme})`, async () => {
+        const low = suite.track(await newPage(browser, { viewport: { width: 683, height: 325 }, theme, label: `mobile:short-${theme}` }));
+        const p = low.page;
+        try {
+          await openApp(p, base, { query: 'demo', hash: '#/home' });
+          for (const [width, height] of [[341, 162], [320, 256], [683, 325]]) {
+            await p.setViewport({ width, height });
+            for (const h of ['#/home', '#/library/all', '#/recall', '#/shelf', '#/ask', '#/settings/general']) {
+              await setHash(p, h);
+              await p.evaluate(() => scrollTo(0, 400));
+              await sleep(250);
+              const r = await p.evaluate(() => {
+                const spans = [...document.querySelectorAll('body *')]
+                  .filter((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.checkVisibility() && !e.closest('[data-sonner-toaster], .sr-only') && e.offsetHeight > 1)
+                  .map((e) => ({ e, r: e.getBoundingClientRect(), fixed: getComputedStyle(e).position === 'fixed' }))
+                  // Stuck: it stays when the page moves.
+                  .filter(({ e, r, fixed }) => {
+                    if (fixed) return true;
+                    const was = scrollY;
+                    scrollBy(0, 5);
+                    const moved = Math.abs(e.getBoundingClientRect().top - r.top) > 1;
+                    scrollTo(0, was);
+                    return !moved && scrollY > 0;
+                  })
+                  .map(({ e, r }) => ({ n: e.getAttribute('data-tab-bar') !== null ? 'tab bar' : `${e.tagName} ${String(e.className).slice(0, 40)}`, a: Math.max(0, r.top), b: Math.min(innerHeight, r.bottom) }))
+                  .filter((s) => s.b > s.a)
+                  .sort((x, y) => x.a - y.a);
+                let covered = 0;
+                let to = 0;
+                for (const s of spans) {
+                  covered += Math.max(0, s.b - Math.max(to, s.a));
+                  to = Math.max(to, s.b);
+                }
+                return { part: covered / innerHeight, what: spans.map((s) => s.n).join(), names: [...document.querySelectorAll('[data-tab-bar] button')].every((b) => b.getAttribute('aria-label')), over: document.documentElement.scrollWidth - innerWidth };
+              });
+              const at = `${h} at ${width}x${height}`;
+              assert(r.part <= 0.4, `${at}: ${Math.round(r.part * 100)}% taken by ${r.what}`);
+              assert(r.names, `${at}: a tab without a name`);
+              assert(r.over <= 0, `${at}: ${r.over}px too wide`);
+            }
+          }
+          await p.setViewport({ width: 320, height: 256 });
+          await p.evaluate(() => scrollTo(0, 0));
+          await sleep(200);
+          const bar = await p.$eval('[data-tab-bar]', (e) => ({ top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom, first: document.querySelector('main h1').getBoundingClientRect().top }));
+          assert(bar.top === 0 && bar.bottom === 40 && bar.first >= 40, `tab bar at the top of the page: ${JSON.stringify(bar)}`);
+        } finally {
+          await p.close();
+          suite.untrack(low);
         }
       });
 
@@ -541,7 +698,110 @@ export async function run({ base, suite, opts = {} }) {
     });
     await page.close();
     suite.untrack(ctx);
+    await holding(suite, browser, base);
   } finally {
     await close();
   }
+}
+
+/** A finger held on a post selects it (1.2.5). */
+export async function holding(suite, browser, base) {
+  const ctx = suite.track(await newPage(browser, { viewport: 'mobile', label: 'mobile:hold' }));
+  const { page } = ctx;
+  // A page behind another gets no frames, and a touch waits for one.
+  await page.bringToFront();
+  await openApp(page, base, { query: 'demo', hash: '#/library/all' });
+  const selected = () => page.$$eval('main [data-id] button[role="checkbox"][aria-checked="true"]', (l) => l.map((b) => b.closest('[data-id]').dataset.id));
+  const middle = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 60) }; });
+  const hold = async ({ x, y }, ms, move = 0) => {
+    await page.touchscreen.touchStart(x, y);
+    if (move) await page.touchscreen.touchMove(x, y + move);
+    await sleep(ms);
+    await page.touchscreen.touchEnd();
+    await sleep(500);
+  };
+  const ids = await page.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.dataset.id));
+
+  await suite.check('a finger held on a post selects it and opens nothing; then a tap adds the next; a finger that moves selects nothing', async () => {
+    await hold(await middle(`main article[data-id="${ids[0]}"]`), 600, 12);
+    assertEq((await selected()).length, 0, 'after a moved finger');
+    assert(!(await page.$('[data-detail]')), 'a moved finger opened the post');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sleep(300);
+    await hold(await middle(`main article[data-id="${ids[0]}"]`), 600);
+    assertEq((await selected()).join(), ids[0], 'after holding');
+    assert(!(await page.$('[data-detail]')), 'the reader opened');
+    // Clear of the bar that has just come up: a tap there is on its buttons.
+    await page.$eval(`main article[data-id="${ids[1]}"]`, (e) => window.scrollBy(0, e.getBoundingClientRect().top - 200));
+    await sleep(300);
+    const at = await middle(`main article[data-id="${ids[1]}"]`);
+    await page.touchscreen.tap(at.x, at.y);
+    await sleep(400);
+    const seen = await page.evaluate((p) => JSON.stringify({ y: scrollY, at: document.elementFromPoint(p.x, p.y)?.closest('[data-id]')?.dataset.id, bar: document.querySelector('[data-bulk]')?.innerText.slice(0, 12), posts: [...document.querySelectorAll('main article[data-id]')].map((e) => `${e.dataset.id}@${Math.round(e.getBoundingClientRect().top)}`) }), at);
+    assertEq((await selected()).sort().join(), [...ids].sort().join(), `after a tap on the second (${ids}; ${seen})`);
+    // In any language: "Select all" stays inside its own part of the bar.
+    const over = await page.$eval('[data-bulk]', (bar) => {
+      const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      const all = [...bar.querySelectorAll('button')].find((b) => /\d/.test(b.textContent));
+      const count = bar.querySelector('[data-bulk-count]');
+      return Math.max(all ? Math.round(all.getBoundingClientRect().left - text(all).left) : 0, count.scrollWidth - count.clientWidth);
+    });
+    assert(over <= 0, `the count or "Select all" runs ${over}px out of its place`);
+    await page.click('[data-bulk] button:has(svg.lucide-x)');
+    await page.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
+  });
+
+  await suite.check('while selecting, a tap on a picture adds its post; otherwise it opens the picture', async () => {
+    const pic = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('main article[data-id] [data-picture]')].find((x) => x.offsetHeight > 60);
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      el.dataset.qa = 'pic';
+      return el.closest('[data-id]').dataset.id;
+    });
+    assert(pic, 'no post with a picture on the first screens');
+    await sleep(400);
+    await hold(await middle('[data-qa="pic"]'), 600);
+    assertEq((await selected()).join(), pic, 'after holding');
+    for (const [want, what] of [['', 'a tap takes it out'], [pic, 'with select mode on, a tap adds it']]) {
+      if (want) await page.evaluate(() => [...document.querySelectorAll('[data-library-toolbar] button[aria-pressed="false"]')].find((b) => b.querySelector('svg.lucide-list-checks'))?.click());
+      await sleep(300);
+      const p = await middle('[data-qa="pic"]');
+      await page.touchscreen.tap(p.x, p.y);
+      await sleep(400);
+      assertEq((await selected()).join(), want, what);
+      assert(!(await page.$('[role="dialog"]')), 'the picture opened');
+    }
+    await page.click('[data-bulk] button:has(svg.lucide-x)');
+    await page.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
+    // Clearing leaves select mode on.
+    await page.evaluate(() => [...document.querySelectorAll('[data-library-toolbar] button[aria-pressed="true"]')].find((b) => b.querySelector('svg.lucide-list-checks'))?.click());
+    await sleep(300);
+    const p = await middle('[data-qa="pic"]');
+    await page.touchscreen.tap(p.x, p.y);
+    await page.waitForSelector('[role="dialog"]', { timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+  });
+
+  await suite.check('held on a link: the post is selected, nothing is followed', async () => {
+    const link = await page.evaluate(() => {
+      // A link card. The link to X in a tile's last line is not shown on a phone.
+      const a = [...document.querySelectorAll('main article[data-id] a[href^="http"]')].find((x) => x.offsetWidth > 100 && x.offsetHeight > 30);
+      if (!a) return null;
+      a.scrollIntoView({ block: 'center' });
+      a.dataset.qa = 'link';
+      return a.closest('[data-id]').dataset.id;
+    });
+    assert(link, 'no post with a link on the first screens');
+    await sleep(400);
+    const before = { hash: await page.evaluate(() => location.hash), tabs: (await browser.pages()).length };
+    await hold(await middle('a[data-qa="link"]'), 600);
+    assertEq((await selected()).join(), link, 'selected');
+    assertEq(await page.evaluate(() => location.hash), before.hash, 'address');
+    assertEq((await browser.pages()).length, before.tabs, 'tabs');
+    assert(!(await page.$('[data-detail]')), 'the reader opened');
+  });
+  await page.close();
+  suite.untrack(ctx);
 }

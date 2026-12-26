@@ -6,7 +6,8 @@
  *  1. the newest posts load first so the first screen paints immediately,
  *  2. the rest streams in small pages that yield to the UI,
  *  3. afterwards only rows changed since the last read (via the `updatedAt`
- *     index) are fetched; deletions are reconciled from primary keys.
+ *     index) are fetched; deletions are reconciled from primary keys,
+ *  4. a change made on this page shows at once (`patch`) and is stored afterwards (lib/bulk-write).
  */
 import { liveQuery, type Subscription } from 'dexie';
 import { rebuildTweet, wellFormed } from './captured';
@@ -19,7 +20,7 @@ export interface StoreSnapshot {
   /** True until the full library has been read. */
   partial: boolean;
   version: number;
-  /** The database could not be read. `retry()` tries again. */
+  /** The database could not be opened or read. */
   failed: boolean;
 }
 
@@ -36,6 +37,25 @@ function showable(b: Bookmark): Bookmark {
   return wellFormed(b) ? b : { ...(b as Bookmark), ...rebuildTweet(b as never) };
 }
 
+/**
+ * A change to a post: edits the row it is given (puts new arrays in place, never alters the ones there) and returns what
+ * Undo needs, or false when the post needs no change. The same function runs on the rows on screen and on the stored ones,
+ * so it may not do anything else.
+ */
+export type Change<U = unknown> = (b: Bookmark) => U | false;
+
+/** A change on screen that is not stored yet. */
+export interface OpenChange {
+  /** Posts still to be stored. */
+  ids: Set<string>;
+  fn: Change;
+  /** How they looked before, should storing fail. */
+  was: Map<string, Bookmark>;
+}
+
+/** Equal but for the times of the change? */
+const sameButTime = (a: Bookmark, b: Bookmark) => JSON.stringify({ ...a, updatedAt: 0, editedAt: undefined }) === JSON.stringify({ ...b, updatedAt: 0, editedAt: undefined });
+
 const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 
 class BookmarkStore {
@@ -48,6 +68,10 @@ class BookmarkStore {
   /** Rows in the database, as last counted. */
   private count = 0;
   private subs: Subscription[] = [];
+  /** Changes on screen that are not stored yet, oldest first. */
+  private open: OpenChange[] = [];
+  /** Times of this page's own bulk writes: `stored` hands their rows over, so the live query leaves them out. */
+  private own: number[] = [];
 
   get = (): StoreSnapshot => this.snapshot;
 
@@ -66,14 +90,108 @@ class BookmarkStore {
 
   private absorb(rows: Bookmark[]) {
     for (const b of rows.map(showable)) {
-      this.map.set(b.id, b);
+      this.map.set(b.id, this.withOpen(b));
       if (b.updatedAt > this.cursor) this.cursor = b.updatedAt;
     }
   }
 
+  /** A stored row as the screens get it: with the changes that are still on their way to the database. */
+  private withOpen(b: Bookmark): Bookmark {
+    for (const c of this.open) {
+      if (!c.ids.has(b.id)) continue;
+      const next = { ...b };
+      if (c.fn(next) !== false) b = next;
+    }
+    return b;
+  }
+
+  /** Show a change now. The caller stores it, then says so with `stored` or `rollBack`. */
+  patch(ids: string[], fn: Change): OpenChange {
+    const change: OpenChange = { ids: new Set(ids), fn, was: new Map() };
+    // Without posts there is nothing to store, so nothing would ever take it off the list again.
+    if (!change.ids.size) return change;
+    this.open.push(change);
+    for (const id of change.ids) {
+      const b = this.map.get(id);
+      if (!b) continue;
+      const next = { ...b };
+      if (fn(next) === false) continue;
+      change.was.set(id, b);
+      this.map.set(id, next);
+    }
+    if (change.was.size) this.emit(this.snapshot.partial);
+    return change;
+  }
+
+  /** Before a bulk write is committed: its time, so its rows are not read back. */
+  claim(time: number) {
+    this.own.push(time);
+  }
+
+  /** These posts are stored; `rows` are the ones the database really changed. Silent unless one differs from what is on screen. */
+  stored(change: OpenChange, ids: string[], rows: Bookmark[]) {
+    for (const id of ids) change.ids.delete(id);
+    if (!change.ids.size) this.open = this.open.filter((c) => c !== change);
+    let changed = false;
+    for (const row of rows) {
+      const prev = this.map.get(row.id);
+      if (row.updatedAt > this.cursor) this.cursor = row.updatedAt;
+      // Removed in the meantime: it does not come back.
+      if (!prev) continue;
+      const next = this.withOpen(showable(row));
+      if (sameButTime(prev, next)) Object.assign(prev, { updatedAt: next.updatedAt, editedAt: next.editedAt });
+      else {
+        this.map.set(row.id, next);
+        changed = true;
+      }
+    }
+    if (changed) this.emit(this.snapshot.partial);
+  }
+
+  /** The rest of the change could not be stored: back to `rows` (as the database has them), else to how the posts looked before. */
+  rollBack(change: OpenChange, rows: Bookmark[] | undefined, time?: number) {
+    this.open = this.open.filter((c) => c !== change);
+    this.own = this.own.filter((t) => t !== time);
+    const stored = new Map((rows ?? []).map((b) => [b.id, showable(b)]));
+    for (const id of change.ids) {
+      const back = stored.get(id) ?? change.was.get(id);
+      if (back && this.map.has(id)) this.map.set(id, this.withOpen(back));
+    }
+    this.emit(this.snapshot.partial);
+  }
+
+  /** "Delete everything": nothing that was on its way counts any more. */
+  forgetChanges() {
+    this.open = [];
+  }
+
+  /**
+   * Rows changed lately, but for this page's own bulk writes. Finds them by index keys alone: a large import gives all its
+   * rows one time, and every change has a time of its own (changeTime), so a row with the time on screen is that same row.
+   */
+  private async recent(): Promise<Bookmark[]> {
+    const since = this.cursor - OVERLAP_MS;
+    this.own = this.own.filter((t) => t >= since).sort((a, b) => a - b);
+    const ranges: Array<[number, number]> = [];
+    let from = since;
+    for (const t of this.own) {
+      if (t > from) ranges.push([from, t]);
+      from = t + 1;
+    }
+    const ids: string[] = [];
+    await db.bookmarks
+      .where('updatedAt')
+      .inAnyRange([...ranges, [from, Infinity]])
+      .eachKey((at, c) => {
+        const id = c.primaryKey;
+        if (this.map.get(id)?.updatedAt !== at) ids.push(id);
+      });
+    return ids.length ? (await db.bookmarks.bulkGet(ids)).filter((b): b is Bookmark => !!b) : [];
+  }
+
   /**
    * Load the library; on failure say so (a blocked or damaged database would otherwise look like
-   * loading for ever). `retry` starts again.
+   * loading for ever). Only a new page tries again: Dexie never reopens a database that failed to open.
    */
   private async start() {
     if (this.started) return;
@@ -88,13 +206,6 @@ class BookmarkStore {
       for (const l of this.listeners) l();
     }
   }
-
-  retry = () => {
-    if (!this.snapshot.failed) return;
-    this.snapshot = { ...this.snapshot, failed: false };
-    for (const l of this.listeners) l();
-    void this.start();
-  };
 
   private async load() {
     (globalThis as { __twtdashProgressive?: boolean }).__twtdashProgressive = true;
@@ -125,7 +236,7 @@ class BookmarkStore {
     mark('data:complete');
 
     this.subs.push(
-      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.cursor - OVERLAP_MS).toArray()).subscribe({
+      liveQuery(() => this.recent()).subscribe({
         next: (rows) => this.applyChanges(rows),
         error: (e) => console.error('[twtdash] live updates failed', e),
       }),
@@ -138,7 +249,8 @@ class BookmarkStore {
 
   private applyChanges(rows: Bookmark[]) {
     let changed = false;
-    for (const b of rows.map(showable)) {
+    for (const row of rows.map(showable)) {
+      const b = this.withOpen(row);
       const prev = this.map.get(b.id);
       if (prev && prev.updatedAt === b.updatedAt && JSON.stringify(prev) === JSON.stringify(b)) continue;
       changed = true;

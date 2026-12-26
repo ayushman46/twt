@@ -7,7 +7,7 @@ import { searchLibrary } from '@/hooks/route';
 import { fromAuthor } from '@/lib/query';
 import { Avatar } from '@/components/Brand';
 import { MediaGrid } from '@/components/Media';
-import { StarButton, UnreadDot } from '@/components/TweetCard';
+import { hasSelectionIn, StarButton, UnreadDot } from '@/components/TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from '@/components/TweetParts';
 import { TweetText } from '@/components/TweetText';
 import { Button, cn } from '@/components/ui/primitives';
@@ -33,10 +33,11 @@ function Story({ b, category, fade, onOpen }: { b: Bookmark; category?: Category
   const picture = !noPicture && (media.length > 0 || !!image);
   const name = b.author.name || `@${b.author.handle}`;
   return (
-    <div className={cn('fp-story', picture && 'fp-pictured', solo && 'fp-solo', fade && 'animate-fade-in')}>
-      <div className="min-w-0">
+    <div className={cn('fp-story', picture && 'fp-pictured', solo && 'fp-solo')}>
+      {/* The tile of a post of words alone stays where it is: only what stands on it fades. */}
+      <div className={cn('min-w-0', fade && 'animate-fade-in')}>
         {/* The mouse can press the words themselves; the keyboard has the Open button above. */}
-        <div data-featured-text onClick={() => onOpen(b.id)} className="cursor-pointer" style={{ '--lines': lines, '--head-lines': headLines } as CSSProperties}>
+        <div data-featured-text onClick={(e) => hasSelectionIn(e.currentTarget) || onOpen(b.id)} className="cursor-pointer" style={{ '--lines': lines, '--head-lines': headLines } as CSSProperties}>
           <TweetText text={headline} lang={b.lang} onHashtag={onHashtag} onMention={onMention} className={cn('fp-type fp-headline text-fg', `fp-${size}`)} />
           {body ? (
             <div className="mt-3 max-w-[660px]">
@@ -79,8 +80,16 @@ function Story({ b, category, fade, onOpen }: { b: Bookmark; category?: Category
         </div>
       </div>
       {!picture ? null : media.length ? (
-        <div className="min-w-0" onErrorCapture={() => setNoPicture(true)}>
-          <MediaGrid media={media} compact className={cn(PICTURE, 'aspect-[3/2]! border-0')} />
+        // Not for an error in the viewer, which is a child here too: it offers another try, and must not close.
+        <div className={cn('min-w-0', fade && 'animate-fade-in')} onErrorCapture={(e) => e.currentTarget.contains(e.target as Node) && setNoPicture(true)}>
+          <div className="group/picture relative">
+            <MediaGrid media={media} all={b.media} compact className={cn(PICTURE, 'aspect-[3/2]! border-0')} />
+            {b.media.length > 1 ? (
+              <span data-media-count className="group-has-[video]/picture:hidden pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                {t('media.position', { n: 1, total: b.media.length })}
+              </span>
+            ) : null}
+          </div>
         </div>
       ) : (
         // The link's own block is right beside it and leads to the same place: one stop for the keyboard is enough.
@@ -88,7 +97,7 @@ function Story({ b, category, fade, onOpen }: { b: Bookmark; category?: Category
           href={b.card!.url}
           target="_blank"
           rel="noreferrer noopener"
-          className="block min-w-0"
+          className={cn('block min-w-0', fade && 'animate-fade-in')}
           {...(attachment === 'link' ? { tabIndex: -1, 'aria-hidden': true } : { 'aria-label': b.card!.title || b.card!.domain || b.card!.url })}
         >
           <img src={mediaUrl(image!, 'medium')} alt="" decoding="async" onError={() => setNoPicture(true)} className={cn(PICTURE, 'aspect-[3/2] bg-tile object-cover')} />

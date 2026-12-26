@@ -2,7 +2,7 @@
 import { launch, newPage } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq, expectCount, haystack, phraseText } from '../lib/oracle.mjs';
-import { clickText, currentLayout, icon, idbAll, keys, openApp, readCount, renderedIds, setHash, settle, waitCount } from '../lib/ui.mjs';
+import { axeViolations, clickText, currentLayout, icon, idbAll, idbPut, keys, openApp, readCount, renderedIds, setHash, settle, waitCount } from '../lib/ui.mjs';
 import { demoPage, search, stableCount } from './shared.mjs';
 
 export const name = 'library';
@@ -11,6 +11,19 @@ export const name = 'library';
 const LAYOUTS = 'main [role="radiogroup"]:has(svg.lucide-layout-grid)';
 
 const DAY = 86_400_000;
+
+/** Escape out of a search: over an open list of suggestions the first press closes the list and keeps the words, the next one clears them. */
+async function escapeSearch(page) {
+  const box = () => page.evaluate(() => ({ text: document.querySelector('main input[type=search]').value, list: !!document.querySelector('[data-suggestions]') }));
+  const was = await box();
+  await page.keyboard.press('Escape');
+  if (was.list) {
+    await page.waitForFunction(() => !document.querySelector('[data-suggestions]'), { timeout: 3000 });
+    assertEq((await box()).text, was.text, 'the words after the Escape that closed the list');
+    await page.keyboard.press('Escape');
+  }
+  await page.waitForFunction(() => document.querySelector('main input[type=search]').value === '', { timeout: 3000 });
+}
 
 export async function run({ base, suite }) {
   const { browser, close } = await launch('library');
@@ -134,7 +147,7 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('"ki" and "in" change nothing next to other words, and are not highlighted', async () => {
-      for (const [q, plain] of [['UPSC ki taiyari', 'upsc taiyari'], ['jobs in bangalore', 'jobs bangalore']]) {
+      for (const [q, plain] of [['habits ki guitar', 'habits guitar'], ['jobs in postgres', 'jobs postgres']]) {
         const want = await search(page, plain);
         const ids = (await renderedIds(page)).sort().join();
         assert(want > 0, `nothing for ${plain}`);
@@ -143,7 +156,7 @@ export async function run({ base, suite }) {
         const marks = await page.$$eval('main mark', (l) => l.map((m) => m.textContent.toLowerCase()));
         assert(!marks.some((m) => m === 'ki' || m === 'in'), `highlighted: ${marks.join(', ')}`);
       }
-      assertEq(await search(page, 'UPSC ki taiyari'), 1, 'only the UPSC post');
+      assertEq(await search(page, 'habits ki guitar'), 1, 'only the guitar post');
       assert(!(await page.$eval('main', (m) => m.innerText)).includes('No post contains all'), 'called a partial match');
     });
 
@@ -244,7 +257,7 @@ export async function run({ base, suite }) {
 
     await suite.check('Escape clears the search and restores the full list', async () => {
       await search(page, 'rust');
-      await page.keyboard.press('Escape');
+      await escapeSearch(page);
       const n = await stableCount(page);
       assertEq(n, live.length, 'count after Escape');
       const value = await page.$eval('main input:not([type=file])', (i) => i.value);
@@ -295,7 +308,7 @@ export async function run({ base, suite }) {
       assert(!marks.includes('or'), `the joiner is highlighted (${marks.length} marks)`);
       // A different operator on each side, and a plain word on one side.
       if (tag) {
-        const tagged = live.filter((x) => (x.tags ?? []).some((t) => t.toLowerCase().startsWith(tag.toLowerCase())));
+        const tagged = live.filter((x) => (x.tags ?? []).some((t) => (tag.includes(' ') ? t.toLowerCase() === tag.toLowerCase() : t.toLowerCase().startsWith(tag.toLowerCase()))));
         const expected = new Set([...tagged, ...from(a)].map((x) => x.id)).size;
         assertEq(await search(page, `tag:${tag.includes(' ') ? `"${tag}"` : tag} OR from:${a}`), expected, 'tag:x OR from:a');
       }
@@ -630,7 +643,7 @@ export async function run({ base, suite }) {
           const bar = document.querySelector('[data-library-toolbar]');
           const seen = (e) => e.getClientRects().length > 0;
           const stops = [...bar.querySelectorAll('input, button')].filter(seen).map((e) => { const r = e.getBoundingClientRect(); return { row: Math.round((r.top + r.height / 2) / 30), left: r.left, right: r.right }; });
-          return { fit: bar.dataset.fit, height: bar.offsetHeight, radios: [...bar.querySelectorAll('[role="radiogroup"]')].filter(seen).length, stops, over: document.documentElement.scrollWidth - innerWidth, title: bar.querySelector('h1').clientWidth, whole: bar.querySelector('h1').scrollWidth <= bar.querySelector('h1').clientWidth, language: bar.querySelectorAll('svg.lucide-languages').length && [...bar.querySelectorAll('button:has(svg.lucide-languages)')].some(seen) };
+          return { fit: bar.dataset.fit, height: bar.offsetHeight, radios: [...bar.querySelectorAll('[role="radiogroup"]')].filter(seen).length, stops, over: document.documentElement.scrollWidth - innerWidth, title: bar.querySelector('h1').clientWidth, whole: bar.querySelector('h1').scrollWidth <= bar.querySelector('h1').clientWidth, language: [...bar.querySelectorAll('button[aria-label^="Speak in"]')].some(seen) };
         });
         assertEq(g.fit, fit, `layout at ${width}`);
         assertEq(g.height, height, `height at ${width}`);
@@ -644,14 +657,14 @@ export async function run({ base, suite }) {
         await page.click(`[data-library-toolbar] button:has(${icon('ellipsis')})`);
         await page.waitForSelector('[role="menu"]', { timeout: 3000 });
         let inMenu = await page.$$('[role="menu"] [role="menuitemradio"]');
-        assertEq(`${g.radios},${inMenu.length}`, { wide: '1,0', tight: '0,0', stack: '0,4' }[fit], `layout control at ${width}: bar, menu`);
+        assertEq(`${g.radios},${inMenu.length}`, { wide: '1,0', tight: '0,0', stack: '0,3' }[fit], `layout control at ${width}: bar, menu`);
         if (fit === 'tight') {
           await page.keyboard.press('Escape');
           await page.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
           await page.click('[data-layout-menu]');
           await page.waitForSelector('[role="menuitemradio"]', { timeout: 3000 });
           inMenu = await page.$$('[role="menu"] [role="menuitemradio"]');
-          assertEq(inMenu.length, 4, 'layouts behind the button');
+          assertEq(inMenu.length, 3, 'layouts behind the button: no table in a window this narrow');
         }
         if (inMenu.length) {
           await inMenu[1].click();
@@ -905,6 +918,7 @@ export async function run({ base, suite }) {
 
     await place(suite, browser, base);
     await phoneAuthor(suite, browser, base);
+    await finding(suite, browser, base);
     await tenThousand(suite, browser, base);
   } finally {
     await close();
@@ -1200,7 +1214,7 @@ async function place(suite, browser, base) {
               const r = el.getBoundingClientRect();
               const th = document.querySelector('main [data-table-box] thead th');
               const bar = Math.max(document.querySelector('[data-library-toolbar]').getBoundingClientRect().bottom, th?.getBoundingClientRect().bottom ?? 0);
-              const floor = Math.min(innerHeight, ...[...document.querySelectorAll('[data-tab-bar], [data-bulk]')].map((e) => e.getBoundingClientRect()).filter((b) => b.height).map((b) => b.top));
+              const floor = Math.min(innerHeight, ...[...document.querySelectorAll('[data-tab-bar], [data-bulk]')].map((e) => e.getBoundingClientRect()).filter((b) => b.height && b.top > innerHeight / 2).map((b) => b.top)); // In a very short window they scroll away with the page.
               return { top: r.top, bottom: r.bottom, bar, floor };
             });
             const fits = s && s.bottom - s.top <= s.floor - s.bar;
@@ -1275,7 +1289,7 @@ async function tenThousand(suite, browser, base) {
     await stableCount(page);
     assertEq(await page.evaluate(() => scrollY), 0, 'scroll after a search');
     assert(await page.$('main [aria-posinset="1"]'), 'the first result is not drawn');
-    await page.keyboard.press('Escape');
+    await escapeSearch(page);
     await stableCount(page);
     let y = await yOf(page, at.id);
     assert(y !== null && Math.abs(y - at.y) <= 40, `after clearing ${at.id} is at ${y}, was at ${at.y}`);
@@ -1293,4 +1307,396 @@ async function tenThousand(suite, browser, base) {
     await page.emulateCPUThrottling(null);
   }, { timeout: 300_000 });
   await page.close();
+}
+
+/** Finding things (1.2.5): pills, unfinished filters, rows that show the match, suggestions, the Filters popover, narrow windows. */
+export async function finding(suite, browser, base) {
+  const c5 = suite.track(await newPage(browser, { viewport: { width: 1440, height: 900 }, label: 'library:finding' }));
+  const p = c5.page;
+  await openApp(p, base, { query: 'demo', hash: '#/library/all' });
+  // The checks before this one leave their layout and row height behind.
+  await p.evaluate(() => {
+    const KEY = '__twtdash_preview_storage';
+    localStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(KEY) ?? '{}'), settings: {} }));
+    localStorage.removeItem('twtdash:recent-searches');
+  });
+  await p.goto('about:blank');
+  await openApp(p, base, { query: 'demo', hash: '#/library/all' });
+  const all = (await idbAll(p, 'bookmarks')).filter((b) => !b.archived);
+  const field = 'main input[type=search]';
+  const value = () => p.$eval(field, (i) => i.value);
+  const leaveField = async () => {
+    await p.evaluate(() => document.activeElement.blur());
+    await p.waitForFunction(() => !document.querySelector('[data-suggestions]'), { timeout: 3000 });
+  };
+  /** Search, then leave the field, so the list of suggestions is not over the first posts. */
+  const find = async (q) => {
+    const n = await search(p, q);
+    await leaveField();
+    return n;
+  };
+  const options = () => p.$$eval('[data-suggestions] [role="option"]', (l) => l.map((o) => ({ kind: o.dataset.kind, text: o.textContent, on: o.getAttribute('aria-selected') === 'true' })));
+  /** Changes one post in the database and reads the page again. */
+  const change = async (id, x) => {
+    const b = (await idbAll(p, 'bookmarks')).find((r) => r.id === id);
+    await idbPut(p, 'bookmarks', [{ ...b, ...x, updatedAt: Date.now() }]);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => performance.getEntriesByName('data:complete').length > 0, { timeout: 60_000 });
+    await p.waitForSelector('main [data-id]');
+    await settle(p);
+  };
+  /** Another language, and the page read again. */
+  const speak = async (language) => {
+    await p.evaluate((l) => {
+      const KEY = '__twtdash_preview_storage';
+      const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      localStorage.setItem(KEY, JSON.stringify({ ...s, settings: { ...(s.settings ?? {}), language: l } }));
+    }, language);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction((l) => document.documentElement.lang === l && document.querySelector('main [data-id]'), { timeout: 20_000 }, language);
+    await settle(p);
+  };
+
+  await suite.check('category pills: one is chosen and the others stay, with their counts and places; two mean either', async () => {
+    const pills = () => p.$$eval('main [data-op^="cat:"]', (l) => l.map((b) => ({ text: b.textContent, on: b.getAttribute('aria-pressed') === 'true', n: Number(b.textContent.match(/\d+$/)[0]) })));
+    const press = (i) => p.evaluate((i) => document.querySelectorAll('main [data-op^="cat:"]')[i].click(), i);
+    const before = await pills();
+    assert(before.length >= 3, `${before.length} pills`);
+    await press(0);
+    assertEq(await stableCount(p), before[0].n, 'posts with the first');
+    await press(1);
+    assertEq(await stableCount(p), before[0].n + before[1].n, 'posts with either');
+    const now = await pills();
+    assertEq(now.map((b) => b.text).join('|'), before.map((b) => b.text).join('|'), 'the pills moved or changed');
+    assertEq(now.filter((b) => b.on).length, 2, 'pressed');
+    await press(1);
+    await press(0);
+    await stableCount(p);
+    assertEq(await value(), '', 'the field after both are off');
+  });
+
+  await suite.check('a filter that is still being typed hides nothing', async () => {
+    const rust = await find('rust');
+    assertEq(await search(p, 'rust from:'), rust, 'rust from:');
+    assertEq(await search(p, 'from:'), all.length, 'from: alone');
+    assertEq(await search(p, 'tag:"zz unfinished'), all.length, 'a tag whose quote is still open');
+    assertEq(await search(p, 'in:"zz unfinished'), 0, 'a collection is read from its beginning, also in an open quote');
+    await find('');
+  });
+
+  await suite.check('list, compact list and table: a match late in a post is on screen, and list rows are described', async () => {
+    const LATE = 'zzlateword';
+    const id = all.find((b) => !b.media.length && !b.card && !b.quoted).id;
+    await change(id, { text: `${'Plain words that say nothing of note, one after the other. '.repeat(6)}${LATE} and a little more.` });
+    for (const [key, compact] of [['2', false], ['2', true], ['3', false]]) {
+      await keys(p, key);
+      await p.evaluate(() => document.activeElement.blur());
+      if (compact) {
+        await p.click(`[data-library-toolbar] button:has(${icon('ellipsis')})`);
+        await clickText(p, '[role="menuitemcheckbox"]', /^Compact rows/);
+        // Keys pressed while the menu is still closing go to the menu.
+          await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      }
+      assertEq(await find(LATE), 1, 'found');
+      await settle(p);
+      const r = await p.$eval(`main [data-id="${id}"]`, (row) => {
+        const m = row.querySelector('mark');
+        if (!m) return null;
+        const box = m.getBoundingClientRect();
+        let cell = m.parentElement;
+        while (cell !== row && !/hidden|clip/.test(getComputedStyle(cell).overflow)) cell = cell.parentElement;
+        const c = cell.getBoundingClientRect();
+        return { inside: box.top >= c.top - 1 && box.bottom <= c.bottom + 1 && box.left >= c.left - 1 && box.right <= c.right + 1, height: row.offsetHeight };
+      });
+      assert(r?.inside, `layout ${key}${compact ? ' compact' : ''}: ${JSON.stringify(r)}`);
+      await find('');
+      if (key === '2') {
+        const lost = await p.$$eval('main div[data-id]', (l) => l.filter((e) => !(e.getAttribute('aria-describedby') ?? '').split(' ').some((x) => x && document.getElementById(x)?.textContent.trim())).length);
+        assertEq(lost, 0, 'rows without a description');
+      }
+      if (compact) {
+        await p.click(`[data-library-toolbar] button:has(${icon('ellipsis')})`);
+        await clickText(p, '[role="menuitemcheckbox"]', /^Compact rows/);
+        // Keys pressed while the menu is still closing go to the menu.
+          await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
+      }
+    }
+    await keys(p, '1');
+  });
+
+  await suite.check('list: found by its tag, a row says so in one line, and the rows do not overlap', async () => {
+    const id = all[1].id;
+    const tags = all[1].tags;
+    await change(id, { tags: [...tags, 'zzmatch'] });
+    await keys(p, '2');
+    assertEq(await find('zzmatch'), 1, 'found');
+    assertEq(await p.$eval(`main [data-id="${id}"] [data-match="tag"]`, (e) => e.querySelector('mark')?.textContent.replace('#', '')), 'zzmatch', 'the line');
+    await find('zzmatch OR the');
+    await sleep(600);
+    const over = await p.$$eval('main div[data-id][role="article"]', (l) => {
+      const r = l.map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+      return r.filter((x, i) => r[i + 1] && x.bottom > r[i + 1].top + 1).length;
+    });
+    assertEq(over, 0, 'rows that overlap');
+    await find('');
+    await keys(p, '1');
+    await change(id, { tags });
+  });
+
+  await suite.check('the field suggests people by name; the arrows choose, Enter takes, Escape closes the list, then clears; nothing is chosen for you', async () => {
+    const top = Object.entries(Object.groupBy(all, (b) => b.author.handle)).sort((a, b) => b[1].length - a[1].length)[0];
+    const [handle, posts] = top;
+    const start = posts[0].author.name.slice(0, 3);
+    await search(p, start);
+    await p.waitForSelector('[data-suggestions]', { timeout: 3000 });
+    let list = await options();
+    const at = list.findIndex((o) => o.kind === 'person' && o.text.includes(posts[0].author.name));
+    assert(at >= 0, `${posts[0].author.name} is not offered: ${JSON.stringify(list)}`);
+    assert(!list.some((o) => o.on), 'an option is chosen before a key says so');
+    assertEq(await value(), start, 'the field');
+    assertEq((await axeViolations(p, '[data-library-toolbar]')).join(), '', 'axe');
+    for (let i = 0; i <= at; i++) await p.keyboard.press('ArrowDown');
+    assert((await options())[at].on, 'the arrow did not choose');
+    assert(await p.$eval(field, (i) => !!document.getElementById(i.getAttribute('aria-activedescendant'))), 'the chosen one is not named to a screen reader');
+    await p.keyboard.press('Enter');
+    assertEq(await stableCount(p), posts.length, 'posts of that person');
+    assertEq((await value()).trim(), `from:"${handle}"`, 'the field after Enter');
+    // Down, then up again: the field itself is current.
+    await search(p, start);
+    await p.waitForSelector('[data-suggestions]');
+    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('ArrowUp');
+    assertEq(await p.$eval(field, (i) => i.getAttribute('aria-activedescendant')), null, 'after Down and Up');
+    assert(await p.$('[data-suggestions]'), 'the list is not open before Escape');
+    await escapeSearch(p);
+    assert(!(await p.$('[data-suggestions]')), 'the list is back after the search was cleared');
+    // An input method that is still composing keeps its Enter.
+    await search(p, 'rust');
+    await p.$eval(field, (i) => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })));
+    assert(await p.evaluate((f) => document.activeElement === document.querySelector(f), field), 'Enter while composing left the field');
+    await find('');
+  });
+
+  await suite.check('an empty field offers the last searches; one that found nothing is not kept; Clear empties the list', async () => {
+    await p.evaluate(() => localStorage.removeItem('twtdash:recent-searches'));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('main article[data-id]');
+    await settle(p);
+    await search(p, 'design');
+    await p.keyboard.press('Enter');
+    await find('zzzzqq');
+    await search(p, '');
+    await leaveField();
+    await p.keyboard.press('/');
+    await p.waitForSelector('[data-suggestions]', { timeout: 3000 });
+    assertEq((await options()).map((o) => `${o.kind}:${o.text}`).join(), 'recent:design', 'offered');
+    assertEq((await axeViolations(p, '[data-library-toolbar]')).join(), '', 'axe');
+    await p.click('[data-suggestions] button');
+    await p.waitForFunction(() => !document.querySelector('[data-suggestions]'), { timeout: 3000 });
+    assert(await p.evaluate((f) => document.activeElement === document.querySelector(f), field), 'the focus after Clear');
+    assertEq(await p.evaluate(() => localStorage.getItem('twtdash:recent-searches')), null, 'what is stored');
+    await leaveField();
+  });
+
+  await suite.check('Filters: add a tag, then another; chips go one at a time; Escape closes the list first; what the rows cannot say is a chip too', async () => {
+    await p.click('main [role="search"] button:has(svg.lucide-sliders-horizontal)');
+    const dialog = '[role="dialog"]';
+    await p.waitForSelector(dialog);
+    const add = `${dialog} button[aria-label="Add: Tag"]`;
+    assert(await p.$(add), `no Add for tags: ${await p.$$eval(`${dialog} button[aria-label]`, (l) => l.map((b) => b.getAttribute('aria-label')).join())}`);
+    await p.click(add);
+    await p.waitForSelector('[data-checklist] [role="option"]');
+    await p.keyboard.press('Enter');
+    const first = (await value()).match(/^tag:"(.+)"$/)?.[1];
+    assert(first, `the field says ${await value()}`);
+    const having = (...t) => all.filter((b) => t.every((x) => b.tags.includes(x))).length;
+    assertEq(await stableCount(p), having(first), `posts with exactly ${first}`);
+    assert(await p.$('[data-checklist] [role="option"][aria-selected="true"]'), 'the row is not ticked, or the list is gone');
+    for (const theme of ['light', 'dark']) {
+      await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+      await sleep(300);
+      assertEq((await axeViolations(p, dialog)).join(), '', `axe, ${theme}`);
+    }
+    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('Enter');
+    const both = [...(await value()).matchAll(/tag:"([^"]+)"/g)].map((m) => m[1]);
+    assertEq(both.length, 2, await value());
+    assertEq(await stableCount(p), having(...both), 'posts with both');
+    assert(/all of these/i.test(await p.$eval(dialog, (d) => d.innerText)), 'the row does not say that both are needed');
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('[data-checklist]'), { timeout: 3000 });
+    assert(await p.$(dialog), 'Escape in the list closed the whole popover');
+    await p.click(`${dialog} [data-chip]`);
+    assertEq(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Add: Tag', 'the focus after a chip');
+    await p.click(`${dialog} [data-chip]`);
+    assertEq(await value(), '', 'the field after both chips');
+    await clickText(p, `${dialog} button`, /^No tags$/);
+    assertEq(await stableCount(p), having() - all.filter((b) => b.tags.length).length, 'posts without tags');
+    await clickText(p, `${dialog} button`, /^No tags$/);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction((d) => !document.querySelector(d), { timeout: 3000 }, dialog);
+    await find('after:2025-01-01 rust');
+    await p.click('main [role="search"] button:has(svg.lucide-sliders-horizontal)');
+    await p.waitForSelector(`${dialog} [data-chip]`);
+    assertEq(await p.$$eval(`${dialog} [data-chip]`, (l) => l.map((e) => e.textContent).join()), 'after:2025-01-01', 'chips');
+    await p.click(`${dialog} [data-chip]`);
+    assertEq((await value()).trim(), 'rust', 'the words stay');
+    assertEq(await p.evaluate(() => document.activeElement.textContent), 'Advanced search', 'the focus after the last chip of its row');
+    await p.keyboard.press('Escape');
+    await p.waitForFunction((d) => !document.querySelector(d), { timeout: 3000 }, dialog);
+    await find('');
+  });
+
+  await suite.check('an operator picked in the help closes the filters and goes on in the field, also from the sheet on a phone', async () => {
+    const was = p.viewport();
+    const filters = '[role="dialog"]';
+    try {
+      for (const size of [was, { ...was, width: 360, height: 780 }]) {
+        await p.setViewport(size);
+        await find('');
+        await p.click('main [role="search"] button:has(svg.lucide-sliders-horizontal)');
+        await p.waitForSelector(filters);
+        // On a phone it slides in: a click aimed at a moving sheet misses.
+        await p.waitForFunction((d) => document.querySelector(d)?.getAnimations({ subtree: true }).every((a) => a.playState !== 'running'), {}, filters);
+        // It stays unfolded from the time before.
+        if (!(await p.$(`${filters} button[aria-expanded="true"]`))) await clickText(p, `${filters} button`, /^Advanced search$/);
+        await clickText(p, `${filters} button`, /^"system design"/);
+        await p.waitForFunction((d) => !document.querySelector(d) && document.activeElement?.matches('main input[type=search]'), { timeout: 3000 }, filters);
+        assertEq(await p.evaluate(() => [document.activeElement.value, document.activeElement.selectionStart].join()), '"",1', `the field and its caret at ${size.width}px`);
+      }
+    } finally {
+      await p.setViewport(was);
+      await find('');
+    }
+  });
+
+  await suite.check('scrolled away from the current post, J shows it again first, then goes on', async () => {
+    const order = await p.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.dataset.id));
+    await p.focus(`main article[data-id="${order[0]}"]`);
+    await keys(p, 'j', 'k');
+    const here = () => p.evaluate(() => ({ id: document.activeElement.dataset?.id ?? null, top: document.activeElement.getBoundingClientRect().top }));
+    assertEq((await here()).id, order[0], 'before');
+    await p.evaluate(() => window.scrollTo(0, innerHeight * 3));
+    await sleep(500);
+    await keys(p, 'j');
+    await sleep(300);
+    const back = await here();
+    assertEq(back.id, order[0], 'after the first J');
+    assert(back.top >= 0 && back.top < 900, `it is at ${back.top}`);
+    await keys(p, 'j');
+    await sleep(200);
+    assertEq((await here()).id, order[1], 'after the second J');
+    await p.evaluate(() => (document.activeElement.blur(), window.scrollTo(0, 0)));
+  });
+
+  await suite.check('table: Tags and Collections where there is room, folded away beside an open post; whole dates on one line, in English and Hindi', async () => {
+    const vp = p.viewport();
+    try {
+      const old = all[2].id;
+      await change(old, { savedAt: Date.UTC(2023, 8, 24, 12), createdAt: Date.UTC(2023, 8, 24, 12) });
+      await p.setViewport({ width: 1920, height: 1000 });
+      await keys(p, '3');
+      await p.waitForSelector('main thead');
+      const heads = () => p.$$eval('main thead th', (l) => l.filter((e) => e.getClientRects().length && e.offsetWidth > 1).map((e) => e.textContent.trim()));
+      const wide = await heads();
+      assert(wide.includes('Tags') && wide.includes('Collections'), wide.join());
+      await p.setViewport({ width: 1280, height: 900 });
+      await p.$eval('main tr[data-id]', (e) => e.click());
+      await p.waitForSelector('[data-reading-pane]');
+      await sleep(500);
+      const slim = await heads();
+      assert(!slim.includes('Tags') && !slim.includes('Collections'), slim.join());
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('[data-reading-pane]'), { timeout: 3000 });
+      for (const language of ['en', 'hi']) {
+        await speak(language);
+        await keys(p, '3');
+        await find('is:read OR is:unread');
+        await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await sleep(500);
+        await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await sleep(300);
+        const dates = await p.$$eval('main tr[data-id] time', (l) => l.map((e) => ({ s: e.textContent, cut: e.closest('td').scrollWidth > e.closest('td').clientWidth, lines: e.getClientRects().length, year: /2023/.test(e.textContent) })));
+        assert(dates.some((d) => d.year), `${language}: the old post is not on screen: ${dates.map((d) => d.s).join()}`);
+        assertEq(dates.filter((d) => d.cut || d.lines > 1).map((d) => d.s).join(), '', `${language}: dates cut or wrapped`);
+        await find('');
+      }
+    } finally {
+      await speak('en');
+      await p.setViewport(vp);
+      await keys(p, '1');
+      await settle(p);
+    }
+  });
+
+  await suite.check('list at 1920: rows end where reading ends', async () => {
+    const vp = p.viewport();
+    await p.setViewport({ width: 1920, height: 1000 });
+    await keys(p, '2');
+    await settle(p);
+    const w = await p.$$eval('main div[data-id][role="article"]', (l) => Math.max(...l.map((e) => e.offsetWidth)));
+    assert(w <= 1064, `${w}px wide`);
+    await p.setViewport(vp);
+    await keys(p, '1');
+  });
+
+  await suite.check('no result and an old sync: a line says so and offers Sync now; not after a fresh sync', async () => {
+    for (const [ago, there] of [[2 * DAY, true], [60_000, false]]) {
+      await p.evaluate(
+        (at) => {
+          const KEY = '__twtdash_preview_storage';
+          const s = JSON.parse(localStorage.getItem(KEY));
+          s.lastSync = { ...(s.lastSync ?? {}), bookmark: at };
+          localStorage.setItem(KEY, JSON.stringify(s));
+        },
+        Date.now() - ago,
+      );
+      // One post of the reader's own: the line is never shown for samples alone.
+      const [b] = await idbAll(p, 'bookmarks');
+      await idbPut(p, 'bookmarks', [{ ...b, id: '1999999999999999999' }]);
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-id]');
+      await settle(p);
+      assertEq(await find('zzzzqq'), 0, 'posts');
+      await sleep(300);
+      assertEq(!!(await p.$('[data-stale-hint]')), there, `synced ${ago} ms ago`);
+      if (there) assertEq((await axeViolations(p, 'main')).join(), '', 'axe');
+      await find('');
+    }
+  });
+  await p.close();
+  suite.untrack(c5);
+
+  await suite.check('phone: a saved Table is a compact list there and a table again on a wide window; the gallery has two columns; no suggestions', async () => {
+    const c = suite.track(await newPage(browser, { viewport: { width: 390, height: 844 }, label: 'library:phone-table' }));
+    const { page } = c;
+    await page.evaluateOnNewDocument(() => {
+      const KEY = '__twtdash_preview_storage';
+      const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      if (sessionStorage.getItem('qa-table')) return;
+      sessionStorage.setItem('qa-table', '1');
+      localStorage.setItem(KEY, JSON.stringify({ ...s, settings: { ...(s.settings ?? {}), defaultView: 'table' } }));
+    });
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('__twtdash_preview_storage')).settings.defaultView);
+    await openApp(page, base, { query: 'demo', hash: '#/library/all' });
+    await page.waitForSelector('main div[data-id][role="article"]');
+    assert(!(await page.$('main table')), 'a table on a phone');
+    assertEq(await saved(), 'table', 'the choice');
+    await search(page, 'ma');
+    assert(!(await page.$('[data-suggestions]')), 'suggestions on a phone');
+    await search(page, '');
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.waitForSelector('main table', { timeout: 5000 });
+    await page.evaluate(() => document.activeElement.blur());
+    await keys(page, '4');
+    for (const width of [390, 320]) {
+      await page.setViewport({ width, height: 844 });
+      await page.waitForFunction(() => document.querySelectorAll('main [data-vkey] img').length > 1, { timeout: 5000 });
+      await settle(page);
+      const tops = await page.$$eval('main [data-vkey]', (l) => l.slice(0, 2).map((e) => Math.round(e.getBoundingClientRect().top)));
+      assertEq(tops[0], tops[1], `the first two pictures at ${width}`);
+    }
+    await page.close();
+    suite.untrack(c);
+  });
 }

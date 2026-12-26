@@ -1,4 +1,4 @@
-import { savedTimeKnown } from '@/components/home/saved-time';
+import { savedTimeKnown, type Dated } from './saved-time';
 import type { SortKey } from './query';
 import type { Bookmark } from './types';
 
@@ -10,8 +10,13 @@ export type DateBasis = 'saved' | 'posted';
  */
 export const dateBasis = (sort: SortKey): DateBasis => (sort === 'newest' || sort === 'oldest' ? 'posted' : 'saved');
 
+export type SortMetric = 'likes' | 'views';
+
+/** The number a list is in order of, if it is: its posts show that in the place of their date. */
+export const sortMetric = (sort: SortKey): SortMetric | undefined => (sort === 'likes' || sort === 'likes-asc' ? 'likes' : sort === 'views' || sort === 'views-asc' ? 'views' : undefined);
+
 /** The one date shown beside a post, on every screen. The saved date when it is really known, else the posted date. */
-export function postDate(b: Pick<Bookmark, 'savedAt' | 'capturedAt' | 'createdAt' | 'sortIndex'>, by: DateBasis = 'saved'): { at: number; basis: DateBasis } {
+export function postDate(b: Dated, by: DateBasis = 'saved'): { at: number; basis: DateBasis } {
   return by === 'saved' && savedTimeKnown(b) ? { at: b.savedAt, basis: 'saved' } : { at: b.createdAt, basis: 'posted' };
 }
 
@@ -32,7 +37,7 @@ const BY_DATE: ReadonlySet<SortKey> = new Set(['saved', 'saved-asc', 'newest', '
  * whose save time is not known sit where the import put them, so they get a heading of their own; when that
  * would happen in more than one place the headings would say nothing, and there are none.
  */
-export function dateGroups(items: ReadonlyArray<Pick<Bookmark, 'id' | 'savedAt' | 'capturedAt' | 'createdAt' | 'sortIndex'>>, sort: SortKey, now = Date.now()): Map<string, DateGroup> {
+export function dateGroups(items: ReadonlyArray<Dated & Pick<Bookmark, 'id'>>, sort: SortKey, now = Date.now()): Map<string, DateGroup> {
   const groups = new Map<string, DateGroup>();
   if (!BY_DATE.has(sort)) return groups;
   const day = new Date(now);

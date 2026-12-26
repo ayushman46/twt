@@ -4,9 +4,9 @@ import { mediaUrl } from '@/lib/format';
 import type { Bookmark, Category } from '@/lib/types';
 import { PostDate } from '@/components/PostDate';
 import { UnreadDot } from '@/components/TweetCard';
-import { postLang } from '@/components/TweetText';
+import { postDir, postLang } from '@/components/TweetText';
 import { cn } from '@/components/ui/primitives';
-import { columnStarts, plainText } from './featured';
+import { columnStarts, listWords } from './featured';
 import { itemClass, ONE_LINE } from './styles';
 
 const pictureOf = (b: Bookmark) => b.media[0]?.url ?? b.card?.image;
@@ -14,10 +14,11 @@ const pictureOf = (b: Bookmark) => b.media[0]?.url ?? b.card?.image;
 /** A post as a list shows it: its words, then one quiet line about them. */
 export function ItemWords({ b, category, className }: { b: Bookmark; category?: Category; className: string }) {
   const t = useT();
+  const { text, lang } = listWords(b);
   return (
     <span className="block min-w-0 flex-1">
-      <span lang={postLang(b.lang)} dir="auto" className={cn('fp-words text-body text-pretty break-words text-fg', className)}>
-        {plainText(b) || t('common.mediaPost')}
+      <span lang={postLang(lang)} dir={postDir(lang)} className={cn('fp-words text-body text-pretty break-words text-fg', className)}>
+        {text || t('common.mediaPost')}
       </span>
       <span className="mt-1.5 flex min-w-0 items-center gap-[5px] text-[12px] leading-4 whitespace-nowrap text-muted">
         {b.read ? null : (
@@ -49,7 +50,7 @@ export function NewestList({ posts, categories, activeId, onOpen }: { posts: Boo
   const third = Math.ceil(posts.length / 3);
   const pictured = new Set([0, 1, 2].map((i) => posts.slice(i * third, (i + 1) * third).find(pictureOf)?.id));
   // About how tall each post is in a column: its words (up to four lines), its byline, and its picture.
-  const heights = posts.map((b) => Math.min(4, Math.ceil(plainText(b).length / 44)) * 23 + 46 + (pictured.has(b.id) ? 210 : 0));
+  const heights = posts.map((b) => Math.min(4, Math.ceil(listWords(b).text.length / 44)) * 23 + 46 + (pictured.has(b.id) ? 210 : 0));
   const [two, three] = [columnStarts(heights, 2), columnStarts(heights, 3)];
   return (
     <ul className="fp-columns" style={{ '--n': Math.min(3, posts.length) } as CSSProperties}>

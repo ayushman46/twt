@@ -2,7 +2,7 @@
 import { getLocale, t, type MessageKey } from '@/i18n';
 import { fmtAgo, fmtAgoShort, fmtShortDate } from './format';
 import { MessageError } from './messages';
-import { foundNone, type SyncAction, type SyncView } from './sync-status';
+import { foundNone, stoppedByHand, type SyncAction, type SyncView } from './sync-status';
 import type { SyncMode, SyncState } from './storage';
 import type { Source, SyncReason, SyncRun } from './types';
 
@@ -15,28 +15,36 @@ const REASONS: Record<SyncReason, MessageKey> = {
   rateLimited: 'sync.reason.rateLimited',
   loadFailed: 'sync.reason.loadFailed',
   couldNotOpen: 'sync.reason.couldNotOpen',
+  xChanged: 'sync.reason.xChanged',
+  pageMissing: 'sync.reason.pageMissing',
+  noList: 'sync.reason.noList',
+  locked: 'sync.reason.locked',
 };
 
 export function syncReasonText(reason: SyncReason | undefined): string {
   return t((reason && REASONS[reason]) || 'sync.reason.unknown');
 }
 
-/** One line that says where syncing stands. `total` is the number of posts in the library. */
-export function syncStatusText(v: SyncView, total: number): string {
+/** `firstImport` (see needsFirstImport), when it is known: synced, but never the bookmarks, means only likes were. */
+type StatusView = SyncView & { firstImport?: boolean };
+
+/** One line that says where syncing stands. The number of posts in the library is not part of it: it would count more than this sync. */
+export function syncStatusText(v: StatusView): string {
   if (v.kind === 'failed' && v.login) return t(v.login === 'waiting' ? 'sync.logInFirst' : v.first ? 'sync.loggedInFirst' : 'sync.loggedIn');
   switch (v.kind) {
     case 'syncing':
-      return t('sync.inXTab');
+      return t(v.source === 'like' ? 'popup.syncingLikes' : 'popup.syncingBookmarks');
     case 'paused':
       return t('sync.statusPaused');
     case 'failed':
       return t('sync.statusFailed', { reason: syncReasonText(v.reason) });
     case 'stopped':
+      if (v.reason === 'pageMissing') return t('sync.statusPartly', { count: v.found });
       return t('sync.statusStopped', { count: v.found, reason: syncReasonText(v.reason) });
     case 'interrupted':
-      return total ? t('sync.statusInterrupted', { count: total }) : t('sync.statusInterruptedEmpty');
+      return v.reason ? t(v.source === 'like' ? 'sync.statusInterruptedLikes' : 'sync.statusInterruptedBookmarks', { reason: syncReasonText(v.reason) }) : t('sync.statusInterruptedEmpty');
     case 'synced':
-      return t('sync.synced', { when: fmtAgo(v.at) });
+      return v.firstImport ? t('sync.likesOnly') : t('sync.synced', { when: fmtAgo(v.at) });
     case 'never':
       return t('sync.never');
   }
@@ -46,9 +54,9 @@ export function syncStatusText(v: SyncView, total: number): string {
  * The status in the width of the sidebar's footer. English: "Synced 2h". Elsewhere a bare "2 hours" next to
  * the word sync reads as how long it takes, so it says how long ago; the sync icon beside it says what.
  */
-export function syncStatusShort(v: SyncView, total: number): string {
+export function syncStatusShort(v: StatusView): string {
   if (v.kind === 'never') return t('sync.neverShort');
-  if (v.kind !== 'synced') return syncStatusText(v, total);
+  if (v.kind !== 'synced' || v.firstImport) return syncStatusText(v);
   return getLocale() === 'en' ? t('sync.synced', { when: fmtShortDate(v.at) }) : fmtAgoShort(v.at);
 }
 
@@ -86,6 +94,10 @@ const FIXES: Partial<Record<SyncReason, MessageKey>> = {
   rateLimited: 'sync.fix.rateLimited',
   loadFailed: 'sync.fix.loadFailed',
   couldNotOpen: 'sync.fix.couldNotOpen',
+  xChanged: 'sync.fix.xChanged',
+  pageMissing: 'sync.fix.pageMissing',
+  noList: 'sync.fix.noList',
+  locked: 'sync.fix.locked',
 };
 
 /** What to do about a sync that failed, stopped or never finished. */
@@ -98,7 +110,8 @@ export function syncFixText(v: SyncView): string | undefined {
     case 'interrupted':
       return t('sync.fix.interrupted');
     case 'stopped':
-      return t('sync.fix.stopped');
+      if (stoppedByHand(v)) return undefined;
+      return t(v.reason === 'pageMissing' ? 'sync.fix.pageMissing' : 'sync.fix.stopped');
     case 'paused':
       return t('sync.fix.paused');
     default:
@@ -133,13 +146,18 @@ export function syncResult(s: SyncState, firstImportDone = false): SyncResult | 
   const r = outcome(s, firstImportDone);
   if (!r) return null;
   // What else happened to the library on the way.
-  const also = [r.description, s.samplesGone ? t('sync.samplesRemoved') : '', skippedText(s.skipped)].filter(Boolean).join(' ');
+  const also = [r.description, s.samplesGone ? t('sync.samplesRemoved') : '', skippedText(s.skipped), unreadText(s.unread)].filter(Boolean).join(' ');
   return also ? { ...r, description: also } : r;
 }
 
 /** "3 posts you removed from twtdash were left out.", or nothing. */
 export function skippedText(skipped: number | undefined): string | undefined {
   return skipped ? t('sync.skipped', { count: skipped }) : undefined;
+}
+
+/** "3 posts on X could not be read and were not saved.", or nothing. */
+export function unreadText(unread: number | undefined): string | undefined {
+  return unread ? t('sync.unread', { count: unread }) : undefined;
 }
 
 function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
@@ -163,22 +181,32 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
     if (s.added) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }) };
     return { kind: 'success', title: t(likes ? 'sync.resultNoneLikes' : 'sync.resultNone') };
   }
+  if (s.status === 'stopped' && s.reason === 'pageMissing') {
+    return { kind: 'info', title: t('sync.statusPartly', { count: s.found }), description: t('sync.fix.pageMissing'), retry: { label: t('sync.tryAgain'), mode: s.mode } };
+  }
   if (s.status === 'stopped') {
     return { kind: 'info', title: t('sync.statusStopped', { count: s.found, reason: syncReasonText(s.reason) }), retry: { label: t('sync.resume'), mode: s.mode } };
   }
   if (s.status === 'error') {
-    return { kind: 'error', title: t('sync.statusFailed', { reason: syncReasonText(s.reason) }), retry: { label: t('sync.tryAgain'), mode: s.mode } };
+    return {
+      kind: 'error',
+      title: t('sync.statusFailed', { reason: syncReasonText(s.reason) }),
+      description: t((s.reason && FIXES[s.reason]) || 'sync.fix.generic'),
+      // X asked to slow down: the advice is to wait, so no button that does the opposite.
+      retry: s.reason === 'rateLimited' ? undefined : { label: t('sync.tryAgain'), mode: s.mode },
+    };
   }
   return null;
 }
 
 /** How a past run ended, for the sync history (nothing to add for a run that finished). */
-export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'skipped'>): string | undefined {
-  return [runEnd(r), skippedText(r.skipped)].filter(Boolean).join(' · ') || undefined;
+export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'skipped' | 'unread'>): string | undefined {
+  return [runEnd(r), skippedText(r.skipped), unreadText(r.unread)].filter(Boolean).join(' · ') || undefined;
 }
 
 function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended'>): string | undefined {
   if (r.status === 'error') return t('sync.runFailed', { reason: syncReasonText(r.reason) });
+  if (r.reason === 'pageMissing') return t('sync.runPartly');
   if (r.status === 'stopped') return t('sync.runStopped', { reason: syncReasonText(r.reason) });
   // Runs recorded before `ended` existed say nothing either way.
   if (r.mode === 'full' && r.ended === false) return t('sync.runEarly');

@@ -1,11 +1,15 @@
 import { ChartColumn } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { catName, t, tMaybe, useLocale, useT, type MessageKey } from '@/i18n';
 import { fmtCompact, fmtDate, fmtMonthDay, fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
+import type { Scope } from '@/lib/query';
+import { withLibraryAddress } from '@/lib/url-state';
+import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
-import { scopeHash, searchLibrary } from '@/hooks/route';
+import { usePostKeys } from '@/hooks/post-keys';
+import { parseHash, scopeHash, searchLibrary } from '@/hooks/route';
 import { useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
@@ -13,14 +17,16 @@ import { ColumnChart } from '@/components/ColumnChart';
 import { DetailPanel } from '@/components/DetailPanel';
 import { plainText } from '@/components/home/featured';
 import { TEXT_LINK } from '@/components/home/styles';
-import { leader, makeup, PART_ORDER, select, timeFinding, timeline, usualRate, WHEN_MIN, whenSaved, type Range, type Timeline, type Unit, type When } from '@/components/insights/analyze';
+import { defaultRange, leader, makeup, PART_ORDER, rangeOf, rangeQuery, select, timeFinding, timeline, usualRate, WHEN_MIN, whenSaved, type Range, type Timeline, type Unit, type When } from '@/components/insights/analyze';
 import { RankedList } from '@/components/insights/RankedList';
 import { DataTable, Section } from '@/components/insights/Section';
 import { WeekGrid, weekdays } from '@/components/insights/WeekGrid';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
-import { postLang } from '@/components/TweetText';
+import { postDir, postLang } from '@/components/TweetText';
 import { Button, EmptyState, Page, PageHeader, cn } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/segmented';
+
+const NO_POSTS: never[] = [];
 
 const RANGES: Array<{ id: Range; label: MessageKey }> = [
   { id: '30d', label: 'insights.range.30d' },
@@ -47,7 +53,7 @@ function periodTick(start: number, unit: Unit, first: boolean): string {
 
 const UNIT_LABEL: Record<Unit, MessageKey> = { day: 'insights.day', week: 'insights.week', month: 'insights.month', year: 'insights.year' };
 
-/** About how many, without false precision: 0.7, 4.3, 27. */
+/** About how many, without false precision: 0.7, 4.3, 27. Under 0.05 it would say 0. */
 const about = (n: number) => (n < 10 ? String(Math.round(n * 10) / 10) : fmtNumber(Math.round(n)));
 
 function OverTime({ line }: { line: Timeline }) {
@@ -76,7 +82,7 @@ function OverTime({ line }: { line: Timeline }) {
     <Section
       id="time"
       title={title}
-      note={rate !== undefined && rate > 0 ? `${unitNote} ${t('insights.timeRate', { unit, n: about(rate) })}` : unitNote}
+      note={rate !== undefined && rate >= 0.05 ? `${unitNote} ${t('insights.timeRate', { unit, n: about(rate) })}` : unitNote}
       table={
         <DataTable
           caption={t('chart.aria')}
@@ -134,13 +140,35 @@ export function InsightsView() {
   const lib = useLibrary();
   const activeId = useUi((s) => s.activeId);
   const openDetail = useUi((s) => s.openDetail);
-  const [range, setRange] = useState<Range>('12m');
+  // The chosen range is kept in the address, so that Back from a row finds the page as it was left.
+  const [chosen, setChosen] = useState(() => rangeOf(location.hash));
+  useEffect(() => {
+    const onChange = () => {
+      if (parseHash(location.hash).page === 'insights') setChosen(rangeOf(location.hash));
+    };
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  const setRange = (id: Range) => {
+    setChosen(id);
+    try {
+      history.replaceState(history.state, '', `#/insights?range=${id}`);
+    } catch {
+      /* some browsers limit how often the address may change */
+    }
+  };
+  const usual = useMemo(() => defaultRange(lib.bookmarks), [lib.bookmarks]);
+  const range = chosen ?? usual;
 
-  const { posts, timed, undated, line, when, mix } = useMemo(() => {
+  const { posts, timed, undated, line, when, mix, savedIn } = useMemo(() => {
     const now = Date.now();
     const s = select(lib.bookmarks, range, now);
-    return { ...s, line: timeline(s.timed, range, now), when: whenSaved(s.timed), mix: makeup(s.posts) };
+    return { ...s, line: timeline(s.timed, range, now), when: whenSaved(s.timed), mix: makeup(s.posts), savedIn: rangeQuery(range, now) };
   }, [lib.bookmarks, range]);
+
+  // Only beside an open post: with none, J must not take the page to this one list.
+  const [{ singleKeyShortcuts }] = useSettings();
+  usePostKeys(activeId ? mix.popular : NO_POSTS, lib.byId, singleKeyShortcuts);
 
   const pending = lib.loading || lib.partial;
   const empty = !pending && !lib.counts.total;
@@ -201,13 +229,15 @@ export function InsightsView() {
   const topicLead = leads(topic);
   const personLead = leads(person);
   const kindLead = leads(kind);
+  /** The posts behind a row: its place in the library, for the same time. */
+  const link = (scope: Scope) => withLibraryAddress(scopeHash(scope), { q: savedIn, sort: 'saved' });
   const nameOf = (key: string) => mix.people.find((p) => p.key === key)?.name ?? key;
 
   return (
     <>
       <Page className="@container">
         {header}
-        {undated ? <p className="pt-2 text-[13px] leading-5 text-muted">{t(range === 'all' ? 'insights.undatedAll' : 'insights.undated', { count: undated })}</p> : null}
+        {undated ? <p className="pt-2 text-[13px] leading-5 text-muted">{t(range !== 'all' ? 'insights.undated' : timed.length ? 'insights.undatedAll' : 'insights.undatedOnly', { count: undated })}</p> : null}
 
         {!total ? (
           <EmptyState
@@ -222,7 +252,7 @@ export function InsightsView() {
         ) : (
           <div className="space-y-16 pt-6 @4xl:pt-8">
             {timed.length ? <OverTime line={line} /> : null}
-            <WhenYouSave when={when} />
+            {timed.length ? <WhenYouSave when={when} /> : null}
 
             <div className="grid grid-cols-1 gap-x-16 gap-y-16 @4xl:grid-cols-2">
               <Section
@@ -240,7 +270,7 @@ export function InsightsView() {
                   key={range}
                   rows={mix.topics.map((r) => {
                     const c = lib.categoryMap.get(r.key);
-                    return { ...r, name: catLabel(r.key), icon: c ? <CategoryGlyph category={c} className="size-4 text-muted" /> : undefined, href: scopeHash({ kind: 'category', value: r.key }), lead: topicLead.has(r.key) };
+                    return { ...r, name: catLabel(r.key), icon: c ? <CategoryGlyph category={c} className="size-4 text-muted" /> : undefined, href: link({ kind: 'category', value: r.key }), lead: topicLead.has(r.key) };
                   })}
                 />
               </Section>
@@ -257,7 +287,8 @@ export function InsightsView() {
               >
                 <RankedList
                   key={range}
-                  rows={mix.people.slice(0, 12).map((p) => ({ ...p, icon: <Avatar src={p.avatar} name={p.name} handle={p.key} size={20} />, href: scopeHash({ kind: 'author', value: p.key }), lead: personLead.has(p.key) }))}
+                  total={mix.peopleCount}
+                  rows={mix.people.slice(0, 12).map((p) => ({ ...p, icon: <Avatar src={p.avatar} name={p.name} handle={p.key} size={20} />, href: link({ kind: 'author', value: p.key }), lead: personLead.has(p.key) }))}
                 />
               </Section>
 
@@ -277,7 +308,7 @@ export function InsightsView() {
                   <RankedList
                     key={range}
                     max={total}
-                    rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : scopeHash({ kind: 'facet', value: r.key }), lead: kind.kind === 'one' && kindLead.has(r.key) }))}
+                    rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : link({ kind: 'facet', value: r.key }), lead: kind.kind === 'one' && kindLead.has(r.key) }))}
                   />
                 </Section>
 
@@ -306,7 +337,7 @@ export function InsightsView() {
                           className={cn('flex w-full items-start gap-6 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-tile', activeId === b.id && 'bg-tile-hover')}
                         >
                           <span className="min-w-0 max-w-[720px] flex-1">
-                            <span lang={postLang(b.lang)} dir="auto" className="line-clamp-2 text-body break-words text-fg">
+                            <span lang={postLang(b.lang)} dir={postDir(b.lang)} className="line-clamp-2 text-body break-words text-fg">
                               {plainText(b) || t('common.mediaPost')}
                             </span>
                             <span className="mt-1 block truncate text-[12px] text-muted">{b.author.name || `@${b.author.handle}`}</span>

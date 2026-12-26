@@ -1,4 +1,4 @@
-import { ExternalLink, Pencil, StickyNote } from 'lucide-react';
+import { Clock, ExternalLink, Pencil, StickyNote } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@/i18n';
 import { editNote } from '@/lib/drafts';
@@ -9,7 +9,7 @@ import type { Bookmark, Category, RecallCard } from '@/lib/types';
 import { Avatar, Verified } from '../Brand';
 import { CategoryChip, StarIcon } from '../TweetCard';
 import { ArticleCard, PollView, QuotedPost } from '../TweetParts';
-import { TweetText } from '../TweetText';
+import { TweetText, postDir, postLang } from '../TweetText';
 import { Tip } from '../ui/overlays';
 import { Button, Kbd, Textarea, cn } from '../ui/primitives';
 import { savedTimeKnown } from '../home/saved-time';
@@ -111,7 +111,17 @@ function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean;
       </div>
     );
   }
-  return <AddNote onClick={() => setEditing(true)} keys={keys} className="mt-3 -ml-3 h-11 sm:hidden" />;
+  return null;
+}
+
+/** "Read tomorrow": not now, and without an answer. Under the post on a phone, beside Skip elsewhere. */
+export function ReadLater({ onClick, className }: { onClick: () => void; className?: string }) {
+  const t = useT();
+  return (
+    <Button data-recall-later size="sm" variant="ghost" onClick={onClick} className={cn('text-muted hover:text-fg', className)}>
+      <Clock /> {t('recall.readLater')}
+    </Button>
+  );
 }
 
 /** Under the post on a phone; from 640px beside Skip, where the answers cannot cover it. */
@@ -139,18 +149,26 @@ export function RecallPost({
   card,
   category,
   now,
+  opening,
+  revealed,
   noteOpen,
   setNoteOpen,
   onOpen,
+  onLater,
   keys,
 }: {
   b: Bookmark;
   card?: RecallCard;
   category?: Category;
   now: number;
+  /** Only this much of the post is shown, with a question; the rest is not in the page at all. */
+  opening?: string | null;
+  /** The rest was just asked for: it fades in. */
+  revealed?: boolean;
   noteOpen: boolean;
   setNoteOpen: (v: boolean) => void;
   onOpen: () => void;
+  onLater: () => void;
   keys: boolean;
 }) {
   const t = useT();
@@ -195,23 +213,40 @@ export function RecallPost({
         </div>
       </div>
 
-      {b.text ? <TweetText text={b.text} lang={b.lang} className={cn('text-pretty text-fg', textClass(b))} /> : wordless ? <p className="text-[15px] leading-[23px] text-fg-2">{t('recall.noText')}</p> : null}
+      {opening ? (
+        <>
+          {/* As large as the whole post will be, so the words that are here stay as they are. */}
+          <p lang={postLang(b.lang)} dir={postDir(b.lang)} data-recall-opening className={cn('text-pretty break-words text-fg', textClass(b))}>
+            {opening}
+          </p>
+          <p className="mt-3 text-[15px] leading-[23px] text-muted">{t('recall.whatRest')}</p>
+          {b.note.trim() ? <p className="mt-6 border-l-2 border-line-strong pl-4 text-[15px] leading-[23px] text-fg-2">{t('recall.haveNote')}</p> : null}
+        </>
+      ) : (
+        <div className={revealed ? 'recall-show' : undefined}>
+          {b.text ? <TweetText text={b.text} lang={b.lang} className={cn('text-pretty text-fg', textClass(b))} /> : wordless ? <p className="text-[15px] leading-[23px] text-fg-2">{t('recall.noText')}</p> : null}
 
-      {b.article ? (
-        <div className="mt-6">
-          <ArticleCard article={b.article} url={b.url} />
-        </div>
-      ) : null}
-      {b.media.length ? <PostPictures media={b.media} /> : null}
-      {b.poll ? (
-        <div className="mt-6">
-          <PollView poll={b.poll} />
-        </div>
-      ) : null}
-      {!b.media.length && b.card ? <LinkPicture card={b.card} noImage={!!b.article} /> : null}
-      {b.quoted ? <QuotedPost q={b.quoted} className="mt-6" /> : null}
+          {b.article ? (
+            <div className="mt-6">
+              <ArticleCard article={b.article} url={b.url} />
+            </div>
+          ) : null}
+          {b.media.length ? <PostPictures media={b.media} /> : null}
+          {b.poll ? (
+            <div className="mt-6">
+              <PollView poll={b.poll} />
+            </div>
+          ) : null}
+          {!b.media.length && b.card ? <LinkPicture card={b.card} noImage={!!b.article} keys={keys} /> : null}
+          {b.quoted ? <QuotedPost q={b.quoted} className="mt-6" /> : null}
 
-      <Note key={b.id} b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />
+          <Note key={b.id} b={b} editing={noteOpen} setEditing={setNoteOpen} keys={keys} />
+        </div>
+      )}
+      <div className="mt-3 -ml-3 flex flex-wrap sm:hidden">
+        {opening || noteOpen || b.note.trim() ? null : <AddNote onClick={() => setNoteOpen(true)} keys={keys} className="h-11" />}
+        <ReadLater onClick={onLater} className="h-11" />
+      </div>
     </>
   );
 }

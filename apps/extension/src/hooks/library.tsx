@@ -13,7 +13,44 @@ export interface AuthorStat {
   name: string;
   avatar: string;
   verified: boolean;
+  /** Every saved post, archived ones too: what the author's page lists. */
   count: number;
+  /** Without the archived ones: what `from:` finds in the Library. */
+  live: number;
+}
+
+/** The authors of these posts, most saved first. */
+export function authorStats(bookmarks: readonly Bookmark[]): AuthorStat[] {
+  const map = new Map<string, AuthorStat>();
+  for (const { author, archived } of bookmarks) {
+    const key = author.handle.toLowerCase();
+    let a = map.get(key);
+    if (!a) map.set(key, (a = { handle: author.handle, name: author.name, avatar: author.avatar, verified: author.verified, count: 0, live: 0 }));
+    a.count++;
+    if (!archived) a.live++;
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}
+
+/** The authors to offer as a `from:` filter, counted as the Library lists them. */
+export const liveAuthors = (authors: readonly AuthorStat[]): AuthorStat[] =>
+  authors.filter((a) => a.live).map((a) => ({ ...a, count: a.live })).sort((a, b) => b.count - a.count);
+
+/** Tags with their number of posts, most used first: `tags` as the Library lists them, `allTags` with archived posts too. */
+export function tagStats(bookmarks: readonly Bookmark[]): Pick<LibraryData, 'tags' | 'allTags'> {
+  const live = new Map<string, number>();
+  const all = new Map<string, number>();
+  for (const b of bookmarks) {
+    for (const t of b.tags) {
+      all.set(t, (all.get(t) ?? 0) + 1);
+      if (!b.archived) live.set(t, (live.get(t) ?? 0) + 1);
+    }
+  }
+  return {
+    tags: [...live].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    // Only its most used tags are ever listed in this order. With thousands of tags, localeCompare would add 20 ms to every change.
+    allTags: [...all].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+  };
 }
 
 export interface LibraryData {
@@ -39,7 +76,10 @@ export interface LibraryData {
     collections: Map<string, number>;
     facets: Map<Facet, number>;
   };
+  /** Without archived posts: what a tag's page lists. */
   tags: Array<[string, number]>;
+  /** Every tag there is, archived posts too: whether a typed tag is new. */
+  allTags: Array<[string, number]>;
   authors: AuthorStat[];
 }
 
@@ -86,8 +126,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const catCounts = new Map<string, number>();
     const colCounts = new Map<string, number>();
     const facetCounts = new Map<Facet, number>();
-    const tagCounts = new Map<string, number>();
-    const authorMap = new Map<string, AuthorStat>();
     let unread = 0;
     let starred = 0;
     let archived = 0;
@@ -104,11 +142,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (b.sources.includes('like')) likes++;
       catCounts.set(b.category, (catCounts.get(b.category) ?? 0) + 1);
       for (const f of b.facets) facetCounts.set(f, (facetCounts.get(f) ?? 0) + 1);
-      for (const t of b.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
-      const key = b.author.handle.toLowerCase();
-      const a = authorMap.get(key);
-      if (a) a.count++;
-      else authorMap.set(key, { handle: b.author.handle, name: b.author.name, avatar: b.author.avatar, verified: b.author.verified, count: 1 });
     }
     const result: LibraryData = {
       loading: raw === undefined,
@@ -131,8 +164,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         collections: colCounts,
         facets: facetCounts,
       },
-      tags: [...tagCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
-      authors: [...authorMap.values()].sort((a, b) => b.count - a.count),
+      ...tagStats(bookmarks),
+      authors: authorStats(bookmarks),
     };
     if (raw !== undefined) perfStat('derive', performance.now() - t0);
     return result;

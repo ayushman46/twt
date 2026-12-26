@@ -172,15 +172,18 @@ function fmtHindi(ms: number | Date, options: Intl.DateTimeFormatOptions): strin
 }
 
 /**
- * An hour of the day: "1 AM" in English, "रात 1" / "शाम 6" in Hindi (callers
+ * An hour of the day: "1 AM" in English ("01:00" where the clock has 24 hours: a bare "01" is no time), "रात 1" / "शाम 6" in Hindi (callers
  * add "बजे" in sentences), "ఉదయం 10" in other Indian languages.
  */
 export function fmtHour(h: number): string {
   const loc = getLocale();
-  if (loc === 'en') return dateFormat({ hour: 'numeric' }).format(new Date(2020, 0, 1, h));
+  if (loc === 'en') return hour12() ? dateFormat({ hour: 'numeric' }).format(new Date(2020, 0, 1, h)) : `${pad2(h)}:00`;
   if (loc === 'hi') return `${hindiDayPeriod(h)} ${h12(h)}`;
   return `${dayPeriod(h, loc)} ${h12(h)}`;
 }
+
+/** Whether the active locale says hours with AM and PM. */
+export const hour12 = (): boolean => dateFormat({ hour: 'numeric' }).resolvedOptions().hour12 === true;
 
 function isThisYear(ms: number): boolean {
   return new Date(ms).getFullYear() === new Date().getFullYear();
@@ -281,8 +284,12 @@ function relative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
 export function fmtRelative(ms: number): string {
   if (!isValidTime(ms)) return '';
   const today = startOfDay(Date.now());
-  if (ms >= today && ms < today + DAY) return t('time.todayAt', { time: fmtTime(ms) });
-  if (ms >= today - DAY && ms < today) return t('time.yesterdayAt', { time: fmtTime(ms) });
+  // By the calendar, not 24 hours either way: a day is an hour longer or shorter when the clocks change.
+  const day = new Date(today);
+  const tomorrow = startOfDay(day.setDate(day.getDate() + 1));
+  const yesterday = startOfDay(day.setDate(day.getDate() - 2));
+  if (ms >= today && ms < tomorrow) return t('time.todayAt', { time: fmtTime(ms) });
+  if (ms >= yesterday && ms < today) return t('time.yesterdayAt', { time: fmtTime(ms) });
   const diff = Date.now() - ms;
   const abs = Math.abs(diff);
   const sign = diff >= 0 ? -1 : 1;
@@ -321,7 +328,9 @@ export function fmtAgoShort(ms: number, now = Date.now()): string {
 export function fmtDuration(ms?: number): string {
   if (!ms) return '';
   const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${pad2(m)}` : m}:${pad2(s % 60)}`;
 }
 
 /** English-only pluralizer kept for older callers; UI code uses t('…', { count }). */

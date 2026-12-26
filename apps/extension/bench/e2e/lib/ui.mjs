@@ -116,7 +116,7 @@ export async function ctrlK(page) {
 }
 
 /** Click the first visible element matching `selector` whose text matches `re`. */
-export async function clickText(page, selector, re, { timeout = 5000 } = {}) {
+export async function clickText(page, selector, re, { timeout = 5000, again = true } = {}) {
   const src = re.source;
   const flags = re.flags;
   const handle = await page.waitForFunction(
@@ -132,7 +132,14 @@ export async function clickText(page, selector, re, { timeout = 5000 } = {}) {
     src,
     flags,
   );
-  await handle.asElement().click();
+  try {
+    await handle.asElement().click();
+  } catch (e) {
+    // Drawn anew meanwhile, or in a sheet that is still sliding in from below the window: once more when that is over.
+    if (!again || !/not clickable|detached/i.test(String(e?.message))) throw e;
+    await sleep(400);
+    return clickText(page, selector, re, { timeout, again: false });
+  }
   return handle;
 }
 

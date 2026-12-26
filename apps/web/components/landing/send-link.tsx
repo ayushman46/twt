@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Link2, MessageCircle } from "lucide-react";
+import { Check, Link2, Mail } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button-link";
 import type { Dictionary } from "@/lib/i18n/types";
-import { whatsappHref } from "@/lib/whatsapp";
+import { mailHref } from "@/lib/send";
 
 /**
  * Phones can't run the extension, so the primary action there is to send the
  * install link to a computer: the phone's own share sheet, or an email when
  * there is none (or no JavaScript). Hidden on computers, where installing works.
  */
-export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
+export function SendLink({ t, url, note = t.text }: { t: Dictionary["send"]; url: string; note?: string }) {
   const [copied, setCopied] = useState(false);
-  const message = `${t.shareText} ${url}`;
+  const mail = mailHref(t.subject, t.shareText, url);
 
   useEffect(() => {
     if (!copied) return;
@@ -24,7 +24,7 @@ export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
   return (
     <div className="phone-only max-w-xl">
       <a
-        href={`mailto:?subject=${encodeURIComponent(t.subject)}&body=${encodeURIComponent(message)}`}
+        href={mail}
         onClick={(e) => {
           if (typeof navigator.share !== "function") return;
           e.preventDefault();
@@ -36,10 +36,6 @@ export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
         {t.cta}
       </a>
       <div className="mt-2 grid grid-cols-2 gap-2">
-        <a href={whatsappHref(t.shareText, url)} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary" })}>
-          <MessageCircle aria-hidden="true" className="text-muted" />
-          {t.whatsapp}
-        </a>
         <button
           type="button"
           onClick={() => {
@@ -54,8 +50,12 @@ export function SendLink({ t, url }: { t: Dictionary["send"]; url: string }) {
           {copied ? <Check aria-hidden="true" className="text-good" /> : <Link2 aria-hidden="true" className="text-muted" />}
           {copied ? t.copied : t.copy}
         </button>
+        <a href={mail} className={buttonClasses({ variant: "secondary" })}>
+          <Mail aria-hidden="true" className="text-muted" />
+          {t.email}
+        </a>
       </div>
-      <p className="mt-3 text-pretty text-[13.5px] leading-relaxed text-muted">{t.text}</p>
+      <p className="mt-3 text-pretty text-[13.5px] leading-relaxed text-muted">{note}</p>
       <span className="sr-only" aria-live="polite">
         {copied ? t.copied : ""}
       </span>

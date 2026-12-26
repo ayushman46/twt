@@ -11,8 +11,8 @@ const TRANSLATED_PATHS = ["/", "/install", "/privacy"] as const;
 export type TranslatedPath = (typeof TRANSLATED_PATHS)[number];
 
 export const LOCALE_META: Record<Locale, { htmlLang: string; hreflang: string; ogLocale: string; native: string; short: string }> = {
-  en: { htmlLang: "en", hreflang: "en-IN", ogLocale: "en_IN", native: "English", short: "EN" },
-  hi: { htmlLang: "hi", hreflang: "hi-IN", ogLocale: "hi_IN", native: "हिन्दी", short: "हिं" },
+  en: { htmlLang: "en", hreflang: "en", ogLocale: "en_US", native: "English", short: "EN" },
+  hi: { htmlLang: "hi", hreflang: "hi", ogLocale: "hi_IN", native: "हिन्दी", short: "हिं" },
 };
 
 /** Prefix an English path with the locale ("/install" → "/hi/install", "/" → "/hi"). Hashes are kept. */
@@ -48,8 +48,8 @@ export function switchLocaleHref(pathname: string, to: Locale): string {
 /** hreflang alternates for a page that exists in both languages. */
 export function languageAlternates(path: TranslatedPath) {
   return {
-    "en-IN": path,
-    "hi-IN": localePath("hi", path),
+    en: path,
+    hi: localePath("hi", path),
     "x-default": path,
   } as const;
 }

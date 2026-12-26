@@ -4,13 +4,6 @@ import { BRAND } from "@twtdash/shared";
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || BRAND.website).replace(/\/+$/, "");
 
-/**
- * Pro checkout (LemonSqueezy). Empty until NEXT_PUBLIC_CHECKOUT_URL is set:
- * the pricing card then shows "Pro checkout opens soon" instead of a button
- * that links nowhere. It also needs a SUPPORT_EMAIL (below).
- */
-const CHECKOUT = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
-
 export const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL?.trim() || "";
 export const FIREFOX_ADDON_URL = process.env.NEXT_PUBLIC_FIREFOX_ADDON_URL?.trim() || "";
 
@@ -61,27 +54,15 @@ export const contactNote = (locale: "en" | "hi") => (CONTACT.kind === "issues" ?
 /** How to report a security problem: the repository's SECURITY.md, as GitHub shows it. */
 export const SECURITY_URL = `${BRAND.repoUrl}/security/policy`;
 
-/**
- * Checkout links, empty until Pro can be sold. Buyers need a private place to
- * ask for a refund, so a checkout address without a SUPPORT_EMAIL opens nothing.
- */
-export const CHECKOUT_URL = SUPPORT_EMAIL ? CHECKOUT : "";
-
-/** Checkout for Indian visitors paying in rupees (falls back to the default checkout). */
-export const CHECKOUT_URL_INR = SUPPORT_EMAIL ? process.env.NEXT_PUBLIC_CHECKOUT_URL_INR?.trim() || CHECKOUT : "";
-
-/** True when Pro can actually be bought from the site. */
-export const CHECKOUT_LIVE = Boolean(CHECKOUT_URL || CHECKOUT_URL_INR);
-
 /* -------------------------------------------------------------------------- */
 
-export const LEGAL_EFFECTIVE_DATE = "December 26, 2026";
+export const LEGAL_EFFECTIVE_DATE = "December 27, 2026";
 /** ISO date the privacy policy and terms were last changed (for <time dateTime>). */
-export const LEGAL_EFFECTIVE_ISO = "2026-12-26";
+export const LEGAL_EFFECTIVE_ISO = "2026-12-27";
 
 export const BROWSERS = ["Chrome", "Edge", "Brave", "Arc", "Opera", "Firefox"] as const;
 
-export const OG_IMAGE_ALT = "twtdash: find anything you saved on X. A search for “learn” over saved posts, with the matching words highlighted.";
+export const OG_IMAGE_ALT = "twtdash: find the post you saved on X. A search for “2017 attention paper” has found one saved post, with the matching words highlighted.";
 
 /** Store listings are live: install CTAs say "Add to Chrome"; otherwise they are honest manual downloads. */
 export function storeLive(browser: "chrome" | "firefox"): boolean {

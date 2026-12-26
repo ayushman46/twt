@@ -12,6 +12,13 @@ export interface CardStats {
   added: number;
   /** Left out because the user had removed them from twtdash. */
   skipped?: number;
+  /** X showed them, and they could not be read. */
+  unread?: number;
+}
+
+/** What else there is to say about the numbers: whatever is not in the library is named, however the run ended. */
+function aside({ skipped, unread }: CardStats): string | undefined {
+  return [unread ? ot('overlay.unread', { count: unread }) : '', skipped ? ot('overlay.skipped', { count: skipped }) : ''].filter(Boolean).join(' ') || undefined;
 }
 
 export type CardTask = Pick<SyncTask, 'source' | 'mode' | 'backfillComplete' | 'ownTab' | 'resumed'>;
@@ -25,6 +32,8 @@ export interface ResultHandlers {
   importLikes?: () => void;
   /** Open the dashboard's library. */
   open: () => void;
+  /** The sync history, where the report is. */
+  openReport?: () => void;
   closeTab: () => void;
   /** Hide the card. */
   close: () => void;
@@ -44,7 +53,7 @@ export function progressCard(task: CardTask, o: { paused: boolean; stats: CardSt
 
 export function resultCard(
   task: CardTask,
-  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean },
+  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
   h: ResultHandlers,
 ): SyncCardView {
   const likes = task.source === 'like';
@@ -71,6 +80,30 @@ export function resultCard(
     };
   }
 
+  const hint = aside(stats);
+  const report: OverlayAction[] = r.report && h.openReport ? [{ label: ot('overlay.seeReport'), kind: 'ghost', onClick: h.openReport }] : [];
+
+  if (r.reason === 'xChanged') {
+    // Trying again would bring the same: the report is what helps.
+    return {
+      state: 'error',
+      title: ot('overlay.xChanged'),
+      subtitle: stats.found ? ot('overlay.xChangedSome', { count: stats.found }) : ot('overlay.xChangedSub'),
+      stats: stats.found ? stats : undefined,
+      hint,
+      actions: [...report.map((a) => ({ ...a, kind: 'primary' as const })), { ...again, kind: 'ghost' }],
+      onClose: h.close,
+    };
+  }
+
+  if (r.reason === 'locked') {
+    return { state: 'error', title: ot('overlay.lockedTitle'), subtitle: ot('overlay.locked'), stats: stats.found ? stats : undefined, hint, actions: [{ label: ot('overlay.close'), kind: 'ghost', onClick: h.close }], onClose: h.close };
+  }
+
+  if (r.reason === 'pageMissing') {
+    return { state: 'stopped', title: ot('overlay.partly'), subtitle: ot('overlay.partlySub', { count: stats.found }), stats, hint, actions: [again, ...report], onClose: h.close };
+  }
+
   if (r.status === 'error') {
     const needsLogin = r.reason === 'loggedOut' || r.reason === 'noProfile';
     const subtitle =
@@ -80,6 +113,8 @@ export function resultCard(
           ? ot('overlay.noProfile')
           : r.reason === 'rateLimited'
             ? ot('overlay.rateLimited')
+            : r.reason === 'noList'
+              ? ot(likes ? 'overlay.noListLikes' : 'overlay.noList')
             : r.reason || !stats.found
               ? ot(likes ? 'overlay.loadFailedLikes' : 'overlay.loadFailed')
               : // Something in between wasn't stored: the posts so far are safe, the rest needs another run.
@@ -90,7 +125,8 @@ export function resultCard(
       subtitle,
       // Zeros tell nobody anything; show counts only when something was saved before it failed.
       stats: stats.found ? stats : undefined,
-      actions: needsLogin ? [{ label: ot('overlay.logIn'), onClick: h.logIn }, { ...again, kind: 'ghost' }] : [again],
+      hint,
+      actions: needsLogin ? [{ label: ot('overlay.logIn'), onClick: h.logIn }, { ...again, kind: 'ghost' }] : [again, ...report],
       onClose: h.close,
     };
   }
@@ -106,6 +142,7 @@ export function resultCard(
       title: ot('overlay.stopped'),
       subtitle: ot('overlay.stoppedSub', { count: stats.found }),
       stats,
+      hint,
       actions: [{ label: ot('overlay.resume'), onClick: h.restart }, open(0, 'ghost')],
       onClose: h.close,
     };
@@ -117,12 +154,14 @@ export function resultCard(
       title: ot('overlay.finishedEarly'),
       subtitle: ot('overlay.finishedEarlySub'),
       stats,
+      hint,
       actions: [{ label: ot('overlay.resume'), onClick: h.restart }, open(stats.added, 'ghost')],
       onClose: h.close,
     };
   }
-  const none = r.ended && !stats.found;
+  const none = r.ended && !stats.found && !stats.unread;
   const actions: OverlayAction[] = [none && !likes ? { label: ot('overlay.importLikesInstead'), onClick: h.importLikes ?? h.open } : open(stats.added)];
+  actions.push(...report);
   if (task.ownTab) actions.push({ label: ot('overlay.closeTab'), kind: 'ghost', onClick: h.closeTab });
   if (none) {
     return { state: 'done', title: ot(likes ? 'overlay.noneLikes' : 'overlay.noneBookmarks'), subtitle: ot(likes ? 'overlay.noneLikesSub' : 'overlay.noneBookmarksSub'), actions, onClose: h.close };
@@ -132,7 +171,7 @@ export function resultCard(
     title: ot(likes ? 'overlay.allLikesSynced' : 'overlay.allBookmarksSynced'),
     subtitle: stats.added ? ot(likes ? 'overlay.addedLikes' : 'overlay.addedBookmarks', { count: stats.added }) : ot('overlay.upToDate'),
     stats,
-    hint: stats.skipped ? ot('overlay.skipped', { count: stats.skipped }) : undefined,
+    hint,
     actions,
     onClose: h.close,
   };

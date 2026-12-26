@@ -122,6 +122,14 @@ describe('saved: operator (when a post was saved to the library)', () => {
     expect(parseQuery('saved:whenever').saved).toBeUndefined();
   });
 
+  it('leaves out a post whose saved date is only a placeholder, like the numbers in Insights', () => {
+    const at = now - 60_000;
+    const posts = [...list, bm('undated', { savedAt: at, capturedAt: at + 1, createdAt: now - 400 * DAY })];
+    const found = (q: string) => applyOperators(posts, parseQuery(q), ctx).map((b) => b.id);
+    expect(found('saved:7d')).toEqual(['today', 'lastWeek']);
+    expect(found('-saved:7d')).toContain('undated');
+  });
+
   it('filters by the saved date, not the posted date', () => {
     expect(ids('saved:7d')).toEqual(['today', 'lastWeek']);
     expect(ids('saved:30d')).toEqual(['today', 'lastWeek', 'lastMonth']);

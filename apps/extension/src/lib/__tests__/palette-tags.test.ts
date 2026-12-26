@@ -39,6 +39,15 @@ describe('tag box: what Enter takes', () => {
     expect(enter('   ')).toBeNull();
     expect(enter('rag', ['rag'])).toBeNull();
   });
+
+  it('never offers a comma-separated list as one tag', () => {
+    expect(tagOptions(TAGS, 'ai, agents', [])).toEqual([]);
+    expect(tagOptions(TAGS, 'rag,', []).some((o) => o.create)).toBe(false);
+    // A tag with a comma in it from before is still offered, but Enter adds the two.
+    const old: Array<[string, number]> = [['ai, agents', 1]];
+    expect(tagOptions(old, 'ai, agents', [])).toEqual([{ tag: 'ai, agents', count: 1 }]);
+    expect(defaultOption(tagOptions(old, 'ai, agents', []), 'ai, agents')).toBe(-1);
+  });
 });
 
 describe('palette matching prefers word starts', () => {
@@ -53,7 +62,26 @@ describe('palette matching prefers word starts', () => {
     expect(matchScore('dan', 'Dan Ortiz')).toBe(4);
     expect(matchScore('ortiz', 'Dan Ortiz')).toBe(3);
     expect(matchScore('devdan', 'devdan_codes')).toBe(4);
-    expect(matchScore('agents', 'agents')).toBe(4);
+    expect(matchScore('agents', 'agents')).toBe(5);
     expect(matchScore('dan', 'Jordan Lee')).toBe(1);
+  });
+
+  it('puts the whole name above a longer label that starts with it', () => {
+    expect(matchScore('AI', 'ai')).toBe(5);
+    expect(matchScore('system  design', 'System design')).toBe(5);
+    expect(matchScore('new', 'New collection')).toBe(4);
+    expect(matchScore('ai', 'Settings: AI categorization')).toBe(3);
+  });
+
+  it('does not take a piece of a word for a match', () => {
+    expect(matchScore('ui', 'Sync bookmarks', 'quick sync')).toBe(0);
+    expect(matchScore('art', 'Insights', 'insights charts')).toBe(0);
+    expect(matchScore('ui', 'Quick start')).toBe(0);
+    expect(matchScore('田中', '株式会社田中')).toBe(1);
+  });
+
+  it('reads a word in brackets', () => {
+    expect(matchScore('csv', 'Export all as a spreadsheet (CSV)')).toBe(3);
+    expect(matchScore('json', 'Download backup (JSON)')).toBe(3);
   });
 });

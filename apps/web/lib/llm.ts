@@ -77,6 +77,15 @@ export function upstreamLimited(err: AiCallError): ErrorParts {
   return [503, "busy", "The AI service is busy right now. Please try again shortly.", { "Retry-After": String(upstreamRetryAfter(err)) }];
 }
 
+/**
+ * The provider turned down this very request: sending it again would only get the same answer.
+ * Not so for NVIDIA's 400 "DEGRADED function cannot be invoked": that is the model being down for everyone.
+ */
+export function upstreamRejected(err: AiCallError): boolean {
+  if (/\bDEGRADED function\b/i.test(err.message)) return false;
+  return err.status === 400 || err.status === 413 || err.status === 422;
+}
+
 /** Map transport errors onto API error codes. */
 function mapUpstreamError(err: unknown, model: string): CategorizeError {
   // Not logged: under load this is the normal answer to most requests.
@@ -91,9 +100,9 @@ function mapUpstreamError(err: unknown, model: string): CategorizeError {
     case "refusal":
       return new CategorizeError(422, "refusal", "The AI declined to categorize this batch of posts.");
     case "truncated":
-      return new CategorizeError(502, "upstream_error", "The AI response was truncated — send fewer posts per request.");
+      return new CategorizeError(502, "truncated", "The AI response was truncated — send fewer posts per request.");
     case "invalid_output":
-      return new CategorizeError(502, "upstream_error", "The AI returned an unexpected response. Please try again.", RETRY_SOON);
+      return new CategorizeError(502, "invalid_output", "The AI returned an unexpected response. Please try again.", RETRY_SOON);
     case "network":
       return new CategorizeError(502, "upstream_error", "Could not reach the AI service. Please try again.", RETRY_SOON);
     case "http":
@@ -102,6 +111,9 @@ function mapUpstreamError(err: unknown, model: string): CategorizeError {
       }
       if (err.status === 401 || err.status === 403 || err.status === 404) {
         return new CategorizeError(500, "unavailable", "This feature is not available right now.");
+      }
+      if (upstreamRejected(err)) {
+        return new CategorizeError(422, "bad_request", "The AI service did not accept these posts.");
       }
       return new CategorizeError(502, "upstream_error", "The AI service returned an error. Please try again.", RETRY_SOON);
   }

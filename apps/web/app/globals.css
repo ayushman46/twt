@@ -147,27 +147,6 @@ h3:lang(hi) {
   line-height: 1.45;
 }
 
-/* ---------- Currency & billing period (lib/head-script.ts + components/landing/pricing.tsx) ---------- */
-
-html:not([data-currency="inr"]):not(:lang(hi)) .cur-inr,
-html[data-currency="usd"] .cur-inr,
-html[data-currency="inr"] .cur-usd,
-html:not([data-currency]):lang(hi) .cur-usd,
-html[data-period="monthly"] .per-yearly,
-html:not([data-period="monthly"]) .per-monthly {
-  display: none !important;
-}
-/* Active segments follow <html data-currency|data-period> so they are right before hydration too. Yearly is the default. */
-html[data-currency="inr"] .cur-btn[data-cur-btn="inr"],
-html[data-currency="usd"] .cur-btn[data-cur-btn="usd"],
-html:not([data-currency]):not(:lang(hi)) .cur-btn[data-cur-btn="usd"],
-html:not([data-currency]):lang(hi) .cur-btn[data-cur-btn="inr"],
-html[data-period="monthly"] .period-btn[data-period-btn="monthly"],
-html:not([data-period="monthly"]) .period-btn[data-period-btn="yearly"] {
-  background-color: var(--panel-3);
-  color: var(--fg);
-}
-
 /* ---------- Words for this browser (data-device from lib/head-script.ts; nothing is set without JavaScript) ---------- */
 
 html:not([data-device="chrome"]) .on-chrome,

@@ -15,9 +15,18 @@ export interface Route {
 const SCOPES_WITH_VALUE: ScopeKind[] = ['category', 'collection', 'tag', 'author', 'facet'];
 const SIMPLE_SCOPES: ScopeKind[] = ['all', 'unread', 'starred', 'archived', 'likes'];
 
+/** A typed or cut-off address may not be valid percent-encoding: take it as it is. */
+const decode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
 export function parseHash(hash: string): Route {
   const [pathPart, queryPart] = hash.replace(/^#/, '').split('?');
-  const parts = (pathPart ?? '').split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = (pathPart ?? '').split('/').filter(Boolean).map((s) => decode(s));
   const q = new URLSearchParams(queryPart ?? '').get('q') ?? undefined;
   const page = (parts[0] ?? 'home') as Page;
   if (page === 'library') {
@@ -33,7 +42,8 @@ export function parseHash(hash: string): Route {
 }
 
 export function scopeHash(scope: Scope): string {
-  if (scope.value !== undefined) return `#/library/${scope.kind}/${encodeURIComponent(scope.value)}`;
+  // A stored tag may end in half an emoji, which encodeURIComponent throws on.
+  if (scope.value !== undefined) return `#/library/${scope.kind}/${encodeURIComponent(scope.value.replace(/\p{Surrogate}/gu, '\ufffd'))}`;
   return `#/library/${scope.kind}`;
 }
 

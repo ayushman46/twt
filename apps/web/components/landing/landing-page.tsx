@@ -1,40 +1,33 @@
-import { BRAND, PRICING } from "@twtdash/shared";
+import { BRAND } from "@twtdash/shared";
 import { LOCALE_META, localePath } from "@/lib/i18n/config";
 import type { Dictionary } from "@/lib/i18n/types";
 import { launchVideo } from "@/lib/launch-video";
+import { shareCard } from "@/lib/metadata";
 import { RELEASE } from "@/lib/release";
 import { BROWSERS, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
 import { Faq } from "./faq";
-import { Features } from "./features";
 import { FinalCta } from "./final-cta";
 import { Hero } from "./hero";
 import { How } from "./how";
-import { India } from "./india";
 import { LaunchVideo } from "./launch-video";
 import { Pricing } from "./pricing";
 import { PrivacySection } from "./privacy-section";
-import { Problem } from "./problem";
 import { shotSize } from "./product-shot";
+import { Sorted } from "./sorted";
+import { Use } from "./use";
 
 const absolute = (path: string) => `${SITE_URL}${path}`;
 
 /**
- * Structured data for the home page: the app itself (with its real price
- * points and release) and the FAQ. No ratings or review counts: there are
+ * Structured data for the home page: the app itself (free, with its real
+ * release) and the FAQ. No ratings or review counts: there are
  * none to report yet, and inventing them is not an option.
  */
 function structuredData(dict: Dictionary) {
   const url = absolute(localePath(dict.locale, "/"));
   const hero = dict.locale === "hi" ? "library-hi" : "library";
   const video = launchVideo(dict.locale);
-  const offers = [
-    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "INR" },
-    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
-    { "@type": "Offer", name: "Pro (monthly, India)", price: String(PRICING.inr.monthly), priceCurrency: "INR", eligibleRegion: "IN" },
-    { "@type": "Offer", name: "Pro (yearly, India)", price: String(PRICING.inr.yearly), priceCurrency: "INR", eligibleRegion: "IN" },
-    { "@type": "Offer", name: "Pro (monthly)", price: String(PRICING.pro.monthly), priceCurrency: "USD" },
-    { "@type": "Offer", name: "Pro (yearly)", price: String(PRICING.pro.yearly), priceCurrency: "USD" },
-  ];
+  const offers = [{ "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" }];
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -43,7 +36,7 @@ function structuredData(dict: Dictionary) {
         "@id": `${SITE_URL}/#website`,
         name: BRAND.name,
         url: `${SITE_URL}/`,
-        inLanguage: ["en-IN", "hi-IN"],
+        inLanguage: ["en", "hi"],
       },
       {
         "@type": "SoftwareApplication",
@@ -51,13 +44,13 @@ function structuredData(dict: Dictionary) {
         name: BRAND.name,
         description: dict.meta.description,
         url,
-        image: absolute("/opengraph-image"),
+        image: absolute(shareCard("home", dict.locale) ?? "/opengraph-image"),
         screenshot: {
           "@type": "ImageObject",
           url: absolute(`/media/product/${hero}-wide-dark-2x.webp`),
           width: shotSize(hero).wide.width * 2,
           height: shotSize(hero).wide.height * 2,
-          caption: dict.features.library.alt,
+          caption: dict.sorted.alt,
         },
         inLanguage: LOCALE_META[dict.locale].hreflang,
         availableLanguage: ["en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "pa"],
@@ -100,9 +93,9 @@ function structuredData(dict: Dictionary) {
 
 /**
  * The whole landing page, in one language. English (/) and हिन्दी (/hi) share
- * every section: promise and live search → (video) → problem, with the library as
- * the answer → what X lacks → India → three steps → privacy table →
- * pricing → FAQ → install.
+ * every section: promise and live search → (video) → sorting → use → what
+ * leaves the browser → three steps → price → questions → install. Privacy
+ * comes before the steps: people decide on it first.
  */
 export function LandingPage({ dict }: { dict: Dictionary }) {
   return (
@@ -113,12 +106,11 @@ export function LandingPage({ dict }: { dict: Dictionary }) {
       />
       <Hero dict={dict} />
       <LaunchVideo t={dict.video} locale={dict.locale} />
-      <Problem t={dict.problem} library={dict.features.library} locale={dict.locale} />
-      <Features t={dict.features} />
-      <India t={dict.india} numberLocale={dict.numberLocale} />
-      <How t={dict.how} locale={dict.locale} />
+      <Sorted t={dict.sorted} locale={dict.locale} />
+      <Use t={dict.use} />
       <PrivacySection t={dict.trust} locale={dict.locale} />
-      <Pricing dict={dict} />
+      <How t={dict.how} locale={dict.locale} />
+      <Pricing t={dict.pricing} />
       <Faq t={dict.faq} />
       <FinalCta dict={dict} />
     </>

@@ -1,8 +1,9 @@
 import { Dialog as D } from 'radix-ui';
+import { backToCard } from '@/components/library/use-place';
 import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FolderPlus, Layers, Plus, Share2, Trash, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { catName, useT, type MessageKey } from '@/i18n';
-import { setRead } from '@/lib/actions';
+import { catName, getLocale, useT, type MessageKey } from '@/i18n';
+import { markOpened } from '@/lib/actions';
 import { editNote } from '@/lib/drafts';
 import { archivePosts, readPosts, removePosts, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtLongDate, fmtNumber, isoTime } from '@/lib/format';
@@ -20,10 +21,11 @@ import { MediaGrid } from './Media';
 import { Dot, PostDate } from './PostDate';
 import { savedTimeKnown } from './home/saved-time';
 import { TagCombobox } from './TagCombobox';
-import { Metrics, RemovedFromXChip, StarIcon } from './TweetCard';
+import { Metrics, READ_TEXT, RemovedFromXChip, StarIcon, isIndic, readScale } from './TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
-import { TranslateButton } from './TranslateButton';
-import { TweetText, postLang, postSummary } from './TweetText';
+import { HAS_AI } from '@/lib/build';
+import { TranslateButton, isForeign } from './TranslateButton';
+import { TweetText, postDir, postLang, postSummary } from './TweetText';
 import { LazyTip, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, Tip, focusOrigin, returnFocus } from './ui/overlays';
 import { Button, Textarea, cn } from './ui/primitives';
 import { ReadingPane, useReaderLayout } from './ui/reading-pane';
@@ -113,12 +115,12 @@ function MiniRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
     <button type="button" onClick={() => onOpen(b.id)} className="-mx-3 flex w-[calc(100%+24px)] items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-tile focus-visible:-outline-offset-2">
       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12px] text-muted">
-          <span className="font-medium text-fg-2">{b.author.name}</span>
+        <div className="flex text-[12px] whitespace-nowrap text-muted">
+          <span className="min-w-0 truncate font-medium text-fg-2">{b.author.name}</span>
           <Dot />
-          <PostDate b={b} />
+          <PostDate b={b} className="shrink-0" />
         </div>
-        <div lang={b.text ? postLang(b.lang) : undefined} dir="auto" className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
+        <div lang={b.text ? postLang(b.lang) : undefined} dir={postDir(b.text ? b.lang : undefined)} className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
       </div>
     </button>
   );
@@ -167,13 +169,15 @@ function ReaderMenu({ b, phone, onSearch, onRemove, children }: { b: Bookmark; p
       {/* None on a phone: focus coming back from the menu would leave it over the post. LazyTip, so the next Escape still closes the reader. */}
       {phone ? <MenuTrigger asChild>{children}</MenuTrigger> : <LazyTip label={t('common.more')}><MenuTrigger asChild>{children}</MenuTrigger></LazyTip>}
       <MenuContent align="end" aria-label={t('common.more')} className="w-max max-w-72 min-w-56">
-        {phone ? (
-          <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
-            <Copy /> {t('common.copyLink')}
+        {phone ? null : (
+          <MenuItem className={ROW} onSelect={() => void readPosts([b], !b.read)} shortcut="R">
+            {b.read ? <CircleDot /> : <CircleCheck />} {b.read ? t('menu.markAsUnread') : t('menu.markAsRead')}
           </MenuItem>
-        ) : (
-          <ShareMenuItem b={b} />
         )}
+        <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
+          <Copy /> {t('common.copyLink')}
+        </MenuItem>
+        {phone ? null : <ShareMenuItem b={b} />}
         <AuthorMenuItem b={b} onSearch={onSearch} />
         <MenuSeparator />
         <MenuSub>
@@ -210,6 +214,27 @@ function announcePosition(text: string) {
   forgetting = setTimeout(() => useUi.getState().liveMessage.trim() === text && useUi.setState({ liveMessage: '' }), 2000);
 }
 
+/** The latest other posts of the same author. Posts whose author X did not name are not one person's. */
+export const moreFromAuthor = (b: Bookmark, all: Bookmark[]): Bookmark[] =>
+  b.author.handle ? all.filter((x) => x.id !== b.id && x.author.handle === b.author.handle).sort((x, y) => y.savedAt - x.savedAt).slice(0, 3) : [];
+
+/** Up to four other posts of the same category, not those in `skip`: those that share a tag, or else (`byTag` false) the latest. */
+export function relatedPosts(b: Bookmark, all: Bookmark[], skip: Bookmark[]): { byTag: boolean; posts: Bookmark[] } {
+  const seen = new Set([b.id, ...skip.map((x) => x.id)]);
+  // The best four so far, best first: sorting a category of thousands would delay every step from post to post.
+  const top: { x: Bookmark; shared: number }[] = [];
+  for (const x of all) {
+    if (x.category !== b.category || x.archived || seen.has(x.id)) continue;
+    const shared = b.tags.length ? x.tags.filter((tag) => b.tags.includes(tag)).length : 0;
+    let at = top.length;
+    while (at && (shared - top[at - 1]!.shared || x.savedAt - top[at - 1]!.x.savedAt) > 0) at--;
+    if (at < 4) top.splice(at, 0, { x, shared });
+    if (top.length > 4) top.pop();
+  }
+  const byTag = !!top[0]?.shared;
+  return { byTag, posts: top.filter((r) => !byTag || r.shared).map((r) => r.x) };
+}
+
 /** What the panel shows. Kept after closing, so the words stay as they were while the panel leaves. */
 interface Shown {
   b: Bookmark;
@@ -217,7 +242,7 @@ interface Shown {
   total: number;
   before?: Bookmark;
   after?: Bookmark;
-  related: { author: Bookmark[]; similar: Bookmark[] };
+  related: { author: Bookmark[]; similar: ReturnType<typeof relatedPosts> };
   highlight?: string[];
 }
 
@@ -247,11 +272,13 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const session = useRef<{ id: string; index: number } | null>(null);
   const lastShown = useRef<string | null>(null);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   /** A post whose archiving or removal from the reader was just undone, and where the reader had moved to. */
   const [undone, setUndone] = useState<{ post: Bookmark; to: string | null; page: string } | null>(null);
   const collectionsMenu = useRef<HTMLDivElement>(null);
-  /** The collection menu was opened with `m`: put the keyboard on its first item, as a key press on the button would. */
-  const focusCollections = useRef(false);
+  const categoryMenu = useRef<HTMLDivElement>(null);
+  /** Opened with a key, so the first row takes the focus. */
+  const focusFirst = useRef(false);
 
   // Back closes the panel over the page, and brings back the post you followed an author from (lib/post-history).
   const inHistory = useRef<{ id?: string; docked: boolean } | null>(null);
@@ -279,11 +306,19 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   }, [activeId, b, lib.loading, lib.partial, openDetail]);
 
   // Mark as read after a moment on the post.
+  const readTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    if (!b || b.read) return;
-    const timer = setTimeout(() => void setRead([b.id], true), 900);
-    return () => clearTimeout(timer);
+    if (!b || (b.read && !b.imported)) return;
+    readTimer.current = setTimeout(() => void markOpened([b.id]), 900);
+    return () => clearTimeout(readTimer.current);
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Marked read or unread by hand within that moment: the choice stands.
+  const readWas = useRef<{ id: string; read: boolean } | null>(null);
+  useEffect(() => {
+    const was = readWas.current;
+    readWas.current = b ? { id: b.id, read: !!b.read } : null;
+    if (b && was?.id === b.id && was.read !== !!b.read) clearTimeout(readTimer.current);
+  }, [b?.id, b?.read]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Moving between posts (j / k / ↑ / ↓) starts the next one at the top and says where you are.
   useLayoutEffect(() => {
@@ -320,15 +355,16 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     };
   }, [!b]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // t / n / m from the library: jump straight to tags, the note or the collection menu.
+  // t / n / m / c from the library: jump straight to tags, the note, the collection menu or the category menu.
   useEffect(() => {
     if (!b || !editor || editor.target !== 'detail') return;
     const raf = requestAnimationFrame(() => {
       if (editor.intent === 'tag') tagRef.current?.focus();
       else if (editor.intent === 'note') noteRef.current?.focus();
       else {
-        focusCollections.current = true;
-        setCollectionsOpen(true);
+        focusFirst.current = true;
+        if (editor.intent === 'category') setCategoryOpen(true);
+        else setCollectionsOpen(true);
       }
       clearEditor();
     });
@@ -337,30 +373,23 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
 
   // A menu opened from code focuses its container, where Enter and Space do nothing: move to the first item.
   useEffect(() => {
-    if (!collectionsOpen || !focusCollections.current) return;
-    focusCollections.current = false;
+    if (!(collectionsOpen || categoryOpen) || !focusFirst.current) return;
+    focusFirst.current = false;
     let raf = 0;
     let tries = 20;
     const run = () => {
-      const item = collectionsMenu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])');
+      const item = (collectionsMenu.current ?? categoryMenu.current)?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])');
       if (item) item.focus();
       else if (tries-- > 0) raf = requestAnimationFrame(run);
     };
     raf = requestAnimationFrame(run);
     return () => cancelAnimationFrame(raf);
-  }, [collectionsOpen]);
+  }, [collectionsOpen, categoryOpen]);
 
   const related = useMemo(() => {
-    if (!b) return { author: [], similar: [] };
-    const author = lib.bookmarks.filter((x) => x.id !== b.id && x.author.handle === b.author.handle).sort((x, y) => y.savedAt - x.savedAt).slice(0, 3);
-    const seen = new Set([b.id, ...author.map((a) => a.id)]);
-    const similar = lib.bookmarks
-      .filter((x) => !seen.has(x.id) && !x.archived && x.category === b.category)
-      .map((x) => ({ x, s: x.tags.filter((tag) => b.tags.includes(tag)).length * 3 + x.savedAt / 1e13 }))
-      .sort((p, q) => q.s - p.s)
-      .slice(0, 4)
-      .map((p) => p.x);
-    return { author, similar };
+    if (!b) return { author: [], similar: { byTag: false, posts: [] } };
+    const author = moreFromAuthor(b, lib.bookmarks);
+    return { author, similar: relatedPosts(b, lib.bookmarks, author) };
   }, [b, lib.bookmarks]);
 
   /**
@@ -412,6 +441,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const returnToCard = () => {
     const id = lastShown.current ?? useUi.getState().focusId;
     const card = id ? document.querySelector<HTMLElement>(`main [data-id="${CSS.escape(id)}"]`) : null;
+    if (id && backToCard(id)) return;
     if (card) {
       useUi.getState().setFocus(id);
       card.focus();
@@ -484,6 +514,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   /** The post itself: the same in the docked pane and in the panel. `title` is the author's name, which holds focus when a post opens (and through j / k) so it is read out. It is a position, not a control: no ring. */
   const post = ({ b, index, total, before, after, related, highlight }: Shown, title: ReactNode) => {
     const category = lib.categoryMap.get(b.category);
+    const foreign = isForeign(b.text, getLocale());
     // Beside or over the list the actions are small; where the post is the page they grow, and on a phone they are 44px.
     const size = phone || layout === 'page' ? 'icon' : 'icon-sm';
     const act = phone ? 'size-11 [&_svg]:size-5' : layout === 'page' ? 'pointer-coarse:size-11' : '';
@@ -586,15 +617,9 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
               {position}
               <div className="ml-auto flex items-center gap-0.5">
                 {star}
-                {read}
                 {archive}
-                <Tip label={t('common.copyLink')}>
-                  <Button size={size} variant="ghost" className={act} onClick={() => void copyText(b.url, t('common.linkCopied'))} aria-label={t('common.copyLink')}>
-                    <Copy />
-                  </Button>
-                </Tip>
-                {more}
                 {openOnX}
+                {more}
                 {close}
               </div>
             </>
@@ -612,12 +637,14 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                     {b.author.verified ? <Verified /> : null}
                   </div>
                   <div className="text-[13px] text-muted">
-                    <button type="button" className={cn('hover:text-fg hover:underline', phone && 'relative after:absolute after:-inset-x-2 after:-inset-y-3')} onClick={() => onSearch(fromAuthor(b.author.handle))}>
-                      @{b.author.handle}
-                    </button>
+                    {b.author.handle ? (
+                      <button type="button" className={cn('hover:text-fg hover:underline', phone && 'relative after:absolute after:-inset-x-2 after:-inset-y-3')} onClick={() => onSearch(fromAuthor(b.author.handle))}>
+                        @{b.author.handle}
+                      </button>
+                    ) : null}
                     {b.author.followers ? (
                       <>
-                        <Dot />
+                        {b.author.handle ? <Dot /> : null}
                         {t('detail.followers', { count: fmtCompact(b.author.followers) })}
                       </>
                     ) : null}
@@ -632,11 +659,19 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                 </div>
               ) : null}
 
-              {b.text ? <TweetText text={b.text} lang={b.lang} highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className="mt-4 text-read text-pretty text-fg" /> : null}
-              {b.text ? <TranslateButton key={b.id} text={b.text} postId={b.id} className={cn('mt-3', phone && '[&_button]:min-h-11 [&_button]:min-w-11 [&_button]:justify-center')} /> : null}
+              {HAS_AI && foreign ? (
+                <div className="mt-3 -mb-2">
+                  <TranslateButton key={b.id} text={b.text} postId={b.id} resultClassName="mb-5" />
+                </div>
+              ) : null}
+              {b.text ? (
+                <div data-reader-words className="mt-4">
+                  <TweetText text={b.text} lang={b.lang} fullLinks highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className={cn('text-pretty text-fg', READ_TEXT[readScale(b)][isIndic(b) ? 1 : 0])} />
+                </div>
+              ) : null}
               {b.article ? (
                 <div className="mt-5">
-                  <ArticleCard article={b.article} url={b.url} />
+                  <ArticleCard article={b.article} url={b.url} full />
                 </div>
               ) : null}
               {b.media.length ? <MediaGrid media={b.media} className="mt-5" /> : null}
@@ -645,11 +680,13 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                   <PollView poll={b.poll} />
                 </div>
               ) : null}
-              {b.card ? <LinkPreview card={b.card} className="mt-5" /> : null}
-              {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} className="mt-5" /> : null}
+              {b.card ? <LinkPreview card={b.card} full className="mt-5" /> : null}
+              {b.quoted ? <QuotedPost q={b.quoted} full highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className="mt-5" /> : null}
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px] text-muted">
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
                 <time dateTime={isoTime(b.createdAt)}>{fmtLongDate(b.createdAt)}</time>
+                {/* The translation takes a line of its own under this row, next to the button that asked for it. */}
+                {!HAS_AI || foreign ? null : <TranslateButton key={b.id} text={b.text} postId={b.id} resultClassName="order-last basis-full" />}
                 <Metrics b={b} />
               </div>
               {b.partial ? <p className="mt-3 text-[13px] text-muted">{t('detail.partial')}</p> : null}
@@ -663,10 +700,11 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
               <div className={phone ? PHONE_FIELDS : 'mt-8 space-y-3'}>
                 <Field label={t('common.category')} id="detail-f-category" phone={phone}>
                   <div className={cn('flex', phone ? 'flex-col items-start' : 'flex-wrap items-center gap-2')}>
-                    <Menu>
+                    <Menu open={categoryOpen} onOpenChange={setCategoryOpen}>
                       <MenuTrigger asChild>
                         <button
                           type="button"
+                          aria-keyshortcuts="C"
                           aria-label={`${t('common.category')}: ${category ? catName(category) : b.category}`}
                           className={cn(pick, 'text-fg')}
                         >
@@ -675,7 +713,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                           <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted" />
                         </button>
                       </MenuTrigger>
-                      <MenuContent align="start" className="w-56">
+                      <MenuContent ref={categoryMenu} align="start" className="w-56">
                         <CategoryMenuItems ids={[b.id]} current={b.category} />
                       </MenuContent>
                     </Menu>
@@ -748,13 +786,13 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                   </div>
                 </section>
               ) : null}
-              {related.similar.length ? (
+              {related.similar.posts.length ? (
                 <section className="mt-9" aria-labelledby="detail-related">
                   <h3 id="detail-related" className={LABEL}>
-                    {t('detail.related')}
+                    {related.similar.byTag ? t('detail.related') : t('detail.moreIn', { category: category ? catName(category) : b.category })}
                   </h3>
                   <div className="mt-1.5">
-                    {related.similar.map((x) => (
+                    {related.similar.posts.map((x) => (
                       <MiniRow key={x.id} b={x} onOpen={openDetail} />
                     ))}
                   </div>

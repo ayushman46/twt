@@ -81,7 +81,7 @@ describe("install guide", () => {
     for (const locale of LOCALES) {
       const page = await guide(locale);
       const sync = page.slice(page.indexOf('id="first-sync"'), page.indexOf('id="update"'));
-      expect(text(sync)).toMatch(locale === "hi" ? /सिंक अभी नया है।.*GitHub Issues पर बताएं/ : /Sync is new\. If it stops early or misses posts, tell us on GitHub Issues\./);
+      expect(text(sync)).toMatch(locale === "hi" ? /सिंक नया है।.*GitHub Issues पर बताएं/ : /Sync is new\. If it stops early or misses posts, tell us on GitHub Issues\./);
       expect(sync).toContain("/issues");
       const { how } = await dictionary(locale);
       expect(text(page) + JSON.stringify(how.steps)).not.toMatch(/1,000/);
@@ -160,55 +160,87 @@ describe("footer", () => {
 });
 
 describe("what the pages promise", () => {
-  const answer = (item) => text(renderToStaticMarkup(item.a));
+  const answer = (item) => text(renderToStaticMarkup(item.a ?? item.text));
 
-  it("refunds: the FAQ covers renewals, as the terms do, and links to them", async () => {
-    expect(text(readFileSync(join(web, "app/(en)/terms/page.tsx"), "utf8"))).toMatch(/initial purchase or of a renewal charge/);
-    for (const [locale, renewal] of [
-      ["en", /within 14 days of your purchase or of a renewal charge/],
-      ["hi", /ख़रीदने या रिन्यू का पैसा कटने के 14 दिन के अंदर/],
-    ]) {
-      const item = (await dictionary(locale)).faq.items.find((i) => /refund|रिफ़ंड/.test(i.q));
-      expect(item.text).toMatch(renewal);
-      expect(answer(item)).toMatch(renewal);
-      expect(renderToStaticMarkup(item.a)).toContain('href="/terms#refunds"');
-    }
+  it("refunds: the terms cover renewals, and say where to ask", async () => {
+    const terms = text(html((await import("@/app/(en)/terms/page")).default));
+    expect(terms).toMatch(/within 14 days of your initial purchase or of a renewal charge/);
   });
 
   it("phone bookmarks: says that a sync brings them in", async () => {
-    // The FAQ says it, and so does the last step of the guide's first sync.
+    // The third step says it, and so does the last step of the guide's first sync.
     for (const [locale, sync, step] of [
-      ["en", /X app are added the next time you click Sync/, /ones you bookmark on your phone, click the twtdash icon and choose Sync/],
-      ["hi", /X ऐप में किए गए बुकमार्क तब जुड़ते हैं.*“सिंक करें”/, /फ़ोन पर किए बुकमार्क के लिए twtdash आइकन पर क्लिक करके सिंक करें दबाएं/],
+      ["en", /For ones you save on your phone, press Sync again/, /ones you bookmark on your phone, click the twtdash icon and choose Sync/],
+      ["hi", /फ़ोन पर सेव की हुई पोस्ट के लिए दोबारा सिंक करें/, /फ़ोन पर किए बुकमार्क के लिए twtdash आइकन पर क्लिक करके सिंक करें दबाएं/],
     ]) {
-      const item = (await dictionary(locale)).faq.items.find((i) => i.id === "mobile");
-      expect(item.text).toMatch(sync);
-      expect(answer(item)).toMatch(sync);
+      expect((await dictionary(locale)).how.steps[2].body).toMatch(sync);
       expect(text(await guide(locale))).toMatch(step);
     }
   });
 
-  it("X account and “why use this”: asked right after safety, promising nothing about X", async () => {
+  it("six questions: the obvious one first, then the X account, promising nothing about X", async () => {
     for (const locale of LOCALES) {
       const { items } = (await dictionary(locale)).faq;
-      expect(items.slice(1, 3).map((i) => i.id)).toEqual(["x-account", "why"]);
-      for (const item of items.slice(1, 3)) expect(answer(item).replace(/\s+/g, "")).toBe(item.text.replace(/\s+/g, ""));
+      expect(items.map((i) => i.id)).toEqual(["why", "x-account", "coverage", "manual-install", "mobile", "leaving"]);
+      for (const item of items) expect(answer(item).replace(/\s+/g, "")).toBe(item.text.replace(/\s+/g, ""));
       expect(items[1].text).toMatch(/can’t promise how X will treat|वादा हम नहीं कर सकते/);
+      expect(items[2].text).toMatch(/If X stops loading older ones, twtdash can’t reach them|उन तक नहीं पहुंच सकता/);
+      expect(items[3].text).toMatch(/^(You install it by hand, from a zip\.|इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है।)/);
     }
   });
 
-  it("explains the Hindi word that the English page opens on", async () => {
-    const { demo } = await dictionary("en");
-    expect(demo.initial).toBe("padhai");
-    expect(demo.meanings[demo.initial]).toBe("study");
-    expect(demo.means).toBe("{word} is Hindi for {meaning}");
+  it("says before the install button's click that twtdash scrolls the bookmarks page, and what the browser will warn about", async () => {
+    for (const [locale, scrolls, warns] of [
+      ["en", /opens your bookmarks page on X and scrolls through it/, /can read and change data on x\.com/],
+      ["hi", /X पर आपका बुकमार्क पेज खोलकर उसे स्क्रॉल करता है/, /x\.com पर डेटा पढ़ और बदल सकता है/],
+    ]) {
+      const words = (await dictionary(locale)).how.steps.map((s) => s.body).join(" ");
+      expect(words).toMatch(scrolls);
+      expect(words).toMatch(warns);
+    }
+  });
+
+  it("the home page and the guide claim nothing that has not been shown", async () => {
+    const claims = {
+      en: /unlimited|all (of )?your bookmarks|find anything|instantly|in seconds|\bminutes?\b|\d ?%|accura|better than|unlike X|X (can’t|doesn’t|lacks)|tested (on|with)|open.source|WhatsApp|Made for India|₹|Web Store|Add-ons|coming soon|opens soon|isn’t on sale|when it opens|\byet\b/i,
+      hi: /जितने चाहें|तुरंत|मिनट|पल भर|\d ?%|ओपन.सोर्स|WhatsApp|₹|Web Store|जल्द|बिक्री|शुरू होगा/,
+    };
+    const { LandingPage } = await import("@/components/landing/landing-page");
+    for (const locale of LOCALES) {
+      const dict = await dictionary(locale);
+      // The table's own row for license holders says how long the API keeps results: a fact, not a claim about speed.
+      const page = text(html(LandingPage, { dict })).replaceAll(/up to ten minutes|ज़्यादा से ज़्यादा दस मिनट/g, "");
+      // The question about getting all bookmarks is answered with the limit; the sample posts are not twtdash's words.
+      const demo = text(html((await import("@/components/landing/hero")).Hero, { dict }));
+      const words = page.replace(demo, "").replace(dict.faq.items[2].q, "") + JSON.stringify([dict.hero, dict.send, dict.meta, { ...dict.demo, suggestions: 0 }]);
+      expect(words.match(claims[locale])?.[0], locale).toBeUndefined();
+      // Every page, its title and description, and the share cards: nothing about how much, how fast or how few clicks.
+      const speed = { en: /unlimited (bookmarks|posts)|synced in|one click(?! away)|usually a few|few minutes|searches? instantly|right away|in seconds/i, hi: /जितने चाहें|एक क्लिक में|कुछ मिनट|कुछ ही|तुरंत|पल भर/ };
+      const elsewhere = text(await guide(locale)) + page + JSON.stringify([dict.meta, dict.footer, dict.demo]) + readFileSync("scripts/share-cards.mjs", "utf8") + readFileSync("lib/og.tsx", "utf8");
+      expect(elsewhere.match(speed[locale])?.[0], locale).toBeUndefined();
+      const install = text(await guide(locale)).replace(/Nothing is sent/g, "");
+      expect(install.match(/two minutes|about \d+ minutes|usually a few|takes a minute|दो मिनट|एक मिनट|कुछ मिनट|WhatsApp|Web Store|isn’t available yet/i)?.[0], locale).toBeUndefined();
+    }
+  });
+
+  it("the FAQ and the guide say what X's rules mean for the account, before the sync steps", async () => {
+    const rule = {
+      en: "twtdash scrolls your X bookmarks page to read it; X’s rules restrict automation, and those rules apply to your account.",
+      hi: "twtdash आपका X बुकमार्क पेज पढ़ने के लिए उसे स्क्रॉल करता है; X के नियम ऑटोमेशन पर रोक-टोक लगाते हैं, और वे नियम आपके अकाउंट पर लागू हैं।",
+    };
+    for (const locale of LOCALES) {
+      expect((await dictionary(locale)).faq.items.find((i) => i.id === "x-account").text.startsWith(rule[locale]), locale).toBe(true);
+      const page = await guide(locale);
+      const sync = page.slice(page.indexOf('id="first-sync"'));
+      expect(sync.indexOf(rule[locale]), locale).toBeGreaterThan(0);
+      expect(sync.indexOf(rule[locale]), locale).toBeLessThan(sync.indexOf("<ol"));
+    }
   });
 
   it("image descriptions name nothing that is not in the pictures", async () => {
     for (const locale of LOCALES) {
-      const { india, features } = await dictionary(locale);
-      expect(india.shotAlt).not.toMatch(/लाख|हज़ार/);
-      expect(features.pair.find((p) => p.shot.startsWith("shelf")).alt).not.toMatch(/Export|एक्सपोर्ट|tabs|टैब/);
+      const { use } = await dictionary(locale);
+      expect(use.items.find((p) => p.shot?.startsWith("shelf")).alt).not.toMatch(/Export|एक्सपोर्ट|tabs|टैब/);
     }
   });
 });
@@ -232,23 +264,12 @@ describe("a public tracker is the only contact", () => {
     expect(rules).not.toContain("/issues");
   });
 
-  it("so do the refund answers, the install guides and both privacy pages", async () => {
+  it("so do the install guides and both privacy pages", async () => {
     for (const locale of LOCALES) {
-      const refund = (await dictionary(locale)).faq.items.find((i) => /refund|रिफ़ंड/.test(i.q));
-      expect(refund.text).toMatch(WARNING[locale]);
-      expect(text(renderToStaticMarkup(refund.a))).toMatch(WARNING[locale]);
       expect(text(await guide(locale))).toMatch(WARNING[locale]);
     }
     expect(text(await page("@/app/(en)/privacy/page"))).toMatch(WARNING.en);
     expect(text(await page("@/app/hi/privacy/page"))).toMatch(WARNING.hi);
-  });
-
-  it("Pro can't be bought until there is a private inbox", async () => {
-    vi.stubEnv("NEXT_PUBLIC_CHECKOUT_URL", "https://checkout.example.com/pro");
-    vi.resetModules();
-    const site = await import("@/lib/site");
-    expect(site.CHECKOUT_LIVE).toBe(Boolean(site.SUPPORT_EMAIL));
-    expect(Boolean(site.CHECKOUT_URL)).toBe(Boolean(site.SUPPORT_EMAIL));
   });
 
   it("SECURITY.md and security.txt ask for no public details", () => {
@@ -272,6 +293,193 @@ describe("the download check", () => {
       expect(page).toMatch(/href="https:\/\/github\.com\/[^"]+\/public\/downloads\/version\.json"/);
       expect(text(page)).toMatch(limit);
     }
+  });
+});
+
+describe("the live search on the home page", () => {
+  const load = async (locale) => {
+    const [{ DEMO_POSTS }, { indexPosts, markWords, search }, { categoryNames }] = await Promise.all([import("@/components/landing/demo/posts"), import("@/components/landing/demo/search"), import("@/lib/i18n/categories")]);
+    const index = indexPosts(DEMO_POSTS, categoryNames(locale));
+    return { posts: DEMO_POSTS, markWords, find: (query) => search(DEMO_POSTS, index, query) };
+  };
+  /** What each half-memory is about, in words only that post has. */
+  const MEANT = [
+    ["2017 attention paper", "045", /^The 2017 paper that started it all/],
+    ["postgres diff", "006", /diffs two Postgres schemas/],
+    ["annual pricing", "013", /testing annual-first pricing/],
+    ["earnings cash flow", "020", /Earnings season cheat sheet.*cash flow/],
+  ];
+
+  it("each half-memory finds the post it describes, and only that one, in both languages", async () => {
+    for (const locale of LOCALES) {
+      const { demo } = await dictionary(locale);
+      const { find, markWords } = await load(locale);
+      expect(demo.suggestions.map((s) => s.query)).toEqual(MEANT.map(([query]) => query));
+      expect(demo.initial).toBe(MEANT[0][0]);
+      for (const [query, id, words] of MEANT) {
+        const { posts, terms, partial } = find(query);
+        expect(posts.map((p) => p.id), `${query} (${locale})`).toEqual([id]);
+        expect(partial).toBeFalsy();
+        expect(posts[0].text).toMatch(words);
+        const marked = [posts[0].text, posts[0].title ?? ""].flatMap((t) => markWords(t, terms)).filter((run) => run.hit).map((run) => run.text.toLowerCase());
+        for (const word of query.split(" ")) expect(marked.some((m) => m.includes(word)), `${query}: ${word} is marked`).toBe(true);
+      }
+    }
+  });
+
+  it("the note under the first one is true: the word is in the link's title, not in the post", async () => {
+    const { find } = await load("en");
+    const [post] = find("2017 attention paper").posts;
+    expect(post.text).not.toMatch(/attention/i);
+    expect(post.title).toMatch(/Attention/);
+    expect((await dictionary("en")).demo.suggestions[0].note).toBe("The post never says “attention”. The title of the paper it links to does.");
+  });
+
+  it("forgives a typing slip", async () => {
+    expect((await load("en")).find("2017 attention papper").posts.map((p) => p.id)).toEqual(["045"]);
+  });
+
+  it("the sample posts are in English, and none is about India", async () => {
+    const { posts } = await load("en");
+    expect(posts).toHaveLength(64);
+    for (const p of posts) {
+      expect(p.lang).toBe("en");
+      expect(`${p.name} ${p.handle} ${p.text} ${p.title ?? ""} ${p.tags.join(" ")}`).not.toMatch(/[\u0900-\u0dff]|india|bengaluru|bangalore|\bIPL\b|UPSC|NPTEL|nifty|kirana|₹|\bVisa\b/i);
+    }
+  });
+});
+
+describe("the price", () => {
+  const FREE = {
+    en: "twtdash is free.Sync, sorting, search, Recall, Shelf and export cost nothing. Optional AI works with your own NVIDIA key.",
+    hi: "twtdash मुफ़्त है।",
+  };
+  it("is nothing: the public pages advertise no paid plan, amount or checkout", async () => {
+    const { Pricing } = await import("@/components/landing/pricing");
+    const { LandingPage } = await import("@/components/landing/landing-page");
+    for (const locale of LOCALES) {
+      const dict = await dictionary(locale);
+      expect(text(html(Pricing, { t: dict.pricing }))).toContain(FREE[locale]);
+      const home = html(LandingPage, { dict });
+      expect(home).not.toMatch(/twtdash Pro|\bPro\b|[$₹]\d|data-pro|lemonsqueezy\.com|checkout/i);
+      expect(home.match(/"@type":"Offer"[^}]*/g)).toEqual(['"@type":"Offer","name":"Free","price":"0","priceCurrency":"USD"']);
+      expect(await guide(locale)).not.toMatch(/\bPro\b|[$₹]\d|checkout/);
+      expect(JSON.stringify([dict.header, dict.footer])).not.toMatch(/pricing/i);
+    }
+  });
+  it("old pricing addresses lead to the price on the home page", async () => {
+    const { default: config } = await import("../../next.config.ts");
+    const to = Object.fromEntries((await config.redirects()).map((r) => [r.source, r.destination]));
+    expect(to).toEqual({ "/pricing": "/#pricing", "/hi/pricing": "/hi#pricing" });
+  });
+  it("the terms and privacy pages still cover people who hold a license, without selling one", async () => {
+    const terms = text(html((await import("@/app/(en)/terms/page")).default));
+    expect(terms).toMatch(/twtdash is free\./);
+    for (const right of [/renews automatically/, /cancel anytime/, /within 14 days/, /refund any unused, prepaid portion/, /You pay the price that was shown at checkout/]) expect(terms).toMatch(right);
+    expect(terms).not.toMatch(/\$\d+ per|₹|buyers in India|priority support|early access|Pro costs/i);
+    for (const page of [await import("@/app/(en)/privacy/page"), await import("@/app/hi/privacy/page")]) {
+      const words = html(page.default);
+      expect(words).toContain('id="licensing-and-payments"');
+      expect(text(words)).toMatch(/LemonSqueezy/);
+      expect(text(words)).not.toMatch(/[$₹]\d/);
+    }
+  });
+  it("needs nothing remembered: the privacy pages no longer speak of a currency choice", async () => {
+    for (const page of [await import("@/app/(en)/privacy/page"), await import("@/app/hi/privacy/page")]) expect(text(html(page.default))).not.toMatch(/switch the currency|मुद्रा|on sale|बिक्री/);
+    const { HEAD_SCRIPT } = await import("@/lib/head-script");
+    expect(HEAD_SCRIPT).not.toMatch(/localStorage|timeZone|currency|languages/);
+  });
+});
+
+describe("the English share card", () => {
+  it("is drawn even when the font can't be fetched at build time", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    try {
+      const { renderOgImage } = await import("@/lib/og");
+      const png = Buffer.from(await (await renderOgImage()).arrayBuffer());
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 60_000);
+});
+
+describe("language tags", () => {
+  it("name a language, not a country", async () => {
+    const { homeMetadata } = await import("@/lib/metadata");
+    const en = homeMetadata(await dictionary("en"));
+    expect(en.alternates.languages).toEqual({ en: "/", hi: "/hi", "x-default": "/" });
+    expect(en.openGraph.locale).toBe("en_US");
+    expect(en.keywords ?? (await dictionary("en")).meta.keywords).not.toContain("Hindi bookmark manager");
+    const sitemap = (await import("@/app/sitemap")).default();
+    for (const page of sitemap.filter((p) => p.alternates)) expect(Object.keys(page.alternates.languages)).toEqual(["en", "hi", "x-default"]);
+  });
+});
+
+describe("the source code", () => {
+  it("is offered for reading, never called open source, as the LICENSE has it", async () => {
+    expect(readFileSync(join(web, "../../LICENSE"), "utf8")).toMatch(/View the source code on GitHub/);
+    const { BRAND } = await import("@twtdash/shared");
+    const { SiteFooter } = await import("@/components/site/site-footer");
+    for (const locale of LOCALES) {
+      const dict = await dictionary(locale);
+      const page = html((await import("@/components/landing/privacy-section")).PrivacySection, { t: dict.trust, locale });
+      expect(page).toContain(`href="${BRAND.repoUrl}"`);
+      expect(text(page)).toMatch(/Read the source on GitHub|GitHub पर सोर्स कोड पढ़ें/);
+      expect(text(page)).not.toMatch(/open.source|ओपन.सोर्स/i);
+      expect(page).toContain(`href="${locale === "hi" ? "/hi" : ""}/privacy#permissions"`);
+      const footer = html(SiteFooter, { locale, t: dict.footer, homeAria: "home" });
+      expect(footer).toContain(`href="${BRAND.repoUrl}"`);
+      expect(footer).toContain(`href="${locale === "hi" ? "/hi" : ""}/install#update"`);
+      expect(dict.faq.items.find((i) => i.id === "manual-install").text).toContain("SHA-256");
+    }
+  });
+});
+
+describe("what leaves the device", () => {
+  it("phones fold away only the rows about things one has to use first", async () => {
+    const { PrivacySection } = await import("@/components/landing/privacy-section");
+    for (const locale of LOCALES) {
+      const { trust } = await dictionary(locale);
+      const { rows, more } = trust.leaves;
+      const optional = rows.map((r) => /^(If|अगर) /.test(r.when));
+      expect(optional).toEqual([false, false, false, true, true, true, true, true]);
+      const page = html(PrivacySection, { t: trust, locale });
+      const fold = page.slice(page.indexOf("<details"), page.indexOf("</details>"));
+      expect(text(fold)).toContain(more(5));
+      expect(page.match(/scope="row"/g)).toHaveLength(8);
+      expect(fold.match(/scope="row"/g)).toHaveLength(5);
+    }
+  });
+});
+
+describe("share cards", () => {
+  it("the prepared ones are real 1200×630 pictures of a sensible size", () => {
+    for (const name of ["home-hi", "install-en", "install-hi"]) {
+      const png = readFileSync(join(web, `public/media/share/${name}.png`));
+      expect(png.subarray(1, 4).toString("latin1")).toBe("PNG");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+      expect(png.length).toBeLessThan(300_000);
+    }
+  });
+  it("Hindi pages show a Hindi picture, described in Hindi; its headline is the page's own", async () => {
+    vi.spyOn(process, "cwd").mockReturnValue(web);
+    vi.resetModules();
+    for (const [load, card] of [[() => import("@/app/hi/page"), "home-hi"], [() => import("@/app/hi/install/page"), "install-hi"], [() => import("@/app/hi/privacy/page"), "home-hi"]]) {
+      const { metadata } = await load();
+      for (const images of [metadata.openGraph.images, metadata.twitter.images]) {
+        expect(images[0].url).toBe(`/media/share/${card}.png`);
+        expect(images[0].alt).toMatch(/[\u0900-\u097f]/);
+      }
+    }
+    const { metadata } = await import("@/app/(en)/install/page");
+    expect(metadata.openGraph.images[0].url).toBe("/media/share/install-en.png");
+    const { hero } = await dictionary("hi");
+    const script = readFileSync(join(web, "scripts/share-cards.mjs"), "utf8");
+    for (const line of [hero.titleLine1, hero.titleLine2]) expect(script).toContain(line);
+    vi.restoreAllMocks();
   });
 });
 
@@ -305,22 +513,49 @@ describe("privacy policy", () => {
     expect(config.match(/"img-src ([^"]+)"/)[1].split(" ").filter((s) => s.includes("."))).toEqual(["https://*.twimg.com"]);
   });
 
+  it("says what is saved about the X account, and that agreeing on Welcome comes first", async () => {
+    const label = (file) => readFileSync(join(web, "../extension/src/i18n", file), "utf8").match(/'welcome\.sync': '([^']+)'/)[1].normalize("NFC");
+    const [en, hi] = await pages();
+    expect(en).toContain(`Until you press ${label("en.ts")} there, twtdash saves nothing from X`);
+    expect(hi.normalize("NFC")).toContain(`जब तक आप वहां ${label("locales/hi.ts")} नहीं दबाते, twtdash X से कुछ भी सेव नहीं करता`.normalize("NFC"));
+    expect(en).toMatch(/The handle and the number are stored in this browser.*The cookie itself is not kept/);
+    expect(hi).toMatch(/हैंडल और नंबर इसी ब्राउज़र में सेव होते हैं.*कुकी ख़ुद न रखी जाती है/);
+  });
+
+  it("keeps store installs, website installs and NVIDIA's terms apart, in both languages", async () => {
+    const [en, hi] = await pages();
+    expect(en).toMatch(/Installed from a browser store.*doesn't ask our website for new versions.*no AI features.*Downloaded from this website.*once a day.*your own NVIDIA API key/);
+    expect(hi).toMatch(/ब्राउज़र स्टोर से इंस्टॉल किया हुआ.*नहीं पूछता.*AI फ़ीचर नहीं हैं.*इस वेबसाइट से डाउनलोड किया हुआ.*दिन में एक बार.*अपनी NVIDIA API key/);
+    expect(en).toMatch(/improve its products, including AI models/);
+    expect(hi).toMatch(/प्रोडक्ट बेहतर बना सकता है, जिनमें AI मॉडल भी शामिल हैं/);
+    expect(en).not.toMatch(/our service provider|needs no extra permission/);
+    for (const page of [en, hi]) expect(page).toMatch(/Chrome Web Store User Data Policy.*Limited Use/);
+  });
+
+  it("has the same sections in both languages, but for the rights outside India", async () => {
+    const ids = async (path) => [...html((await import(path)).default).matchAll(/<h[23] id="([^"]+)"/g)].map((m) => m[1]);
+    expect(await ids("@/app/hi/privacy/page")).toEqual((await ids("@/app/(en)/privacy/page")).filter((id) => id !== "your-rights"));
+  });
+
   it("doesn't promise to delete what people post on a public tracker", async () => {
     const [en, hi] = await pages();
     expect(en).toMatch(/stays public until it is edited or deleted on GitHub/);
-    expect(hi).toMatch(/सपोर्ट फ़िलहाल GitHub Issues पर है/);
+    expect(hi).toMatch(/सपोर्ट GitHub Issues पर है/);
   });
 
   it("INSTALL.md lists what is sent with AI off", () => {
     const install = readFileSync(join(web, "../../release/INSTALL.md"), "utf8");
     expect(install).not.toMatch(/Nothing is sent anywhere/);
-    for (const fact of [/load from X/, /once a day for a new version/, /speech service/, /license is checked online/]) expect(install).toMatch(fact);
+    for (const fact of [/load from X/, /once a day for a new version/, /speech service/]) expect(install).toMatch(fact);
+    // The published build has no paid plan.
+    expect(install).not.toMatch(/Pro license/);
   });
 
   it("INSTALL.md makes no promise about how fast a sync is", () => {
     const install = readFileSync(join(web, "../../release/INSTALL.md"), "utf8");
     expect(install).not.toMatch(/per 1,?000/);
-    expect(install).toMatch(/usually takes a few minutes/);
+    expect(install).not.toMatch(/few minutes/);
+    expect(install).toMatch(/the more you have, the longer it takes/);
   });
 
   it("sends people who withdraw AI consent to the setting the app really has", async () => {
@@ -347,9 +582,9 @@ describe("release notes for version.json", () => {
 describe("product images", () => {
   it("public/media/product holds exactly the images the site uses", async () => {
     expect(readdirSync(join(web, "public/media/product")).sort()).toEqual(imageFiles());
-    expect(imageFiles()).toHaveLength(56);
-    const used = new Set(["library", "library-hi", "india-hi"]);
-    for (const locale of LOCALES) for (const p of (await dictionary(locale)).features.pair) used.add(p.shot);
+    expect(imageFiles()).toHaveLength(48);
+    const used = new Set(["library", "library-hi"]);
+    for (const locale of LOCALES) for (const p of (await dictionary(locale)).use.items) if (p.shot) used.add(p.shot);
     expect([...used].sort()).toEqual(SHOTS.map((s) => s.name).sort());
     expect(Object.keys(JSON.parse(readFileSync(join(web, "lib/product-shots.json"), "utf8")))).toEqual(SHOTS.map((s) => s.name));
     expect(filesOf("recall")).toContain("recall-narrow-light-2x.webp");

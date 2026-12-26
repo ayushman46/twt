@@ -73,10 +73,22 @@ describe('syncView', () => {
     expect(syncView(run({ ...none, ended: false }), { bookmark: 5000, like: null }, COMPLETE)).not.toHaveProperty('none');
   });
 
-  it('a stopped later sync is "stopped", not "synced"; Resume repeats it', () => {
+  it('a stopped later sync is "stopped", not "synced"', () => {
     const v = syncView(run({ status: 'stopped', mode: 'quick', reason: 'userStopped', found: 20, finishedAt: 9000 }), { bookmark: 5000, like: null }, COMPLETE);
     expect(v).toMatchObject({ kind: 'stopped', reason: 'userStopped', found: 20 });
-    expect(primaryAction(v)).toMatchObject({ action: 'resume', mode: 'quick' });
+    expect(primaryAction(v)).toEqual({ action: 'sync', source: 'bookmark', mode: 'quick' });
+  });
+
+  it('after a long run stopped by hand the button gets new bookmarks; one that broke off is resumed', () => {
+    const all = { bookmark: 5000, like: 5000 };
+    for (const source of ['bookmark', 'like'] as const) {
+      const stopped = (reason: 'userStopped' | 'tabClosed') => syncView(run({ status: 'stopped', source, mode: 'full', reason, found: 20, finishedAt: 9000 }), all, COMPLETE);
+      expect(primaryAction(stopped('userStopped'))).toEqual({ action: 'sync', source: 'bookmark', mode: 'quick' });
+      expect(primaryAction(stopped('tabClosed'))).toEqual({ action: 'resume', source, mode: 'full' });
+    }
+    // The bookmarks were never read: that comes first.
+    const likes = syncView(run({ status: 'stopped', source: 'like', mode: 'full', reason: 'userStopped', found: 20, finishedAt: 9000 }), { bookmark: null, like: 5000 }, {});
+    expect(primaryAction({ ...likes, loaded: true, firstImport: true })).toEqual({ action: 'firstSync', source: 'bookmark', mode: 'full' });
   });
 
   it('only a finished import says "synced", with the time it finished', () => {

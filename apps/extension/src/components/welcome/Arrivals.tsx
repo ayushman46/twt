@@ -5,7 +5,7 @@ import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
 import { Avatar } from '@/components/Brand';
 import { CategoryChip } from '@/components/TweetCard';
-import { postLang } from '@/components/TweetText';
+import { postDir, postLang } from '@/components/TweetText';
 
 const SHOWN = 6;
 
@@ -40,7 +40,7 @@ export function Arrivals() {
                 <p className="truncate text-[13px] leading-5">
                   <span className="font-medium text-fg">{b.author.name || b.author.handle}</span> <span className="text-muted">@{b.author.handle}</span>
                 </p>
-                <p lang={postLang(b.lang)} dir="auto" className="line-clamp-2 text-[13px] leading-5 break-words text-fg-2">
+                <p lang={postLang(b.lang)} dir={postDir(b.lang)} className="line-clamp-2 text-[13px] leading-5 break-words text-fg-2">
                   {b.text || b.article?.title || b.card?.title || b.url}
                 </p>
                 <CategoryChip category={lib.categoryMap.get(b.category)} className="mt-0.5" />

@@ -35,5 +35,13 @@ for (const method of ['set', 'remove', 'clear'] as const) {
   };
 }
 
+// There is no background here to answer. What was asked of it is kept for the tests.
+const asked: unknown[] = ((window as unknown as { __asked: unknown[] }).__asked = []);
+const send = shim.runtime.sendMessage.bind(shim.runtime) as (...a: unknown[]) => Promise<unknown>;
+(shim.runtime as unknown as Record<string, unknown>).sendMessage = (...a: unknown[]) => {
+  asked.push(a[0]);
+  return send(...a);
+};
+
 export const browser = shim;
 export default shim;

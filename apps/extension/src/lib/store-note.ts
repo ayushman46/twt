@@ -28,7 +28,7 @@ export async function storeNote(id: string, text: string, seen?: string[]): Prom
       const note = merge(b.note, text.trim() ? text : '', seen);
       if (note === b.note) return false;
       b.note = note;
-      b.updatedAt = updatedAt;
+      b.updatedAt = b.editedAt = updatedAt;
     });
   });
   return row && { note: row.note, updatedAt: row.updatedAt, before };

@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { deleteBookmarks } from '../actions';
 import { db, ensureCategories } from '../db';
-import { loadDemoLibrary } from '../demo';
+import { clearUntouchedDemo, loadDemoLibrary } from '../demo';
+import { buildIndiaDemoPosts } from './eval/demo-india';
 import { IDLE_SYNC, LOGIN_WAIT_MS, syncStateItem, viewerItem, type SyncState } from '../storage';
 import { idOf, item, range, runSync, startBackground, tweet } from './sync-sim';
 
@@ -174,6 +175,25 @@ describe('sample posts', () => {
     expect(await samples()).toEqual(plain.map((b) => b.id).sort());
     // Some are left, so nothing says that they were removed.
     expect(r.state.samplesGone).toBeFalsy();
+  });
+
+  it('of an earlier version make way as well, though the sample posts have changed since; one with a note stays', async () => {
+    // A library from before December 2026: the retired posts, and the tags three others had then.
+    const earlier = async () => {
+      await loadDemoLibrary();
+      await db.bookmarks.where('id').startsWith('demo-en-').delete();
+      await db.bookmarks.bulkPut(buildIndiaDemoPosts());
+      for (const [id, tags] of Object.entries({ 'demo-022': ['stablecoins'], 'demo-034': ['roadmap'], 'demo-048': ['dsa', 'free courses'] })) expect(await db.bookmarks.update(id, { tags })).toBe(1);
+      expect(await samples()).toHaveLength(64);
+    };
+    await earlier();
+    expect(await clearUntouchedDemo()).toEqual({ removed: 64, kept: 0 });
+    await earlier();
+    await db.bookmarks.update('demo-in-04', { note: 'mine' });
+    await db.bookmarks.update('demo-in-05', { starred: 1 });
+    await db.bookmarks.update('demo-048', { tags: ['dsa', 'mine'] });
+    expect(await clearUntouchedDemo()).toEqual({ removed: 61, kept: 3 });
+    expect(await samples()).toEqual(['demo-048', 'demo-in-04', 'demo-in-05']);
   });
 
   it('make way for a single post saved on X too, but not for a sync that brings nothing', async () => {

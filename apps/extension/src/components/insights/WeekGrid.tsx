@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { getLocale, useLocale, useT } from '@/i18n';
 import { cn } from '@/components/ui/primitives';
-import { fmtDate, fmtHour, fmtNumber } from '@/lib/format';
-import { BLOCK, PARTS, weekBlocks, type When } from './analyze';
+import { fmtDate, fmtHour, fmtNumber, hour12 } from '@/lib/format';
+import { BLOCK, namedCell, PARTS, weekBlocks, type When } from './analyze';
 
 /** Monday-first weekday names in the active language (2024-01-01 was a Monday). */
 export const weekdays = (weekday: 'short' | 'long') => Array.from({ length: 7 }, (_, i) => fmtDate(new Date(2024, 0, 1 + i), { weekday }));
@@ -25,7 +25,7 @@ const CLOCK_TICKS = new Set(['ml', 'te', 'kn']);
 /** "12am", "6pm", "18:00": four fit over a phone's columns in every language. The cells and the tooltip say the hour in words. */
 function tick(h: number): string {
   if (CLOCK_TICKS.has(getLocale())) return `${h}:00`;
-  return getLocale() === 'en' ? `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}` : fmtHour(h);
+  return getLocale() === 'en' && hour12() ? `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}` : fmtHour(h);
 }
 
 /**
@@ -83,7 +83,7 @@ export function WeekGrid({ when }: { when: When }) {
   /** The cells the headline talks about are indigo, with a quiet mark on their day or hours. */
   const dayOn = (d: number) => (finding.kind === 'cell' || finding.kind === 'day') && finding.day === d;
   const hourOn = (h: number) => (finding.kind === 'cell' || finding.kind === 'part') && PARTS[finding.part].includes(h);
-  const named = (d: number, h: number) => (finding.kind === 'cell' ? dayOn(d) && hourOn(h) : dayOn(d) || hourOn(h));
+  const named = (d: number, h: number) => namedCell(finding, d, h * span);
 
   return (
     <div className="relative">

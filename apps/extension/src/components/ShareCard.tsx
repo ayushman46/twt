@@ -9,6 +9,7 @@
  * data and vector paths — no remote images unless an avatar can be fetched
  * with CORS — so the canvas never gets tainted and export always works.
  */
+import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { Check, ChevronDown, Copy, Download, LoaderCircle, Share2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -253,23 +254,25 @@ function biggerAvatar(url: string): string {
   return url.replace(/_(normal|bigger|mini|200x200|400x400)\./, '_200x200.');
 }
 
-/** CORS-only avatar fetch; any failure (or a slow CDN) falls back to monograms. */
-function loadAvatar(url: string): Promise<ImageBitmap | null> {
+/** CORS-only avatar fetch; any failure (or a slow CDN) falls back to monograms. A dropped connection is tried again on the next render. */
+export function loadAvatar(url: string): Promise<ImageBitmap | null> {
   if (!/^https:\/\//.test(url) || typeof createImageBitmap !== 'function') return Promise.resolve(null);
   let p = avatarCache.get(url);
   if (!p) {
     p = (async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2500);
       try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 2500);
         const res = await fetch(biggerAvatar(url), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctrl.signal });
-        clearTimeout(timer);
         if (!res.ok) return null;
         const blob = await res.blob();
         if (!blob.type.startsWith('image/')) return null;
-        return await createImageBitmap(blob);
+        return await createImageBitmap(blob).catch(() => null);
       } catch {
+        avatarCache.delete(url);
         return null;
+      } finally {
+        clearTimeout(timer);
       }
     })();
     avatarCache.set(url, p);
@@ -434,11 +437,13 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     ctx.fillText(text, x, y + 24);
     tracking(ctx, 0);
   };
-  const maxShare = s.categories[0]?.share || 1;
+  // "Other" is what could not be sorted, not a topic to rank.
+  const cats = s.categories.filter((c) => c.id !== FALLBACK_CATEGORY_ID);
+  const maxShare = cats[0]?.share || 1;
   const drawCategories = (x: number, y: number, w: number, rows: number) => {
     sectionLabel(tr('wrapped.slide.categories'), x, y);
     let ry = y + 56;
-    s.categories.slice(0, rows).forEach((c, i) => {
+    cats.slice(0, rows).forEach((c, i) => {
       font(ctx, 500, 24);
       ctx.fillStyle = t.muted;
       ctx.fillText(String(i + 1), x, ry + 30);
@@ -542,7 +547,7 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
   const personaBlock: Block = { h: personaH, gap: 1.15, draw: drawPersona };
   const tilesBlock: Block = { h: tileH, gap: 1, draw: drawTiles };
   const catsBlock = (rows: number, x = P, w = CW): Block | null => {
-    const n = Math.min(rows, s.categories.length);
+    const n = Math.min(rows, cats.length);
     return n ? { h: listH(n), gap: 0.9, draw: (y) => drawCategories(x, y, w, n) } : null;
   };
   const authorsBlock = (rows: number): Block | null => {
@@ -550,14 +555,14 @@ export function drawShareCard(canvas: HTMLCanvasElement, s: WrappedStats, opts: 
     return n ? { h: listH(n), gap: 0.8, draw: (y) => drawAuthors(P, y, CW, n) } : null;
   };
   const twoColumns = (rows: number): Block | null => {
-    const n = Math.min(rows, Math.max(s.categories.length, s.authors.length));
-    if (!n) return null;
+    if (!cats.length) return authorsBlock(rows);
+    const n = Math.min(rows, Math.max(cats.length, s.authors.length));
     const colW = (CW - 64) / 2;
     return {
       h: listH(n),
       gap: 0.9,
       draw: (y) => {
-        drawCategories(P, y, colW, Math.min(n, s.categories.length));
+        drawCategories(P, y, colW, Math.min(n, cats.length));
         drawAuthors(P + colW + 64, y, colW, Math.min(n, s.authors.length));
       },
     };
@@ -786,9 +791,11 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
   const shareTo = async (where: 'x' | 'whatsapp') => {
     setBusy(where);
     const copied = await copyImage();
+    let saved = false;
     if (!copied) {
       try {
         saveBlob(await blobFor(opts.format), fileName(stats, opts.format));
+        saved = true;
       } catch {
         /* the post still opens */
       }
@@ -796,6 +803,10 @@ export function ShareStudio({ stats, handle, className }: { stats: WrappedStats;
     setBusy(null);
     const drafts = shareDraftsText(stats);
     window.open(where === 'x' ? shareIntentUrl(stats, drafts) : whatsappShareUrl(stats, drafts), '_blank', 'noopener,noreferrer');
+    if (!copied && !saved) {
+      toast.error(t('wrapped.createFailed'));
+      return;
+    }
     const x = where === 'x';
     toast.success(copied ? t(x ? 'wrapped.xCopied' : 'wrapped.waCopied') : t(x ? 'wrapped.xDownloaded' : 'wrapped.waDownloaded'), {
       description: copied ? t(x ? 'wrapped.xCopiedDesc' : 'wrapped.waCopiedDesc') : t(x ? 'wrapped.xDownloadedDesc' : 'wrapped.waDownloadedDesc'),

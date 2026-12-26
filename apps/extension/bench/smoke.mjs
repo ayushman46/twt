@@ -98,7 +98,10 @@ try {
     await sleep(400);
     const count = await page.$eval('h1 + span', (e) => Number(e.textContent.replace(/\D/g, '')));
     if (!(count > 0 && count < 10000)) throw new Error(`unexpected count ${count}`);
+    // Over an open list of suggestions the first press only closes the list.
+    if (await page.$('[data-suggestions]')) await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('main input[type=search]').value === '', { timeout: 3000 });
   });
 
   await check('selection shows bulk bar', async () => {
@@ -133,7 +136,7 @@ try {
 
   await check('settings loads (lazy chunk)', async () => {
     await page.evaluate(() => (location.hash = '#/settings/ai'));
-    await page.waitForFunction(() => document.body.textContent.includes('AI organization'), { timeout: 10000 });
+    await page.waitForFunction(() => document.body.textContent.includes('AI features are off'), { timeout: 10000 });
   });
 
   await check('command palette opens with Ctrl+K', async () => {

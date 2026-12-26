@@ -24,11 +24,12 @@ import {
   type AiTweetInput,
   type CategorizeApiRequest,
 } from '@twtdash/shared';
-import { mergeAiTags } from './actions';
+import { replaceAiTags } from './actions';
 import { db } from './db';
 import { AI_RUN_KEY, AiError, aiReady, aiSetup, aiStoppedUntil, API_BASE, fingerprint, hasAiAccess, isSkipped, mayAutoSend, readLocal, resumeAutoAi, whileAiAllowed, writeLocal, type AiRunState } from './ai-config';
 import { AskError, accessError, toAskError } from './ai-errors';
-import { getSettings, type LicenseInfo } from './storage';
+import { HAS_PRO } from './build';
+import { getSettings, mergeSettings, settingsItem, type LicenseInfo } from './storage';
 import type { Bookmark, Category } from './types';
 import { changeTime } from './ingest';
 import { onWipe } from './wipe-signal';
@@ -163,6 +164,8 @@ const RETRY_CAP_MS = 60_000;
 const MAX_WAIT_MS = 5 * 60_000;
 /** Answers in a row without a single usable result before giving up (each one may cost quota). */
 const MAX_USELESS = 8;
+/** Refused batches split in one run to find the post at fault; a provider that refuses everything must not use up the quota. */
+const MAX_REFUSAL_SPLITS = 30;
 /** Requests in a row the server calls invalid before giving up. */
 const MAX_REJECTED = 3;
 const MAX_SKIPPED = 5_000;
@@ -177,6 +180,7 @@ const RERUN_TTL_MS = 7 * DAY_MS;
  *
  * Sending ends at once, waiting runs included, when AI is turned off, the key
  * or license is removed or replaced, or Stop is pressed, in this tab or another.
+ * An automatic run also ends when automatic sorting is switched off.
  */
 export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiProgress> {
   const settings = await getSettings();
@@ -191,11 +195,17 @@ export async function runAiCategorization(opts: AiRunOptions = {}): Promise<AiPr
   };
   const tab = typeof window === 'undefined' ? undefined : window;
   tab?.addEventListener('storage', onStorage);
+  const unwatchAuto = opts.auto
+    ? settingsItem.watch((s) => {
+        if (!mergeSettings(s).ai.autoRun) elsewhere.abort();
+      })
+    : undefined;
   const allowed = whileAiAllowed(settings, opts.signal ? AbortSignal.any([opts.signal, elsewhere.signal]) : elsewhere.signal);
   try {
     return await oneAtATime({ ...opts, signal: allowed.signal });
   } finally {
     allowed.end();
+    unwatchAuto?.();
     forget();
     tab?.removeEventListener('storage', onStorage);
   }
@@ -237,8 +247,10 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   } else resumeAutoAi();
   const settings = await getSettings();
   if (!aiReady(settings)) throw new AskError('app.aiSetup', undefined, 'config');
+  // Automatic sorting may have been switched off while this run waited its turn.
+  if (opts.auto && !settings.ai.autoRun) return { done: 0, total: 0, failed: 0 };
   const { model, summaries } = settings.ai;
-  const provider = settings.ai.provider === 'pro' ? 'pro' : 'byok';
+  const provider = HAS_PRO && settings.ai.provider === 'pro' ? 'pro' : 'byok';
   if (!(await hasAiAccess(provider))) {
     if (opts.auto) return { done: 0, total: 0, failed: 0 };
     throw accessError(provider);
@@ -266,7 +278,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   };
   saveState({});
 
-  const redo = !!opts.ids || !!opts.force;
+  const redo = !!opts.force;
   const needsAi = (b: Bookmark | undefined): b is Bookmark => !!b && !b.partial && (redo ? !b.aiAt || b.aiAt < startedAt : !b.aiAt);
 
   let targets: Bookmark[];
@@ -274,9 +286,9 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   else targets = await db.bookmarks.filter(needsAi).toArray();
   if (opts.auto) targets = targets.filter(mayAutoSend(settings));
   if (!redo) {
-    // Posts the AI already declined wait their turn, unless they are all that's left (someone pressed the button).
+    // Posts the AI already declined wait their turn, unless they are all that's left and someone pressed the button.
     const fresh = targets.filter((b) => !isSkipped(state, b.id, startedAt));
-    if (fresh.length) targets = fresh;
+    if (fresh.length || opts.auto) targets = fresh;
   }
   targets.sort((a, b) => b.savedAt - a.savedAt);
 
@@ -296,6 +308,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   let pausedUntil = 0;
   let useless = 0;
   let rejected = 0;
+  let refusalSplits = 0;
 
   const giveUp = (ids: string[]) => {
     const now = Date.now();
@@ -308,12 +321,17 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
     report();
   };
 
+  const splitBatch = (ids: string[]) => {
+    const mid = Math.ceil(ids.length / 2);
+    queue.unshift(ids.slice(0, mid), ids.slice(mid));
+  };
+
   const send = async (posts: Bookmark[]): Promise<AiResult[]> => {
     // Read for every batch: a run can take minutes, and categories may be edited or deleted meanwhile.
     const categories = await currentCategories();
     const tweets = posts.map(toAiTweet);
     const limit = (ms: number) => AbortSignal.any([opts.signal, AbortSignal.timeout(ms)]);
-    if (provider === 'pro') return callPro(settings.license!, categories, tweets, summaries, limit(PRO_TIMEOUT_MS));
+    if (HAS_PRO && provider === 'pro') return callPro(settings.license!, categories, tweets, summaries, limit(PRO_TIMEOUT_MS));
     return requestCategorization({ apiKey: settings.ai.apiKey.trim(), model, categories, tweets, summaries, signal: limit(BYOK_TIMEOUT_MS) }).then((r) => r.results);
   };
 
@@ -328,7 +346,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
       const sent = posts.map((b) => b.id);
       try {
         const results = await send(posts);
-        const saved = await applyResults(results, startedAt);
+        const saved = await applyResults(results, startedAt, summaries);
         for (const id of saved) delete skip[id];
         progress.done += saved.length;
         rejected = 0;
@@ -341,14 +359,16 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
       } catch (err) {
         if (opts.signal.aborted) return;
         if (!(err instanceof AiCallError)) throw err;
-        if (err.kind === 'refusal') return giveUp(sent);
+        if (err.kind === 'refusal') {
+          // Often one post is the reason: split the batch, so the others still get sorted.
+          if (sent.length <= 1 || ++refusalSplits > MAX_REFUSAL_SPLITS) return giveUp(sent);
+          return splitBatch(sent);
+        }
         if (err.kind === 'truncated' || err.kind === 'invalid_output') {
           // Smaller open models occasionally garble a long batch: split it and try again.
           if (++useless >= MAX_USELESS) throw new AskError('app.aiUnreadable', undefined, 'other');
           if (sent.length <= 1) return giveUp(sent);
-          const mid = Math.ceil(sent.length / 2);
-          queue.unshift(sent.slice(0, mid), sent.slice(mid));
-          return;
+          return splitBatch(sent);
         }
         if (err.kind === 'http' && (err.status === 400 || err.status === 413 || err.status === 422)) {
           // Something in these posts, not the service: leave them and go on, unless everything is turned down.
@@ -388,7 +408,7 @@ async function run(opts: ActiveRun): Promise<AiProgress> {
   return progress;
 }
 
-/** How long automatic runs stay quiet after a failure. The "Organize now" button always works. */
+/** How long automatic runs stay quiet after a failure. The "Sort now" button always works. */
 function cooldown(err: AiError, failures: number): number {
   // Nothing changes until the user fixes the key, model or license (which lifts the pause at once).
   if (err.code === 'auth' || err.code === 'config' || err.code === 'license') return DAY_MS;
@@ -397,7 +417,7 @@ function cooldown(err: AiError, failures: number): number {
 }
 
 /** Save one batch; returns the ids that were really stored. */
-async function applyResults(results: AiResult[], startedAt: number): Promise<string[]> {
+async function applyResults(results: AiResult[], startedAt: number, summaries: boolean): Promise<string[]> {
   if (!results.length) return [];
   const byId = new Map(results.map((r) => [r.id, r]));
   const saved: string[] = [];
@@ -415,8 +435,9 @@ async function applyResults(results: AiResult[], startedAt: number): Promise<str
           b.category = r.category;
           b.categorySource = 'ai';
         }
-        mergeAiTags(b, r.tags);
-        b.summary = r.summary || undefined;
+        replaceAiTags(b, r.tags);
+        // With summaries switched off none was asked for: keep the one the post has.
+        if (summaries) b.summary = r.summary || undefined;
         b.aiAt = now;
         b.updatedAt = updatedAt;
         saved.push(b.id);

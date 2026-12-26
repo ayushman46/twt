@@ -8,7 +8,7 @@ import { ingestTweets, invalidateCategories, recategorizeAll, removeSource, rese
 import { DEFAULT_SETTINGS, IDLE_SYNC, settingsItem, syncStateItem } from '../storage';
 import { clearUndo, popUndo, pushUndo, undoSize } from '../undo';
 import { wipeEverything } from '../wipe';
-import { idOf, item, range, savedAt, snowflake, startBackground, tweet } from './sync-sim';
+import { idOf, item, range, savedAt, position, startBackground, tweet } from './sync-sim';
 
 // Many small transactions: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -135,7 +135,7 @@ describe('what the user chose', () => {
     await ingestTweets([item(1), item(9)], { source: 'bookmark' });
     const before = await get(1);
     const t = tweet(1);
-    const old = snowflake(savedAt(9000));
+    const old = position(savedAt(9000));
     for (const like of [() => ingestTweets([{ tweet: t, sortIndex: old }], { source: 'like' }), () => ingestTweets([{ tweet: t }], { source: 'like' }), () => ingestTweets([{ tweet: t }], { source: 'like', savedNow: true })]) {
       await db.bookmarks.put(before);
       await like();
@@ -181,7 +181,7 @@ describe('removed posts (sync-removed-posts-return)', () => {
     await sync(1);
     await deleteBookmarks([idOf(1)]);
     expect((await sync(1)).added).toBe(0);
-    expect((await sync(1, snowflake(Date.now()))).added).toBe(1); // re-bookmarked on a phone
+    expect((await sync(1, position(Date.now()))).added).toBe(1); // re-bookmarked on a phone
     await deleteBookmarks([idOf(1)]);
     expect((await ingestTweets([{ tweet: tweet(1) }], { source: 'bookmark', savedNow: true })).added).toBe(1);
     expect(await db.dismissed.count()).toBe(0);

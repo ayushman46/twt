@@ -81,8 +81,8 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 
 When you press **Sync bookmarks**, twtdash opens your bookmarks page on X, scrolls it, and reads the posts X loads into that page. It does not ask for your X password or an X API key.
 
-- **It has not been proven on a live account.** The built extension passes its [sync tests](apps/extension/bench/results/x-sim.json) against a simulated x.com that runs on a computer. That is not the same as the real site.
-- **X is changing its site.** This version reads the page data of the earlier x.com. On an account X has moved to the rebuilt site, sync may bring in nothing. What you already have stays in your browser.
+- **It has not been proven on a live account.** The built extension passes its [sync tests](apps/extension/bench/results/x-sim.json) against two simulated copies of x.com, the earlier site and the rebuilt one. That is not the same as the real site.
+- **X is changing its site.** This version is built to read both the earlier x.com and the rebuilt one. If X changes its pages again, sync may bring in nothing until twtdash is updated. It says what it found and where it stopped, and what you already have stays in your browser.
 - **X's rules restrict automation, and scrolling the page for you is automation.** They apply to your account, and nobody here can promise how X will treat it. twtdash never posts, likes, follows or deletes anything on X. If X asks it to slow down, it waits and then presses X's own Retry button.
 - **It can only save what X loads.** If X stops loading older bookmarks, twtdash can't reach them.
 
@@ -162,7 +162,7 @@ All of this ran on made-up posts, not on anyone's real library. The links open t
 
 | Area | How it was checked |
 |---|---|
-| Sync | The built extension in Chrome [against a simulated x.com](apps/extension/bench/results/x-sim.json): full and quick sync, interruptions, rate limits, folders, likes and logged-out pages. **Not on a live X account** |
+| Sync | The built extension in Chrome [against a simulated x.com](apps/extension/bench/results/x-sim.json): full and quick sync, interruptions, rate limits, folders, likes and logged-out pages; and a [second simulated site](apps/extension/bench/results/x-sim-new.json) for X's rebuilt pages. **Not on a live X account** |
 | Library, search, export, Recall, Shelf and the other screens | Unit tests, and [browser tests](apps/extension/bench/results/e2e.json) of the dashboard at desktop, tablet and phone sizes |
 | Keyboard use | [Keyboard-only tests](apps/extension/bench/results/keyboard.json) |
 | Accessibility | [Automated axe-core checks](apps/extension/bench/results/a11y.json) of 10 screens, light and dark, desktop and phone sizes. Automated checks don't find every problem |
@@ -189,7 +189,7 @@ Measured in October 2026 on one PC, at full speed, with made-up posts in a produ
 - On Chrome and similar browsers you install and update it by hand. On Firefox it lasts only until a restart.
 - It runs in desktop browsers, not on phones and not in Safari. A work computer may block extensions.
 - The library lives in one browser profile. It does not sync between computers; use a full backup to move it.
-- Search looks for words, not meaning. A post that uses a different word for the same thing can be missed.
+- Search looks for words, not meaning. It finds other forms of a word and forgives small typing mistakes, but a post that uses a different word for the same thing can be missed.
 - Voice search does not work in Firefox and needs a connection.
 - The eight beta languages were translated by AI and still need review by native speakers.
 
