@@ -39,7 +39,7 @@ The [install guide](https://twtdash.vercel.app/install) shows each step with pic
 
 **Back up:** in twtdash, open **Settings → Data & export** and download **Full backup**. It is one JSON file with your posts, notes, tags, collections, categories, Recall progress, links marked as read and settings. To bring it back, choose **Restore a backup** on the welcome screen.
 
-**Update:** twtdash tells you about a new version but does not update itself.
+**Update:** twtdash does not update itself. **Settings → About** shows when a new version is out.
 
 1. Save a full backup.
 2. Unzip the new version into the **same folder**, replacing the old files.
@@ -57,6 +57,9 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 2. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick `manifest.json`.
 
 ## Features
+
+<a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the video. The picture shows a saved post, found by typing a sentence." width="100%" /></a>
+<p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the video</a> (39 seconds, no sound). It uses the sample posts. The posts and people are made up; the paper and its authors are real, looked up in a stand-in for DataCite.</sub></p>
 
 - **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. A whole sentence works too: small words are set aside. It finds other forms of a word, and if nothing matches it tries nearby spellings and a short list of related words, such as annual for yearly. In Chrome, type `tw` and a space in the address bar to search from any tab.
 - **Sorting by topic.** Each post goes into one of 18 categories, on your device. Move a post that landed in the wrong place, or add categories and keywords of your own.

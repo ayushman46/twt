@@ -1,286 +1,367 @@
 #!/usr/bin/env node
 /**
- * Record the product walkthrough used in the README.
- *   node bench/demo-video.mjs [--skip-build]
- * Drives the production preview build (sample library) in headless Chrome,
- * records it with Puppeteer's screencast, and writes:
- *   docs/media/twtdash-demo.mp4    (H.264, faststart)
- *   docs/media/demo-poster.webp    (a clean library frame with a play button)
- * Needs ffmpeg on PATH.
+ * Make the silent product video used in the README.
+ *   node bench/demo-video.mjs [--skip-build] [--out=DIR] [--keep=DIR]
+ *
+ * Uses the production preview build with the sample library. The app is really operated in headless Chrome:
+ * every state on screen is a screenshot taken after a real click or key, at three times the size. A second page
+ * then draws the frames one by one with a camera, a pointer and a caption, so timing never depends on the machine.
+ * Nothing here reaches the network: requests that leave the local server are refused, and "Look up authors" is
+ * answered by a stand-in for DataCite that holds the paper's real title, year and eight authors.
+ *
+ *   docs/media/twtdash-demo.mp4    (H.264, no sound, faststart)
+ *   docs/media/demo-poster.webp    (one frame with a play button)
+ * --out writes both somewhere else; --keep also keeps the screenshots. Needs ffmpeg on PATH.
  */
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import sharp from 'sharp';
-import { PREVIEW_DIST } from './e2e/lib/env.mjs';
+import { arg, CHROME, PREVIEW_DIST, sleep } from './e2e/lib/env.mjs';
 import { buildPreview, serveStatic } from './e2e/lib/server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const media = resolve(here, '../../../docs/media');
+const media = resolve(String(arg('out', resolve(here, '../../../docs/media'))));
+const W = 1440, STRIP = 104, FPS = 30; // the picture: the app, and a strip below it for the caption
+const APP = { w: 1200, h: 720 }, H = (W * APP.h) / APP.w + STRIP;
+const NOW = Date.UTC(2026, 11, 27, 4, 30); // every run shows the same dates
+
+// As DataCite answers for 10.48550/arXiv.1706.03762, shortened (see src/lib/__tests__/paper-lookup.test.ts), with all eight authors.
+const AUTHORS = [['Ashish', 'Vaswani'], ['Noam', 'Shazeer'], ['Niki', 'Parmar'], ['Jakob', 'Uszkoreit'], ['Llion', 'Jones'], ['Aidan N.', 'Gomez'], ['Lukasz', 'Kaiser'], ['Illia', 'Polosukhin']];
+const ATTENTION = { data: { id: '10.48550/arxiv.1706.03762', attributes: { doi: '10.48550/arxiv.1706.03762', titles: [{ title: 'Attention Is All You Need' }], container: {}, publisher: 'arXiv', publicationYear: 2017, types: { resourceTypeGeneral: 'Preprint' }, creators: AUTHORS.map(([givenName, familyName]) => ({ name: `${familyName}, ${givenName}`, nameType: 'Personal', givenName, familyName })) } } };
+
 mkdirSync(media, { recursive: true });
-const W = 1440;
-const H = 900;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 buildPreview({ skip: process.argv.includes('--skip-build') });
-const server = await serveStatic(PREVIEW_DIST, 5350);
 const work = mkdtempSync(join(tmpdir(), 'twtdash-demo-'));
-const browser = await puppeteer.launch({
-  executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  headless: true,
-  userDataDir: join(work, 'profile'),
-  args: ['--no-first-run', '--hide-scrollbars', `--window-size=${W},${H}`],
-});
+const stills = arg('keep') ? resolve(String(arg('keep'))) : join(work, 'stills');
+mkdirSync(stills, { recursive: true });
+const app = await serveStatic(PREVIEW_DIST, 5350);
+const files = await serveStatic(stills, 5360);
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: join(work, 'profile'), args: ['--no-first-run', '--hide-scrollbars', '--lang=en-US'] });
 
-/** A visible cursor, click ripples and a caption bar, styled like the app (injected before every load). */
-const OVERLAY = () => {
-  const install = () => {
-    if (document.getElementById('__demo')) return;
-    const root = document.createElement('div');
-    root.id = '__demo';
-    root.innerHTML = `
-      <div id="__cur" style="position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(242,242,240,.92);box-shadow:0 0 0 1.5px rgba(12,12,13,.55),0 2px 8px rgba(0,0,0,.35);z-index:2147483647;pointer-events:none;transition:transform .12s ease-out;transform:translate(-100px,-100px)"></div>
-      <div id="__cap" style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(8px);opacity:0;transition:opacity .25s ease-out,transform .25s ease-out;z-index:2147483646;pointer-events:none;padding:10px 18px;border-radius:12px;background:#141416;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 48px -16px rgba(0,0,0,.7);color:#f2f2f4;font:500 16px/1.4 'Geist Variable',ui-sans-serif,system-ui,'Nirmala UI',sans-serif;letter-spacing:-.01em;white-space:nowrap"></div>`;
-    document.documentElement.appendChild(root);
-    const cur = document.getElementById('__cur');
-    let x = -100;
-    let y = -100;
-    addEventListener('mousemove', (e) => {
-      x = e.clientX;
-      y = e.clientY;
-      cur.style.transform = `translate(${x}px,${y}px)`;
-    }, true);
-    addEventListener('mousedown', () => (cur.style.transform = `translate(${x}px,${y}px) scale(.8)`), true);
-    addEventListener('mouseup', () => (cur.style.transform = `translate(${x}px,${y}px)`), true);
-    window.__caption = (text) => {
-      const cap = document.getElementById('__cap');
-      if (!text) {
-        cap.style.opacity = '0';
-        cap.style.transform = 'translateX(-50%) translateY(8px)';
-        return;
-      }
-      cap.textContent = text;
-      cap.style.opacity = '1';
-      cap.style.transform = 'translateX(-50%) translateY(0)';
+/* ---------- 1. Operate the app and write down what happens when ---------- */
+const film = { shots: [], cams: [], hands: [], presses: [], typing: [], captions: [], sheet: null, dark: Infinity, end: 0, poster: 0 };
+const WHOLE = { x: APP.w / 2, y: APP.h / 2, zoom: 1 };
+let t = 0;
+
+async function operate() {
+  const page = await browser.newPage();
+  await page.setViewport({ width: APP.w, height: APP.h, deviceScaleFactor: 3 });
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const u = new URL(req.url());
+    if (u.origin === new URL(app.url).origin || /^(data|blob):$/.test(u.protocol)) return void req.continue();
+    if (u.hostname === 'api.datacite.org' && u.pathname.toLowerCase().endsWith('1706.03762')) return void req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(ATTENTION) });
+    return void req.abort();
+  });
+  page.on('pageerror', (e) => { throw e; });
+  await page.evaluateOnNewDocument((now) => {
+    const Real = Date, start = Real.now();
+    window.Date = class extends Real {
+      constructor(...a) { if (a.length) super(...a); else super(window.Date.now()); }
+      static now() { return now + (Real.now() - start); }
     };
+    window.__copied = '';
+    navigator.clipboard.writeText = async (x) => void (window.__copied = x);
+  }, NOW);
+  await page.goto(`${app.url}?demo&theme=light&sync=synced#/home`, { waitUntil: 'networkidle2', timeout: 120_000 });
+  await page.waitForSelector('main input[type="search"]');
+  await page.addStyleTag({ content: '*{caret-animation:manual!important}' }); // the text cursor never blinks off in a still
+  await page.evaluate(() => document.fonts.ready);
+  await sleep(1500);
+
+  let n = 0;
+  /** What the app shows now appears at time t, over `fade` seconds. */
+  const shot = async (fade = 0, settle = 350) => {
+    await sleep(settle);
+    const file = `${String(n++).padStart(3, '0')}.png`;
+    await page.screenshot({ path: join(stills, file) });
+    film.shots.push({ t, file, fade });
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
-  else install();
-};
+  const hold = (s) => void (t += s);
+  const cam = (to, dur = 1.1) => void film.cams.push({ t, dur, ...to });
+  const caption = (text) => void film.captions.push({ t, text });
+  /** The first visible element that matches, scrolled to nowhere: what is not on screen cannot be filmed. */
+  const box = async (sel, re) => {
+    const r = await page.evaluate((s, src) => {
+      const e = [...document.querySelectorAll(s)].find((x) => x.getBoundingClientRect().width > 0 && (!src || new RegExp(src, 'i').test(`${x.textContent} ${x.getAttribute('aria-label') ?? ''}`)));
+      if (!e) return null;
+      const b = e.getBoundingClientRect();
+      return { x: b.x, y: b.y, w: b.width, h: b.height };
+    }, sel, re?.source);
+    if (!r) throw new Error(`demo: nothing matches ${sel} ${re ?? ''}`);
+    return r;
+  };
+  const on = (r, zoom, dx = 0, dy = 0) => ({ x: r.x + r.w / 2 + dx, y: r.y + r.h / 2 + dy, zoom });
+  /** Pointer to a place in the box (0..1), arriving after `dur`; the hover state of the app comes with it. */
+  const point = async (r, dur = 0.8, fx = 0.5, fy = 0.5) => {
+    const x = r.x + r.w * fx, y = r.y + r.h * fy;
+    film.hands.push({ t, dur, x, y });
+    await page.mouse.move(x, y);
+    hold(dur);
+    await shot(0.1, 150);
+  };
+  const press = async (fade = 0.2, settle = 500) => {
+    film.presses.push(t);
+    await page.mouse.down();
+    await page.mouse.up();
+    hold(0.1);
+    await shot(fade, settle);
+  };
+  /** One still per letter. The pointer is away while someone types, as in most systems. */
+  const type = async (text, step = 0.055) => {
+    const from = t;
+    for (const [i, ch] of [...text].entries()) {
+      await page.keyboard.type(ch);
+      hold(step * (ch === ' ' ? 1.5 : 0.8 + 0.1 * ((i * 7) % 5)));
+      await shot(0, 40);
+    }
+    film.typing.push([from, t + 0.3]);
+  };
+
+  // Search with a half-remembered sentence
+  film.hands.push({ t: 0, dur: 0, x: 820, y: 470 });
+  film.cams.push({ t: 0, dur: 0, ...WHOLE });
+  caption('Search with a whole sentence');
+  await shot();
+  hold(0.7);
+  const field = await box('main input[type="search"]');
+  cam({ x: 445, y: 232, zoom: 1.55 }, 1.2);
+  await point(field, 1.0, 0.45);
+  await press(0.12);
+  hold(0.25);
+  await type('what was that post about walking after dinner');
+  film.hands.push({ t: t - 0.3, dur: 0, x: 640, y: 470 }); // moved while it is away, so it does not come back on top of the post
+  await page.mouse.move(640, 470);
+  hold(0.45);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('main [data-id]');
+  await page.evaluate(() => document.activeElement?.blur());
+  const card = await box('main [data-id]');
+  await shot(0.2, 700);
+  cam(on(card, 2.15, 40, 0), 1.1);
+  hold(1.4);
+  film.poster = t;
+  hold(1.5);
+
+  // Notes and tags
+  caption('Add a note and tags');
+  await point(card, 0.6, 0.42, 0.2);
+  await press(0.25, 700);
+  const pane = await box('textarea');
+  cam({ x: APP.w, y: pane.y - 40, zoom: 1.95 }, 1.1);
+  hold(0.3);
+  await point(pane, 0.9, 0.35, 0.4);
+  await press(0.12);
+  await type('Start in January');
+  hold(0.5);
+  await point(await box('input[placeholder^="Add tag"], aside button, [role="dialog"] button, label', /add tags?/), 0.6, 0.3);
+  await press(0.12);
+  await type('habits', 0.075);
+  hold(0.2);
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => document.activeElement?.blur());
+  await shot(0.12);
+  hold(1.2);
+  cam(WHOLE, 1.0);
+  hold(0.8);
+  await page.keyboard.press('Escape');
+  await shot(0.2);
+
+  // Shelf
+  caption('Shelf: the links in your posts, as a reading list');
+  await point(await box('button, a', /^\s*Shelf\s*$/), 0.8);
+  await press(0.25, 900);
+  hold(1.0);
+  const kinds = 'main nav[aria-label="Show one kind of link"] a';
+  await point(await box(kinds, /^\s*Research/), 0.8);
+  await press(0.2, 700);
+  const paper = await box('main [data-link="arxiv:1706.03762"]');
+  cam(on(paper, 2.1, -65, 0), 1.0);
+  hold(0.3);
+  await point(await box('main [data-link] button', /Shared by 2 people/), 0.9, 0.6, 0.9);
+  hold(1.6);
+
+  // Cite with authors
+  caption('Cite a paper, with its authors');
+  cam({ x: 700, y: 300, zoom: 1.2 }, 0.9);
+  await point(await box('main button', /^\s*Select\b/), 0.8);
+  await press(0.12);
+  await point(paper, 0.7, 0.3, 0.2);
+  await press(0.12);
+  const bar = await box('[data-bulk] button', /^\s*Cite/);
+  cam({ x: 700, y: 420, zoom: 1.2 }, 0.8);
+  await point(bar, 0.8);
+  await press(0.2, 700);
+  const dialog = await box('[role="dialog"]');
+  cam(on(dialog, 1.65), 0.8);
+  await point(await box('[role="dialog"] button', /Look up authors/), 0.9);
+  await press(0.15, 100);
+  await page.waitForFunction(() => /has authors/.test(document.querySelector('[data-cite-count]')?.textContent ?? ''), { timeout: 20_000 });
+  hold(0.2);
+  await shot(0.2);
+  hold(0.4);
+  await point(await box('[role="dialog"] button', /^\s*Copy as BibTeX/), 0.6);
+  await press(0.15, 600);
+  const bib = await page.evaluate(() => window.__copied);
+  if (AUTHORS.some(([, family]) => !bib.includes(family))) throw new Error(`demo: the citation lacks an author\n${bib}`);
+  hold(0.35);
+  film.sheet = { from: t, to: t + 3.2, text: bib };
+  hold(3.0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (location.hash = '#/recall'));
+  film.cams.push({ t: t - 0.2, dur: 0, ...WHOLE });
+  await page.mouse.move(700, 660);
+  film.hands.push({ t: t - 0.2, dur: 0, x: 760, y: 560 });
+  await shot(0, 5000); // the message "Copied" is gone by then
+  hold(0.3);
+
+  // Recall
+  caption('Recall: a few saved posts a day');
+  cam({ x: 620, y: APP.h, zoom: 1.3 }, 1.1);
+  hold(0.9);
+  await point(await box('main button', /^\s*Got it/), 0.8, 0.6);
+  hold(0.4);
+  await press(0.25, 900);
+  hold(1.2);
+
+  // Dark
+  caption('Light or dark');
+  cam(WHOLE, 0.9);
+  await point(await box('button[aria-label="Toggle theme"]'), 0.9);
+  await press(0.35, 700);
+  film.dark = film.shots.at(-1).t;
+  hold(0.6);
+  await point(await box('button, a', /^\s*Library\s*$/), 0.7);
+  await press(0.25, 1200);
+  hold(1.8);
+  film.end = t;
+  t += 2.8;
+  await page.close();
+}
+
+/* ---------- 2. Draw it, frame by frame (runs inside the second page) ---------- */
+function painter({ film, W, H, STRIP, APP, base }) {
+  const canvas = document.body.appendChild(document.createElement('canvas'));
+  canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d', { alpha: false }), AH = H - STRIP, K = W / APP.w;
+  g.imageSmoothingQuality = 'high';
+  const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => { const p = clamp(x); return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2; }, mix = (a, b, p) => a + (b - a) * p;
+  const font = (px, w = 500) => `${w} ${px}px "Geist Variable", ui-sans-serif, system-ui, sans-serif`;
+  const cache = new Map();
+  const load = async (f) => {
+    if (!cache.has(f)) {
+      cache.set(f, await createImageBitmap(await (await fetch(base + f)).blob()));
+      if (cache.size > 5) { const [k, b] = cache.entries().next().value; b.close(); cache.delete(k); }
+    }
+    return cache.get(f);
+  };
+  /** Follows a list of moves; a move that starts early takes over from where the last one is. */
+  const follow = (list, now, keys) => {
+    let v = list[0];
+    for (const m of list.slice(1)) {
+      if (now < m.t) break;
+      const p = m.dur ? ease((now - m.t) / m.dur) : 1;
+      v = Object.fromEntries(keys.map((k) => [k, k === 'zoom' ? Math.exp(mix(Math.log(v[k]), Math.log(m[k]), p)) : mix(v[k], m[k], p)]));
+    }
+    return v;
+  };
+  const arrow = new Path2D('M0 0 V17.2 L4.1 13.4 L6.7 19.4 L9.6 18.2 L7 12.3 H12.6 Z');
+  const mark = (x, y, s) => {
+    g.save(); g.translate(x, y); g.scale(s / 128, s / 128);
+    g.fillStyle = '#3D5BD9'; g.beginPath(); g.roundRect(0, 0, 128, 128, 28); g.fill();
+    g.fillStyle = '#fff'; g.translate(-2, 0); g.fill(new Path2D('M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z')); g.translate(2, 0);
+    g.fillStyle = '#3D5BD9'; g.beginPath(); g.roundRect(52, 49, 24, 9, 4.5); g.fill(); g.restore();
+  };
+  const sheet = (now) => {
+    const s = film.sheet, a = clamp(Math.min((now - s.from) / 0.25, (s.to - now) / 0.2));
+    if (now < s.from || now >= s.to) return;
+    g.globalAlpha = a; g.fillStyle = '#F4F5F7'; g.fillRect(0, 0, W, AH);
+    g.fillStyle = '#6B6F78'; g.font = font(30); g.textBaseline = 'alphabetic'; g.fillText('What was copied, pasted as text', 90, 104);
+    let px = 32; const lines = [];
+    const mono = () => (g.font = `500 ${px}px Consolas, "Cascadia Mono", ui-monospace, monospace`);
+    mono();
+    // Long lines wrap under their own value, as an editor does.
+    for (const line of s.text.trim().split('\n')) {
+      let cur = '', pad = '';
+      for (const w of line.split(/(?<= )/)) { if (g.measureText(cur + w).width > W - 180 && cur.trim()) { lines.push(cur); pad = ' '.repeat(12); cur = pad; } cur += w; }
+      lines.push(cur);
+    }
+    lines.forEach((l, i) => { g.fillStyle = /^ {2}author|^ {12}/.test(l) && (/author/.test(l) || lines.slice(0, i).reverse().find((q) => !/^ {12}/.test(q))?.includes('author')) ? '#2F49B8' : '#0E0F12'; g.fillText(l, 90, 190 + i * 52); });
+    g.globalAlpha = 1;
+  };
+  window.draw = async (now) => {
+    g.globalAlpha = 1;
+    const i = film.shots.findLastIndex((s) => s.t <= now + 1e-6), s = film.shots[i], c = follow(film.cams, now, ['x', 'y', 'zoom']);
+    // The camera never looks past the edge of the app.
+    const vw = APP.w / c.zoom, vh = APP.h / c.zoom, x0 = Math.min(APP.w - vw, Math.max(0, c.x - vw / 2)), y0 = Math.min(APP.h - vh, Math.max(0, c.y - vh / 2));
+    const put = (im) => { const k = im.width / APP.w; g.drawImage(im, x0 * k, y0 * k, vw * k, vh * k, 0, 0, W, AH); };
+    const p = s.fade ? clamp((now - s.t) / s.fade) : 1;
+    if (p < 1 && i) put(await load(film.shots[i - 1].file));
+    g.globalAlpha = p; put(await load(s.file)); g.globalAlpha = 1;
+    const h = follow(film.hands, now, ['x', 'y']), down = film.presses.reduce((q, a) => Math.max(q, 1 - Math.abs(clamp((now - a + 0.08) / 0.24) * 2 - 1)), 0);
+    const away = film.typing.reduce((q, [a, z]) => Math.max(q, clamp(Math.min((now - a) / 0.15, (z - now) / 0.15))), 0);
+    g.globalAlpha = 1 - away; g.save(); g.translate((h.x - x0) * K * c.zoom, (h.y - y0) * K * c.zoom); const z = 2.1 * (1 - 0.14 * down); g.scale(z, z);
+    g.lineJoin = 'round'; g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.stroke(arrow); g.fillStyle = '#0E0F12'; g.fill(arrow); g.restore(); g.globalAlpha = 1;
+    sheet(now);
+    // Caption strip
+    const d = clamp((now - film.dark) / 0.35), tone = (a, b) => `rgb(${a.map((v, j) => Math.round(mix(v, b[j], d))).join()})`;
+    g.fillStyle = tone([255, 255, 255], [10, 10, 11]); g.fillRect(0, AH, W, STRIP);
+    g.fillStyle = tone([222, 224, 229], [42, 43, 48]); g.fillRect(0, AH, W, 2);
+    const n = film.captions.findLastIndex((q) => q.t <= now + 1e-6), q = ease((now - film.captions[n].t) / 0.4);
+    g.font = font(44, 600); g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '-0.9px';
+    const say = (text, a, dy) => { g.globalAlpha = a; g.fillStyle = tone([14, 15, 18], [242, 242, 244]); g.fillText(text, W / 2, AH + STRIP / 2 + 3 + dy); };
+    if (n && q < 0.5) say(film.captions[n - 1].text, 1 - q * 2, 0); else say(film.captions[n].text, n ? q * 2 - 1 : 1, 0);
+    // End card
+    const e = clamp((now - film.end) / 0.4);
+    if (e > 0) {
+      g.globalAlpha = e; g.fillStyle = '#0A0A0B'; g.fillRect(0, 0, W, H);
+      g.font = font(104, 600); g.letterSpacing = '-4px'; g.textAlign = 'left'; const w = g.measureText('twtdash').width, x = (W - w - 132) / 2;
+      mark(x, 262, 104); g.fillStyle = '#F2F2F4'; g.fillText('twtdash', x + 132, 316);
+      g.textAlign = 'center'; g.letterSpacing = '-1px'; g.font = font(50); g.fillText('Find the post you saved on X.', W / 2, 480);
+      g.font = font(38); g.letterSpacing = '-0.4px'; g.fillStyle = '#B4B6BD'; g.fillText('Free browser extension · twtdash.vercel.app', W / 2, 560);
+      g.font = font(30); g.fillStyle = '#8F929B'; g.fillText('Posts and people are made up. The paper, its authors and some links are real.', W / 2, 830);
+    }
+    g.globalAlpha = 1; g.textAlign = 'left'; g.letterSpacing = '0px';
+    return canvas.toDataURL('image/png').slice(22);
+  };
+}
 
 try {
+  await operate();
+  if (arg('keep')) writeFileSync(join(stills, 'film.json'), JSON.stringify(film, null, 1));
+  console.log(`[demo] ${film.shots.length} screenshots, ${t.toFixed(1)} s`);
+
   const page = await browser.newPage();
-  await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
-  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
-  await page.evaluateOnNewDocument(OVERLAY);
+  await page.goto(app.url, { waitUntil: 'load' }); // for the app's own typeface
+  await page.evaluate(async () => { document.body.innerHTML = '<p style="font:500 20px Geist Variable">a<b style="font-weight:600">b</b></p>'; await Promise.all([500, 600].map((w) => document.fonts.load(`${w} 40px "Geist Variable"`))); });
+  // The two servers have different ports, so the pictures go through the browser's memory.
+  await page.setRequestInterception(true);
+  page.on('request', (req) => (req.url().startsWith(files.url) ? void fetch(req.url()).then(async (r) => req.respond({ status: r.status, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: Buffer.from(await r.arrayBuffer()) })) : void req.continue()));
+  await page.evaluate(painter, { film, W, H, STRIP, APP, base: files.url });
 
-  const base = server.url.replace(/\/$/, '');
-  // Seed the sample library first (not recorded), then reload into a clean state.
-  await page.goto(`${base}/?demo#/home`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => performance.getEntriesByName('data:complete').length > 0, { timeout: 120_000 });
-  await page.goto(`${base}/#/home`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => performance.getEntriesByName('data:complete').length > 0, { timeout: 120_000 });
-  // The sample-data banner is for real users; hide it for the film (same approach as bench/screenshots.mjs).
-  await page.evaluate(() => {
-    for (const el of document.querySelectorAll('main > div')) if (/exploring sample data/i.test(el.textContent ?? '')) el.style.display = 'none';
-  });
-  await sleep(800);
-
-  let mx = W / 2;
-  let my = H / 2;
-  const caption = (text) => page.evaluate((t) => window.__caption?.(t), text);
-  const moveTo = async (x, y, steps = 24) => {
-    await page.mouse.move(x, y, { steps });
-    mx = x;
-    my = y;
-  };
-  const center = async (handle) => {
-    const b = await handle.boundingBox();
-    return b ? [b.x + b.width / 2, b.y + b.height / 2] : null;
-  };
-  const clickHandle = async (handle) => {
-    const c = await center(handle);
-    if (!c) return false;
-    await moveTo(c[0], c[1]);
-    await sleep(120);
-    await page.mouse.down();
-    await sleep(60);
-    await page.mouse.up();
-    return true;
-  };
-  const byText = (sel, re) => page.evaluateHandle((s, src) => [...document.querySelectorAll(s)].find((e) => new RegExp(src, 'i').test(e.textContent ?? '') && e.getBoundingClientRect().width > 0), sel, re.source);
-  const clickText = async (sel, re) => {
-    const h = await byText(sel, re);
-    const el = h.asElement();
-    if (!el) throw new Error(`demo: nothing matches ${re} in ${sel}`);
-    await clickHandle(el);
-  };
-  const nav = async (re, settle = 1100) => {
-    await clickText('aside nav button', re);
-    await sleep(settle);
-  };
-
-  const webm = join(work, 'demo.webm');
-  const recorder = await page.screencast({ path: webm, fps: 30, quality: 18 });
-  await moveTo(W * 0.55, H * 0.45, 1);
-
-  // 1 · Home
-  await caption('Your X bookmarks, organized.');
-  await sleep(2600);
-  await page.mouse.wheel({ deltaY: 520 });
-  await sleep(1400);
-  await page.mouse.wheel({ deltaY: -520 });
-  await sleep(700);
-
-  // 2 · Library
-  await caption('Every post sorted on your device');
-  await nav(/^\s*all bookmarks/);
-  await sleep(1200);
-  await page.screenshot({ path: join(work, 'poster.png') });
-
-  // 3 · Search with operators
-  await caption('Search as you type, with operators');
-  const search = await page.$('main input[type="search"], main input');
-  if (search) {
-    await clickHandle(search);
-    await page.keyboard.type('cat:ai has:link', { delay: 70 });
-    await sleep(1600);
-    await page.keyboard.down('Control');
-    await page.keyboard.press('a');
-    await page.keyboard.up('Control');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.type('agents', { delay: 80 });
-    await sleep(1500);
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => document.activeElement?.blur());
-    await sleep(600);
-  }
-
-  // 4 · Layouts
-  await caption('Grid, list, table and gallery');
-  for (const k of ['2', '3', '4', '1']) {
-    await page.keyboard.press(k);
-    await sleep(1000);
-  }
-
-  // 5 · Detail panel
-  await caption('Notes, tags and collections on every post');
-  const card = await page.$('main article[data-id]');
-  if (card) {
-    const b = await card.boundingBox();
-    await moveTo(b.x + b.width / 2, b.y + 70);
-    await page.mouse.down();
-    await page.mouse.up();
-    await sleep(1700);
-    await page.keyboard.press('j');
-    await sleep(900);
-    await page.keyboard.press('j');
-    await sleep(1100);
-    await page.keyboard.press('Escape');
-    await sleep(600);
-  }
-
-  // 6 · Command palette
-  await caption('Jump anywhere with Ctrl K');
-  await page.keyboard.down('Control');
-  await page.keyboard.press('k');
-  await page.keyboard.up('Control');
-  await sleep(500);
-  await page.keyboard.type('design', { delay: 90 });
-  await sleep(1600);
-  await page.keyboard.press('Escape');
-  await sleep(500);
-
-  // 7 · Recall
-  await caption('Recall brings back what you saved, a few posts a day');
-  await nav(/^\s*recall/, 1600);
-  for (const k of ['2', '2']) {
-    await page.keyboard.press(k);
-    await sleep(1300);
-  }
-
-  // 8 · Shelf
-  await caption('Shelf collects every repo, paper, video and tool');
-  await nav(/^\s*shelf/, 1800);
-  await page.mouse.wheel({ deltaY: 360 });
-  await sleep(1200);
-
-  // 9 · Insights
-  await caption('Insights: what you save, and when');
-  await nav(/^\s*insights/, 2400);
-
-  // 10 · Wrapped
-  await caption('Wrapped: your year in bookmarks');
-  await nav(/^\s*wrapped/, 1500);
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press('ArrowRight');
-    await sleep(1300);
-  }
-  await page.keyboard.press('Escape');
-
-  // 11 · Hindi
-  await caption('हिन्दी और आठ और भारतीय भाषाओं में');
-  await page.evaluate(() => (location.hash = '#/settings/general'));
-  await sleep(1000);
-  const picked = await page.evaluate(() => {
-    const sel = [...document.querySelectorAll('main select')].find((s) => [...s.options].some((o) => o.value === 'hi'));
-    if (!sel) return false;
-    sel.id = '__lang';
-    return true;
-  });
-  if (picked) {
-    await page.select('#__lang', 'hi');
-    await sleep(1200);
-    await page.evaluate(() => (location.hash = '#/home'));
-    await sleep(2400);
-    await page.evaluate(() => (location.hash = '#/settings/general'));
-    await sleep(700);
-    await page.evaluate(() => {
-      const sel = [...document.querySelectorAll('main select')].find((s) => [...s.options].some((o) => o.value === 'hi'));
-      if (sel) sel.id = '__lang';
-    });
-    await page.select('#__lang', 'auto').catch(() => page.select('#__lang', 'en'));
-    await sleep(600);
-  }
-
-  // 12 · Light theme
-  await caption('Dark and light, in sync with your system');
-  await page.evaluate(() => (location.hash = '#/library/all'));
-  await sleep(900);
-  const toggle = await page.$('aside button[aria-label="Toggle theme"]');
-  if (toggle) await clickHandle(toggle);
-  await sleep(2200);
-
-  // 13 · End card
-  await caption('');
-  await page.evaluate(() => {
-    const end = document.createElement('div');
-    end.style.cssText = 'position:fixed;inset:0;z-index:2147483645;display:grid;place-items:center;background:#0c0c0d;opacity:0;transition:opacity .5s ease-out;font-family:"Geist Variable",ui-sans-serif,system-ui,sans-serif';
-    end.innerHTML = `<div style="text-align:center;color:#f2f2f4">
-      <svg viewBox="0 0 128 128" width="76" height="76" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#3D5BD9"/><path transform="translate(-2 0)" d="M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z" fill="#fff"/><rect x="52" y="49" width="24" height="9" rx="4.5" fill="#3D5BD9"/></svg>
-      <div style="margin-top:22px;font-size:44px;font-weight:600;letter-spacing:-.03em">twtdash</div>
-      <div style="margin-top:8px;font-size:19px;color:#8f8f8a">Your X bookmarks, organized.</div>
-      <div style="margin-top:28px;font-size:15px;color:#cfcfd1">twtdash.vercel.app</div></div>`;
-    document.body.appendChild(end);
-    requestAnimationFrame(() => (end.style.opacity = '1'));
-  });
-  await moveTo(W + 40, H + 40, 10);
-  await sleep(3200);
-  await recorder.stop();
-
-  // Encode for GitHub: H.264, yuv420p, faststart, 30 fps.
   const mp4 = join(media, 'twtdash-demo.mp4');
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', webm, '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-pix_fmt', 'yuv420p', '-r', '30', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
+  const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-r', String(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', '-an', mp4], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const done = new Promise((ok, no) => enc.on('close', (code) => (code ? no(new Error(`ffmpeg ${code}`)) : ok())));
+  for (let f = 0; f < Math.round(t * FPS); f++) {
+    const png = Buffer.from(await page.evaluate((s) => window.draw(s), f / FPS), 'base64');
+    if (!enc.stdin.write(png)) await new Promise((r) => enc.stdin.once('drain', r));
+  }
+  enc.stdin.end();
+  await done;
 
-  // Poster: the clean library frame with a quiet play button.
-  const play = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><g transform="translate(${W / 2},${H / 2})"><circle r="44" fill="rgba(12,12,13,0.78)" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/><path d="M-11 -17 L21 0 L-11 17 Z" fill="#f2f2f4"/></g></svg>`);
-  await sharp(join(work, 'poster.png')).composite([{ input: play }]).webp({ quality: 88 }).toFile(join(media, 'demo-poster.webp'));
-  console.log(`wrote ${mp4} and demo-poster.webp`);
+  // Poster: the post that was found, with a quiet play button.
+  const still = Buffer.from(await page.evaluate((s) => window.draw(s), film.poster), 'base64');
+  const play = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><g transform="translate(${W * 0.8},${(H - STRIP) * 0.62})"><circle r="64" fill="#3D5BD9"/><path d="M-17 -27 L31 0 L-17 27 Z" fill="#fff"/></g></svg>`);
+  await sharp(still).composite([{ input: play }]).webp({ quality: 88 }).toFile(join(media, 'demo-poster.webp'));
+  console.log(`[demo] ${mp4}: ${W}x${H}, ${(statSync(mp4).size / 1e6).toFixed(1)} MB; and demo-poster.webp`);
 } finally {
   await browser.close();
-  await server.close?.();
-  rmSync(work, { recursive: true, force: true });
+  await app.close();
+  await files.close();
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
