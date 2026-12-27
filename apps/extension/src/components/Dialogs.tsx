@@ -14,7 +14,7 @@ import { ConfirmDialog } from './settings/parts';
 import { Dialog, LazyTip } from './ui/overlays';
 import { Button, Input, Kbd, cn } from './ui/primitives';
 
-const FIELD_LABEL = 'mb-1.5 block text-[13px] font-medium text-fg-2';
+export const FIELD_LABEL = 'mb-1.5 block text-[13px] font-medium text-fg-2';
 
 /** Icon picker: a radiogroup with one Tab stop; arrow keys move through the grid and pick. */
 function IconPicker({ value, onChange, labelledBy }: { value: string; onChange: (id: string) => void; labelledBy: string }) {
@@ -247,6 +247,7 @@ export function RenameTagDialog() {
 export function RemovePostsDialog() {
   useT();
   const removing = useUi((s) => s.removing);
+  const unseen = useUi((s) => s.removingUnseen);
   const setRemoving = useUi((s) => s.setRemoving);
   const clearSelection = useUi((s) => s.clearSelection);
   if (!removing) return null;
@@ -255,7 +256,7 @@ export function RemovePostsDialog() {
       open
       onOpenChange={(o) => !o && setRemoving(null)}
       title={t('bulk.removeTitle', { count: removing.length })}
-      body={t('bulk.removeBody')}
+      body={unseen ? `${t('bulk.removeUnseen', { count: unseen })} ${t('bulk.removeBody')}` : t('bulk.removeBody')}
       confirmLabel={t('common.remove')}
       destructive
       onConfirm={async () => {

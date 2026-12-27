@@ -38,12 +38,15 @@ import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { HAS_AI, HAS_PRO } from '@/lib/build';
 import { fmtNumber } from '@/lib/format';
 import type { Scope } from '@/lib/query';
+import { savedHash } from '@/lib/saved-searches';
 import { stopAiRun } from '@/lib/shell-jobs';
 import { viewerItem } from '@/lib/storage';
 import { loggedOutOfX, primaryAction, type SyncView } from '@/lib/sync-status';
 import { syncActionLabel } from '@/lib/sync-text';
 import type { Category, Facet } from '@/lib/types';
 import { useSettings, useStorageItem, useSyncState } from '@/hooks/data';
+import { useOpenSaved, useSavedSearches } from '@/hooks/saved-searches';
+import { useUnseenUpdate } from '@/hooks/update';
 import { useShortRail } from '@/hooks/media';
 import { useSyncView } from '@/hooks/sync';
 import { loadAsk, loadInsights, loadRecall, loadShelf, loadWrapped } from '@/lazy-screens';
@@ -74,7 +77,7 @@ type Variant = 'desktop' | 'drawer' | 'sheet';
 const VariantContext = createContext<Variant>('desktop');
 const useRow = () => ({ desktop: ROW, drawer: ROW_DRAWER, sheet: ROW_SHEET })[useContext(VariantContext)];
 
-const ICON_BTN = cn('grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4', HOVER_FADE);
+const ICON_BTN = cn('relative grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-active [&_svg]:size-4', HOVER_FADE);
 /** In the icon rail: 36px for a mouse, 44px for a finger. */
 const RAIL_SIZE = 'size-9 pointer-coarse:size-11';
 const RAIL_BTN = cn(ICON_BTN, RAIL_SIZE);
@@ -314,12 +317,15 @@ interface NavEntry {
 }
 
 /** A titled, foldable group. The user's choice is remembered; until then `folded` says how it starts. */
-function Section({ id, title, action, wrap, folded = false, children }: { id: string; title: string; action?: ReactNode; wrap?: boolean; folded?: boolean; children: ReactNode }) {
+function Section({ id, title, action, wrap, folded = false, open = false, children }: { id: string; title: string; action?: ReactNode; wrap?: boolean; folded?: boolean; /** Something in it is to be shown: a fold is opened for it. */ open?: boolean; children: ReactNode }) {
   const [choice, setChoice] = useState<boolean | undefined>(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {})[id]);
   const sheet = useContext(VariantContext) === 'sheet';
   // Fade the items in only when the user expands the section, not on every page load.
   const [toggled, setToggled] = useState(false);
   const collapsed = choice ?? folded;
+  useEffect(() => {
+    if (open) setChoice((c) => (c ? false : c));
+  }, [open]);
   const toggle = () => {
     setToggled(true);
     setChoice(!collapsed);
@@ -648,7 +654,27 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
     onNavigate?.();
     show();
   };
-  const isScope = (s: Scope) => route.page === 'library' && sameScope(route.scope, s);
+  const saved = useSavedSearches();
+  const openSaved = useOpenSaved(saved, route);
+  // "It’s under Smart views in the sidebar": the row of a search just saved comes into view, once.
+  const showSaved = useUi((s) => s.showSaved);
+  useEffect(() => {
+    if (!showSaved || !openSaved) return;
+    // After the section has opened and drawn the row.
+    const frame = requestAnimationFrame(() => {
+      useUi.getState().setShowSaved(false);
+      const row = document.querySelector('[data-saved-row][data-open]')?.closest('[data-nav-item]');
+      const nav = row?.closest('nav');
+      const at = row?.getBoundingClientRect();
+      if (!nav || !at) return;
+      const { top, bottom } = nav.getBoundingClientRect();
+      // Clear of the faded end of the list.
+      if (at.top < top || at.bottom > bottom - 40) nav.scrollBy({ top: at.top - (top + bottom) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showSaved, openSaved]);
+  // A saved search has a row of its own: that one is current, not the view it was made in.
+  const isScope = (s: Scope) => route.page === 'library' && !openSaved && sameScope(route.scope, s);
 
   const cats = lib.categories.filter((c) => c.enabled);
   const withCount = cats.filter((c) => (lib.counts.categories.get(c.id) ?? 0) > 0);
@@ -721,7 +747,8 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
   const foldRow = sheet ? cn(row, 'text-[13px]') : cn('flex h-7 w-full items-center gap-3 rounded-lg px-[9px] text-[12px] transition-colors duration-150', drawer && 'pointer-coarse:h-11');
 
   const settingsActive = route.page === 'settings';
-  const settingsTip = [t('nav.settings'), viewer ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
+  const update = useUnseenUpdate();
+  const settingsTip = [t('nav.settings'), update ? t('update.title', { version: update.version }) : '', viewer ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
 
   if (rail) {
     return (
@@ -747,12 +774,13 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
           <Tip label={settingsTip} side="right">
             <button
               type="button"
-              onClick={() => go('#/settings/general')}
-              aria-label={t('nav.settings')}
+              onClick={() => go(update ? '#/settings/about' : '#/settings/general')}
+              aria-label={update ? `${t('nav.settings')}, ${t('update.title', { version: update.version })}` : t('nav.settings')}
               aria-current={settingsActive ? 'page' : undefined}
               className={cn(RAIL_BTN, settingsActive && 'bg-active text-fg')}
             >
               <Settings />
+              {update ? <span aria-hidden data-update-dot className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent forced-colors:bg-[Highlight]" /> : null}
             </button>
           </Tip>
           {short ? null : (
@@ -885,8 +913,12 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
           ) : null}
         </Section>
 
-        {shape.smart ? (
-          <Section id="smart" title={t('sidebar.smartViews')} folded>
+        {shape.smart || saved.length ? (
+          // Open once something of yours is in it.
+          <Section id="smart" title={t('sidebar.smartViews')} folded={!saved.length} open={showSaved}>
+            {saved.map((s) => (
+              <NavItem key={s.id} icon={<Search />} label={<span data-saved-row data-open={s.id === openSaved || undefined} title={s.q}>{s.name}</span>} active={s.id === openSaved} onClick={() => go(savedHash(s))} />
+            ))}
             {(Object.keys(FACET_ICONS) as Facet[]).map((f) =>
               lib.counts.facets.get(f) ? (
                 <NavItem
@@ -1000,12 +1032,13 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
           <Tip label={settingsTip}>
             <button
               type="button"
-              onClick={() => go('#/settings/general')}
-              aria-label={t('nav.settings')}
+              onClick={() => go(update ? '#/settings/about' : '#/settings/general')}
+              aria-label={update ? `${t('nav.settings')}, ${t('update.title', { version: update.version })}` : t('nav.settings')}
               aria-current={settingsActive ? 'page' : undefined}
               className={cn(ICON_BTN, settingsActive && 'bg-active text-fg')}
             >
               <Settings />
+              {update ? <span aria-hidden data-update-dot className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent forced-colors:bg-[Highlight]" /> : null}
             </button>
           </Tip>
           <LanguageMenu onMore={() => go('#/settings/general')} />

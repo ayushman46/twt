@@ -6,36 +6,22 @@ import { useLocale, useT } from '@/i18n';
 import { fmtDate } from '@/lib/format';
 import { HAS_UPDATE_CHECK } from '@/lib/build';
 import type { Settings } from '@/lib/storage';
-import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, EMPTY_UPDATE_STATE, notesIn, updateStateItem, type UpdateState } from '@/lib/update-check';
+import { availableUpdate, canCheckForUpdates, checkForUpdate, currentVersion, markUpdateNoticed, notesIn, type UpdateState } from '@/lib/update-check';
 import { Button, cn } from '@/components/ui/primitives';
 import { FOUND, Group, openTab, Row, ROW, Section, SwitchRow, type Update } from './parts';
 
-export function useUpdateState(): UpdateState {
-  const [state, setState] = useState<UpdateState>(EMPTY_UPDATE_STATE);
-  useEffect(() => {
-    let live = true;
-    void updateStateItem
-      .getValue()
-      .then((s) => live && setState({ ...EMPTY_UPDATE_STATE, ...s }))
-      .catch(() => undefined);
-    const unwatch = updateStateItem.watch((s) => setState({ ...EMPTY_UPDATE_STATE, ...s }));
-    return () => {
-      live = false;
-      unwatch();
-    };
-  }, []);
-  return state;
-}
-
 function LinkRow({ label, description, href }: { label: string; description?: string; href: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, '-mx-4 grid-cols-[1fr_auto] px-4 hover:bg-tile-hover active:bg-tile-active focus-visible:rounded-xl focus-visible:-outline-offset-2')}>
-      <span className="min-w-0">
-        <span className="block text-[13px] leading-5 font-medium text-fg">{label}</span>
-        {description ? <span className="block text-[13px] leading-5 break-words text-muted">{description}</span> : null}
-      </span>
-      <ExternalLink aria-hidden className="size-4 text-muted" />
-    </a>
+    // In a box of its own, so that the hairlines keep the width of the other rows.
+    <div>
+      <a href={href} target="_blank" rel="noreferrer" className={cn(ROW, '-mx-4 grid-cols-[1fr_auto] px-4 hover:bg-tile active:bg-tile-hover focus-visible:rounded-xl focus-visible:-outline-offset-2')}>
+        <span className="min-w-0">
+          <span className="block text-[14px] leading-5 font-medium text-fg">{label}</span>
+          {description ? <span className="block text-[13px] leading-5 break-words text-muted">{description}</span> : null}
+        </span>
+        <ExternalLink aria-hidden className="size-4 text-muted" />
+      </a>
+    </div>
   );
 }
 
@@ -46,6 +32,11 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
   const locale = useLocale();
   const notes = newer ? notesIn(newer, locale) : undefined;
   const [checking, setChecking] = useState(false);
+  // Read here: the dot on Settings and the line on Home have done their work.
+  const unread = newer && updateState.noticed !== newer.version ? newer.version : undefined;
+  useEffect(() => {
+    if (unread) void markUpdateNoticed(unread);
+  }, [unread]);
   return (
     <Section title={t('settings.about')}>
       <Group>
@@ -97,6 +88,7 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
       </Group>
       <Group>
         <div data-setting="links" className={cn('divide-y divide-line', FOUND)}>
+          {HAS_UPDATE_CHECK ? <LinkRow label={t('update.notes')} href={UPDATE_HELP_URL} /> : null}
           <LinkRow label={t('settings.website')} description={BRAND.website.replace('https://', '')} href={BRAND.website} />
           <LinkRow label={t('settings.privacy')} description={t('settings.privacyDesc')} href={`${BRAND.website}/privacy`} />
           <LinkRow label={t('settings.support')} description={BRAND.supportLabel} href={BRAND.supportUrl} />

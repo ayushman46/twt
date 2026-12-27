@@ -172,17 +172,17 @@ export const en: Dictionary = {
   },
   sorted: {
     title: "It sorts itself.",
-    body: "Each post goes into a topic, such as AI, programming, design or finance. It happens on your device. You can move a post, or add topics of your own.",
+    body: "Each post goes into a topic, such as AI, design or finance, on your device. Move a post, add topics of your own, or save a search to the sidebar.",
     alt: "The twtdash library: a sidebar with Home, Unread, Starred, Recall, Shelf and a list of categories, a search bar, and a wall of saved posts, each labelled with its category.",
   },
   use: {
     title: "Use what you saved.",
-    description: "Note why you saved a post, and add tags and collections. Export to Markdown, CSV or JSON, or copy posts for an AI app: twtdash itself sends nothing.",
+    description: "Copy posts as a list, with authors and links, into an email or a document. Export to Markdown or CSV: your private notes stay out unless you include them.",
     items: [
       {
         shot: "shelf",
         title: "A reading list",
-        body: "Shelf lists the links in your saved posts by type, those shared by most people first. Cite them in BibTeX or RIS; for papers with a DOI or arXiv number, twtdash can look up the authors.",
+        body: "Shelf lists the links in your saved posts by type, those shared by most people first. Cite them in BibTeX or RIS; for papers on arXiv, on SSRN or with a DOI, twtdash can look up the authors.",
         alt: "twtdash Shelf: the links found inside saved posts, grouped under headings such as Articles, each with its title, source and date. Above them are a search box and an “All kinds” menu.",
       },
       {
@@ -244,7 +244,7 @@ export const en: Dictionary = {
         { when: "If you translate a post", what: "The text of that post", where: "NVIDIA, the same way" },
         {
           when: "If you look up a paper’s authors",
-          what: "The paper’s DOI, or the one made from its arXiv number. Like any web request, it shows your IP address.",
+          what: "The paper’s DOI, or the one made from its arXiv, ACL Anthology or SSRN number. Like any web request, it shows your IP address.",
           where: "Crossref and DataCite, two public registries of papers",
         },
         { when: "If you use voice search", what: "Your voice, while you speak", where: "Your browser’s own speech service" },
@@ -273,16 +273,16 @@ export const en: Dictionary = {
       {
         id: "coverage",
         q: "Does it get all my bookmarks?",
-        text: "It is built to save every bookmark X loads while it scrolls, and has been tested against a simulated x.com, not on a live X account. If X stops loading older ones, twtdash can’t reach them.",
+        text: "It is built to save every bookmark X loads while it scrolls, and has been tested against a simulated x.com, not on a live X account. If X stops loading older ones, twtdash can’t reach them. When it can tell that the list is unfinished, it says so.",
       },
       {
         id: "manual-install",
-        q: "How do I install and update it?",
-        text: "You install it by hand, from a zip. It doesn’t update by itself; it tells you when there is a new version. Each download has a SHA-256 checksum you can compare.",
+        q: "How do I install and update it, and where does it run?",
+        text: "You install it by hand, from a zip. It runs on a computer, not on a phone, and a work computer may block extensions. It doesn’t update by itself; it tells you when there is a new version. Each download has a SHA-256 checksum you can compare.",
         a: (
           <>
-            You install it by hand, from a zip. It doesn’t update by itself; it tells you when there is a new version. Each
-            download has a{" "}
+            You install it by hand, from a zip. It runs on a computer, not on a phone, and a work computer may block
+            extensions. It doesn’t update by itself; it tells you when there is a new version. Each download has a{" "}
             <Link href="/install#verify" className={link}>
               SHA-256 checksum
             </Link>{" "}
@@ -291,14 +291,14 @@ export const en: Dictionary = {
         ),
       },
       {
-        id: "mobile",
-        q: "Can I use it on a phone or a work computer?",
-        text: "Not on a phone. On a work computer, your company may block extensions; ask before you install it.",
+        id: "switching",
+        q: "Can I switch from another tool?",
+        text: "Yes, if it can give you a .csv, .tsv or .txt file with links to your posts on X. You can also paste the links. Text, dates, tags, collections and notes come along if the file has columns for them. twtdash shows what it found before it adds anything, and you can undo the import. Every tool writes its files differently, so check that preview. A post that comes as a link alone stays one until a sync finds it.",
       },
       {
         id: "leaving",
         q: "What if I stop using it?",
-        text: "Export your library first. Removing the extension deletes the library from your browser. Your bookmarks on X are not touched.",
+        text: "Save a full backup first: it always has your notes, and other exports leave them out unless you include them. Removing the extension deletes the library from your browser. Your bookmarks on X are not touched.",
       },
     ],
   },

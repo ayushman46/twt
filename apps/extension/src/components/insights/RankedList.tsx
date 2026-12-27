@@ -16,37 +16,36 @@ export interface RankedRow {
 
 const SHOWN = 6;
 
-/** Names, thin bars from one baseline, numbers. The bar carries the rank, the number the value. */
+/** Names on their bars, and numbers. The bar is the row itself, so the eye reads names and lengths in one go. */
 export function RankedList({ rows, max, total = rows.length }: { rows: RankedRow[]; max?: number; /** How many there are, when `rows` is only the top of them. */ total?: number }) {
   useT();
   const [all, setAll] = useState(false);
   const top = max ?? Math.max(1, ...rows.map((r) => r.count));
   return (
     <>
-      <ol className="-mx-2">
+      <ol>
         {(all ? rows : rows.slice(0, SHOWN)).map((r) => {
           const inner = (
             <>
-              <span className="flex min-w-0 items-center gap-2 text-[13px] leading-5 text-fg-2 group-hover:text-fg">
+              <span
+                aria-hidden
+                className={cn('absolute inset-y-0.5 left-0 rounded-md transition-colors duration-150 forced-colors:border forced-colors:border-[CanvasText]', r.lead ? 'bg-accent/20' : 'bg-fg/[0.07] group-hover:bg-fg/[0.11]')}
+                style={{ width: `max(4px, ${(r.count / top) * 100}%)` }}
+              />
+              <span className={cn('relative flex min-w-0 flex-1 items-center gap-2.5 text-[14px] leading-5', r.lead ? 'font-medium text-fg' : 'text-fg-2 group-hover:text-fg')}>
                 {r.icon}
                 <span className="truncate" title={r.name}>
                   {r.name}
                 </span>
               </span>
-              <span aria-hidden className="h-1.5">
-                <span
-                  className={cn('block h-full rounded-r-[3px] transition-colors duration-150 forced-colors:bg-[CanvasText]', r.lead ? 'bg-accent' : 'bg-fg/25 group-hover:bg-fg/45')}
-                  style={{ width: `max(2px, ${(r.count / top) * 100}%)` }}
-                />
-              </span>
-              <span className="text-right text-[13px] text-fg tabular-nums">{fmtNumber(r.count)}</span>
+              <span className={cn('relative text-[13px] tabular-nums', r.lead ? 'font-medium text-fg' : 'text-fg-2')}>{fmtNumber(r.count)}</span>
             </>
           );
-          const cls = 'group grid min-h-9 grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_2.75rem] items-center gap-3 rounded-lg px-2';
+          const cls = 'group relative flex min-h-10 items-center gap-4 rounded-md px-2.5';
           return (
             <li key={r.key}>
               {r.href ? (
-                <a href={r.href} className={cn(cls, 'transition-colors duration-150 hover:bg-tile')}>
+                <a href={r.href} className={cn(cls, 'pointer-coarse:min-h-11')}>
                   {inner}
                 </a>
               ) : (
@@ -57,7 +56,7 @@ export function RankedList({ rows, max, total = rows.length }: { rows: RankedRow
         })}
       </ol>
       {rows.length > SHOWN ? (
-        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className="mt-1 rounded text-[13px] font-medium text-muted hover:text-fg hover:underline max-sm:py-2">
+        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className="mt-2 rounded text-[13px] font-medium text-muted hover:text-fg hover:underline max-sm:py-2">
           {all ? t('card.showLess') : total > rows.length ? t('insights.showTop', { count: rows.length, total }) : t('insights.showAll', { count: rows.length })}
         </button>
       ) : null}

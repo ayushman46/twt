@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { MessageKey, Vars } from '@/i18n';
 import type { AiErrorCode } from '@/lib/ai-config';
-import type { PeopleAsked } from '@/lib/ask';
+import type { Closeness, PeopleAsked } from '@/lib/ask';
 import { onWipe } from '@/lib/wipe-signal';
 
 /** How many matching posts an answer without AI can list: what "Show all" promises is what it shows. */
@@ -28,8 +28,12 @@ export interface Turn {
   hits?: Record<string, string[]>;
   /** Only posts never opened were looked at. */
   unread?: boolean;
+  /** The posts are only close to what was asked for: how, for the Library's own sentence. */
+  close?: Closeness;
   /** The best match has only a few of the words asked for. */
   weak?: boolean;
+  /** Written answers are on, but of the posts found only the link is known: they are shown, as there are no words to answer from. */
+  linksOnly?: boolean;
   /** The question names no topic, person or time: ask for one. */
   needsTopic?: boolean;
   /** Only these people's posts were asked for. */

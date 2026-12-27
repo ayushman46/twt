@@ -1,0 +1,217 @@
+{
+  "suite": "x-sim-rough",
+  "at": "2026-12-27T10:10:39.088Z",
+  "summary": {
+    "total": 20,
+    "pass": 20,
+    "fail": 0,
+    "warn": 0,
+    "skip": 0
+  },
+  "results": [
+    {
+      "group": "x-sim-rough",
+      "name": "install",
+      "status": "pass",
+      "ms": 1738
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "0, 1, 19, 20 and 800 bookmarks, on both sites",
+      "status": "pass",
+      "ms": 166197,
+      "data": {
+        "classic 0": "8s",
+        "classic 1": "23s quiet",
+        "classic 19": "8s",
+        "classic 20": "8s",
+        "classic 800": "47s",
+        "rebuilt 0": "8s",
+        "rebuilt 1": "23s quiet",
+        "rebuilt 19": "23s quiet",
+        "rebuilt 20": "8s",
+        "rebuilt 800": "9s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "a page after 40 seconds, every page twice, and an empty one in the middle",
+      "status": "pass",
+      "ms": 74779,
+      "data": {
+        "late": "51s",
+        "twice": "12s",
+        "empty": "12s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "fields renamed or gone: nothing blank is stored, nothing stored changes",
+      "status": "pass",
+      "ms": 42604,
+      "data": {
+        "text": "error/xChanged found 0 added 0 unread 39, 1s",
+        "author": "error/xChanged found 0 added 0 unread 39, 1s",
+        "place in the list": "done/ found 87 added 0 unread 0, 11s",
+        "kind of cursor": "stopped/loadFailed found 20 added 0 unread 0, 5s",
+        "name of the cursor in requests": "done/ found 87 added 0 unread 0, 11s",
+        "the list itself": "error/xChanged found 0 added 0 unread 0, 0s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "a server fault once; for good; and a plain no",
+      "status": "pass",
+      "ms": 151712,
+      "data": {
+        "403": "error/loadFailed found 39 added 39 unread 0, asked 2 times, 9s",
+        "503": "error/loadFailed found 39 added 39 unread 0, asked 7 times, 114s",
+        "once": "18s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "X limits after every page: stops after a few, and says so",
+      "status": "pass",
+      "ms": 75472,
+      "data": {
+        "end": "error/rateLimited found 96 added 96 unread 0",
+        "seconds": 46
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "a dialog of X over the list: said so, nothing pressed, goes on once closed; and one that stays",
+      "status": "pass",
+      "ms": 176707,
+      "data": {
+        "closed": "40s",
+        "stays": "stopped/covered found 39 added 39 unread 0, 125s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "a captcha in the middle: stops and leaves it alone",
+      "status": "pass",
+      "ms": 17234,
+      "data": {
+        "seconds": 2
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "the list stops although there is more",
+      "status": "pass",
+      "ms": 42137,
+      "data": {
+        "cut": "stopped/loadFailed found 39 added 39 unread 0",
+        "short": "stopped/loadFailed found 10 added 0 unread 0"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "posts of every odd kind",
+      "status": "pass",
+      "ms": 11918,
+      "data": {
+        "end": "done/ found 94 added 94 unread 0"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "X in Hindi, Arabic (right to left) and Japanese, with a fault on the way",
+      "status": "pass",
+      "ms": 53808,
+      "data": {
+        "hi": "18s",
+        "ar": "18s",
+        "ja": "18s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "the tab is loaded again, closed, or goes to another site halfway",
+      "status": "pass",
+      "ms": 56556,
+      "data": {
+        "reloaded": "done/ found 87 added 87 unread 0",
+        "closed": "stopped/tabClosed found 39 added 39 unread 0",
+        "elsewhere": "stopped/ found 39 added 39 unread 0"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "the X tab crashes: the sync ends by itself within seconds, and Sync carries on",
+      "status": "pass",
+      "ms": 20997,
+      "data": {
+        "end": "stopped/ found 39 added 39 unread 0",
+        "noticedAfter": "6s"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "a complete library, and a list that ends above it: no hole stays",
+      "status": "pass",
+      "ms": 18863,
+      "data": {
+        "short": "stopped/loadFailed found 10 added 10 unread 0",
+        "after": "done/ found 58 added 40 unread 0"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "no network halfway: waits, says so, goes on",
+      "status": "pass",
+      "ms": 29864,
+      "data": {
+        "seconds": 30
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "X cannot be reached at all: ends, and Sync works once it can",
+      "status": "pass",
+      "ms": 16114,
+      "data": {
+        "end": "error/couldNotOpen found 0 added 0 unread 0",
+        "seconds": 4
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "the report can be read in full before it is copied, and holds nothing private",
+      "status": "pass",
+      "ms": 11585,
+      "data": {
+        "report": "twtdash sync report\nVersion: 1.5.0\nBrowser: unknown\nX: classic site, page /i/bookmarks, in en\nSync: bookmarks, full, done\nFirst page: read\nPages: 6, of which failed: 0, came twice: 0, never came: 0\nEntries: 102, posts read: 87, posts not read: 0\nNew: 0, removed by you before and left out: 0, no longer shown by X: 3\nPosts on each page: 20, 3x19, 10, 0\nEnd known by: empty page\nTook: 11 s, waits: 0, of which X limited: 0\n\nRequests of the page:\nBookmarks: 200, bookmark list"
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "12,000 bookmarks",
+      "status": "pass",
+      "ms": 617803,
+      "data": {
+        "stored": 11479,
+        "seconds": 616
+      }
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "no errors in the service worker or the dashboard",
+      "status": "pass",
+      "ms": 129
+    },
+    {
+      "group": "x-sim-rough",
+      "name": "twtdash is updated halfway",
+      "status": "pass",
+      "ms": 19945,
+      "data": {
+        "end": "stopped/updated found 39 added 39 unread 0"
+      }
+    }
+  ],
+  "errors": []
+}

@@ -27,9 +27,13 @@ export type MainMessage =
       /** The list is there, with nothing in it. */
       empty?: boolean;
       unreadable?: number;
+      /** Entries of posts that X no longer shows: deleted, protected, withheld. */
+      gone?: number;
       /** With posts that could not be read: the names of the fields X sent, for a report. Never what was in them. */
       shape?: string[];
     }
+  /** X has asked for a page of a list and has no answer yet; `cancelled`: it does not wait for one any more. */
+  | { kind: 'asked'; source: Source; op: string; asked?: string; folderId?: string; cancelled?: boolean }
   | {
       /** X answered a timeline request with an error, or not at all. */
       kind: 'failed';
@@ -108,6 +112,9 @@ export function isHello(data: unknown): boolean {
 
 const isSource = (v: unknown): v is Source => v === 'bookmark' || v === 'like';
 const count = (v: unknown) => (typeof v === 'number' && v >= 0 && v < 1e9 ? v : 0);
+/** Things on one page of a list. Kept small also so that no number of anybody's can pass for one in a report. */
+const few = (v: unknown) => Math.min(1000, Math.floor(count(v)));
+const httpStatus = (v: unknown) => (count(v) < 1000 ? count(v) : 0);
 const name = (v: unknown) => (typeof v === 'string' ? safeName(v) : undefined);
 const shape = (v: unknown) => (Array.isArray(v) ? v.slice(0, 300).filter(isShapeLine) : undefined);
 const text = (v: unknown) => (typeof v === 'string' && v.length <= 5_000 ? v : undefined);
@@ -121,7 +128,7 @@ export function readMainEnvelope(data: unknown): (CaptureStamp & { msg: MainMess
 }
 
 function readMessage(m: MainMessage): MainMessage | null {
-  if (m.kind === 'heard') return typeof m.op === 'string' ? { kind: 'heard', op: safeName(m.op), status: count(m.status) } : null;
+  if (m.kind === 'heard') return typeof m.op === 'string' ? { kind: 'heard', op: safeName(m.op), status: httpStatus(m.status) } : null;
   if (m.kind === 'folders') return { kind: 'folders', folders: readFolders(m.folders) };
   if (!isSource(m.source)) return null;
   const { source } = m;
@@ -129,10 +136,12 @@ function readMessage(m: MainMessage): MainMessage | null {
   switch (m.kind) {
     case 'saved':
       return isPostId(m.tweetId) ? { kind: 'saved', source, tweetId: m.tweetId, tweet: m.tweet?.id === m.tweetId ? readTweet(m.tweet) : undefined, folderId } : null;
+    case 'asked':
+      return typeof m.op === 'string' ? { kind: 'asked', source, op: m.op, asked: name(m.asked), folderId, cancelled: m.cancelled === true || undefined } : null;
     case 'removed':
       return isPostId(m.tweetId) ? { kind: 'removed', source, tweetId: m.tweetId } : null;
     case 'failed':
-      return typeof m.op === 'string' ? { kind: 'failed', source, op: m.op, asked: name(m.asked), folderId, status: count(m.status), retryAfterMs: m.retryAfterMs === undefined ? undefined : count(m.retryAfterMs), lost: m.lost === true || undefined, changed: m.changed === true || undefined, locked: m.locked === true || undefined, shape: shape(m.shape) } : null;
+      return typeof m.op === 'string' ? { kind: 'failed', source, op: m.op, asked: name(m.asked), folderId, status: httpStatus(m.status), retryAfterMs: m.retryAfterMs === undefined ? undefined : count(m.retryAfterMs), lost: m.lost === true || undefined, changed: m.changed === true || undefined, locked: m.locked === true || undefined, shape: shape(m.shape) } : null;
     case 'timeline': {
       if (typeof m.op !== 'string' || !Array.isArray(m.tweets)) return null;
       const tweets = readTimelineTweets(m.tweets);
@@ -143,7 +152,7 @@ function readMessage(m: MainMessage): MainMessage | null {
         asked: name(m.asked),
         embedded: m.embedded === true || undefined,
         tweets,
-        entryCount: count(m.entryCount),
+        entryCount: few(m.entryCount),
         folderId,
         // Left out means the top of the list, so one that can't be read must not look like that.
         cursor: m.cursor === undefined ? undefined : (text(m.cursor) ?? ''),
@@ -151,9 +160,10 @@ function readMessage(m: MainMessage): MainMessage | null {
         top: text(m.top),
         last: m.last === true || undefined,
         empty: m.empty === true || undefined,
+        gone: few(m.gone) || undefined,
         shape: shape(m.shape),
         // A post left out is one the sync could not read.
-        unreadable: count(m.unreadable) + m.tweets.length - tweets.length,
+        unreadable: few(few(m.unreadable) + m.tweets.length - tweets.length),
       };
     }
     default:

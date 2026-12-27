@@ -41,9 +41,9 @@ function niceTicks(max: number, count = 4): number[] {
   return ticks;
 }
 
-/** Column geometry: width is 56% of the band, capped at 24px; rounded data end on the top. */
-export function columnWidth(band: number): number {
-  return Math.max(2, Math.min(24, band * 0.56));
+/** Column geometry: width is 56% of the band, capped at 24px (`max`); rounded data end on the top. */
+export function columnWidth(band: number, max = 24): number {
+  return Math.max(2, Math.min(max, band * 0.56));
 }
 
 /** About how wide a label is at 11px. Vowel signs sit on their letter and take no room of their own. */
@@ -119,7 +119,7 @@ export function ColumnChart({ data, height: heightProp = 240, unit, axis = true,
   const yMax = (scale ? ticks[ticks.length - 1] : Math.max(0, ...data.map((d) => d.value))) || 1;
   const band = data.length ? plotW / data.length : 0;
   // Bare charts are small multiples: wider columns (the gap is the separator), still capped.
-  const barW = axis ? columnWidth(band) : Math.max(2, Math.min(56, band - Math.max(2, Math.min(8, band * 0.18))));
+  const barW = axis ? columnWidth(band, data.length <= VALUES_MAX ? 48 : 24) : Math.max(2, Math.min(56, band - Math.max(2, Math.min(8, band * 0.18))));
   const labelEvery = Math.max(1, Math.ceil(64 / Math.max(band, 1)));
   const y = (v: number) => top + plotH - (v / yMax) * plotH;
   const baseline = top + plotH;

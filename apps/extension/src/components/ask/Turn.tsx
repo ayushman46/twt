@@ -6,9 +6,11 @@ import { getLocale, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { navigate, searchLibrary } from '@/hooks/route';
 import { aiReady, type AiErrorCode } from '@/lib/ai-config';
+import { closeNote } from '@/components/library/close-note';
 import { answerToClipboard, isSummaryRequest, linkKey, linkKeys, markWords, needTopicMessage, noMatchMessage, notSavedMessage, parseMarkdownLite, type PeopleAsked } from '@/lib/ask';
 import { HAS_AI, HAS_PRO } from '@/lib/build';
 import { fmtRelative, mediaUrl } from '@/lib/format';
+import { authorName } from '@/lib/from-file';
 import { proPrice } from '@/lib/pricing';
 import { fromAuthor } from '@/lib/query';
 import type { Settings } from '@/lib/storage';
@@ -63,7 +65,7 @@ function PostRow({ n, b, hits, onOpen }: { n?: number; b: Bookmark; /** What the
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={16} />
-            <span className="truncate">{b.author.name || b.author.handle}</span>
+            <span className="truncate">{authorName(b.author)}</span>
             <span className="shrink-0 tabular-nums">
               · <PostDate b={b} />
             </span>
@@ -251,12 +253,13 @@ function nothingFound(t: ReturnType<typeof useT>, { question, people, needsTopic
 
 const FIRST_MATCHES = 8;
 
-/** Answers without AI: the best matches, and the rest of them right here. (The library's search needs every word, so it would show others.) */
+/** Answers without AI: the posts the Library finds for the same words, in its order, then those that match part of the question. */
 function Matches({ matches, turn, settings, onOpen }: { matches: Bookmark[]; turn: Turn; settings: Settings; onOpen: (id: string) => void }) {
   const t = useT();
   const { nothing } = peopleNotes(t, turn.people);
   const summary = isSummaryRequest(turn.question);
-  const sentence = nothing ?? (summary ? t(HAS_AI ? 'ask.summaryPosts' : 'ask.summaryPostsPlain') : undefined);
+  const close = turn.close ? closeNote(t, turn.close) : '';
+  const sentence = (turn.linksOnly ? t('ask.linksOnly', { count: matches.length }) : nothing) ?? (summary ? t(HAS_AI ? 'ask.summaryPosts' : 'ask.summaryPostsPlain') : close || undefined);
   const [all, setAll] = useState(false);
   const more = matches.length > FIRST_MATCHES;
   // A full list may leave posts out: it gives no total, and for one person points to all of theirs in the library.

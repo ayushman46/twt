@@ -8,8 +8,9 @@ import { db, type Dismissed } from './db';
 import { dismiss, savedAgain, undismiss, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
 import { isXTime } from './format';
+import { isFromFile } from './from-file';
 import { pending, promised } from './journal';
-import { bookmarkTimeFromSortIndex, isBlankPost, type TimelineTweet } from './parse';
+import { bookmarkTimeFromSortIndex, isBlankPost, isWithheldNotice, type TimelineTweet } from './parse';
 import type { Author, Bookmark, Media, Metrics, QuotedTweet, Source, TweetData } from './types';
 import type { IngestSummary, RemoveResult } from './messages';
 
@@ -32,12 +33,16 @@ declare module './messages' {
  * they have seen, so it never runs behind one, even when the computer's clock was set back.
  */
 export function changeTime(): PromiseLike<number> {
+  const now = Date.now();
+  // Only rows from now on matter, and as a rule there are none. Looking for the newest of all from the end of the index
+  // took Chrome over a minute after thousands of the newest rows had been deleted (Undo of a large import).
   return db.bookmarks
-    .orderBy('updatedAt')
+    .where('updatedAt')
+    .aboveOrEqual(now)
     .reverse()
     .limit(1)
     .keys()
-    .then(([newest = 0]) => Math.max(Date.now(), Number(newest) + 1));
+    .then(([newest]) => (newest === undefined ? now : Number(newest) + 1));
 }
 
 /** Read with care: the row may come from a backup file. */
@@ -151,7 +156,9 @@ function mergeQuoted(prev: QuotedTweet | undefined, next: QuotedTweet | undefine
 export function keepFilled(prev: TweetData, next: TweetData): TweetData {
   // Without its text, or with a long post cut short, the new copy tells nothing about the text or what is in it.
   const cut = !!prev.isNote && !next.isNote && next.text.length < prev.text.length;
-  const told = !!next.text.trim() && !cut;
+  // Withheld by X since: the words saved before stay.
+  const withheld = isWithheldNotice(next.text) && !isWithheldNotice(prev.text) && !!prev.text.trim();
+  const told = !!next.text.trim() && !cut && !withheld;
   const same = !told || next.text === prev.text;
   const list = <T>(a: T[], b: T[]): T[] => (b.length || !same ? b : a);
   const metrics = { ...next.metrics };
@@ -280,6 +287,8 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
         [savedAt, savedAtGuess] = [nextOrderTime(opts.source, exactTime), undefined];
       } else if (hadSource) {
         observeOrderTime(opts.source, prev.savedAt);
+      } else if (isFromFile(prev) && !prev.savedAtGuess) {
+        // The day stood in the file it was imported from (lib/import-posts): better than a place in a list.
       } else {
         [savedAt, savedAtGuess] = [nextOrderTime(opts.source), 1];
       }

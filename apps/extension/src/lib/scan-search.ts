@@ -48,7 +48,7 @@ const BLOCK = 256;
 interface View {
   list: Bookmark[];
   blocks: Block[];
-  /** Which of `labels` each post has: the names of its category and collections ("marketing" finds the Marketing category). */
+  /** Which of `labels` each post has: the name of its category ("marketing" finds the Marketing category). */
   labelOf: Uint32Array;
   labels: string[];
   /** `devaByKey` has the Devanagari words of these posts. */
@@ -445,7 +445,7 @@ export class SearchIndex {
 
   /**
    * O(1): remember the current library. Its text is prepared on demand.
-   * `labels` names each post's category and collections; change its `key` when those names change.
+   * `labels` names each post's category; change its `key` when those names change.
    */
   sync(list: Bookmark[], labels?: Labeler) {
     if (list !== this.list || (labels?.key ?? '') !== (this.labeler?.key ?? '')) this.view = null;

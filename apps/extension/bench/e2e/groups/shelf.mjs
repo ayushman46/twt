@@ -602,6 +602,65 @@ export async function run({ base, suite }) {
       suite.untrack(c);
     });
 
+    await suite.check('Cite on a paper: looking up comes first, Enter copies and sends nothing; ACL and SSRN are asked for, and who has no authors is named', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/papers' });
+      const { page: p } = c;
+      await idbClear(p, 'papers');
+      const [seed] = await idbAll(p, 'bookmarks');
+      const links = [['https://aclanthology.org/N19-1423/', 'BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding - ACL Anthology'], ['https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4573321', 'Navigating the Jagged Technological Frontier :: SSRN'], ['https://openreview.net/forum?id=nZeVKeeFYf9', 'LoRA: Low-Rank Adaptation of Large Language Models | OpenReview']];
+      await idbPut(p, 'bookmarks', links.map(([url, title], i) => ({ ...seed, id: `qa-paper-${i}`, url: `https://x.com/qa/status/${i}`, text: 'A paper worth reading twice', links: [{ url, display: url, domain: new URL(url).hostname }], card: { url, title, domain: new URL(url).hostname }, quoted: undefined, article: undefined, media: [], savedAt: Date.now() + i })));
+      const asked = [];
+      p.__qaServe = (req) => {
+        const u = new URL(req.url());
+        if (!/^api\.(crossref|datacite)\.org$/.test(u.hostname)) return false;
+        const doi = decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+        asked.push(doi);
+        const body = u.hostname.includes('datacite') ? { data: { attributes: { doi, publicationYear: 2017, titles: [{ title: `Paper ${doi}` }], creators: [{ name: 'Vaswani, Ashish', nameType: 'Personal' }] } } } : { message: { DOI: doi, type: 'proceedings-article', 'container-title': ['Proc. of NAACL'], title: [doi.includes('ssrn') ? 'Navigating the Jagged Technological Frontier' : 'BERT: Pre-training of Deep Bidirectional Transformers'], issued: { 'date-parts': [[2019]] }, author: [{ family: doi.includes('ssrn') ? 'Dell’Acqua' : 'Devlin', given: 'J' }] } };
+        void req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }).catch(() => undefined);
+        return true;
+      };
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-link="acl:n19-1423"]');
+      const stub = () => p.evaluate(() => {
+        window.__copied = null;
+        navigator.clipboard.writeText = async (x) => void (window.__copied = x);
+      });
+      await stub();
+      const titles = await p.$$eval('main [data-link] h3', (h) => h.map((x) => x.textContent));
+      assert(!titles.some((x) => /ACL Anthology|SSRN|OpenReview/.test(x)), titles.join(' | '));
+      const cell = 'main [data-link="acl:n19-1423"]';
+      await p.hover(cell);
+      await p.click(`${cell} span > [data-cite-one]`);
+      await p.waitForSelector('[data-cite-authors] button');
+      await sleep(300);
+      const look = await p.$$eval('[role="dialog"] button', (b) => b.map((x) => [x.textContent.trim(), getComputedStyle(x).backgroundColor]));
+      const colour = (re) => look.find(([x]) => re.test(x))?.[1];
+      assert(colour(/^Look up authors$/) !== colour(/^Copy as/) && colour(/^Copy as/) === colour(/^Save as/), JSON.stringify(look));
+      if (!/BibTeX/.test(look.map(([x]) => x).find((x) => /^Copy/.test(x)))) await clickText(p, '[role="dialog"] [role="radio"]', /^BibTeX$/);
+      await p.focus('[role="dialog"] [data-autofocus]');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => window.__copied && !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      assert(/^@misc\{bert-pretraining-deep,/.test(await p.evaluate(() => window.__copied)), await p.evaluate(() => window.__copied));
+      assertEq(asked.length, 0, 'asked by Enter');
+      await p.click('main button[aria-label="Sort, layout, cite and export"]');
+      await clickText(p, '[role="menuitem"]', /^Cite what’s shown/);
+      await p.waitForSelector('[data-cite-authors] button');
+      await clickText(p, '[role="dialog"] button', /^Look up authors$/);
+      await p.waitForSelector('[data-cite-without]', { timeout: 30_000 });
+      assert(asked.includes('10.18653/v1/N19-1423'.toLowerCase()) && asked.includes('10.2139/ssrn.4573321') && !asked.some((d) => /nZeV/i.test(d)), asked.join());
+      const without = await p.$$eval('[data-cite-without] li', (l) => l.map((x) => x.textContent));
+      assertEq(without.join('|'), 'LoRA: Low-Rank Adaptation of Large Language Models', 'named');
+      assertEq((await axeViolations(p, '[role="dialog"]')).length, 0, 'axe');
+      await stub();
+      await clickText(p, '[role="dialog"] button', /^Copy as BibTeX$/);
+      await p.waitForFunction(() => window.__copied, { timeout: 3000 });
+      const bib = await p.evaluate(() => window.__copied);
+      for (const x of ['@inproceedings{devlin2019bert,', 'title = {{BERT}: Pre-training', 'doi = {10.18653/v1/N19-1423}', '{dellacqua2019navigating,', '{lora-lowrank-adaptation,', 'title = {{LoRA}: Low-Rank']) assert(bib.includes(x), `${x} is not in ${bib}`);
+      await p.close();
+      suite.untrack(c);
+      return { note: `${asked.length} requests` };
+    });
+
     await suite.check('Cite from the command palette: the links are ready to be picked, then the picked ones are cited', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/home' });
       const { page: p } = c;

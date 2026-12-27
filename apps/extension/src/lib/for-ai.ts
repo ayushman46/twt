@@ -9,7 +9,7 @@
  */
 import { catName } from '@/i18n/core';
 import { db } from './db';
-import { linkCleaner, mdText, mdUrl } from './export';
+import { linkCleaner, mdText, mdUrl, wholeLinks } from './export';
 import { isXTime } from './format';
 import type { Bookmark } from './types';
 
@@ -90,7 +90,7 @@ function postBlock(b: Bookmark, number: number, own: boolean, { categories, coll
   }
 
   const theirs = [`${textLine(b.author.name || handle || 'Someone', 100)} wrote:`, ''];
-  const text = [b.article?.title, b.text || b.article?.preview].filter(Boolean).join('\n');
+  const text = [b.article?.title, wholeLinks(b) || b.article?.preview].filter(Boolean).join('\n');
   theirs.push(mdText(cut(plain(text).trim(), POST_LIMIT)) || '(photo or video)');
   const more: string[] = [];
   if (b.quoted) more.push(`Quoted post by @${validHandle(b.quoted.author.handle) || 'unknown'}: ${textLine(b.quoted.text, 1000)}`);

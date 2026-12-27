@@ -156,6 +156,8 @@ export interface SyncState {
   reason?: SyncReason;
   /** The run scrolled to the very end of the timeline. */
   ended?: boolean;
+  /** That end was silence, not a word of X (see SyncRun). */
+  quiet?: boolean;
   /** Posts left out because the user had removed them from twtdash. */
   skipped?: number;
   /** Posts X showed that could not be read, and are not in the library. */
@@ -195,6 +197,8 @@ export interface BackfillInfo {
   completedAt?: number;
   /** Everything on X at or below this has been read (see ./sync-frontier). */
   frontier?: Frontier;
+  /** The version of twtdash that met posts it could not read: another one may, and looks at everything again. */
+  unreadBy?: string;
 }
 export type Backfill = Partial<Record<Source, BackfillInfo>>;
 export const backfillItem = storage.defineItem<Backfill>('local:backfill', { fallback: {} });

@@ -49,7 +49,7 @@ const cursor = (type, value) => ({ entry_id: `cursor-${type.toLowerCase()}-${val
 
 /** One page of a list. `kind`: bookmark, folder or like. */
 export function newList(kind, all, cursorValue, state) {
-  const offset = cursorValue ? Number(String(cursorValue).replace(/^c/, '')) || 0 : 0;
+  const offset = cursorValue ? Number(String(cursorValue).replace(/^[ce]/, '')) || 0 : 0;
   // The two nestings that have been reported, by turns.
   const nest = (offset / PAGE) % 2 ? 'itemContent' : 'content';
   let slice = all.slice(offset, offset + PAGE);

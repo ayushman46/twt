@@ -689,6 +689,49 @@ export async function run({ base, suite }) {
     await setHash(page, '#/library/all');
     const [one, two] = await page.$$eval('main article[data-id]', (l) => l.slice(0, 2).map((e) => e.getAttribute('data-id')));
 
+    for (const [width, height] of [[1440, 900], [900, 800], [390, 844], [320, 640]]) {
+      await suite.check(`${width}px: Cite under a post that links to a paper; Escape closes the window and not the post; no Cite under others`, async () => {
+        const c = await demoPage(browser, suite, base, { label: `detail:cite-${width}` });
+        const { page: p } = c;
+        await p.setViewport({ width, height });
+        const rows = await idbAll(p, 'bookmarks');
+        const has = rows.find((b) => !b.archived && b.links.some((l) => /arxiv\.org/.test(l.url)));
+        const other = rows.find((b) => !b.archived && !b.links.length && !b.quoted && !/https?:/.test(b.text));
+        const open = async (id) => {
+          // The app takes the post out of the address once it is open.
+          await p.evaluate((h) => history.replaceState(null, '', h), `#/library/all?post=${id}`);
+          await p.reload({ waitUntil: 'domcontentloaded' });
+          await p.waitForSelector('[data-detail] [data-reader-words]');
+          await settle(p);
+        };
+        await open(other.id);
+        assert(!(await p.$('[data-cite-post]')), 'Cite under a post without a paper');
+        await open(has.id);
+        await p.evaluate(() => (navigator.clipboard.writeText = async (x) => void (window.__copied = x)));
+        const button = await p.$('[data-cite-post]');
+        await button.scrollIntoView();
+        await button.click();
+        await p.waitForSelector('[role="dialog"]:not([data-detail]) [data-cite-authors]');
+        await sleep(300);
+        assertEq((await axeViolations(p, '[role="dialog"]:not([data-detail])')).length, 0, 'axe');
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert(wide <= 0, `${wide}px wider than the screen`);
+        await p.screenshot({ path: join(SHOTS_DIR, `cite-post-${width}.png`) });
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('[role="dialog"]:not([data-detail])'), { timeout: 3000 });
+        assert(await p.$('[data-detail] [data-reader-words]'), 'Escape closed the post too');
+        await p.waitForFunction(() => document.activeElement?.matches('[data-cite-post]'), { timeout: 3000 });
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('[data-cite-authors]');
+        await clickText(p, '[role="dialog"] button', /^Copy as BibTeX$/);
+        await p.waitForFunction(() => /eprint = /.test(window.__copied ?? ''), { timeout: 3000 });
+        assertEq([...c.log.external].filter((h) => /crossref|datacite/.test(h)).length, 0, 'papers were looked up unasked');
+        await p.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      });
+    }
+
     await suite.check('leaving the tag field: a tag you have is added, half a word waits in the field of its own post, and nothing opens before you type', async () => {
       const before = await tagsOf(page, two);
       const mine = await tagsOf(page, one);

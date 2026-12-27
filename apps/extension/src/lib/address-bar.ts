@@ -14,6 +14,7 @@ import { everyPost } from './journal';
 import { applyOperators, isEmptyQuery, mayRelate, parseQuery, withoutUnfinished } from './query';
 import { listed, SearchIndex } from './scan-search';
 import type { Bookmark, Category, Collection } from './types';
+import { authorName } from './from-file';
 import { withLibraryAddress } from './url-state';
 
 /** Rows under the first one; browsers show about this many. */
@@ -65,7 +66,7 @@ const contentOf = (b: Bookmark) => `https://x.com/${/^\w{1,20}$/.test(b.author.h
 const POST = /^https:\/\/(?:x|twitter)\.com\/\w{1,20}\/status\/([\w-]{1,40})$/;
 
 export function suggestionFor(b: Bookmark, words: readonly string[], xml: boolean): Suggestion {
-  const who = text(b.author.name, xml) || text(`@${b.author.handle}`, xml);
+  const who = text(authorName(b.author), xml);
   const said = excerpt(b, words);
   return { content: contentOf(b), description: !said ? who : xml ? `${inXml(said)} <dim>· ${who}</dim>` : `${said} · ${who}` };
 }
@@ -91,8 +92,7 @@ export class BarSearch {
   ) {
     this.byId = new Map(posts.map((b) => [b.id, b]));
     const cat = new Map(categories.map((c) => [c.id, `${c.name} ${(c.builtin && names[`cat.${c.id}`]) || ''}`]));
-    const col = new Map(collections.map((c) => [c.id, c.name]));
-    this.index.sync(posts, { key: '', of: (b) => [cat.get(b.category) ?? '', ...b.collections.map((id) => col.get(id) ?? '')].join(' ') });
+    this.index.sync(posts, { key: '', of: (b) => cat.get(b.category) ?? '' });
   }
 
   find(typed: string, max = MAX_POSTS): Bookmark[] {

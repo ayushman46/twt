@@ -83,7 +83,7 @@ export default function PrivacyPage() {
       <p>
         The first time twtdash opens, its Welcome screen says what it reads on X, what it saves and where. Until you press{" "}
         <strong>Sync bookmarks</strong> there, twtdash saves nothing from X: no posts, no handle and no account number. Looking
-        at the sample data or restoring a backup doesn&apos;t count as agreeing.
+        at the sample data, restoring a backup or importing a file doesn&apos;t count as agreeing.
       </p>
       <p>
         After you agree, twtdash saves the posts in your bookmarks during a sync, and new ones as you bookmark them on X in
@@ -112,7 +112,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>What you add in twtdash</strong> — categories (including custom categories and their keywords),
-          collections, tags, private notes, star, archive and read states, and which links on the Shelf you marked as read. twtdash also keeps your Recall progress, your
+          collections, tags, private notes, saved searches, star, archive and read states, and which links on the Shelf you marked as read. twtdash also keeps your Recall progress, your
           sync history and your last 20 Ask questions with their answers.
         </li>
         <li>
@@ -120,7 +120,7 @@ export default function PrivacyPage() {
           Shelf, the answers, and when each paper was asked about.
         </li>
         <li>
-          <strong>Settings</strong> — your preferences, whether the hint for your first search was shown and, in the version from this website, your own NVIDIA API key if you
+          <strong>Settings</strong> — your preferences, whether the hint for your first search was shown, the number of your posts with a checksum that shows after an update whether your library is unchanged and, in the version from this website, your own NVIDIA API key if you
           add one. If you added <a href="#license-keys">a license key in an older version</a>, also that key and its details.
         </li>
       </ul>
@@ -137,8 +137,12 @@ export default function PrivacyPage() {
         device unless you turn on AI features (see below).
       </p>
       <p>
-        You can export your library at any time as JSON, CSV or Markdown, and import a JSON backup. A full JSON backup holds
-        your notes, the links you marked as read and your X account number too, so think before you share one. It never holds your API key or license key.
+        You can export your library at any time as JSON, CSV or Markdown, restore a JSON backup, and import posts from a file or
+        from links you paste. Files you import are read in your browser. Nothing is sent anywhere.
+      </p>
+      <p>
+        Your notes are left out of copies and exported files unless you include them. A full backup always has them. It also holds
+        your saved searches, the links you marked as read and your X account number too, so think before you share one. It never holds your API key or license key.
         Removing the extension
         deletes its local data from your browser, so export a backup first if you want to keep it.
       </p>
@@ -161,6 +165,12 @@ export default function PrivacyPage() {
         twtdash scrolls through your bookmarks page, when you open that page yourself, or when you bookmark a post on X. Posts
         you only scroll past are never saved or sent anywhere. twtdash does not use the X API, and it does not need an X API
         key or a paid X plan.
+      </p>
+
+      <p>
+        After each sync, twtdash keeps a short technical report in your browser (the last 20): version numbers, counts, times, X&apos;s
+        language, and X&apos;s own names for its requests and fields. It is made to leave out post text, names, handles and account numbers.
+        You can read all of it in Settings before you copy it, and twtdash never sends it anywhere.
       </p>
 
       <h2 id="media-from-x">Pictures and videos from X</h2>
@@ -267,7 +277,7 @@ export default function PrivacyPage() {
       <h2 id="paper-authors">Looking up the authors of papers</h2>
       <p>
         This is in both versions. When you cite links from your Shelf, you can press &ldquo;Look up authors&rdquo;. Only then
-        does twtdash send the DOIs of those papers (for an arXiv paper, the DOI made from its arXiv number) from your browser
+        does twtdash send the DOIs of those papers (for a paper on arXiv, ACL Anthology or SSRN, the DOI made from its number there) from your browser
         directly to Crossref (<code>api.crossref.org</code>) and DataCite (<code>api.datacite.org</code>), two public
         registries of research papers. DOIs of arXiv papers go only to DataCite. Any other DOI goes to Crossref, and also to
         DataCite if Crossref doesn&apos;t know it.
@@ -304,7 +314,7 @@ export default function PrivacyPage() {
       <p>
         This is only in the version from this website. Your browser can&apos;t update a copy you loaded yourself, so once a day,
         while the dashboard is open, the extension asks this website for the latest version number (<code>GET /api/version</code>)
-        and tells you in Settings when a newer one is out. The request carries nothing from your library.
+        and tells you on Home and in Settings when a newer one is out. The request carries nothing from your library.
       </p>
       <p>
         Like any web request it reaches our hosting provider with your IP address. The provider may record standard technical

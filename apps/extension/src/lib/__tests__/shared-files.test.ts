@@ -386,8 +386,21 @@ describe('exports of hostile posts', () => {
   it('spreadsheet cells with full-width signs or leading blanks are text too', async () => {
     const evil = ['=1+1', '＝1+1', '＋1', '－1', '＠SUM(1)', '\n=1+1', ' =1+1'];
     const csv = await buildCsv(evil.map((text, i) => post(String(i), { text })));
-    for (const e of evil) expect(csv).toContain(`'${e}`);
-    expect(await buildCsv([post('1', { text: 'plain; text' })])).toContain('\nplain; text,');
+    for (const e of evil) expect(csv).toContain(e.startsWith('\n') ? `'\n'${e.trim()}` : `'${e}`);
+    expect(await buildCsv([post('1', { text: 'plain; text' })])).toContain('\n"plain; text",');
+  });
+
+  it('nothing runs when a spreadsheet reads the file with ";", tabs or line breaks as the separator', async () => {
+    const evil = ['a;=1+1', 'a; =HYPERLINK("http://evil.example";"x")', 'a\t@SUM(1)', 'a\n=1+1', 'a;-2+3+cmd|\' /C calc\'!A0', 'a\r\n+SUM(1)', 'a;\u00a0＝1'];
+    // In every text field, not only in the first: there the quotes around a cell mean nothing.
+    const csv = await buildCsv(evil.map((text, i) => post(String(i), { text, note: text, tags: [text], author: { id: '1', handle: 'h', name: text, avatar: '', verified: false } })));
+    for (const cell of csv.split(/[;\t\r\n]/)) expect(cell, JSON.stringify(cell)).not.toMatch(/^\s*([=＝]|[+@-](SUM|2\+3\+cmd))/);
+    // What people write stays as it is.
+    const fine = 'thanks ;-)\n- one (first)\n- two\n@friend hello; @other (hi)';
+    expect(await buildCsv([post('1', { text: fine })])).toContain(`"${fine}"`);
+    const t0 = performance.now();
+    await buildCsv(['-', '- ', '-1', ';-', '-|', '- (', '\n '].map((x, i) => post(String(i), { text: `\n${x.repeat(12_000)}` })));
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 
   it('an id cannot become a path in the vault', async () => {

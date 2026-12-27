@@ -10,7 +10,7 @@ type Shareable = Pick<Bookmark, 'text' | 'author' | 'url'>;
 
 /** The post's words (at most 200 characters), then who wrote them on a line of their own. Half an emoji from a broken import would stop the link from being made. */
 export function shareWords(b: Shareable): string {
-  return [cutAtWord(b.text.trim(), MAX_WORDS), b.author.name || `@${b.author.handle}`].filter(Boolean).join('\n').replace(/\p{Surrogate}/gu, '\uFFFD');
+  return [cutAtWord(b.text.trim(), MAX_WORDS), b.author.name || (b.author.handle && `@${b.author.handle}`)].filter(Boolean).join('\n').replace(/\p{Surrogate}/gu, '\uFFFD');
 }
 
 /** WhatsApp's chat picker with the message ready. */

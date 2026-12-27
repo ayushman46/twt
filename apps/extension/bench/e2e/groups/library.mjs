@@ -1,6 +1,7 @@
 /** Layouts 1–4, full-text search, every documented operator (checked against the data), quick filters and sorting. */
 import { launch, newPage } from '../lib/browser.mjs';
-import { sleep } from '../lib/env.mjs';
+import { join } from 'node:path';
+import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq, expectCount, haystack, phraseText } from '../lib/oracle.mjs';
 import { axeViolations, clickText, currentLayout, icon, idbAll, idbPut, keys, openApp, readCount, renderedIds, setHash, settle, waitCount } from '../lib/ui.mjs';
 import { demoPage, search, stableCount } from './shared.mjs';
@@ -497,41 +498,204 @@ export async function run({ base, suite }) {
       return el ? { id: el.dataset.id, top: Math.round(el.getBoundingClientRect().top), bottom: Math.round(el.getBoundingClientRect().bottom), y: Math.round(scrollY) } : null;
     });
 
-    await suite.check('a new search drops the selected posts it hides, so D removes the focused post and not hidden ones', async () => {
+    await suite.check('a search can be saved: it opens from Smart views with its words, place and order, and can be renamed, moved and removed with Undo', async () => {
+      const rows = () => page.$$eval('[data-saved-row]', (l) => l.map((e) => e.innerText.trim()).join());
+      const waitRows = (want) => page.waitForFunction((w) => [...document.querySelectorAll('[data-saved-row]')].map((e) => e.innerText.trim()).join() === w, { timeout: 5000 }, want);
+      const save = async (name) => {
+        await page.click('[data-save-search]');
+        await page.waitForSelector('[role="dialog"] input', { timeout: 3000 });
+        await sleep(200);
+        const offered = await page.$eval('[role="dialog"] input', (i) => (i.select(), i.value));
+        if (name) await page.keyboard.type(name);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+        return offered;
+      };
+      const menu = async (re) => {
+        await page.click('[data-saved-search]');
+        await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await sleep(200);
+        await clickText(page, '[role="menuitem"]', re);
+        await sleep(300);
+      };
+      // The page writes its address in its own way, so what is waited for is the page.
+      const go = (h) => page.evaluate((x) => void (location.hash = x), h);
+      await go('#/library/unread?q=design+-figma&sort=likes');
+      await page.waitForSelector('[data-save-search]', { timeout: 5000 });
+      await settle(page);
+      const listed = (await renderedIds(page)).join();
+      assertEq(await save('Design, no Figma'), 'design -figma', 'name offered');
+      await waitRows('Design, no Figma');
+      assert(await page.$('[data-saved-search]'), 'the bar does not name the search');
+      await go('#/library/all?q=python');
+      await page.waitForFunction(() => document.querySelector('[data-library-toolbar] input[type=search]').value === 'python', { timeout: 5000 });
+      await page.waitForSelector('[data-save-search]', { timeout: 5000 });
+      await save();
+      await waitRows('Design, no Figma,python');
+      await page.click('[data-saved-row]');
+      await page.waitForFunction(() => location.hash.startsWith('#/library/unread?') && document.querySelector('[aria-current="page"] [data-saved-row]'), { timeout: 5000 });
+      await settle(page);
+      assertEq((await renderedIds(page)).join(), listed, 'posts and their order');
+      assertEq(await page.$$eval('aside [aria-current="page"], nav [aria-current="page"]', (l) => l.length), 1, 'rows marked as open');
+      await menu(/^Move down$/);
+      await waitRows('python,Design, no Figma');
+      await menu(/^Rename$/);
+      await page.waitForSelector('[role="dialog"] input', { timeout: 3000 });
+      await sleep(200);
+      await page.$eval('[role="dialog"] input', (i) => i.select());
+      await page.keyboard.type('Design');
+      await page.keyboard.press('Enter');
+      await waitRows('python,Design');
+      await page.screenshot({ path: join(SHOTS_DIR, 'library-saved-search.png') });
+      await menu(/^Remove from Smart views$/);
+      await waitRows('python');
+      await page.evaluate(() => document.activeElement?.blur());
+      await keys(page, 'z');
+      await waitRows('python,Design');
+      // Still there after a reload.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await waitRows('python,Design');
+      // The order is a preference: put it back for the checks that follow.
+      await go('#/library/all?sort=saved');
+      await sleep(300);
+      await setHash(page, '#/library/all');
+    });
+
+    await suite.check('a new search keeps the selection, says how many are not shown, shows them, lets go of them; D asks first', async () => {
+      const unseen = () => page.evaluate(() => Number(document.querySelector('[data-bulk-unseen]')?.textContent.match(/\d+/)?.[0] ?? 0));
+      const total = () => page.evaluate(() => Number(document.querySelector('[data-bulk-count]')?.textContent.match(/\d+/)?.[0] ?? 0));
+      const menu = async (re) => {
+        await page.click('[data-bulk-unseen]');
+        await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await sleep(200);
+        await clickText(page, '[role="menuitem"]', re);
+        await sleep(300);
+      };
       await search(page, 'design');
-      const ids = await renderedIds(page);
       await page.keyboard.press('Enter');
       await sleep(120);
       await keys(page, 'x', 'j', 'x');
       await page.waitForFunction(() => document.querySelectorAll('main [data-id] [role="checkbox"][aria-checked="true"]').length === 2, { timeout: 3000 });
       const picked = await selected();
-      // Narrowed to one of the two: that one stays selected, the other does not.
-      const one = byIdLive(picked[0]);
-      await search(page, `design from:${one.author.handle}`);
-      await sleep(700);
-      const left = (await renderedIds(page)).filter((id) => picked.includes(id));
-      assertEq((await selected()).sort().join(), left.sort().join(), 'selection after narrowing');
-      await search(page, 'python');
-      const now = await renderedIds(page);
-      assert(now.length && !now.some((id) => picked.includes(id)), 'pick another word: the results overlap');
-      assertEq((await selected()).length, 0, 'ticks');
-      await sleep(700);
-      assert(!(await page.evaluate(() => /\b\d+ selected\b/.test(document.querySelector('main').innerText))), 'the bulk bar still counts hidden posts');
+      let now = [];
+      for (const word of ['python', 'crypto', 'protein', 'startup']) {
+        await search(page, word);
+        await sleep(700);
+        now = await renderedIds(page);
+        if (now.length && !now.some((id) => picked.includes(id))) break;
+      }
+      assert(now.length && !now.some((id) => picked.includes(id)), 'no word whose results leave out the selected posts');
+      assertEq(`${await total()}/${await unseen()}`, '2/2', 'selected / not shown');
+      // More can be added from this search.
       await page.keyboard.press('Enter');
       await sleep(120);
-      const target = (await focusedPost()).id;
+      await keys(page, 'x');
+      await sleep(150);
+      assertEq(`${await total()}/${await unseen()}`, '3/2', 'after adding one');
+      // They can be looked at, together and whatever the search was.
+      await menu(/only what is selected/i);
+      assertEq((await renderedIds(page)).length, 3, 'only the selected posts');
+      assert(picked.every((id) => now.length && id), 'ids');
+      assertEq(await unseen(), 0, 'all are shown');
+      await clickText(page, '[data-only-selected] button', /Back to the list/);
+      await sleep(300);
+      assertEq((await renderedIds(page)).sort().join(), now.sort().join(), 'the search is back');
+      // Removing says that some are not in sight, however few they are.
       await page.keyboard.press('d');
-      await page.waitForFunction((id) => !document.querySelector(`main [data-id="${id}"]`), { timeout: 3000 }, target);
-      const after = await idbAll(page, 'bookmarks');
-      assert(picked.every((id) => after.some((b) => b.id === id)), 'a hidden post was removed');
-      assert(!after.some((b) => b.id === target), 'the focused post was not removed');
-      assert(ids.length > 1, 'not enough posts');
-      await clickText(page, '[data-sonner-toaster] button', /^Undo$/);
-      // Undo puts focus back on the post a moment after it returns.
-      await page.waitForSelector(`main [data-id="${target}"]`, { timeout: 3000 });
-      await sleep(400);
+      const said = await page.waitForSelector('[role="dialog"]', { timeout: 3000 }).then((d) => d.evaluate((e) => e.textContent));
+      assert(/Remove 3 posts\?/.test(said) && /2 of them are not in the list/.test(said), `the question: ${said}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      assertEq(await total(), 3, 'still selected');
+      // Let go of what is not shown.
+      await menu(/Unselect the 2 not shown/);
+      assertEq(`${await total()}/${await unseen()}`, '1/0', 'after letting go');
+      await blur();
+      await page.keyboard.press('Escape');
+      await sleep(200);
       await search(page, '');
-      assertEq(await stableCount(page), live.length, 'after Undo');
+      assertEq(await stableCount(page), live.length, 'nothing was removed');
+    });
+
+    await suite.check('another place of the library keeps the selection and says how many it does not show; leaving the library says so, with the way back', async () => {
+      const total = () => page.evaluate(() => Number(document.querySelector('[data-bulk-count]')?.textContent.match(/\d+/)?.[0] ?? 0));
+      const unseen = () => page.evaluate(() => Number(document.querySelector('[data-bulk-unseen]')?.textContent.match(/\d+/)?.[0] ?? 0));
+      await setHash(page, '#/library/all');
+      await blur();
+      await keys(page, 'j', 'x', 'j', 'x');
+      await page.waitForFunction(() => /\b2 selected\b/.test(document.querySelector('main').innerText), { timeout: 3000 });
+      const picked = (await selected()).sort().join();
+      await setHash(page, '#/library/archived');
+      await sleep(500);
+      assertEq(`${await total()}/${await unseen()}`, '2/2', 'selected / not shown in the Archive');
+      await page.keyboard.press('d');
+      const said = await page.waitForSelector('[role="dialog"]', { timeout: 3000 }).then((d) => d.evaluate((e) => e.textContent));
+      assert(/2/.test(said), `D asks nothing about posts out of sight: ${said}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      await setHash(page, '#/library/all');
+      await sleep(300);
+      assertEq((await selected()).sort().join(), picked, 'selected after coming back');
+      await setHash(page, '#/insights');
+      await page.waitForFunction(() => /2 posts are no longer selected/.test(document.querySelector('[data-sonner-toaster]')?.textContent ?? ''), { timeout: 5000 });
+      await page.evaluate(() => [...document.querySelectorAll('[data-sonner-toast] button')].find((b) => b.textContent.trim() === 'Select again').click());
+      await page.waitForFunction(() => location.hash.startsWith('#/library/all') && document.querySelectorAll('main [data-id] [role="checkbox"][aria-checked="true"]').length === 2, { timeout: 5000 });
+      assertEq((await selected()).sort().join(), picked, 'selected again');
+      await blur();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-bulk-count]'), { timeout: 3000 });
+    });
+
+    await suite.check('a search just saved is in view in the sidebar, also when Smart views is folded and the window is low; a second one of its name gets a number', async () => {
+      const inView = () =>
+        page.evaluate(() => {
+          const row = document.querySelector('[aria-current="page"] [data-saved-row]')?.getBoundingClientRect();
+          const nav = document.querySelector('aside nav')?.getBoundingClientRect();
+          return !!row && !!nav && row.height > 0 && row.top >= nav.top && row.bottom <= nav.bottom;
+        });
+      const save = async (name) => {
+        await page.click('[data-save-search]');
+        await page.waitForSelector('[role="dialog"] input', { timeout: 3000 });
+        await sleep(200);
+        await page.$eval('[role="dialog"] input', (i) => i.select());
+        await page.keyboard.type(name);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+        await sleep(900);
+      };
+      const drop = async () => {
+        await page.click('[data-saved-search]');
+        await page.waitForSelector('[role="menu"]', { timeout: 3000 });
+        await sleep(200);
+        await clickText(page, '[role="menuitem"]', /^Remove from Smart views$/);
+        await sleep(300);
+      };
+      await page.setViewport({ width: 1440, height: 620 });
+      try {
+        await page.$$eval('aside button[aria-expanded="true"]', (l) => l.find((b) => /^Smart views/.test(b.textContent.trim()))?.click());
+        await page.evaluate(() => document.querySelector('aside nav').scrollTo(0, 0));
+        await search(page, 'startup');
+        await page.waitForSelector('[data-save-search]', { timeout: 5000 });
+        await save('Same name');
+        assert(await inView(), 'the saved row is not in view');
+        await search(page, 'coffee');
+        await page.waitForSelector('[data-save-search]', { timeout: 5000 });
+        await save('same name');
+        assert(await inView(), 'the second saved row is not in view');
+        const names = await page.$$eval('[data-saved-row]', (l) => l.map((e) => e.innerText.trim()));
+        assert(names.includes('Same name') && names.includes('same name 2'), `names: ${names.join()}`);
+        // Once: what the person scrolls to afterwards is theirs.
+        await page.evaluate(() => document.querySelector('aside nav').scrollTo(0, 0));
+        await sleep(600);
+        assertEq(await page.evaluate(() => Math.round(document.querySelector('aside nav').scrollTop)), 0, 'scrolled again');
+        await drop();
+        await search(page, 'startup');
+        await page.waitForSelector('[data-saved-search]', { timeout: 5000 });
+        await drop();
+      } finally {
+        await page.setViewport({ width: 1440, height: 900 });
+        await search(page, '');
+      }
     });
 
     await suite.check('starring inside Unread does not shrink a selection in use', async () => {
@@ -643,13 +807,14 @@ export async function run({ base, suite }) {
           const bar = document.querySelector('[data-library-toolbar]');
           const seen = (e) => e.getClientRects().length > 0;
           const stops = [...bar.querySelectorAll('input, button')].filter(seen).map((e) => { const r = e.getBoundingClientRect(); return { row: Math.round((r.top + r.height / 2) / 30), left: r.left, right: r.right }; });
-          return { fit: bar.dataset.fit, height: bar.offsetHeight, radios: [...bar.querySelectorAll('[role="radiogroup"]')].filter(seen).length, stops, over: document.documentElement.scrollWidth - innerWidth, title: bar.querySelector('h1').clientWidth, whole: bar.querySelector('h1').scrollWidth <= bar.querySelector('h1').clientWidth, language: [...bar.querySelectorAll('button[aria-label^="Speak in"]')].some(seen) };
+          return { fit: bar.dataset.fit, height: bar.offsetHeight, radios: [...bar.querySelectorAll('[role="radiogroup"]')].filter(seen).length, stops, over: document.documentElement.scrollWidth - innerWidth, title: bar.querySelector('h1').clientWidth, whole: bar.querySelector('h1').scrollWidth <= bar.querySelector('h1').clientWidth, mic: [...bar.querySelectorAll('[role="search"] input ~ div button[aria-label^="Voice"], [role="search"] input ~ div button[aria-label*="voice" i]')].filter(seen).length, language: [...bar.querySelectorAll('button[aria-label^="Speak in"]')].some(seen) };
         });
         assertEq(g.fit, fit, `layout at ${width}`);
         assertEq(g.height, height, `height at ${width}`);
         assert(g.over <= 0, `overflows by ${g.over} at ${width}`);
         assert(g.whole || g.title >= 60, `title ${g.title}px at ${width}`);
-        assertEq(g.language, true, `voice language button at ${width}`);
+        assertEq(g.mic, 1, `microphone inside the field at ${width}`);
+        assertEq(g.language, false, `voice language button before anyone speaks at ${width}`);
         for (let i = 1; i < g.stops.length; i++) assert(g.stops[i].row > g.stops[i - 1].row || g.stops[i].left > g.stops[i - 1].left, `${width}px: control ${i} is before the one it follows: ${JSON.stringify(g.stops)}`);
         // The segmented control, one button that names the layout in use, or the More menu.
         const one = await page.$$eval('[data-layout-menu]', (l) => l.map((b) => b.getAttribute('aria-label')).join());

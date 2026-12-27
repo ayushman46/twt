@@ -4,6 +4,7 @@ import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { showsHost, type MdBlock, type MdInline } from '@/lib/ask';
 import { fmtShortDate } from '@/lib/format';
+import { authorName, wordless } from '@/lib/from-file';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
 import { savedTimeKnown } from '../home/saved-time';
@@ -12,7 +13,7 @@ import { CategoryChip } from '../TweetCard';
 import { cn } from '../ui/primitives';
 
 export function postText(b: Bookmark): string {
-  return b.text || b.article?.title || b.card?.title || t('common.mediaPost');
+  return b.text || b.article?.title || b.card?.title || wordless(b);
 }
 
 function PostPreview({ b }: { b: Bookmark }) {
@@ -23,9 +24,10 @@ function PostPreview({ b }: { b: Bookmark }) {
       <div className="flex items-center gap-2.5">
         <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={30} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold text-fg">{b.author.name}</div>
+          <div className="truncate text-[13px] font-semibold text-fg">{authorName(b.author)}</div>
           <div className="truncate text-[12px] text-muted">
-            @{b.author.handle} · {savedTimeKnown(b) ? t('ask.savedWhen', { when: fmtShortDate(b.savedAt) }) : <PostDate b={b} />}
+            {b.author.handle ? `@${b.author.handle} · ` : null}
+            {savedTimeKnown(b) ? t('ask.savedWhen', { when: fmtShortDate(b.savedAt) }) : <PostDate b={b} />}
           </div>
         </div>
       </div>
@@ -56,7 +58,7 @@ export function Citation({ n, b, onOpen }: { n: number; b?: Bookmark; onOpen: (i
         <button
           type="button"
           onClick={() => onOpen(b.id)}
-          aria-label={t('ask.sourceLabel', { n, handle: b.author.handle })}
+          aria-label={b.author.handle ? t('ask.sourceLabel', { n, handle: b.author.handle }) : `${n}: ${authorName(b.author)}`}
           className={cn(chip, 'bg-accent-soft text-accent hover:bg-accent-fill hover:text-accent-fill-fg')}
         >
           {n}

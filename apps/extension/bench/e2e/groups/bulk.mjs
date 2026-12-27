@@ -376,7 +376,7 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
     });
 
-    await suite.check('JSON export: with notes in the selection it says whether they go along, and the file holds to it; without, one plain row', async () => {
+    await suite.check('JSON export: notes in the selection go along only when ticked, the row says so, and the file holds to it', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'bulk:json' });
       const p = c.page;
       try {
@@ -401,8 +401,16 @@ export async function run({ base, suite }) {
         await p.keyboard.press('Escape');
         await p.waitForFunction(() => !document.querySelector('[role="menu"]'), { timeout: 3000 });
         await p.$eval(`main article[data-id="${first}"]`, (e) => e.click());
+        // Off again each time the menu opens.
         for (const [label, has] of [['Backup with your notes (.json)', true], ['Backup without your notes (.json)', false]]) {
-          assertEq(await rows(), 'Backup with your notes (.json),Backup without your notes (.json)', 'the choice');
+          assertEq(await rows(), 'Backup without your notes (.json)', 'off when the menu opens');
+          if (has) {
+            // It is a switch, drawn as one before it is on too: not one more thing to do in the menu.
+            const knob = await p.$$eval('[role="menuitemcheckbox"]', (l) => { const s = l.find((e) => /^Include my notes$/.test(e.textContent.trim()))?.lastElementChild?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)].join('x') : 'none'; });
+            assertEq(knob, '30x18', 'the switch at the end of the row');
+            await clickText(p, '[role="menuitemcheckbox"]', /^Include my notes$/);
+            await p.waitForFunction((x) => [...document.querySelectorAll('[role="menuitem"]')].some((e) => e.textContent.trim() === x), { timeout: 3000 }, label);
+          }
           await p.evaluate(() => void (window.__file = ''));
           await clickText(p, '[role="menuitem"]', new RegExp(`^${label.replace(/[().]/g, '\\$&')}$`));
           await p.waitForFunction(() => !!window.__file, { timeout: 5000 });
@@ -414,6 +422,55 @@ export async function run({ base, suite }) {
           await toastsAtRest(p);
         }
         assertEq((await idbAll(p, 'bookmarks')).find((b) => b.id === first).note, 'MY OWN NOTE', 'the note itself');
+      } finally {
+        await p.close();
+        suite.untrack(c);
+        await page.bringToFront();
+      }
+    });
+
+    await suite.check('Copy as list: rich and plain text at once, in the order of the list, without the note', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'bulk:copy-list' });
+      const p = c.page;
+      try {
+        await p.browser().defaultBrowserContext().overridePermissions(new URL(base).origin, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+        const shown = await p.$$eval('main article[data-id]', (l) => l.slice(0, 3).map((e) => e.dataset.id));
+        const evil = '<img src=x onerror="window.__ran=1"> **not bold**';
+        await idbPut(p, 'bookmarks', (await idbAll(p, 'bookmarks')).filter((b) => shown.includes(b.id)).map((b) => ({ ...b, note: 'MY OWN NOTE', ...(b.id === shown[1] ? { text: evil } : {}), updatedAt: Date.now() })));
+        await p.reload({ waitUntil: 'domcontentloaded' });
+        await p.waitForSelector(`main article[data-id="${shown[2]}"]`);
+        await settle(p);
+        const list = await p.$$eval('main article[data-id]', (l) => l.map((e) => e.dataset.id));
+        // Chosen from the last to the first.
+        for (const id of [...shown].sort((a, b) => list.indexOf(b) - list.indexOf(a))) {
+          await p.focus(`main article[data-id="${id}"]`);
+          await keys(p, 'x');
+        }
+        await (await barButton(p, 'download')).click();
+        await clickText(p, '[role="menuitem"]', /^Copy as list$/);
+        await p.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].some((e) => /^Copied 3 posts/.test(e.textContent) && /Your notes are not included/.test(e.textContent)), { timeout: 5000 });
+        const got = await p.evaluate(async () => {
+          const [item] = await navigator.clipboard.read();
+          const as = async (type) => (item.types.includes(type) ? (await item.getType(type)).text() : null);
+          // As an email or a document takes it.
+          const box = document.body.appendChild(document.createElement('div'));
+          box.contentEditable = 'true';
+          box.focus();
+          document.execCommand('insertHTML', false, await as('text/html'));
+          const out = { html: await as('text/html'), plain: await as('text/plain'), pasted: box.innerText, tags: [...new Set([...box.querySelectorAll('*')].map((e) => e.tagName))].sort().join(), ran: !!window.__ran };
+          box.remove();
+          return out;
+        });
+        assert(got.html && got.plain, 'both kinds are on the clipboard');
+        const rows = await idbAll(p, 'bookmarks');
+        const urls = shown.sort((a, b) => list.indexOf(a) - list.indexOf(b)).map((id) => rows.find((b) => b.id === id).url);
+        for (const [what, text] of [['plain', got.plain], ['pasted', got.pasted]]) {
+          const at = urls.map((u) => text.indexOf(u));
+          assert(at.every((n, i) => n > (at[i - 1] ?? -1)), `${what}: the links are not there in order: ${at}`);
+          assert(text.includes(evil), `${what}: the words of the post changed`);
+          assert(!/MY OWN NOTE|twtdash/i.test(text.replaceAll(/https?:\S+/g, '')), `${what}: a note or an advertising line`);
+        }
+        assert(!got.ran && !/IMG|SCRIPT/.test(got.tags), `active HTML: ${got.tags}`);
       } finally {
         await p.close();
         suite.untrack(c);

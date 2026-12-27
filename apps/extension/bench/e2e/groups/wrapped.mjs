@@ -273,12 +273,6 @@ export async function run({ base, suite }) {
       await p.waitForSelector('main [role=radio]');
       await p.evaluate((r) => [...document.querySelectorAll('main [role=radio]')].find((b) => b.offsetWidth && b.textContent.trim().toLowerCase() === r).click(), range);
     };
-    const whenOnInsights = async (p) => {
-      await openInsights(p, 'all time');
-      await p.waitForSelector('[data-insight=when] h2');
-      return p.$eval('[data-insight=when] h2', (e) => e.textContent);
-    };
-
     await suite.check('forced colours: the headline has no plate behind it, and days with saves stand out in the year', async () => {
       const c = suite.track(await newPage(browser, { label: 'wrapped:forced' }));
       const cdp = await c.page.createCDPSession();
@@ -301,15 +295,17 @@ export async function run({ base, suite }) {
       suite.untrack(c);
     });
 
-    await suite.check('saves spread over the day: Wrapped says what Insights says, and the image names no hour', async () => {
+    await suite.check('saves spread over the day: Insights names no time, Wrapped says that none stands out, and the image names no hour', async () => {
       const c = suite.track(await newPage(browser, { label: 'wrapped:even' }));
       await openApp(c.page, base, { hash: '#/home' });
       const spread = demo.map((b, i) => ({ ...b, savedAt: new Date(2026, 9, 1 + (i % 28), (i * 5) % 24).getTime(), capturedAt: new Date(2026, 11, 1).getTime(), archived: 0 }));
       await idbPut(c.page, 'bookmarks', spread);
-      const title = await whenOnInsights(c.page);
-      assertEq(title, 'No day or time of day stands out', 'Insights');
+      // Insights has nothing to say about it, so it leaves the section out. The rest of the page is there.
+      await openInsights(c.page, 'all time');
+      await c.page.waitForSelector('[data-insight=topics] h2');
+      assert(!(await c.page.$('[data-insight=when]')), 'Insights names a day or a time');
       const { words, drawn } = await story(c.page);
-      assert(words.includes(title), 'Wrapped does not say the same');
+      assert(words.includes('No day or time of day stands out'), 'Wrapped does not say the same');
       assert(!/Your hour is|are for saving|Night Owl/.test(words), 'Wrapped claims a pattern');
       assert(!/peak hour/.test(drawn) && /accounts saved/.test(drawn), 'the image claims an hour');
       await c.page.close();
@@ -323,7 +319,7 @@ export async function run({ base, suite }) {
       await idbPut(c.page, 'bookmarks', demo.map(({ sortIndex: _, ...b }, i) => ({ ...b, savedAt: ran - 1 - i, capturedAt: ran, archived: 0 })));
       const { words, drawn } = await story(c.page);
       assertEq((await picker(c.page)).value, 'all', 'period shown');
-      assert(words.includes(`X didn’t say when ${demo.length} posts were saved`), 'it does not say so');
+      assert(words.includes(`${demo.length} posts have no save date`), 'it does not say so');
       const made = /Your hour|are for saving|Night Owl|Early Bird|Weekend Scholar|in a row|biggest day|biggest month|a day\.|a week\.|days with a save/.exec(words);
       assert(!made, `made up: ${made}`);
       assert(!/peak hour|day streak/.test(drawn), 'the image claims a time');

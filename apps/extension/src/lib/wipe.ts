@@ -3,6 +3,7 @@
  * twtdash keeps in this browser; settings, the NVIDIA key and the license go
  * too only when asked. Nothing on X is touched.
  */
+import { libraryMarkItem, updatedItem } from './after-update';
 import { aiPermissions } from './ai-config';
 import { browser } from 'wxt/browser';
 import { withdrawConsent } from './consent';
@@ -13,6 +14,7 @@ import { recallPrefsItem, recallSessionItem, recallStatsItem } from './recall';
 import { overlayStringsItem } from '@/i18n/overlay-en';
 import { backfillItem, lastSyncItem, settingsItem, syncStateItem, unseenItem, viewerItem } from './storage';
 import { updateStateItem } from './update-check';
+import { savedSearchesItem } from './saved-searches';
 import { announceWipe, sweep } from './wipe-signal';
 import { wipedAtItem } from './wiped-at';
 
@@ -49,6 +51,9 @@ export async function wipeEverything(opts: WipeOptions = {}): Promise<void> {
     unseenItem.removeValue(),
     syncStateItem.removeValue(),
     backfillItem.removeValue(),
+    libraryMarkItem.removeValue(),
+    updatedItem.removeValue(),
+    savedSearchesItem.removeValue(),
   ]);
 
   if (opts.includeSettings) {

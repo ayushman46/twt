@@ -223,6 +223,21 @@ export async function run({ base, suite }) {
       await closed(page);
     });
 
+    await suite.check('"import" offers posts from a file, before the likes; Enter opens its dialog', async () => {
+      await open(page);
+      await page.type('[cmdk-input]', 'import', { delay: 10 });
+      await sleep(200);
+      const rows = await page.$$eval('[cmdk-item]', (l) => l.map((e) => e.getAttribute('data-value')));
+      const at = rows.findIndex((v) => v.startsWith('import posts from a file'));
+      const likes = rows.findIndex((v) => v.startsWith('import likes'));
+      assert(at === 0 && (likes < 0 || likes > at), `rows for "import": ${rows.join(' | ')}`);
+      await page.keyboard.press('Enter');
+      await closed(page);
+      await page.waitForFunction(() => /import/i.test(document.querySelector('[role="dialog"]')?.textContent ?? ''), { timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+    });
+
     await suite.check('the row said to be selected exists, after every letter typed (hi and en)', async () => {
       const lang = async (l) => {
         await setHash(page, '#/settings/general');
@@ -291,8 +306,8 @@ export async function run({ base, suite }) {
       await page.waitForSelector('[data-detail]', { timeout: 3000 });
       // The post takes a third of the page: the rows give way, and nothing is cut.
       const cut = await page.$eval('[data-theme-picker]', (g) => {
-        const tile = g.closest('.bg-tile').getBoundingClientRect();
-        return [...g.querySelectorAll('svg')].some((e) => e.getBoundingClientRect().left < tile.left + 4 || e.getBoundingClientRect().right > tile.right - 4);
+        const row = g.closest('[data-setting]').getBoundingClientRect();
+        return [...g.querySelectorAll('svg')].some((e) => e.getBoundingClientRect().left < row.left - 0.5 || e.getBoundingClientRect().right > row.right + 0.5);
       });
       assertEq(cut, false, 'theme pictures cut off beside the post');
       await page.keyboard.press('Escape');

@@ -887,7 +887,7 @@ reg(['paperswithcode.com'], (n) => {
   return null;
 });
 const ACL_ID = /^((?:[a-z]\d{2}-\d{4,5}|\d{4}\.[\w-]+\.\d+)(?:v\d+)?)(?:\.pdf)?$/i;
-reg(['aclanthology.org'], (n) => (ACL_ID.test(seg(n, 0)) ? paperAt('acl', (x) => ACL_ID.exec(seg(x, 0))![1]!.toLowerCase(), () => undefined)(n) : undefined));
+reg(['aclanthology.org'], (n) => (ACL_ID.test(seg(n, 0)) ? paperAt('acl', (x) => ACL_ID.exec(seg(x, 0))![1]!.toLowerCase(), (x) => `ACL ${ACL_ID.exec(seg(x, 0))![1]!.replace(/^[a-z]/, (c) => c.toUpperCase())}`)(n) : undefined));
 reg(['neurips.cc', 'nips.cc'], paperAt('neurips', (n) => n.segs.map((s) => /^([0-9a-f]{32})/i.exec(s)?.[1]).find(Boolean)?.toLowerCase()));
 reg(['mlr.press'], paperAt('pmlr', (n) => (n.segs.length >= 2 ? `${lseg(n, 0)}/${n.segs[1]!.replace(/\.(?:html|pdf)$/i, '').replace(/^.*?\//, '').toLowerCase()}` : undefined)));
 reg(['thecvf.com'], paperAt('cvf', (n) => (n.segs.length > 2 ? n.path.replace(/_(?:paper|supplemental)\.(?:html|pdf)$/i, '').toLowerCase() : undefined)));
@@ -1310,6 +1310,29 @@ function refine(h: Hit, text: string): Classified {
 const SITE_SUFFIX =
   /\s*[|·•–—:-]\s*(?:YouTube|Vimeo|LinkedIn|Medium|Substack|DEV Community.*|Hacker News|Product Hunt|Kaggle|Coursera|Udemy|edX|Hugging Face|Wikipedia|Goodreads|GitHub|arXiv(?:\.org)?|Spotify|Apple Podcasts|Loom|Notion|Google Docs|Google Sheets|Google Drive|Google Play|Google Books|Chrome Web Store|NPTEL|Scaler Topics|freeCodeCamp(?:\.org)?|MDN Web Docs|MDN|Reddit|TED Talk|TED|Podcast on Spotify|Instagram|TikTok|Amazon\.[a-z.]+|Flipkart\.com|Wellfound|Naukri\.com|Instahyre|Dribbble|Behance|Figma|X|Twitter)\s*$/i;
 
+/** Sites of papers, and doi.org, whose card is that of the site it leads to. */
+const PAPER_SITES = /(?:^|\.)(?:doi\.org|aclanthology\.org|ssrn\.com|openreview\.net|sciencedirect\.com|springer\.com|ieee\.org|semanticscholar\.org|nih\.gov|(?:bio|med|chem)rxiv\.org|jstor\.org|paperswithcode\.com|oup\.com|cambridge\.org|wiley\.com|tandfonline\.com|sagepub\.com|pnas\.org|researchgate\.net|zenodo\.org|osf\.io|acm\.org|nature\.com|science\.org|plos\.org|frontiersin\.org|mdpi\.com|neurips\.cc|nips\.cc|mlr\.press|iacr\.org)$/;
+/** What they add to the name of a paper. A dash needs a space before it. */
+const PAPER_SUFFIX =
+  /(?:\s*(?:\||::)|\s+[-–—])\s*(?:ACL Anthology|SSRN|OpenReview(?:\.net)?|ScienceDirect(?:\.com)?|SpringerLink|Springer Nature Link|IEEE Journals & Magazine|IEEE Conference Publication|IEEE Xplore|Semantic Scholar|PubMed(?: Central)?|PMC|(?:bio|med|chem)Rxiv|JSTOR|Papers With Code|Oxford Academic|(?:[^|]+ \| )?Cambridge Core|Wiley Online Library|Taylor & Francis Online|Sage Journals|PNAS|ResearchGate|Request PDF|Zenodo|OSF|ACM Digital Library|PLOS [\p{L} ]+|MDPI|PMLR)\s*$/iu;
+/** The journal or the proceedings after a bar, where the site puts it there. */
+const PAPER_JOURNAL: Array<[RegExp, RegExp]> = [
+  [/(?:^|\.)(?:nature\.com|doi\.org)$/, /\s*\|\s*(?:Nature|Scientific Reports|npj)(?: [\p{L}&,]+)*\s*$/u],
+  [/(?:^|\.)(?:science\.org|doi\.org)$/, /\s*\|\s*Science(?: [\p{L}&]+)*\s*$/u],
+  [/(?:^|\.)(?:acm\.org|doi\.org)$/, /\s*\|\s*(?:(?:Companion )?Proceedings of|[^|]*\bACM\b)[^|]*$/],
+];
+/** SSRN's "Title by Ana Rao, Lee Kim": two names or more, as "Learning by Doing" is a title. */
+const BYLINE = /\s+by\s+\p{Lu}[\p{L}.'’-]*(?:\s+[\p{L}.'’-]+){1,4}(?:,\s+\p{Lu}[\p{L}.'’-]*(?:\s+[\p{L}.'’-]+){1,4})+$/u;
+
+function cleanPaperTitle(raw: string, domain: string): string {
+  if (!PAPER_SITES.test(domain)) return raw;
+  let s = raw.replace(/^(?:[([]PDF[)\]]|Frontiers \|)\s*/, '').replace(/\s+on JSTOR$/, '');
+  for (let i = 0; i < 2; i++) s = s.replace(PAPER_SUFFIX, '');
+  if (domain.endsWith('ssrn.com') && s !== raw) s = s.replace(BYLINE, '');
+  for (const [site, journal] of PAPER_JOURNAL) if (site.test(domain)) s = s.replace(journal, '');
+  return s.trim() || raw;
+}
+
 /** Remove site boilerplate from preview-card titles. */
 export function cleanCardTitle(raw: string, c: Pick<Classified, 'subtype' | 'domain'>): { title: string; description?: string } {
   let s = raw.replace(/\s+/g, ' ').trim();
@@ -1331,6 +1354,7 @@ export function cleanCardTitle(raw: string, c: Pick<Classified, 'subtype' | 'dom
       .replace(/\s+Book Online at Low Prices in India.*$/i, '');
   }
   for (let i = 0; i < 2; i++) s = s.replace(SITE_SUFFIX, '');
+  s = cleanPaperTitle(s, c.domain);
   // MDN: "View Transition API - Web APIs" → "View Transition API" (the section name is site chrome).
   if (/(?:^|\.)developer\.mozilla\.org$/.test(c.domain)) s = s.replace(/\s+-\s+(?:Web APIs|CSS(?::[^-]*)?|HTML(?::[^-]*)?|JavaScript|HTTP|SVG(?::[^-]*)?|MDN.*|Glossary|Learn web development|Accessibility|WebAssembly)\s*$/i, '');
   if (c.subtype === 'medium' || /medium\.com$/.test(c.domain)) s = s.replace(/\s*\|\s*by [^|]+$/i, '');
@@ -1827,7 +1851,7 @@ export function libraryQuery(r: Pick<Resource, 'subtype' | 'id' | 'url' | 'domai
 }
 
 /** Titles that are only a paper's number, or the name of the site it is on. */
-const PAPER_CODE = /^(?:arXiv \S+|DOI \S+|PubMed \d+|PMC\d+|IACR ePrint \S+|(?:OpenReview|SSRN|IEEE|JSTOR) paper|ScienceDirect article)$/;
+const PAPER_CODE = /^(?:arXiv \S+|DOI \S+|ACL (?:[A-Z]\d\d-\d+|\d{4}\.\S+)(?:v\d+)?|PubMed \d+|PMC\d+|IACR ePrint \S+|(?:OpenReview|SSRN|IEEE|JSTOR) paper|ScienceDirect article)$/;
 export const isUnnamedPaper = (r: Pick<Resource, 'type' | 'title'>) => r.type === 'paper' && PAPER_CODE.test(r.title);
 
 /** The first of these posts that says something besides its links, and what it says, on one line. */
@@ -1866,8 +1890,10 @@ export function shelfToMarkdown(list: readonly Resource[], o: { heading?: string
       const whose = by && !(r.sharers.length === 1 && r.sharers[0]!.handle === by) ? `@${mdText(by)}: ` : '';
       const desc = r.description ? ` — ${mdText(cut(r.description))}` : said ? ` — ${whose}“${mdText(cut(said.text))}”` : '';
       lines.push(`- [${mdText(r.title)}](${mdUrl(r.url)})${desc}`);
-      const names = r.sharers.slice(0, 5).map((s) => `@${s.handle}`).join(', ');
-      const who = r.sharers.length > 5 ? t('shelf.mdMore', { names, count: r.sharers.length - 5 }) : names || t('shelf.mdUnknown');
+      // Who shared it may not be known: a post imported from a file can lack its author.
+      const known = r.sharers.filter((s) => s.handle);
+      const names = known.slice(0, 5).map((s) => `@${s.handle}`).join(', ');
+      const who = known.length > 5 ? t('shelf.mdMore', { names, count: known.length - 5 }) : names || t('shelf.mdUnknown');
       lines.push(`  - ${r.lastSavedKnown ? t('shelf.mdShared', { who, count: r.count, date: localDay(r.lastSavedAt) }) : t('shelf.mdSharedUndated', { who, count: r.count })}`);
     }
     lines.push('');

@@ -3,9 +3,10 @@ import { FlaskConical, MessagesSquare, SquarePen } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AiError, aiReady, whileAiAllowed } from '@/lib/ai-config';
-import { AskError, askAi, clearAskHistory, ensureAiAccess, fullFirst, loadAskHistory, matchTotal, needTopicMessage, noMatchMessage, notSavedMessage, prepareAskIndex, restoreAskHistory, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
+import { AskError, asLibrary, askAi, clearAskHistory, ensureAiAccess, fullFirst, loadAskHistory, matchTotal, needTopicMessage, noMatchMessage, notSavedMessage, prepareAskIndex, restoreAskHistory, retrieveForQuestion, saveToAskHistory, suggestQuestions, warmAskIndex, type SavedAnswer } from '@/lib/ask';
 import { HAS_AI } from '@/lib/build';
 import { loadDemoLibrary } from '@/lib/demo';
+import { isLinkOnly } from '@/lib/from-file';
 import { ACTION_TOAST_MS } from '@/lib/library-ops';
 import { bookmarkStore } from '@/lib/library-store';
 import { usePaintMark } from '@/lib/perf';
@@ -21,6 +22,7 @@ import { Composer } from '@/components/ask/Composer';
 import { Start } from '@/components/ask/Start';
 import { handleList, peopleNotes, TurnView } from '@/components/ask/Turn';
 import { controllers, hasMatches, isComplete, MAX_MATCHES, newId, persistSession, useAsk, type Turn } from '@/components/ask/store';
+import { closeNote } from '@/components/library/close-note';
 import { DetailPanel } from '@/components/DetailPanel';
 import { SyncButton } from '@/components/SyncControl';
 import { Button, EmptyState, Page, PageHeader } from '@/components/ui/primitives';
@@ -117,6 +119,18 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
       requestAnimationFrame(() => (heroRef.current ?? dockRef.current)?.focus());
     }
   }, [route.q]);
+
+  // The cursor is in the field from the start. Not on a phone, where that opens the keyboard over the page, nor over an open post.
+  const loaded = !lib.loading && !!lib.counts.total;
+  useEffect(() => {
+    if (!loaded || !window.matchMedia('(pointer: fine)').matches) return;
+    const frame = requestAnimationFrame(() => {
+      const ui = useUi.getState();
+      if (ui.activeId || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(document.activeElement)) return;
+      (heroRef.current ?? dockRef.current)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loaded]);
 
   // Build ranking statistics in idle time so the first answer starts instantly.
   useEffect(() => {
@@ -246,7 +260,8 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         const retrieval = retrieveForQuestion(question, bookmarks, {
           categories: lib.categoryMap,
           substringSearch: (s) => {
-            const hits = searchIndex.search(s, { related: false });
+            // Without AI this is the Library's search, related words too.
+            const hits = searchIndex.search(s, { related: !ready });
             return new Map([...hits, ...hits.weaker]);
           },
           // A retry looks where the answer it replaces looked.
@@ -262,7 +277,9 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         const otherTimes = retrieval.topicNotThen ? `${t('ask.topicNotThen')} ` : retrieval.windowEmpty && retrieval.ranked.length ? `${t('ask.windowEmpty')} ` : '';
 
         if (!HAS_AI || !ready) {
-          const { ranked, full } = fullFirst(retrieval.ranked, retrieval.analysis.terms.length);
+          const library = asLibrary(retrieval, (words) => searchIndex.search(words));
+          const { ranked, full } = library ?? fullFirst(retrieval.ranked, retrieval.analysis.terms.length);
+          const weak = !library && retrieval.weak;
           const best = ranked.slice(0, MAX_MATCHES);
           const matchIds = best.map((r) => r.b.id);
           patch({
@@ -274,7 +291,8 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
             matchIds,
             windowEmpty: retrieval.windowEmpty,
             topicNotThen: retrieval.topicNotThen,
-            weak: retrieval.weak,
+            weak,
+            close: library?.close,
             needsTopic: retrieval.needsTopic,
             topic: retrieval.topic,
             people: retrieval.people,
@@ -282,13 +300,23 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
           // The list appears above the field, where the focus stays: say that it came, or that nothing did.
           const { missing, nothing } = peopleNotes(t, retrieval.people);
           if (missing || nothing) announce([missing, nothing, matchIds.length && t('ask.found', { count: matchIds.length })].filter(Boolean).join(' '));
-          else announce(otherTimes + (retrieval.analysis.unread && !matchIds.length ? t('ask.noneUnread') : retrieval.needsTopic && !matchIds.length ? t('ask.needTopic') : retrieval.weak && matchIds.length ? `${t('ask.matchesWeak')}: ${t('ask.found', { count: matchIds.length })}` : t('ask.matchesReady', { count: matchIds.length })));
+          else announce(otherTimes + (retrieval.analysis.unread && !matchIds.length ? t('ask.noneUnread') : retrieval.needsTopic && !matchIds.length ? t('ask.needTopic') : library?.close ? `${closeNote(t, library.close)} ${t('ask.found', { count: matchIds.length })}` : weak && matchIds.length ? `${t('ask.matchesWeak')}: ${t('ask.found', { count: matchIds.length })}` : t('ask.matchesReady', { count: matchIds.length })));
           return;
         }
         // Nothing new found, but there is an answer to go on from: let the AI judge, with that answer's posts.
         // Someone nothing was saved from is an answer in itself.
         const nobody = retrieval.people && !retrieval.people.saved.length ? handleList(retrieval.people.missing) : '';
         const context = retrieval.context.length || !prior || nobody || retrieval.analysis.unread ? retrieval.context : prior.contextIds.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b);
+        // Found by a tag, a note or its author, but there are no words in it to answer from: that is not "nothing found".
+        const bare = nobody || retrieval.context.length ? [] : retrieval.ranked.filter((r) => isLinkOnly(r.b));
+        if (bare.length && (!context.length || !retrieval.weak)) {
+          const said = t('ask.linksOnly', { count: bare.length });
+          if (replacing) return restore({ error: said });
+          const best = bare.slice(0, MAX_MATCHES);
+          patch({ status: 'done', mode: 'matches', linksOnly: true, matchIds: best.map((r) => r.b.id), full: best.length, hits: Object.fromEntries(best.flatMap((r) => (r.hits?.length ? [[r.b.id, r.hits]] : []))), windowEmpty: retrieval.windowEmpty, topicNotThen: retrieval.topicNotThen, unread: retrieval.analysis.unread, topic: retrieval.topic, people: retrieval.people });
+          announce(otherTimes + said);
+          return;
+        }
         if (!context.length) {
           const { language } = retrieval.analysis;
           const answer = nobody ? notSavedMessage(language, nobody) : retrieval.analysis.unread ? t('ask.noneUnread') : (retrieval.needsTopic ? needTopicMessage : noMatchMessage)(language);

@@ -1,6 +1,6 @@
 {
   "suite": "x-sim-new",
-  "at": "2026-12-27T02:58:29.038Z",
+  "at": "2026-12-27T09:43:39.993Z",
   "summary": {
     "total": 18,
     "pass": 18,
@@ -13,13 +13,13 @@
       "group": "x-sim-new",
       "name": "before the agreement the posts written into X’s page are not kept",
       "status": "pass",
-      "ms": 6043
+      "ms": 5883
     },
     {
       "group": "x-sim-new",
       "name": "1. a full sync of 90 from the button on Welcome, then a quick one that adds nothing",
       "status": "pass",
-      "ms": 24707,
+      "ms": 24624,
       "data": {
         "stored": 87,
         "pages": 5,
@@ -30,7 +30,7 @@
       "group": "x-sim-new",
       "name": "new posts on top: a quick sync reads just those, in the other form of the page",
       "status": "pass",
-      "ms": 1430,
+      "ms": 1432,
       "data": {
         "pages": 5,
         "seconds": 1
@@ -40,11 +40,11 @@
       "group": "x-sim-new",
       "name": "2. libraries of 1, 11, 20 and 21 posts",
       "status": "pass",
-      "ms": 71103,
+      "ms": 77188,
       "data": {
-        "1": "22s",
+        "1": "23s",
         "11": "23s",
-        "20": "2s",
+        "20": "8s",
         "21": "23s"
       }
     },
@@ -52,7 +52,7 @@
       "group": "x-sim-new",
       "name": "3. nothing saved on X says so; posts that cannot be read never do",
       "status": "pass",
-      "ms": 3425,
+      "ms": 9472,
       "data": {
         "none": "done/ found 0 added 0 unread 0",
         "unreadable": "error/xChanged found 0 added 0 unread 87"
@@ -62,7 +62,7 @@
       "group": "x-sim-new",
       "name": "4. a first page that breaks off, or that nobody knows how to read: partly synced",
       "status": "pass",
-      "ms": 122628,
+      "ms": 123062,
       "data": {
         "cut": "stopped/pageMissing found 87 added 87 unread 0",
         "unknown": "stopped/pageMissing found 67 added 67 unread 0"
@@ -72,7 +72,7 @@
       "group": "x-sim-new",
       "name": "5. X changes its posts once more: said so, and not one stored post changes",
       "status": "pass",
-      "ms": 4037,
+      "ms": 4052,
       "data": {
         "text": "error/xChanged found 0 added 0 unread 87",
         "moved": "error/xChanged found 0 added 0 unread 90"
@@ -85,14 +85,14 @@
       "ms": 129,
       "data": {
         "checked": 159,
-        "lines": 135
+        "lines": 141
       }
     },
     {
       "group": "x-sim-new",
       "name": "6. X gives its request a name nobody has seen",
       "status": "pass",
-      "ms": 23229,
+      "ms": 23228,
       "data": {
         "stored": 87
       }
@@ -101,13 +101,13 @@
       "group": "x-sim-new",
       "name": "7. an account that moves from the old site to the new one, and back, loses nothing",
       "status": "pass",
-      "ms": 30210
+      "ms": 37261
     },
     {
       "group": "x-sim-new",
       "name": "8. likes, a folder and the list of folders; a folder never counts as the bookmarks",
       "status": "pass",
-      "ms": 47676,
+      "ms": 47057,
       "data": {
         "likes": 30,
         "folder": 4
@@ -117,15 +117,15 @@
       "group": "x-sim-new",
       "name": "9. the bookmark button on X’s home page saves, and takes out",
       "status": "pass",
-      "ms": 1492
+      "ms": 1494
     },
     {
       "group": "x-sim-new",
       "name": "10. every way a list can end after a full page",
       "status": "pass",
-      "ms": 28291,
+      "ms": 34268,
       "data": {
-        "cursors": "2s",
+        "cursors": "8s",
         "none": "2s",
         "repeat": "2s",
         "stall": "stopped/loadFailed found 39 added 39 unread 0"
@@ -135,10 +135,10 @@
       "group": "x-sim-new",
       "name": "11. X limits us, with a time to wait and without; and a first answer after 20 seconds",
       "status": "pass",
-      "ms": 159722,
+      "ms": 160063,
       "data": {
         "withTime": 33,
-        "without": 83,
+        "without": 84,
         "slowFirstPage": 43
       }
     },
@@ -146,21 +146,21 @@
       "group": "x-sim-new",
       "name": "12. signed out, and a locked account: stops at once and leaves it to the user",
       "status": "pass",
-      "ms": 11469,
+      "ms": 10563,
       "data": {
         "signed out": "0s",
         "locked page": "0s",
-        "locked answers": "2s"
+        "locked answers": "1s"
       }
     },
     {
       "group": "x-sim-new",
       "name": "an update from 1.2.4 with 20,000 posts, no page of twtdash open: every date is put right",
       "status": "pass",
-      "ms": 68809,
+      "ms": 65844,
       "data": {
         "posts": 20000,
-        "seconds": 36.129,
+        "seconds": 36.859,
         "counted": 20000
       }
     },
@@ -168,10 +168,10 @@
       "group": "x-sim-new",
       "name": "an update from 1.2.4 with the dashboard open and the browser stopping halfway: the same",
       "status": "pass",
-      "ms": 66140,
+      "ms": 72448,
       "data": {
         "posts": 20000,
-        "seconds": 33.459,
+        "seconds": 34.924,
         "stoppedAfter": 499,
         "counted": 20000
       }
@@ -180,7 +180,7 @@
       "group": "x-sim-new",
       "name": "no errors in the service worker or the dashboard",
       "status": "pass",
-      "ms": 119
+      "ms": 126
     }
   ],
   "errors": []

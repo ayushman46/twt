@@ -45,6 +45,10 @@ export interface SyncPage {
   lost?: boolean;
 }
 
+/** Nothing is known to be covered: the next quick sync reads to the end. */
+export const NOTHING_COVERED: Frontier = { ids: [] };
+const coversNothing = (f: Frontier): boolean => !f.ids.length && !f.sortIndex;
+
 const MAX_IDS = 60;
 /** Without positions, this many known top posts must turn up (one could have been re-saved). */
 const MIN_ID_HITS = 5;
@@ -68,19 +72,31 @@ export function belongsToRun(source: Source, page: { source: Source; op: string;
  * said that a page was the last one, or offers the same page as the next one again.
  */
 export function reachedEnd(pages: SyncPage[]): boolean {
-  const bottoms = new Set<string>();
   let posts = 0;
+  // Of every page: answers can come in another order than they were asked for.
+  const from = new Map<string, SyncPage[]>();
+  for (const p of pages) if (p.bottom) from.set(p.bottom, [...(from.get(p.bottom) ?? []), p]);
+  const asked = new Map<string, boolean>();
+  for (const p of pages) if (p.cursor) asked.set(p.cursor, asked.get(p.cursor) || p.posts.length > 0 || p.unreadable > 0);
   for (const p of pages) {
     // X also asks for *newer* posts (a top cursor), and that answer is usually empty too.
-    const follows = p.cursor === undefined ? posts === 0 : !p.cursor || !bottoms.size || bottoms.has(p.cursor);
-    if (follows && !p.unreadable) {
+    const others = p.cursor ? from.get(p.cursor)?.some((o) => o !== p) : false;
+    const known = from.size > (p.bottom && from.get(p.bottom)!.length === 1 ? 1 : 0);
+    const follows = p.cursor === undefined ? posts === 0 : !p.cursor || !known || others;
+    // X can send a page with nothing in it and go on after it.
+    const wentOn = !!p.bottom && p.bottom !== p.cursor && !!asked.get(p.bottom);
+    if (follows && !p.unreadable && !wentOn) {
       if (!p.posts.length && (p.empty || (p.entryCount > 0 && p.entryCount <= 3))) return true;
       if (p.last || (p.cursor && p.bottom === p.cursor)) return true;
     }
     posts += p.posts.length;
-    if (p.bottom) bottoms.add(p.bottom);
   }
   return false;
+}
+
+/** X has said so itself, or has no further page to ask for. Otherwise an empty page is only the end once X does not go on after it. */
+export function endIsCertain(pages: SyncPage[]): boolean {
+  return pages.some((p) => !p.unreadable && (p.last || (p.cursor && p.bottom === p.cursor))) || (!!pages.at(-1) && !pages.at(-1)!.posts.length && !pages.at(-1)!.bottom);
 }
 
 /**
@@ -98,14 +114,18 @@ export function pageMissing(pages: SyncPage[]): boolean {
 
 /** How many posts a page of X's lists has: fewer means that there were no more. */
 const PAGE_SIZE = 20;
+const notFull = (p: SyncPage) => p.entryCount > 0 && p.entryCount - 2 < PAGE_SIZE;
 /**
- * X has long stopped asking for more. After a page that was not full it has no reason to: a short list ends without a last,
- * empty page. After a full one it has stalled.
+ * X has long stopped asking for more. After a page that was not full the rebuilt site has no reason to: a short list ends
+ * without a last, empty page. After a full one it has stalled. So it has where a page that was not full was followed by
+ * another before: X leaves out posts that are gone, and its pages say nothing about the end. (The old site asks for the
+ * empty page at the end: there, silence only counts after a list of one page, see the caller.) No proof, and so not called one: see `quiet` in ./storage.
  */
 export function endedQuietly(pages: SyncPage[]): boolean {
   const older = pages.filter((p) => !p.cursor || pages.some((x) => x.bottom === p.cursor));
   const last = older.at(-1);
-  return !!last && !last.failed && !last.unreadable && last.posts.length > 0 && last.entryCount > 0 && last.entryCount - 2 < PAGE_SIZE;
+  if (older.some((p) => p !== last && p.bottom && p.bottom !== last?.bottom && notFull(p))) return false;
+  return !!last && !last.failed && !last.unreadable && last.posts.length > 0 && notFull(last);
 }
 
 /** The run got down to posts that an earlier complete sync covered. */
@@ -128,6 +148,35 @@ export function reachedFrontier(pages: SyncPage[], frontier: Frontier | undefine
     if (known.size && hits.size >= Math.min(MIN_ID_HITS, known.size)) return true;
   }
   return false;
+}
+
+/**
+ * Whether the run came to any post that an earlier complete sync covered. A list that ends without one has lost all of those
+ * on X, or ended too soon. Undefined when there is nothing to compare with.
+ */
+export function metFrontier(pages: SyncPage[], frontier: Frontier | undefined, reader: Reader = {}): boolean | undefined {
+  if (!frontier?.ids.length || otherAccount(frontier, reader)) return undefined;
+  const known = new Set(frontier.ids);
+  const limit = placeOf(frontier.sortIndex);
+  return pages.some((p) => p.posts.some((x) => known.has(x.id) || (limit !== undefined && usable(x.sortIndex) && placeOf(x.sortIndex)! <= limit)));
+}
+
+/**
+ * An end that X did not show: it went silent after its only page, or sent an answer without posts and without a way on. More
+ * may follow, so this run covers nothing until the next one has come to the same end.
+ */
+export function endIsWeak(pages: SyncPage[], quiet: boolean): boolean {
+  if (quiet) return pages.filter((p) => p.posts.length).length <= 1;
+  if (pages.some((p) => !p.unreadable && (p.last || (p.cursor && p.bottom === p.cursor)))) return false;
+  return !pages.some((p) => !p.posts.length && !p.unreadable && p.entryCount > 0);
+}
+
+/** What a run that reached the end may leave as covered. */
+export function frontierAtEnd(pages: SyncPage[], quiet: boolean, before: Frontier | undefined, reader: Reader = {}): Frontier {
+  const next = frontierOf(pages, reader);
+  if (!next) return NOTHING_COVERED;
+  const confirmed = metFrontier(pages, before, reader) || (!!before && coversNothing(before));
+  return confirmed || !endIsWeak(pages, quiet) ? next : NOTHING_COVERED;
 }
 
 /** The frontier a finished run leaves behind. */

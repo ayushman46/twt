@@ -103,7 +103,8 @@ export async function run({ base, suite }) {
     await suite.check('search: type, Enter opens the row and focuses its control', async () => {
       await setHash(page, '#/settings/general');
       await page.type('main nav input[type="search"]', 'spreadsheet');
-      await page.waitForFunction(() => document.querySelectorAll('main nav li a').length === 1);
+      // Other rows speak of spreadsheets too; the one that is named so comes first, and Enter takes the first.
+      await page.waitForFunction(() => document.querySelector('main nav li a')?.textContent.startsWith('Spreadsheet'));
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => location.hash.startsWith('#/settings/data?at=export-csv'));
       await page.waitForFunction(() => document.activeElement?.getAttribute('data-export') === 'csv', { timeout: 3000 });
@@ -247,7 +248,10 @@ export async function run({ base, suite }) {
     await openApp(m.page, base, { query: 'demo', hash: '#/settings/general' });
     await suite.check('all three theme pictures fit their tile at 360px, rings included', async () => {
       const r = await m.page.$eval('[data-theme-picker]', (g) => {
-        const tile = g.closest('.bg-tile').getBoundingClientRect();
+        // The rows have no tile around them: what may cut the pictures off is the nearest box that clips, or the screen.
+        let box = g.parentElement;
+        while (box !== document.body && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+        const tile = box === document.body ? { left: 0, right: innerWidth } : box.getBoundingClientRect();
         const pics = [...g.querySelectorAll(':scope > button > svg')].map((e) => e.getBoundingClientRect());
         return { n: pics.length, left: Math.min(...pics.map((p) => p.left)) - tile.left, right: tile.right - Math.max(...pics.map((p) => p.right)), width: Math.min(...pics.map((p) => p.width)), rows: new Set(pics.map((p) => Math.round(p.top))).size };
       });

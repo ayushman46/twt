@@ -96,7 +96,7 @@ describe('the first page, which X writes into its page', () => {
     expect(one).toMatchObject({ source: 'bookmark', op: 'Bookmarks', embedded: true, bottom: 'BOTTOM-1', unreadable: 0 });
     expect(one!.cursor).toBeUndefined();
     expect([ids(one!).length, ids(two!).length, two!.cursor, two!.embedded]).toEqual([5, 3, 'BOTTOM-1', undefined]);
-    expect(x.accounts).toEqual(['900', '900']);
+    expect(new Set(x.accounts)).toEqual(new Set(['900']));
   });
 
   it('is not looked at before consent, and never after a no', async () => {

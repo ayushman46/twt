@@ -171,11 +171,17 @@ class BookmarkStore {
   }
 
   /**
+   * Where to look for changes from. Not past the clock: after posts from a day when it was wrong were deleted, the next
+   * change has the right time again (changeTime), which lies before the newest one seen.
+   */
+  private since = () => Math.min(this.cursor, Date.now()) - OVERLAP_MS;
+
+  /**
    * Rows changed lately, but for this page's own bulk writes. Finds them by index keys alone: a large import gives all its
    * rows one time, and every change has a time of its own (changeTime), so a row with the time on screen is that same row.
    */
   private async recent(): Promise<Bookmark[]> {
-    const since = this.cursor - OVERLAP_MS;
+    const since = this.since();
     this.own = this.own.filter((t) => t >= since).sort((a, b) => a - b);
     const ranges: Array<[number, number]> = [];
     let from = since;
@@ -248,7 +254,7 @@ class BookmarkStore {
         next: (newest) => void (newest !== undefined && this.follow?.().catch((e: unknown) => console.error('[twtdash] live changes failed', e))),
         error: (e) => console.error('[twtdash] live changes failed', e),
       }),
-      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.cursor - OVERLAP_MS).count()).subscribe({
+      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.since()).count()).subscribe({
         next: () => this.catchUp(),
         error: (e) => console.error('[twtdash] live updates failed', e),
       }),

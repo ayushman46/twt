@@ -12,7 +12,14 @@ export interface LoadedPage extends SyncPage {
   account?: string;
   /** Posts left out because the user had removed them from twtdash. */
   skipped?: number;
+  /** Posts in it that no earlier page had. */
+  fresh: number;
+  /** The same answer as an earlier one: nothing in it counts twice. */
+  again?: boolean;
+  /** Entries of posts that X no longer shows. */
+  gone?: number;
 }
+type Asked = Extract<MainMessage, { kind: 'asked' }> & { at: number };
 export type Failure = Extract<MainMessage, { kind: 'failed' }>;
 
 interface Heard {
@@ -20,6 +27,10 @@ interface Heard {
   pages: LoadedPage[];
   /** Timeline requests that failed and haven't been followed by a page of the same timeline. */
   failures: Failure[];
+  /** Pages X has asked for that have not come yet. */
+  waiting: Asked[];
+  /** The posts seen so far, for each list. */
+  seen: Map<string, Set<string>>;
   /** What X asked for, by name, for a report. */
   requests: Array<{ op: string; status: number; list?: string; embedded?: boolean }>;
   /** The names of the fields in an answer that could not be read, for a report. */
@@ -28,6 +39,6 @@ interface Heard {
   locked: boolean;
 }
 
-const nothing = (): Heard => ({ pages: [], failures: [], requests: [], shape: [], locked: false });
+const nothing = (): Heard => ({ pages: [], failures: [], waiting: [], seen: new Map(), requests: [], shape: [], locked: false });
 export const heard: Heard = nothing();
 export const forgetHeard = () => void Object.assign(heard, nothing());

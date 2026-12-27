@@ -137,3 +137,11 @@ describe('in the background', () => {
     expect(() => listenToAddressBar(open)).not.toThrow();
   });
 });
+
+it('the name of a collection is not a word of its posts; in: finds them', () => {
+  const posts = [post('1', { text: 'Bread', collections: ['c'] }), post('2', { text: 'A wedding speech' })];
+  const s = new BarSearch(posts, defaultCategories(), [{ id: 'c', name: 'Wedding', emoji: '', color: '', createdAt: 1, order: 0 }]);
+  const ids = (q: string) => s.find(q).map((b) => b.id).join();
+  expect(ids('wedding')).toBe('2');
+  expect(ids('in:wedding')).toBe('1');
+});

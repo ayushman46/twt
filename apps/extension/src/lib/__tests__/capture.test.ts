@@ -93,10 +93,10 @@ describe('the script in the X page', () => {
 
   it('errors instead of a timeline are a failed page; errors next to one are not', async () => {
     const bad = await xPage({ json: { errors: [{ code: 1 }], data: { bookmark_timeline_v2: {} } } });
-    expect((await bad.ask('Bookmarks', {})).map((m) => m.msg.kind)).toEqual(['failed']);
+    expect((await bad.ask('Bookmarks', {})).map((m) => m.msg.kind)).toEqual(['asked', 'failed']);
     vi.resetModules();
     const ok = await xPage({ json: { errors: [{ code: 1 }], data: { t: { instructions: [{ type: 'TimelineClearCache' }] } } } });
-    expect((await ok.ask('Bookmarks', {})).map((m) => m.msg.kind)).toEqual(['timeline']);
+    expect((await ok.ask('Bookmarks', {})).map((m) => m.msg.kind)).toEqual(['asked', 'timeline']);
   });
 });
 

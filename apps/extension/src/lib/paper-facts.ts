@@ -32,6 +32,8 @@ export interface PaperFacts {
   volume?: string;
   issue?: string;
   pages?: string;
+  /** arXiv's own class for it, the first of those it is listed under: "cs.CL". */
+  primaryClass?: string;
   /** Withdrawn after it came out, says Crossref. */
   retracted?: true;
 }
@@ -45,10 +47,46 @@ export const oneLine = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** The DOI to ask for, or nothing for a link that has none. arXiv gives every paper one, without the class old numbers have ("math.GT/0309136"). */
+/** Collections of the ACL Anthology whose papers have no DOI, or one that is not made of the Anthology's number. */
+const ACL_WITHOUT = new Set('tacl cl lrec coling ccl rocling paclic jeptalnrecital amta mtsummit eamt icon ranlp gwc clib tal lilt ijclclp nodalida'.split(' '));
+
+/**
+ * The DOI of a paper in the ACL Anthology, for the years and meetings whose DOIs are the Anthology's own number after a prefix.
+ * It can name no other paper. Some workshops never registered theirs: then nobody knows the DOI, and nothing is found.
+ */
+function aclDoi(id: string): string | undefined {
+  const bare = id.replace(/v\d+$/, '');
+  const old = /^([a-z])(\d{2})-\d{4,5}$/.exec(bare);
+  if (old) {
+    const [letter, year] = [old[1]!, +old[2]!];
+    if ((year === 14 && 'pdwse'.includes(letter)) || (year === 15 && 'pn'.includes(letter))) return `10.3115/v1/${bare.toUpperCase()}`;
+    return year >= 15 && year <= 19 && 'pndwkse'.includes(letter) ? `10.18653/v1/${bare.toUpperCase()}` : undefined;
+  }
+  const venue = /^20[2-9]\d\.([a-z\d_]+)-[\w-]+\.\d+$/.exec(bare)?.[1];
+  return venue && !ACL_WITHOUT.has(venue) ? `10.18653/v1/${bare}` : undefined;
+}
+
+/** The DOI that the address of a link holds, or that its site makes of the number in it. */
+export function doiOf({ subtype, id }: Pick<Resource, 'subtype' | 'id'>): string | undefined {
+  if (!id) return undefined;
+  switch (subtype) {
+    case 'doi':
+      return id;
+    // arXiv gives every paper one, without the class old numbers have ("math.GT/0309136").
+    case 'arxiv':
+      return `10.48550/arxiv.${id.replace(/\.[a-z]{2}(?=\/)/i, '')}`;
+    case 'acl':
+      return aclDoi(id);
+    case 'ssrn':
+      return /^\d{3,9}$/.test(id) ? `10.2139/ssrn.${id}` : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** The DOI to ask for, in small letters, or nothing for a link that has none. */
 export function paperDoi(r: Pick<Resource, 'subtype' | 'id'>): string | undefined {
-  if (!r.id) return undefined;
-  const doi = r.subtype === 'arxiv' ? `10.48550/arxiv.${r.id.replace(/\.[a-z]{2}(?=\/)/i, '')}` : r.subtype === 'doi' ? r.id : '';
+  const doi = doiOf(r) ?? '';
   // Not "10.1/..": in an address, that would be another page.
   return doi.length <= 300 && /^10\.\d{4,9}(?:\.\d+)*\/(?!\.{1,2}$)[^\s\p{C}]+$/u.test(doi) ? doi.toLowerCase() : undefined;
 }
@@ -179,6 +217,12 @@ const DATACITE: Record<string, PaperKind> = {
   Software: 'software',
 };
 
+/** From "Computation and Language (cs.CL)". arXiv names the class a paper was submitted to first. */
+function arxivClass(subjects: unknown): string | undefined {
+  const first = list(subjects).map(obj).find((s) => s.subjectScheme === 'arXiv');
+  return /\(([a-z-]{2,12}(?:\.[a-z-]{2,20})?)\)$/i.exec(words(first?.subject, 200) ?? '')?.[1];
+}
+
 /** `https://api.datacite.org/dois/<doi>` */
 export function readDatacite(json: unknown, id: string, at: number): PaperFacts | undefined {
   const m = obj(obj(obj(json).data).attributes);
@@ -206,5 +250,6 @@ export function readDatacite(json: unknown, id: string, at: number): PaperFacts 
     volume: words(c.volume, 40),
     issue: words(c.issue, 40),
     pages: from && to ? `${from}-${to}` : from,
+    primaryClass: isArxivDoi(id) ? arxivClass(m.subjects) : undefined,
   });
 }

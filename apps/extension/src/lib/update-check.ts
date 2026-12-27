@@ -29,8 +29,10 @@ export interface UpdateState {
   /** Last successful check, ms epoch. */
   checkedAt: number;
   latest: VersionInfo | null;
-  /** Version whose notice the user dismissed (or already saw). */
+  /** Version whose notice the user dismissed, or read in Settings → About. */
   noticed?: string;
+  /** Version whose notice has been on Home: it is there once, and the dot on Settings stays until it is noticed. */
+  shown?: string;
   /** This install's place in the day, 0 to 1: random once, then fixed. */
   offset?: number;
   /** Failed checks in a row, and when to try again. */
@@ -119,6 +121,12 @@ export function notesIn(info: VersionInfo, locale: string): string | undefined {
 export function availableUpdate(state: UpdateState | null | undefined, current: string): VersionInfo | null {
   const latest = state?.latest;
   return latest && isNewer(latest.version, current) ? latest : null;
+}
+
+/** The newer version, until it is noticed. Nothing with the check switched off, also not what an earlier check found. */
+export function unseenUpdate(state: UpdateState | null | undefined, current: string, checking: boolean): VersionInfo | null {
+  const newer = checking ? availableUpdate(state, current) : null;
+  return newer && state?.noticed !== newer.version ? newer : null;
 }
 
 export function currentVersion(): string {
@@ -210,11 +218,15 @@ async function runCheck(opts: UpdateCheckOptions): Promise<UpdateState> {
   return state;
 }
 
-/** Remember that the notice for `version` was shown or dismissed. */
-export async function markUpdateNoticed(version: string): Promise<void> {
+/** Remember that the notice for `version` was read or dismissed. */
+export const markUpdateNoticed = (version: string) => patchState({ noticed: version });
+
+/** Remember that the notice for `version` was on Home. */
+export const markUpdateShown = (version: string) => patchState({ shown: version });
+
+async function patchState(patch: Partial<UpdateState>): Promise<void> {
   try {
-    const state = await readState();
-    await updateStateItem.setValue({ ...state, noticed: version });
+    await updateStateItem.setValue({ ...(await readState()), ...patch });
   } catch {
     /* storage unavailable */
   }

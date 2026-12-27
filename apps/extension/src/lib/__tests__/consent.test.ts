@@ -367,8 +367,10 @@ describe('the script in X’s page', () => {
       await tick();
       return res;
     };
-    const captured = () => posted.filter((m) => readMainEnvelope(m)).length;
-    return { say, xhr, fetched, captured, posted, read, tick };
+    /** Pages, and requests for one (sent on only after a yes as well). */
+    const captured = () => posted.filter((m) => readMainEnvelope(m)?.msg.kind === 'timeline').length;
+    const anything = () => posted.filter((m) => readMainEnvelope(m)).length;
+    return { say, xhr, fetched, captured, anything, posted, read, tick };
   }
 
   it('reads nothing while the answer is not known, and nothing at all when it is no', async () => {
@@ -381,7 +383,7 @@ describe('the script in X’s page', () => {
     p.xhr().answer();
     // X itself still gets its answer.
     expect(await (await p.fetched()).json()).toEqual(bookmarksPage);
-    expect([p.read, p.captured()]).toEqual([[], 0]);
+    expect([p.read, p.anything()]).toEqual([[], 0]);
     // Asked for while it was no: not read later either.
     const late = p.xhr();
     p.say(consentEnvelope(true));

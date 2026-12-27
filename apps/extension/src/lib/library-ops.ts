@@ -550,10 +550,10 @@ export function removePosts(postIds: string[], { onUndone }: ChangeOptions = {})
   );
 }
 
-/** Remove the selected posts. A large selection asks first (RemovePostsDialog); it stays selected until the answer is yes. */
-export function removeSelected(postIds: string[]) {
+/** Remove the selected posts. A large selection asks first (RemovePostsDialog), and so does one with posts the list does not show (`unseen`); it stays selected until the answer is yes. */
+export function removeSelected(postIds: string[], unseen = 0) {
   const ui = useUi.getState();
-  if (postIds.length > ASK_BEFORE_REMOVING) return ui.setRemoving(postIds);
+  if (unseen || postIds.length > ASK_BEFORE_REMOVING) return ui.setRemoving(postIds, unseen);
   ui.clearSelection();
   void removePosts(postIds).then((ok) => {
     // They are still here: select them again, unless something else was selected meanwhile.

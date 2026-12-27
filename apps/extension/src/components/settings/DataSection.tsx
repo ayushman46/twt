@@ -10,10 +10,11 @@ import { FLASH_KEY, wipeEverything, wipeSummary } from '@/lib/wipe';
 import { useLibrary } from '@/hooks/library';
 import { navigate } from '@/hooks/route';
 import { openForAi } from '@/store/for-ai';
+import { isTableFile, openImport } from '@/store/import-posts';
 import { Dialog, Switch } from '@/components/ui/overlays';
 import { Button } from '@/components/ui/primitives';
 import { runExport } from '../run-export';
-import { DESTRUCTIVE, Group, Row, Section } from './parts';
+import { DESTRUCTIVE, Group, Row, Section, SwitchRow } from './parts';
 import { undoButton } from '@/lib/library-ops';
 import { toastRestoreError } from './restore-error';
 
@@ -153,6 +154,8 @@ export function DataSection() {
   const [usage, setUsage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** Off on every visit: a file may be meant for someone else. */
+  const [notes, setNotes] = useState(false);
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) => e.usage && setUsage(numberFormat({ style: 'unit', unit: 'megabyte', maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(e.usage / 1024 / 1024)));
   }, [lib.counts.total]);
@@ -173,6 +176,7 @@ export function DataSection() {
   );
 
   const importFile = async (file: File) => {
+    if (isTableFile(file)) return openImport(file);
     setBusy('restore');
     try {
       const r = await importJson(file);
@@ -200,7 +204,7 @@ export function DataSection() {
           <input
             ref={fileRef}
             type="file"
-            accept=".json,application/json"
+            accept=".json,application/json,.csv,.tsv,.txt"
             className="hidden"
             tabIndex={-1}
             aria-hidden
@@ -211,17 +215,23 @@ export function DataSection() {
             }}
           />
         </Row>
+        <Row id="import" stack label={t('importPosts.title')} description={t('importPosts.rowDesc')}>
+          <Button variant="outline" size="sm" onClick={() => openImport()}>
+            <FileUp /> {t('importPosts.start')}
+          </Button>
+        </Row>
       </Group>
 
       <Group title={t('settings.export')}>
-        {downloadRow('csv', t('settings.spreadsheet'), t('settings.spreadsheetDesc'), () => exportCsv())}
+        <SwitchRow id="export-notes" label={t('export.includeNotes')} description={t('export.includeNotesDesc')} checked={notes} onChange={setNotes} />
+        {downloadRow('csv', t('settings.spreadsheet'), t('settings.spreadsheetDesc'), () => exportCsv(undefined, { notes }))}
         <Row id="export-copy" stack label={t('settings.copyNotion')} description={t('settings.copyNotionDesc')}>
-          <Button variant="outline" size="sm" data-export="copy" loading={busy === 'copy'} aria-label={t('settings.copyNotion')} onClick={() => void run('copy', () => copyMarkdown())}>
+          <Button variant="outline" size="sm" data-export="copy" loading={busy === 'copy'} aria-label={t('settings.copyNotion')} onClick={() => void run('copy', () => copyMarkdown(undefined, { notes }))}>
             {t('settings.copy')}
           </Button>
         </Row>
-        {downloadRow('md', t('settings.markdown'), t('settings.markdownDesc'), () => exportMarkdown())}
-        {downloadRow('zip', t('settings.obsidian'), t('settings.obsidianDesc'), () => exportObsidian())}
+        {downloadRow('md', t('settings.markdown'), t('settings.markdownDesc'), () => exportMarkdown(undefined, { notes }))}
+        {downloadRow('zip', t('settings.obsidian'), t('settings.obsidianDesc'), () => exportObsidian(undefined, { notes }))}
         <Row id="export-ai" stack label={t('forAi.title')} description={t('forAi.desc')}>
           <Button variant="outline" size="sm" data-export="ai" onClick={() => void openForAi(lib.partial ? undefined : lib.bookmarks)}>
             {t('forAi.save')}

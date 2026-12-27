@@ -12,8 +12,9 @@ vi.mock('@/entrypoints/x-bridge.content/overlay', () => ({
   categoryLabel: () => '',
   Overlay: class {
     pillVisible = false;
-    showSync(v: { title: string; subtitle: string }) {
+    showSync(v: { title: string; subtitle: string; hint?: string }) {
       card.last = v;
+      if (v.hint) card.hints?.add(v.hint);
       card.open = true;
     }
     hideSync() {
@@ -28,7 +29,9 @@ vi.mock('@/entrypoints/x-bridge.content/overlay', () => ({
 }));
 
 interface Shown {
-  last?: { title: string; subtitle: string };
+  last?: { title: string; subtitle: string; hint?: string };
+  /** Every line the card has shown below its title. */
+  hints?: Set<string>;
   /** It is on the page right now. */
   open?: boolean;
 }
@@ -85,55 +88,84 @@ export class FakeX {
   silentAfter = Infinity;
   /** The hook in the page reports failures; false: like a build without it. */
   reportsFailures = true;
+  /** How long X takes for page `n`. */
+  delay: (page: number) => number = () => 200;
+  /** Page `n` arrives a second time. */
+  twice: (page: number) => boolean = () => false;
+  /** Posts X leaves out of its pages (deleted, protected): such a page is not full, and more may follow. */
+  hidden: (i: number) => boolean = () => false;
+  /** Before page `n` comes one with nothing in it but cursors, and X goes on after it. */
+  emptyBefore = -1;
+  /** Which of X's two sites this is. */
+  site: 'classic' | 'rebuilt' = 'classic';
+  /** The rebuilt site stops asking after a page that was not full, without a last empty one. */
+  endsQuietly = false;
+  /** Something lies over the page (a dialog of X). */
+  covered = false;
+  clicks = 0;
+  /** The answer for page `n` comes after the one that follows it. */
+  swapped: (page: number) => boolean = () => false;
+  private held: Array<Record<string, unknown>> = [];
+  /** Where twtdash has sent the tab, and where X then opens it. */
+  went: string[] = [];
+  opens: (path: string) => string = (path) => path;
 
+  private cursor?: string;
   private offset = 0;
   private attempts = 0;
   private broken = false;
   private loading = false;
-  private height = 1000;
+  height = 1000;
 
-  constructor(private post: (msg: unknown) => void) {}
+  constructor(public post: (msg: unknown, at?: number, account?: string) => void) {}
 
-  send(msg: Record<string, unknown>) {
-    this.post(msg);
+  /** `at`: when X was asked for it, if that was not just now. */
+  send(msg: Record<string, unknown>, at?: number) {
+    this.post(msg, at);
   }
 
   load() {
-    if (this.loading || this.broken || this.offset > this.bookmarks.length + 20 || this.offset / 20 >= this.silentAfter) return;
+    if (this.loading || this.broken || this.covered || this.offset > this.bookmarks.length + 20 || this.offset / 20 >= this.silentAfter) return;
     this.loading = true;
     this.requests++;
+    const n = this.offset / 20;
+    const about = { source: this.source, op: this.source === 'like' ? 'Likes' : 'Bookmarks' };
+    if (this.reportsFailures) this.send({ kind: 'asked', ...about });
     setTimeout(() => {
       this.loading = false;
-      const n = this.offset / 20;
-      const op = this.source === 'like' ? 'Likes' : 'Bookmarks';
       const f = this.fail(n, this.attempts++);
       if (f) {
         this.broken = true;
-        if (this.reportsFailures) this.send({ kind: 'failed', source: this.source, op, ...f });
+        if (this.reportsFailures) this.send({ kind: 'failed', ...about, ...f });
         return;
       }
       this.attempts = 0;
-      const ids = this.bookmarks.slice(this.offset, this.offset + 20);
-      this.send({
-        kind: 'timeline',
-        source: this.source,
-        op,
-        tweets: this.unreadable ? [] : ids.map(item),
-        unreadable: this.unreadable ? ids.length : 0,
-        entryCount: ids.length + 2,
-        cursor: this.offset ? `c${this.offset}` : undefined,
-        bottom: `c${this.offset + 20}`,
-      });
-      this.offset += 20;
-      if (ids.length) this.height += 2000;
-      if (!ids.length) this.offset = Infinity;
+      const blank = n === this.emptyBefore;
+      const ids = blank ? [] : this.bookmarks.slice(this.offset, this.offset + 20).filter((i) => !this.hidden(i));
+      const cursor = this.cursor;
+      this.cursor = blank ? `e${this.offset}` : `c${this.offset + 20}`;
+      const page = { kind: 'timeline', ...about, tweets: this.unreadable ? [] : ids.map(item), unreadable: this.unreadable ? ids.length : 0, entryCount: ids.length + 2, cursor, bottom: this.cursor };
+      if (this.swapped(n)) this.held.push(page);
+      else {
+        this.send(page);
+        this.held.splice(0).forEach((p) => this.send(p));
+      }
+      if (this.twice(n)) this.send(page);
+      if (blank) this.emptyBefore = -1;
+      else {
+        this.offset += 20;
+        if (ids.length) this.height += 2000;
+        else this.offset = Infinity;
+        if (this.endsQuietly && ids.length < 20) this.offset = Infinity;
+      }
       this.onPage(n);
-    }, 200);
+    }, this.delay(n));
   }
 
   document() {
     const x = this;
-    const button = { textContent: '', closest: () => null, hasAttribute: () => false, click: () => ((x.broken = false), x.load()) };
+    const button = { textContent: '', closest: () => null, hasAttribute: () => false, click: () => (x.clicks++, (x.broken = false), x.load()) };
+    const dialog = { getBoundingClientRect: () => ({ width: 600, height: 400 }) };
     const scope = {
       querySelectorAll: (q: string) => {
         button.textContent = x.retryLabel;
@@ -147,11 +179,13 @@ export class FakeX {
         get scrollHeight() {
           return x.height;
         },
+        hasAttribute: () => x.site === 'rebuilt',
+        lang: 'en',
       },
       addEventListener() {},
       removeEventListener() {},
       querySelector: (q: string) => (q.includes('primaryColumn') ? scope : q.includes('Profile_Link') ? { getAttribute: () => '/me' } : null),
-      querySelectorAll: scope.querySelectorAll,
+      querySelectorAll: (q: string) => (q.includes('aria-modal') ? (x.covered ? [dialog] : []) : scope.querySelectorAll(q)),
     };
   }
 }
@@ -161,12 +195,15 @@ export async function startBackground({ consent = true } = {}) {
   if (consent) await (await import('../consent')).consentItem.setValue(1);
   let handler: Handler | undefined;
   const events: Record<string, (...a: unknown[]) => Promise<void>> = {};
+  let connected: ((port: unknown) => void) | undefined;
+  Object.assign(fakeBrowser.runtime, { onConnect: { addListener: (f: typeof connected) => void (connected = f) }, connect: () => ({ onDisconnect: { addListener() {} }, disconnect() {} }) });
   const b = fakeBrowser as unknown as Record<string, Record<string, unknown>>;
   b.commands = undefined as never;
   b.omnibox = undefined as never;
   b.action = { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} };
   vi.spyOn(fakeBrowser.runtime.onMessage, 'addListener').mockImplementation(((f: Handler) => void (handler ??= f)) as never);
   vi.spyOn(fakeBrowser.runtime.onInstalled, 'addListener').mockImplementation(((f: never) => void (events.installed = f)) as never);
+  vi.spyOn(fakeBrowser.tabs.onUpdated, 'addListener').mockImplementation(((f: never) => void (events.updated = f)) as never);
   vi.spyOn(fakeBrowser.tabs.onRemoved, 'addListener').mockImplementation(((f: never) => void (events.removed = f)) as never);
   fakeBrowser.runtime.getManifest = (() => ({ version: '1.2.5' })) as never;
   fakeBrowser.runtime.getURL = ((p: string) => OWN + p) as never;
@@ -178,7 +215,13 @@ export async function startBackground({ consent = true } = {}) {
     new Promise((resolve) => handler!(structuredClone(msg), { tab: { id: tab }, url }, (r) => resolve(structuredClone(r))) === false && resolve(undefined));
   /** The same from the dashboard. */
   const callOwn = (msg: Record<string, unknown>) => call(msg, 1, `${OWN}/dashboard.html`);
-  return { call, callOwn, events };
+  /** The process of a syncing page ends without a word. */
+  const crash = async (runId: string) => {
+    let gone: () => unknown = () => undefined;
+    connected!({ name: `sync-line/${runId}`, sender: { tab: { id: TAB } }, onDisconnect: { addListener: (f: () => unknown) => (gone = f) } });
+    await gone();
+  };
+  return { call, callOwn, events, crash };
 }
 
 type Background = Awaited<ReturnType<typeof startBackground>>;
@@ -208,7 +251,9 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   const onWindow: Record<string, Array<(e?: unknown) => void>> = {};
   const onInvalid: Array<() => void> = [];
   let told: boolean | undefined;
-  const x = new FakeX((msg) => listeners.forEach((f) => f({ source: w, data: { source: 'twtdash:main', msg: structuredClone(msg) } })));
+  const session = new Map<string, string>();
+  const x = new FakeX((msg, at, account) => listeners.forEach((f) => f({ source: w, data: { source: 'twtdash:main', msg: structuredClone(msg), at, account } })));
+  let reload = false;
   x.bookmarks = bookmarks;
   if (o.source === 'like') {
     x.source = 'like';
@@ -216,6 +261,7 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   }
   o.setup?.(x);
   card.last = undefined;
+  const hints = (card.hints = new Set<string>());
 
   const tabs = fakeBrowser.tabs as unknown as Record<string, unknown>;
   tabs.update = async () => ({ id: TAB });
@@ -233,8 +279,8 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   Object.assign(w, {
     window: w,
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
-    sessionStorage: { getItem: () => null },
-    location: Object.defineProperty({ assign() {} }, 'pathname', { get: () => x.path }),
+    sessionStorage: { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => void session.set(k, v) },
+    location: Object.defineProperty({ assign: (path: string) => (x.went.push(path), (x.path = x.opens(path)), (reload = true)) }, 'pathname', { get: () => x.path }),
     scrollTo: () => x.load(),
     scrollBy: () => {},
     postMessage: (m: { consent?: boolean }) => void (told = m.consent),
@@ -258,15 +304,21 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   const from = Date.now();
   let state: SyncState;
   try {
-    vi.resetModules();
-    const cs = (await import('@/entrypoints/x-bridge.content/index')).default as unknown as { main(ctx: unknown): void };
-    cs.main({ onInvalidated: (f: () => void) => onInvalid.push(f), addEventListener: (_: unknown, type: string, f: () => void) => void (onWindow[type] ??= []).push(f) });
+    const open = async () => {
+      reload = false;
+      listeners.length = 0;
+      vi.resetModules();
+      const cs = (await import('@/entrypoints/x-bridge.content/index')).default as unknown as { main(ctx: unknown): void };
+      cs.main({ onInvalidated: (f: () => void) => onInvalid.push(f), addEventListener: (_: unknown, type: string, f: () => void) => void (onWindow[type] ??= []).push(f) });
+    };
+    await open();
     const until = from + (o.minutes ?? 60) * 60_000;
     do {
       await vi.advanceTimersByTimeAsync(100);
       // Storage works in real time: let it finish before simulated time goes on.
       do await realTick();
       while (busy);
+      if (reload) await open();
       state = await syncStateItem.getValue();
     } while (['starting', 'running', 'paused'].includes(state.status) && Date.now() < until);
     // The card is updated right after the background was told.
@@ -297,5 +349,5 @@ export async function runSync(bg: Background, bookmarks: number[], o: SyncRunOpt
   } finally {
     vi.useRealTimers();
   }
-  return { state, started, x, card: { title: shown().last?.title, subtitle: shown().last?.subtitle }, seconds: Math.round(((state.finishedAt ?? 0) - from) / 1000) };
+  return { state, started, x, card: { title: shown().last?.title, subtitle: shown().last?.subtitle, hint: shown().last?.hint }, hints, seconds: Math.round(((state.finishedAt ?? 0) - from) / 1000) };
 }

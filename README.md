@@ -37,13 +37,13 @@ The [install guide](https://twtdash.vercel.app/install) shows each step with pic
 
 > **Removing the extension deletes your library**, including your notes and tags. Loading an update from a different folder starts an empty library.
 
-**Back up:** in twtdash, open **Settings → Data & export** and download **Full backup**. It is one JSON file with your posts, notes, tags, collections, categories, Recall progress, links marked as read and settings. To bring it back, choose **Restore a backup** on the welcome screen.
+**Back up:** in twtdash, open **Settings → Data & export** and download **Full backup**. It is one JSON file with your posts, notes, tags, collections, categories, saved searches, Recall progress, links marked as read and settings. To bring it back, choose **Restore a backup** on the welcome screen.
 
-**Update:** twtdash does not update itself. **Settings → About** shows when a new version is out.
+**Update:** twtdash does not update itself. When a new version is out, it says so once on Home, and in **Settings → About**.
 
 1. Save a full backup.
 2. Unzip the new version into the **same folder**, replacing the old files.
-3. Open your browser's extensions page and press reload on the twtdash card.
+3. Open your browser's extensions page and press reload on the twtdash card. Home then shows the new version number. When you update from 1.5.0 or later, twtdash also compares your library and tells you if it is unchanged.
 
 If the library looks empty afterwards, you probably loaded another folder. Don't remove the old twtdash card: your posts are still with it. Put the new files in its folder and reload that card.
 
@@ -61,12 +61,13 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 <a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the video. The picture shows a saved post, found by typing a sentence." width="100%" /></a>
 <p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the video</a> (39 seconds, no sound). It uses the sample posts. The posts and people are made up; the paper and its authors are real, looked up in a stand-in for DataCite.</sub></p>
 
-- **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. A whole sentence works too: small words are set aside. It finds other forms of a word, and if nothing matches it tries nearby spellings and a short list of related words, such as annual for yearly. In Chrome, type `tw` and a space in the address bar to search from any tab.
+- **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type, on Home or in the Library. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. A whole sentence works too: small words are set aside. It finds other forms of a word, and if nothing matches it tries nearby spellings and a short list of related words, such as annual for yearly. Save a search under a name, and it stays in the sidebar under Smart views. In Chrome, type `tw` and a space in the address bar to search from any tab.
 - **Sorting by topic.** Each post goes into one of 18 categories, on your device. Move a post that landed in the wrong place, or add categories and keywords of your own.
-- **Notes, tags and collections.** Write down why you saved a post, next to the post. Star, archive or tag many posts at once; a large change that is interrupted finishes at the next start. Save a picture from a post.
-- **Shelf.** The papers, articles, code, books, videos and other links inside your saved posts, as a reading list. Links shared by the most people you saved come first. Mark them as read, or cite them in BibTeX or RIS. For papers with a DOI or an arXiv number, twtdash can look up the authors when you ask; other links are cited without them.
+- **Notes, tags and collections.** Write down why you saved a post, next to the post. Star, archive or tag many posts at once: what you selected stays selected while you search for more. A large change that is interrupted finishes at the next start. Save a picture from a post.
+- **Shelf.** The papers, articles, code, books, videos and other links inside your saved posts, as a reading list. Links shared by the most people you saved come first. Mark them as read, or cite them in BibTeX or RIS. For papers with a DOI, on arXiv or SSRN, and for many in the ACL Anthology, twtdash can look up the authors when you ask; other links are cited without them. BibTeX keys are readable, such as `vaswani2017attention`.
 - **Recall.** A few saved posts a day, brought back on a schedule that follows your answers.
-- **Export.** Markdown, one note per post for Obsidian, CSV for a spreadsheet, or a full JSON backup. You can also copy posts, or save a file, for an AI app of your choice; twtdash itself sends nothing.
+- **Copy and export.** Copy posts as a list, in the order you see them, with authors, dates and links, for an email or a document. Or export Markdown, one note per post for Obsidian, CSV for a spreadsheet, or a full JSON backup. Your notes are left out unless you include them; a full backup always has them. You can also copy posts, or save a file, for an AI app of your choice; twtdash itself sends nothing.
+- **Import.** Bring in posts from a `.csv`, `.tsv` or `.txt` file with links to posts on X, or paste the links. You see what was found before anything is added, and one undo takes it back. Tags, collections, notes and dates come along if the file has columns for them. The file is read in your browser. A post that comes as a link alone stays one until a sync finds it.
 - **Insights and Wrapped.** What you save and who you save it from, and a recap you can download as a picture.
 - **Optional AI.** Off by default. Ask a question and get an answer that cites your saved posts, sort with AI, or translate a post. It uses NVIDIA's models through your own free NVIDIA account. Without AI, Ask still finds the matching posts.
 - **Languages.** The app is in English and Hindi, with Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam and Punjabi in beta.
@@ -87,8 +88,8 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 When you press **Sync bookmarks**, twtdash opens your bookmarks page on X, scrolls it, and reads the posts X loads into that page. It does not ask for your X password or an X API key.
 
 - **It has not been proven on a live account.** The built extension passes its [sync tests](apps/extension/bench/results/x-sim.json) against two simulated copies of x.com, the earlier site and the rebuilt one. That is not the same as the real site.
-- **X is changing its site.** This version is built to read both the earlier x.com and the rebuilt one. If X changes its pages again, sync may bring in nothing until twtdash is updated. It says what it found and where it stopped, and what you already have stays in your browser.
-- **X's rules restrict automation, and scrolling the page for you is automation.** They apply to your account, and nobody here can promise how X will treat it. twtdash never posts, likes, follows or deletes anything on X. If X asks it to slow down, it waits and then presses X's own Retry button.
+- **X is changing its site.** This version is built to read both the earlier x.com and the rebuilt one. If X changes its pages again, sync may bring in nothing until twtdash is updated. It says what it found and where it stopped, and does not call a list complete when it can tell that X stopped early. What you already have stays in your browser.
+- **X's rules restrict automation, and scrolling the page for you is automation.** They apply to your account, and nobody here can promise how X will treat it. twtdash never posts, likes, follows or deletes anything on X. If X asks it to slow down, it waits and then presses X's own Retry button. If X keeps limiting it or refuses, it stops.
 - **It can only save what X loads.** If X stops loading older bookmarks, twtdash can't reach them.
 
 After the first sync, a quick sync stops once it reaches posts you already have. Posts you bookmark on X in this browser are added as you save them; for ones you save on your phone, sync again. If you un-bookmark a post on X in this browser, it also leaves twtdash, unless you gave it a tag, note, star or collection. You can turn that off in Settings.
@@ -129,7 +130,7 @@ twtdash does not change X's requests or send its own to X's API. Scrolling makes
 | You turn on AI sorting | Each post's ID, text, author, links and link titles, any quoted post and a short description of its media; also the names, descriptions and keywords of your categories | NVIDIA |
 | You use Ask with AI on | Your question, up to three earlier questions and answers from the same chat, and up to 12 matching posts with their ID, text, author, link titles, any quoted post, category and saved date | NVIDIA |
 | You translate a post | The text of that post | NVIDIA |
-| You press **Look up authors** when you cite papers | The DOIs of those papers (for arXiv papers, made from the arXiv number), with nothing else from your library | Crossref and DataCite, two public registries of papers |
+| You press **Look up authors** when you cite papers | The DOIs of those papers (for arXiv, ACL Anthology and SSRN papers, made from the paper’s number there), with nothing else from your library | Crossref and DataCite, two public registries of papers |
 
 Like any web request, these show your IP address to the service that receives them. Your notes, tags and collection names are not added to anything sent to AI. twtdash asks before it sends AI the posts you already had. The [privacy policy](https://twtdash.vercel.app/privacy) has the full details.
 
@@ -169,7 +170,7 @@ All of this ran on made-up posts, not on anyone's real library. The links open t
 
 | Area | How it was checked |
 |---|---|
-| Sync | The built extension in Chrome [against a simulated x.com](apps/extension/bench/results/x-sim.json): full and quick sync, interruptions, rate limits, folders, likes and logged-out pages; and a [second simulated site](apps/extension/bench/results/x-sim-new.json) for X's rebuilt pages. **Not on a live X account** |
+| Sync | The built extension in Chrome [against a simulated x.com](apps/extension/bench/results/x-sim.json): full and quick sync, interruptions, rate limits, folders, likes and logged-out pages; a [second simulated site](apps/extension/bench/results/x-sim-new.json) for X's rebuilt pages; and [one that misbehaves](apps/extension/bench/results/x-sim-rough.json): late, repeated, empty and changed answers. **Not on a live X account** |
 | Library, search, export, Recall, Shelf and the other screens | Unit tests, and [browser tests](apps/extension/bench/results/e2e.json) of the dashboard at desktop, tablet and phone sizes |
 | Updating | A library of 20,000 posts with notes, tags and Recall cards, [updated from the version before in Chrome](apps/extension/bench/upgrade.mjs), and every record compared |
 | Keyboard use | [Keyboard-only tests](apps/extension/bench/results/keyboard.json) |

@@ -2,7 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AuthorMenuItem } from '@/components/BookmarkMenu';
-import { moreFromAuthor, relatedPosts } from '@/components/DetailPanel';
+import { moreFromAuthor } from '@/components/DetailPanel';
+import { relatedPosts } from '../related-posts';
 import { QuotedPost } from '@/components/TweetParts';
 import type { Bookmark } from '../types';
 
@@ -28,25 +29,22 @@ it('a quoted post without an author still has a link with a name', () => {
 });
 
 describe('posts under the open one', () => {
-  const row = (id: string, savedAt: number, tags: string[] = [], more: Partial<Bookmark> = {}) => ({ ...post(id, id, savedAt), category: 'dev', tags, ...more }) as Bookmark;
+  const row = (id: string, savedAt: number, tags: string[] = [], more: Partial<Bookmark> = {}) => ({ ...post(id, id, savedAt), hashtags: [], links: [], media: [], category: 'dev', tags, ...more }) as Bookmark;
   const open = row('0', 1, ['rust', 'cli']);
   const latest = [2, 3, 4, 5, 6].map((n) => row(`n${n}`, n));
-  const ids = (r: { posts: Bookmark[] }) => r.posts.map((b) => b.id);
+  const ids = (r: Bookmark[]) => r.map((b) => b.id);
 
-  it('are related only when they share a tag: the most shared first, then the latest', () => {
+  it('that share a tag: the most shared first, then the latest', () => {
     const shared = [row('a', 1, ['rust']), row('b', 2, ['rust']), row('c', 1, ['cli', 'rust'])];
     const others = [row('d', 9, ['rust'], { category: 'ai' }), row('e', 9, ['rust'], { archived: 1 })];
     const r = relatedPosts(open, [open, ...latest, ...shared, ...others], []);
-    expect(r.byTag).toBe(true);
     expect(ids(r)).toEqual(['c', 'b', 'a']);
     // Four at most, whatever order they come in.
     const many = [...shared, row('f', 5, ['cli']), row('g', 4, ['rust', 'cli'])];
     for (const all of [many, [...many].reverse()]) expect(ids(relatedPosts(open, [...latest, ...all], []))).toEqual(['g', 'c', 'f', 'b']);
   });
 
-  it('without a shared tag are the latest of the category, and not called related', () => {
-    const r = relatedPosts(open, [open, ...latest], [latest[4]!]);
-    expect(r.byTag).toBe(false);
-    expect(ids(r)).toEqual(['n5', 'n4', 'n3', 'n2']);
+  it('without a shared tag or words are none: the latest of the category are not related', () => {
+    expect(relatedPosts(open, [open, ...latest], [latest[4]!])).toEqual([]);
   });
 });

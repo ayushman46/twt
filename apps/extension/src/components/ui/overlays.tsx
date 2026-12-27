@@ -296,6 +296,19 @@ export function MenuCheckItem({ className, children, ...props }: ComponentPropsW
   );
 }
 
+/** A setting of the menu, not a thing to do: it says so by its switch, on or off. */
+export function MenuSwitchItem({ className, children, ...props }: ComponentPropsWithoutRef<typeof M.CheckboxItem>) {
+  return (
+    <M.CheckboxItem className={cn(itemCls, 'group/switch justify-between gap-4', className)} {...props}>
+      <span className="min-w-0 truncate">{children}</span>
+      {/* In high contrast the system draws no fills: the edge and the thumb say it. */}
+      <span aria-hidden className="relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full bg-switch-off transition-colors group-data-[state=checked]/switch:bg-accent-fill forced-colors:border">
+        <span className="block size-[14px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-150 group-data-[state=checked]/switch:translate-x-[14px] forced-colors:bg-[CanvasText]" />
+      </span>
+    </M.CheckboxItem>
+  );
+}
+
 export function MenuRadioGroup(props: ComponentPropsWithoutRef<typeof M.RadioGroup>) {
   return <M.RadioGroup {...props} />;
 }
@@ -323,7 +336,8 @@ export function MenuSubTrigger({ className, children, ...props }: ComponentProps
 export function MenuSubContent({ className, ...props }: ComponentPropsWithoutRef<typeof M.SubContent>) {
   return (
     <M.Portal>
-      <M.SubContent sideOffset={6} collisionPadding={10} className={cn(menuPanel, className)} {...props} />
+      {/* Two menus side by side don't fit on a phone: this one lies over its parent there, or half of it would be past the edge. */}
+      <M.SubContent sideOffset={window.innerWidth < 480 ? -160 : 6} collisionPadding={10} className={cn(menuPanel, className)} {...props} />
     </M.Portal>
   );
 }

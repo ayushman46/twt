@@ -322,7 +322,12 @@ export interface TimelineParseResult {
   entryCount: number;
   /** Entries that hold a post in a shape we can't read (deleted posts don't count): X changed its format. */
   unreadable: number;
+  /** Entries of posts that X no longer shows: deleted, protected, withheld. */
+  gone: number;
 }
+
+/** Entries that X puts between posts. */
+const NOT_A_POST = /prompt|label|follow|user|promoted|cursor|header|footer|spacer|message|tombstone|topic|community|trend|list/i;
 
 /** A post that is really there, unlike a tombstone or an entry X left empty. */
 function holdsPost(result: Json): boolean {
@@ -343,8 +348,9 @@ export function parseTimeline(answer: Json): TimelineParseResult {
   let cursorTop: string | undefined;
   let entryCount = 0;
   let unreadable = 0;
+  let gone = 0;
 
-  const handleItem = (ic: Json, sortIndex?: string) => {
+  const handleItem = (ic: Json, sortIndex?: string, entryId = '') => {
     if (!ic) return;
     if (ic.cursorType) {
       if (ic.cursorType === 'Bottom') cursorBottom = str(ic.value) ?? cursorBottom;
@@ -352,10 +358,17 @@ export function parseTimeline(answer: Json): TimelineParseResult {
       return;
     }
     const res = ic.tweet_results?.result;
-    if (!res || ic.promotedMetadata) return;
+    if (ic.promotedMetadata) return;
+    if (!res) {
+      if (ic.tweet_results) gone++;
+      // Neither a post where we look, nor one of the things that are none: X has laid it out anew.
+      else if (!NOT_A_POST.test(`${entryId} ${str(ic.itemType) ?? ''} ${str(ic.__typename) ?? ''}`)) unreadable++;
+      return;
+    }
     const t = normalizeTweet(res);
     if (t) tweets.push({ tweet: t, sortIndex });
     else if (holdsPost(res)) unreadable++;
+    else gone++;
   };
 
   const handleEntry = (entry: Json) => {
@@ -373,8 +386,8 @@ export function parseTimeline(answer: Json): TimelineParseResult {
     if (entryId.startsWith('cursor-') || content.cursorType) return;
     // An entry without a name, and without a post where we look, is one X has laid out anew.
     if (!entryId && !content.itemContent?.tweet_results && !Array.isArray(content.items)) return void unreadable++;
-    if (content.itemContent) handleItem(content.itemContent, sortIndex);
-    else if (Array.isArray(content.items)) for (const it of content.items) handleItem(it?.item?.itemContent, sortIndex);
+    if (content.itemContent) handleItem(content.itemContent, sortIndex, `${entryId} ${str(content.entryType) ?? str(content.__typename) ?? ''}`);
+    else if (Array.isArray(content.items)) for (const it of content.items) handleItem(it?.item?.itemContent, sortIndex, `${entryId} ${str(it?.entryId) ?? ''}`);
   };
 
   for (const ins of findInstructions(json)) {
@@ -383,7 +396,7 @@ export function parseTimeline(answer: Json): TimelineParseResult {
     if (ins.entry) handleEntry(ins.entry);
     if (Array.isArray(ins.moduleItems)) for (const mi of ins.moduleItems) handleItem(mi?.item?.itemContent, undefined);
   }
-  return { tweets, cursorBottom, cursorTop, entryCount, unreadable };
+  return { tweets, cursorBottom, cursorTop, entryCount, unreadable, gone };
 }
 
 /** Collect every post found anywhere in a response (used to cache posts the user sees). */
@@ -436,6 +449,9 @@ export function parseBookmarkFolders(json: Json): XFolder[] {
 }
 
 const DAY = 86_400_000;
+
+/** What X puts in place of a post it may not show in a country. X writes it in English, whatever the language of the page. */
+export const isWithheldNotice = (text: string): boolean => /^(?:this (?:post|tweet) from )?@\w{1,20}(?:['’]s account)? has been withheld in\b/i.test(text.trim());
 
 /** A post without a word, a picture or an author: what an answer in a layout we can't read would leave. Never stored. */
 export const isBlankPost = (t: TweetData): boolean => !t.text.trim() && !t.author.handle && !t.media.length && !t.article && !t.card && !t.poll && !t.quoted;

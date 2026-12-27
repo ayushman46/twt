@@ -9,7 +9,12 @@ export type SyncReason = 'userStopped' | 'tabClosed' | 'browserClosed' | 'logged
   /** X opened, and its list never came. */
   | 'noList'
   /** X wants the user to confirm something first. */
-  | 'locked';
+  | 'locked'
+  /** Something of X's own lay over the list. */
+  | 'covered'
+  | 'offline'
+  /** The extension was updated during the sync. */
+  | 'updated';
 
 export interface Author {
   id: string;
@@ -212,8 +217,10 @@ export interface SyncRun {
   message?: string;
   /** The run reached the end of the timeline. */
   ended?: boolean;
+  /** That end was silence after a page that was not full: X did not say that there is no more. */
+  quiet?: boolean;
   /** Posts X showed that could not be read. */
   unread?: number;
-  /** What a developer needs to know about them (see ./sync-report): no content of anybody. */
+  /** What a developer needs to know about the run (see ./sync-report): no content of anybody. */
   report?: string;
 }

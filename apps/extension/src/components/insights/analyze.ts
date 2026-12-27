@@ -148,11 +148,18 @@ export function timeFinding({ buckets }: Timeline): TimeFinding {
   return index === undefined ? { kind: 'even' } : { kind: 'peak', index, soFar: buckets[index]!.partial };
 }
 
-/** The average of saves per finished period. Undefined with fewer than two of them. */
+/**
+ * The average of saves per finished period. Undefined with fewer than two of them, and where it would describe no period there is:
+ * a library that came in at once has "0.3 a month" beside a month of 20.
+ */
 export function usualRate({ buckets }: Timeline): number | undefined {
   // The first column starts with the first save, so it may be a part of a period too.
   const whole = buckets.slice(1).filter((b) => !b.partial);
-  return whole.length < 2 ? undefined : whole.reduce((s, b) => s + b.count, 0) / whole.length;
+  if (whole.length < 2) return undefined;
+  const mean = (list: typeof whole) => list.reduce((s, b) => s + b.count, 0) / list.length;
+  const rate = mean(whole);
+  const middle = whole.map((b) => b.count).sort((a, b) => a - b)[Math.floor(whole.length / 2)]!;
+  return rate >= 1 && middle * 2 >= rate && mean([buckets[0]!, ...whole]) <= rate * 2 ? rate : undefined;
 }
 
 /* ------------------------------------------------------------------ When */
@@ -164,6 +171,51 @@ export function whenSaved(timed: readonly Bookmark[]): When {
     add(Math.floor((b.savedAt - at.getTimezoneOffset() * 60_000) / 86_400_000), at.getHours());
   }
   return result();
+}
+
+/* ----------------------------------------------------------------- News */
+
+export interface Shift {
+  category: string;
+  /** Posts on it among the last `of`, and among the `beforeOf` before those. */
+  count: number;
+  of: number;
+  before: number;
+  beforeOf: number;
+}
+
+/** So few saves can be one evening of reading. */
+const LATELY = 20;
+
+/**
+ * A topic that takes up far more of the latest saves than of those before: what someone has got into. Only when it is at least
+ * a quarter of them, twice its earlier share, and too much for chance even with fifteen topics to choose from. `skip`: posts nobody sorted.
+ */
+export function topicShift(timed: readonly Bookmark[], skip: string): Shift | undefined {
+  if (timed.length < LATELY * 3) return undefined;
+  const byTime = [...timed].sort((a, b) => b.savedAt - a.savedAt);
+  const of = Math.min(100, Math.max(LATELY, Math.floor(timed.length / 5)));
+  const beforeOf = byTime.length - of;
+  const now = new Map<string, number>();
+  const then = new Map<string, number>();
+  byTime.forEach((b, i) => {
+    const m = i < of ? now : then;
+    m.set(b.category, (m.get(b.category) ?? 0) + 1);
+  });
+  let best: Shift | undefined;
+  let most = 0;
+  for (const [category, count] of now) {
+    if (category === skip) continue;
+    const before = then.get(category) ?? 0;
+    const [p, q] = [count / of, before / beforeOf];
+    const all = (count + before) / byTime.length;
+    const z = (p - q) / Math.sqrt(all * (1 - all) * (1 / of + 1 / beforeOf) || 1);
+    if (p >= 0.25 && p >= q * 2 && z >= 3 && z > most) {
+      most = z;
+      best = { category, count, of, before, beforeOf };
+    }
+  }
+  return best;
 }
 
 /* --------------------------------------------------------------- Ranked */
@@ -198,7 +250,8 @@ export function makeup(posts: readonly Bookmark[]): Makeup {
     const id = b.author.handle.toLowerCase();
     const p = people.get(id);
     if (p) p.count++;
-    else people.set(id, { key: b.author.handle, name: b.author.name || `@${b.author.handle}`, avatar: b.author.avatar, count: 1 });
+    // Nobody knows who posted it: that is not one person.
+    else if (id) people.set(id, { key: b.author.handle, name: b.author.name || `@${b.author.handle}`, avatar: b.author.avatar, count: 1 });
     // "media" repeats images, videos and GIFs; being a reply says nothing about what is in it.
     for (const f of b.facets as Facet[]) if (f !== 'media' && f !== 'reply') kinds.set(f, (kinds.get(f) ?? 0) + 1);
     if (!b.media.length && !b.links.length && !b.card && !b.quoted && !b.poll && !b.article) text++;

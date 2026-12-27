@@ -949,7 +949,7 @@ describe('export / import', () => {
       }),
     );
     await db.bookmarks.bulkPut(list);
-    await exportCsv();
+    await exportCsv(undefined, { notes: true });
     const csv = await lastDownload();
     expect(csv.startsWith('﻿')).toBe(true);
     const rows = parseCsv(csv.slice(1));
@@ -964,7 +964,7 @@ describe('export / import', () => {
       // No cell may start with a formula trigger…
       for (const cell of row) expect(risky.test(cell), `${b.id}: ${JSON.stringify(cell)}`).toBe(false);
       // …and the text survives intact apart from the defusing apostrophe.
-      expect(row[col('Post')]).toBe(risky.test(b.text) ? `'${b.text}` : b.text);
+      expect(row[col('Post')]).toBe((risky.test(b.text) ? `'${b.text}` : b.text).replace(/([\t\r])=/, "$1'="));
       expect(row[col('Author')]).toBe(risky.test(b.author.name) ? `'${b.author.name}` : b.author.name);
       expect(row[col('Note')]).toBe(risky.test(b.note) ? `'${b.note}` : b.note);
     }

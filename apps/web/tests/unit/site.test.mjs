@@ -217,11 +217,21 @@ describe("what the pages promise", () => {
   it("six questions: the obvious one first, then the X account, promising nothing about X", async () => {
     for (const locale of LOCALES) {
       const { items } = (await dictionary(locale)).faq;
-      expect(items.map((i) => i.id)).toEqual(["why", "x-account", "coverage", "manual-install", "mobile", "leaving"]);
+      expect(items.map((i) => i.id)).toEqual(["why", "x-account", "coverage", "manual-install", "switching", "leaving"]);
       for (const item of items) expect(answer(item).replace(/\s+/g, "")).toBe(item.text.replace(/\s+/g, ""));
       expect(items[1].text).toMatch(/can’t promise how X will treat|वादा हम नहीं कर सकते/);
       expect(items[2].text).toMatch(/If X stops loading older ones, twtdash can’t reach them|उन तक नहीं पहुंच सकता/);
       expect(items[3].text).toMatch(/^(You install it by hand, from a zip\.|इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है।)/);
+    }
+  });
+
+  it("switching from another tool: says which files work, and names no tool", async () => {
+    const importer = readFileSync(join(web, "../extension/src/i18n/en.ts"), "utf8");
+    expect(importer).toMatch(/A \.csv, \.tsv or \.txt file with links to posts/);
+    for (const locale of LOCALES) {
+      const item = (await dictionary(locale)).faq.items.find((i) => i.id === "switching");
+      expect(item.text).toMatch(/\.csv, \.tsv (or|या) \.txt/);
+      for (const said of [item.q + item.text, text(await guide(locale))]) expect(said).not.toMatch(/Dewey|Tweetsmash|XSaved|Readwise|Raindrop|Pocket/i);
     }
   });
 
@@ -591,6 +601,14 @@ describe("privacy policy", () => {
     expect(hi).toMatch(/प्रोडक्ट बेहतर बना सकता है, जिनमें AI मॉडल भी शामिल हैं/);
     expect(en).not.toMatch(/our service provider|needs no extra permission/);
     for (const page of [en, hi]) expect(page).toMatch(/Chrome Web Store User Data Policy.*Limited Use/);
+  });
+
+  it("says that imported files stay in the browser, and where notes go", async () => {
+    const [en, hi] = await pages();
+    expect(en).toContain("Files you import are read in your browser. Nothing is sent anywhere.");
+    expect(en).toContain("Your notes are left out of copies and exported files unless you include them. A full backup always has them.");
+    expect(hi).toMatch(/इंपोर्ट की जाने वाली फ़ाइलें आपके ब्राउज़र में पढ़ी जाती हैं। कहीं कुछ नहीं भेजा जाता।/);
+    expect(hi).toMatch(/आपके नोट्स तभी जाते हैं जब आप उन्हें शामिल करें। पूरे बैकअप में वे हमेशा रहते हैं।/);
   });
 
   it("says what copying for an AI app and searching from the address bar do, and what is kept for them", async () => {

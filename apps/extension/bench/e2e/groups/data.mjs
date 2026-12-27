@@ -81,6 +81,7 @@ export async function run({ base, suite }) {
     let rows = [];
     let backupFile = '';
     let saved = null;
+    let withNotes = '';
 
     await suite.check('demo library loads for export', async () => {
       await openApp(page, base, { query: 'demo', hash: '#/settings/data' });
@@ -132,6 +133,14 @@ export async function run({ base, suite }) {
       assert(header.some((h) => /url|link/.test(h)), `CSV header lacks a URL column: ${header.join(', ')}`);
       const body = table.slice(1).filter((r) => r.some((c) => c.trim()));
       assert(body.length >= rows.filter((b) => !b.archived).length, `CSV rows ${body.length} < live posts`);
+      // Private notes only when asked for.
+      assert(!text.includes('मेरा नोट'), 'the note is in a file nobody asked to have it in');
+      rmSync(file);
+      await page.click('main [data-setting="export-notes"] [role="switch"]');
+      await clickDataButton(page, 'csv');
+      withNotes = await waitFile(dir, /\.csv$/);
+      assert(readFileSync(withNotes, 'utf8').includes("'=SUM(A1)\nमेरा नोट"), 'the note is missing, or could run as a formula');
+      await page.click('main [data-setting="export-notes"] [role="switch"]');
       return { data: { rows: body.length } };
     });
 
@@ -211,6 +220,7 @@ export async function run({ base, suite }) {
       await page.waitForSelector(`main [data-id="${noted.id}"]`, { timeout: 10_000 });
       await dismissToasts(page);
       await page.click(ariaIn(`main [data-id="${noted.id}"]`, 'moreActions', 'button'));
+      await clickText(page, '[role="menuitem"]', /^\s*Copy post$/);
       await clickText(page, '[role="menuitem"]', /^\s*Copy for an AI app/);
       const toast = await waitToast(page, /^Copied 1 post/);
       assert(/twtdash sent nothing/.test(toast), `the message does not say that nothing was sent: ${toast}`);
@@ -267,6 +277,116 @@ export async function run({ base, suite }) {
       const after = await readLibrary(page);
       for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
       await dismissToasts(page);
+    });
+
+    const importButton = '[role="dialog"] button';
+    /** Post ids with a time in them, as X gives them out. */
+    const postId = (n) => String(((BigInt(Date.UTC(2026, 9, 16, 12)) + BigInt(n) * 1000n - 1288834974657n) << 22n) + BigInt(n));
+    const openImporter = async () => {
+      await setHash(page, '#/settings/data');
+      await dismissToasts(page);
+      await clickText(page, 'main [data-setting="import"] button', /^\s*Import\s*$/);
+      await page.waitForSelector('[role="dialog"] textarea', { timeout: 5000 });
+    };
+    const summary = async (re) => {
+      await page.waitForFunction((src) => new RegExp(src, 's').test(document.querySelector('[role="dialog"] [role="status"]')?.innerText ?? ''), { timeout: 30_000 }, re.source);
+      return page.$eval('[role="dialog"]', (e) => e.innerText);
+    };
+    const importNow = async () => {
+      await page.waitForFunction(() => ![...document.querySelectorAll('[role="dialog"] button')].some((b) => b.getAttribute('aria-disabled') === 'true'), { timeout: 15_000 });
+      await clickText(page, importButton, /^\s*Import [\d,]+ posts?$/);
+    };
+    const canonNow = async () => Object.fromEntries(await Promise.all(LIBRARY.map(async (s) => [s, canon(await idbAll(page, s))])));
+
+    await suite.check('import: links pasted from anywhere; honest until a sync finds them; Undo', async () => {
+      const before = await canonNow();
+      await openImporter();
+      await page.type('[role="dialog"] textarea', `see https://x.com/i/web/status/${postId(1)} and https://twitter.com/dan/status/${postId(2)}?s=20 https://netflix.com/a/status/3`);
+      await clickText(page, importButton, /^Continue$/);
+      const said = await summary(/2 posts found.*2 new.*2 known only by their links/);
+      assert(!/What the columns are/.test(said), 'a list has no columns to choose');
+      await importNow();
+      await waitToast(page, /^Added 2 posts/);
+      const rows = await idbAll(page, 'bookmarks');
+      const b = rows.find((x) => x.id === postId(1));
+      assert(b?.partial && !b.sources.length && !b.text, `stored: ${JSON.stringify(b)}`);
+      await setHash(page, `#/library/all?q=${encodeURIComponent('from:dan')}`);
+      await page.waitForSelector(`main [data-id="${postId(2)}"]`, { timeout: 10_000 });
+      const tile = await page.$eval(`main [data-id="${postId(2)}"]`, (e) => e.innerText);
+      assert(/Only the link is known so far/.test(tile), `the tile says: ${tile}`);
+      await clickText(page, '[data-sonner-toast] button', /^Undo$/);
+      await waitIdb(page, 'bookmarks', (l) => !l.some((x) => x.id === postId(1) || x.id === postId(2)));
+      assertEq(JSON.stringify(await canonNow()), JSON.stringify(before), 'the library after Undo');
+    });
+
+    await suite.check('import: a wrong guess is corrected before anything is written; a post that is here keeps what it has', async () => {
+      const before = await canonNow();
+      const file = join(dir, 'other-tool.csv');
+      writeFileSync(file, `\ufeffWhere;Words;Pile;Labels;Thoughts\r\nhttps://x.com/priya/status/${postId(3)};"Hello; ""you""\r\nsecond line";Garden;a, b;=1+1\r\n;no link;;;\r\n`, 'utf16le');
+      await openImporter();
+      await (await page.$('[role="dialog"] input[type="file"]')).uploadFile(file);
+      await summary(/1 post found.*1 known only by its link.*1 row has no link/);
+      for (const [field, column] of [['text', 'Words'], ['collection', 'Pile'], ['tags', 'Labels'], ['note', 'Thoughts']]) {
+        await page.evaluate((f, c) => {
+          const s = document.querySelector(`[role="dialog"] select[id$="-${f}"]`);
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+          set.call(s, [...s.options].find((o) => o.text === c).value);
+          s.dispatchEvent(new Event('change', { bubbles: true }));
+        }, field, column);
+      }
+      await summary(/1 new collection: Garden/);
+      await importNow();
+      await waitToast(page, /^Added 1 post/);
+      const b = (await idbAll(page, 'bookmarks')).find((x) => x.id === postId(3));
+      const col = (await idbAll(page, 'collections')).find((c) => c.name === 'Garden');
+      assertEq(JSON.stringify([b.text, b.note, b.tags, b.collections, b.author.handle]), JSON.stringify(['Hello; "you"\r\nsecond line'.replace('\r', ''), '=1+1', ['a', 'b'], [col.id], 'priya']), 'what was stored');
+      await clickText(page, '[data-sonner-toast] button', /^Undo$/);
+      await waitIdb(page, 'collections', (l) => !l.some((c) => c.name === 'Garden'));
+      assertEq(JSON.stringify(await canonNow()), JSON.stringify(before), 'the library after Undo');
+    });
+
+    await suite.check('import: 20,000 rows, through "Restore" too; the page stays usable', async () => {
+      const before = await canonNow();
+      const file = join(dir, 'large.csv');
+      writeFileSync(file, `Tweet URL,Text,Folder,Tags,Note\n${Array.from({ length: 20_000 }, (_, i) => `https://twitter.com/user${i % 900}/status/${postId(i + 10)},"Post ${i}, about ""design"" and code",Folder ${i % 30},"x,y",note ${i}`).join('\n')}`);
+      await setHash(page, '#/settings/data');
+      await dismissToasts(page);
+      const t0 = Date.now();
+      await (await page.$('main input[type="file"]')).uploadFile(file);
+      await summary(/20,000 posts found.*20,000 new.*30 new collections: Folder 0, Folder 1, Folder 2, Folder 3 and 26 more/);
+      const previewMs = Date.now() - t0;
+      const t1 = Date.now();
+      await importNow();
+      await waitToast(page, /^Added 20,000 posts/, 90_000);
+      const importMs = Date.now() - t1;
+      const t2 = Date.now();
+      await clickText(page, '[data-sonner-toast] button', /^Undo$/);
+      // Counted in the page: reading 20,000 rows over and over would be most of the time.
+      await page.waitForFunction((n) => new Promise((done) => {
+        const open = indexedDB.open('twtdash');
+        open.onsuccess = () => {
+          const count = open.result.transaction('bookmarks').objectStore('bookmarks').count();
+          count.onsuccess = () => (open.result.close(), done(count.result === n));
+        };
+      }), { timeout: 120_000, polling: 3000 }, rows.length);
+      const undoMs = Date.now() - t2;
+      assertEq(JSON.stringify(await canonNow()), JSON.stringify(before), 'the library after Undo');
+      await dismissToasts(page);
+      assert(previewMs < 15_000 && importMs < 60_000, `preview ${previewMs} ms, import ${importMs} ms`);
+      return { data: { previewMs, importMs, undoMs } };
+    }, { timeout: 240_000 });
+
+    await suite.check('import: files that hold no posts are answered with a sentence, and change nothing', async () => {
+      const before = await canonNow();
+      await openImporter();
+      for (const [name, data, re] of [['book.csv', Buffer.from([0x50, 0x4b, 3, 4, 0, 0]), /Excel or zip file/], ['empty.csv', '\n', /file is empty/], ['none.csv', 'a,b\n1,2', /No links to posts/], ['twtdash-backup.txt', readFileSync(backupFile), /This is a twtdash backup/]]) {
+        writeFileSync(join(dir, name), data);
+        await (await page.$('[role="dialog"] input[type="file"]')).uploadFile(join(dir, name));
+        await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[role="dialog"] [role="alert"]')?.innerText ?? ''), { timeout: 10_000 }, re.source);
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      assertEq(JSON.stringify(await canonNow()), JSON.stringify(before), 'the library');
     });
 
     const SESSION = 'twtdash:ask:session';

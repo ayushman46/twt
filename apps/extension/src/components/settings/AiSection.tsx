@@ -33,10 +33,10 @@ function useSetupParam(): 'nvidia' | 'pro' | null {
 function Option({ open, onToggle, title, badge, pitch, children, name }: { open: boolean; onToggle: () => void; title: string; badge?: ReactNode; pitch: string; children: ReactNode; name: string }) {
   const bodyId = useId();
   return (
-    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-4 transition-colors duration-150 data-[found]:bg-accent-soft has-[>button:active]:bg-tile-active has-[>button:active]:duration-0', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
+    <div data-ai-option={name} data-setting={`ai-${name}`} className={cn('-mx-4 rounded-xl transition-colors duration-150 data-[found]:bg-accent-soft has-[>button:active]:bg-tile-hover has-[>button:active]:duration-0', open ? 'bg-tile' : 'hover:bg-tile')}>
       <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left focus-visible:-outline-offset-2">
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5 font-medium text-fg">
+          <span className="flex flex-wrap items-center gap-x-2 text-[14px] leading-5 font-medium text-fg">
             {title}
             {badge ? <span className="font-normal text-muted">{badge}</span> : null}
           </span>

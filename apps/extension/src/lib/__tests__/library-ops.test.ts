@@ -476,6 +476,18 @@ describe('removing many posts', () => {
   });
 });
 
+describe('removing posts that are not on screen', () => {
+  it('asks first however few they are, and says how many are not shown', async () => {
+    await db.bookmarks.bulkAdd(['1', '2'].map((id) => post(id)));
+    useUi.getState().setSelection(['1', '2']);
+    ops.removeSelected(['1', '2'], 1);
+    expect(useUi.getState()).toMatchObject({ removing: ['1', '2'], removingUnseen: 1 });
+    expect(await db.bookmarks.count()).toBe(2);
+    useUi.getState().setRemoving(null);
+    expect(useUi.getState().removingUnseen).toBe(0);
+  });
+});
+
 describe('what a bulk change says', () => {
   it('names the tag, and counts the posts', async () => {
     await db.collections.add(col());

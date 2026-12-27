@@ -185,6 +185,7 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
   const picked = saved ?? defaultLanguage(ui);
   const [listening, setListening] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const recRef = useRef<RecognitionLike | null>(null);
   const resultRef = useRef(onResult);
   resultRef.current = onResult;
@@ -193,7 +194,7 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
 
   const code = lang && VOICE_LANGUAGES.some((l) => l.code === lang) ? lang : picked;
   const language = VOICE_LANGUAGES.find((l) => l.code === code) ?? VOICE_LANGUAGES[0]!;
-
+  const inUse = language;
   /** No dictation may begin: the question was sent, or the button is gone. */
   const offRef = useRef(disabled);
   offRef.current = disabled;
@@ -225,11 +226,17 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
     } catch {
       /* ignore */
     }
-    // Switching language mid-utterance: restart in the new language.
-    if (recRef.current) recRef.current.abort();
+    // What was heard so far was heard in the wrong language: listen again in this one.
+    const rec = recRef.current;
+    if (rec) {
+      rec.onresult = null;
+      rec.abort();
+      recRef.current = null;
+    }
+    void start(VOICE_LANGUAGES.find((l) => l.code === next));
   };
 
-  const start = async () => {
+  const start = async (language: VoiceLanguage = inUse) => {
     if (recRef.current || starting) return;
     setStarting(true);
     const ok = await ensureMicrophone();
@@ -249,7 +256,9 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
     };
     rec.onerror = (e) => reportError(e.error, language);
     rec.onend = () => {
-      if (recRef.current === rec) recRef.current = null;
+      // One that was replaced ends after the next has begun.
+      if (recRef.current && recRef.current !== rec) return;
+      recRef.current = null;
       setListening(false);
     };
     recRef.current = rec;
@@ -280,9 +289,9 @@ export function VoiceSearchButton({ onResult, lang, onListeningChange, className
           {listening ? <Mic strokeWidth={1.75} className="animate-pulse" /> : <Mic strokeWidth={1.75} />}
         </button>
       </Tip>
-      {/* The mic's own menu. In a span: what a toolbar says about the size of its buttons is for the mic. */}
-      <span className="-ml-0.5 flex">
-        <Menu>
+      {/* The language matters once it listens, and then a wrong one shows. In a span: what a toolbar says about the size of its buttons is for the mic. */}
+      <span className={listening || menuOpen ? '-ml-0.5 flex' : 'hidden'}>
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tip label={t('voice.languageIs', { language: langName(language) })}>
             <MenuTrigger asChild>
               <button

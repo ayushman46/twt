@@ -64,6 +64,14 @@ export function isHeldUp(): boolean {
   return !!box && box.width > 50 && box.height > 50;
 }
 
+/** Something of X's own lies over the page: a question, a notice. Only its user can say what to do with it. */
+export function isCovered(): boolean {
+  return [...document.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog[open]')].some((d) => {
+    const box = d.getBoundingClientRect?.();
+    return !!box && box.width > 200 && box.height > 100;
+  });
+}
+
 /** Which of X's two sites this page is. Decided for each page: X moves accounts from one to the other, and back. */
 export function siteVersion(): 'classic' | 'rebuilt' | 'unknown' {
   if (document.documentElement.hasAttribute?.('data-app-version')) return 'rebuilt';
@@ -80,7 +88,8 @@ export function findRetryButton(failed = false): HTMLElement | null {
   const candidates = [...scope.querySelectorAll<HTMLElement>('button, [role="button"]')];
   for (const b of candidates) {
     const t = (b.textContent ?? '').trim().toLowerCase();
-    if (t === 'retry' || t === 'try again') return b;
+    // A video that did not load has such a button too, inside its post.
+    if ((t === 'retry' || t === 'try again') && !b.closest('article')) return b;
   }
   if (!failed) return null;
   const last = [...scope.querySelectorAll('article')].at(-1);

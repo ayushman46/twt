@@ -1,14 +1,14 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "released": "2026-12-27",
-  "notes": "Search copes with whole sentences and lists far fewer wrong posts. Citations can include the authors: press Look up authors, and only the DOIs of those papers are sent to two public registries. Large bulk changes are faster to confirm and are never left half done. You can save a picture from a post. The colors are neutral greys.",
-  "notesHi": "अब पूरे वाक्य से भी खोज सकते हैं, और ग़लत पोस्ट बहुत कम दिखती हैं। साइटेशन में लेखकों के नाम आ सकते हैं: “लेखकों के नाम पता करें” दबाने पर सिर्फ़ उन पेपर के DOI दो सार्वजनिक रजिस्ट्री को जाते हैं। एक साथ कई पोस्ट में किए गए बड़े बदलाव जल्दी पक्के होते हैं और अधूरे नहीं रहते। पोस्ट की तस्वीर सेव कर सकते हैं।",
+  "notes": "Import posts from a CSV or text file, or pasted links, with a preview and undo. Copy posts as a list. Save searches. Your notes stay out of copies and files unless you include them. Sync says so when it can tell that a list is unfinished, and stops when X refuses. Citation keys are readable; more papers get authors.",
+  "notesHi": "CSV या टेक्स्ट फ़ाइल से, या लिंक पेस्ट करके पोस्ट इंपोर्ट करें: पहले प्रीव्यू, बाद में वापस लेने का विकल्प। पोस्ट सूची के रूप में कॉपी करें। खोजें सेव करें। नोट्स कॉपी और फ़ाइलों में तभी जाते हैं जब आप चाहें। लिस्ट अधूरी होने का पता चले, तो सिंक बता देता है, और X मना करे तो रुक जाता है। साइटेशन key पढ़ने लायक हैं, और ज़्यादा पेपर के लेखक मिलते हैं।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "152020ea89d1e3b6d0908575512e2ba165d2d347aacb5ad4142c406a0508e69e",
-    "firefox": "827f93fe2d92a01939ecd7d5622f2483780b9e89eacad0a28f4ce411b4e28989"
+    "chrome": "e4603b0fb6635db72cb94df93632448c835aecfe69935e7006323ddac04ffddd",
+    "firefox": "4ccbf1d0bc289d14e86168d2644f685384c0198ba757bd8c6083d62effe9c252"
   }
 }

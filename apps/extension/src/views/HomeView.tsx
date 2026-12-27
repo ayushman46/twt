@@ -27,6 +27,7 @@ import { RecallLine } from '@/components/home/RecallLine';
 import { savedTimeKnown } from '@/components/home/saved-time';
 import { HEADING_LINK, TEXT_LINK } from '@/components/home/styles';
 import { SyncNotice } from '@/components/home/SyncNotice';
+import { UpdateNotice } from '@/components/home/UpdateNotice';
 import { useHoldPost } from '@/components/home/use-hold-post';
 import { useRecallToday } from '@/components/home/use-recall-today';
 import { SyncButton } from '@/components/SyncControl';
@@ -241,6 +242,7 @@ export function HomeView({ settings }: { settings: Settings }) {
           }
         />
         <SyncNotice />
+        <UpdateNotice />
         {searchable ? <FirstSearch count={lib.counts.all} ready={ready} onSearch={searched} find={helping ? { words, onClose: putAway } : undefined} /> : lib.loading && (due || expected) ? <div aria-hidden className={cn('mt-5', due ? 'h-45 max-sm:h-58' : 'h-11')} /> : null}
 
         {/* The order here is the order on a phone and for the keyboard; globals.css puts the four parts on the grid. */}

@@ -33,5 +33,7 @@ export function routePattern(path: string): string {
   const kind = routeKind(path);
   if (kind === 'folder') return path.replace(/\d+/, '<id>');
   if (kind === 'like' && !path.startsWith('/i/')) return '/<handle>/likes';
+  // What follows these can be anything.
+  if (kind === 'signedOut' || kind === 'locked') return path.match(/^\/(?:i\/(?:flow\/(?:login|signup)|jf\/onboarding)|login|logout|account\/access)/)![0];
   return kind ? path : /^\/home\/?$/.test(path) ? '/home' : 'other';
 }

@@ -57,7 +57,7 @@ export const isFirstFind = (task: CardTask, r: { status: string; ended: boolean;
 
 export function resultCard(
   task: CardTask,
-  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
+  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; /** X just stopped, without saying that this was all. */ quiet?: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
   h: ResultHandlers,
 ): SyncCardView {
   const likes = task.source === 'like';
@@ -102,6 +102,10 @@ export function resultCard(
 
   if (r.reason === 'locked') {
     return { state: 'error', title: ot('overlay.lockedTitle'), subtitle: ot('overlay.locked'), stats: stats.found ? stats : undefined, hint, actions: [{ label: ot('overlay.close'), kind: 'ghost', onClick: h.close }], onClose: h.close };
+  }
+
+  if (r.reason === 'covered' || r.reason === 'offline') {
+    return { state: 'stopped', title: ot('overlay.stopped'), subtitle: ot(r.reason === 'covered' ? 'overlay.coveredEnd' : 'overlay.offlineEnd'), stats: stats.found ? stats : undefined, hint, actions: [{ label: ot('overlay.resume'), onClick: h.restart }], onClose: h.close };
   }
 
   if (r.reason === 'pageMissing') {
@@ -159,7 +163,7 @@ export function resultCard(
       subtitle: ot('overlay.finishedEarlySub'),
       stats,
       hint,
-      actions: [{ label: ot('overlay.resume'), onClick: h.restart }, open(stats.added, 'ghost')],
+      actions: [{ label: ot('overlay.resume'), onClick: h.restart }, open(stats.added, 'ghost'), ...report],
       onClose: h.close,
     };
   }
@@ -172,10 +176,10 @@ export function resultCard(
   }
   return {
     state: 'done',
-    title: ot(likes ? 'overlay.allLikesSynced' : 'overlay.allBookmarksSynced'),
-    subtitle: stats.added ? ot(likes ? 'overlay.addedLikes' : 'overlay.addedBookmarks', { count: stats.added }) : ot('overlay.upToDate'),
+    title: ot(r.quiet ? 'overlay.syncedShown' : likes ? 'overlay.allLikesSynced' : 'overlay.allBookmarksSynced'),
+    subtitle: stats.added ? ot(likes ? 'overlay.addedLikes' : 'overlay.addedBookmarks', { count: stats.added }) : ot(r.quiet ? 'overlay.nothingNew' : 'overlay.upToDate'),
     stats,
-    hint,
+    hint: [r.quiet ? ot('overlay.quietEnd') : '', hint].filter(Boolean).join(' ') || undefined,
     actions,
     onClose: h.close,
   };

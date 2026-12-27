@@ -45,9 +45,10 @@ describe('sorting posts with AI', () => {
 });
 
 describe('export rows', () => {
-  it('say that private notes go along, only when there are any', () => {
-    const some = Object.values(exportLabels([{ note: '' }, { note: 'mine' }]));
-    expect(some.every((l) => /with your notes/.test(l))).toBe(true);
-    expect(Object.values(exportLabels([{ note: ' ' }])).some((l) => /note/.test(l))).toBe(false);
+  it('say whether private notes go along, only when there are any', () => {
+    expect(Object.values(exportLabels(true, true)).every((l) => /with your notes/.test(l))).toBe(true);
+    // Left out, a backup says so: it is the one file that has them otherwise.
+    expect(exportLabels(true, false)).toMatchObject({ list: 'Copy as list', csv: 'Spreadsheet (.csv)', json: 'Backup without your notes (.json)' });
+    for (const include of [true, false]) expect(Object.values(exportLabels(false, include)).some((l) => /note/.test(l))).toBe(false);
   });
 });

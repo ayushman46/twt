@@ -1,16 +1,16 @@
 import { toast } from 'sonner';
 import { t } from '@/i18n';
-import type { Bookmark } from '@/lib/types';
 
-/** The names of the exports of these posts. Files may be passed on: when private notes go along, the name says so. */
-export function exportLabels(posts: Pick<Bookmark, 'note'>[]) {
-  const notes = posts.some((b) => b.note.trim());
+/** The names of the exports of some posts. Files may be passed on: when the posts have private notes, the names say whether those go along. */
+export function exportLabels(noted: boolean, include: boolean) {
+  const notes = noted && include;
   return {
-    notion: t(notes ? 'export.copyNotionWithNotes' : 'export.copyNotion'),
+    list: t(notes ? 'copyList.copyWithNotes' : 'copyList.copy'),
     md: t(notes ? 'export.mdWithNotes' : 'common.exportMd'),
     csv: t(notes ? 'export.csvWithNotes' : 'common.exportCsv'),
     obsidian: t(notes ? 'export.obsidianWithNotes' : 'export.obsidian'),
-    json: t(notes ? 'export.jsonWithNotes' : 'common.exportJson'),
+    // A backup that leaves something out always says so.
+    json: t(notes ? 'export.jsonWithNotes' : noted ? 'export.jsonWithoutNotes' : 'common.exportJson'),
   };
 }
 

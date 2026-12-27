@@ -7,7 +7,7 @@ import type { Source, SyncReason, TweetData } from './types';
 /** Messages sent to the background service worker, with their response types. */
 export interface MessageMap {
   'capture/timeline': {
-    req: { source: Source; op: string; tweets: TimelineTweet[]; entryCount: number; folderId?: string; /** Posts in it that could not be read. */ unreadable?: number };
+    req: { source: Source; op: string; tweets: TimelineTweet[]; entryCount: number; folderId?: string; /** Posts in it that could not be read. */ unreadable?: number; /** Posts this page of X had shown before, and how many of these were among them. */ before?: number; repeated?: number };
     res: IngestSummary;
   };
   'capture/saved': {
@@ -25,7 +25,7 @@ export interface MessageMap {
   'sync/leaving': { req: { runId: string }; res: { ok: boolean } };
   /** The sync tab went to the background (X stops loading there) or came back. */
   'sync/progress': { req: { runId: string; paused: boolean }; res: { ok: boolean } };
-  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; frontier?: Frontier; report?: string }; res: { ok: boolean } };
+  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; quiet?: boolean; frontier?: Frontier; /** The run met posts that an earlier complete one covered; undefined: there is nothing to compare with. */ joined?: boolean; skipped?: number; unread?: number; report?: string }; res: { /** It is recorded as ending so. */ ok: boolean; /** Earlier runs saw more: it does not count as the end. */ early?: boolean } };
   'sync/stop': { req: Record<string, never>; res: { ok: boolean } };
   /** Bring the running sync's X tab to the front. */
   'sync/focus': { req: Record<string, never>; res: { ok: boolean } };
@@ -67,6 +67,9 @@ export interface SyncTask {
   /** Where a quick sync may stop. Without it, it reads to the end. */
   frontier?: Frontier;
 }
+
+/** Name of the line a syncing page keeps open to the background, before the id of its run. */
+export const SYNC_LINE = 'sync-line/';
 
 /** Sent to the sync tab: is a page there (still) running this sync? */
 export interface SyncPing {

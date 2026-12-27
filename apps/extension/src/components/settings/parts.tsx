@@ -20,23 +20,20 @@ export function Section({ title, description, children }: { title: string; descr
         {title}
       </h2>
       {description ? <p className="mt-1.5 max-w-[62ch] text-[13px] leading-5 text-muted">{description}</p> : null}
-      <div className="mt-5 space-y-10">{children}</div>
+      <div className="mt-6 space-y-12">{children}</div>
     </section>
   );
 }
 
-/**
- * The tile rows sit in. It clips its corners, so a control that fills a row draws its focus ring inside
- * (`-outline-offset-2`), with the tile's own radius.
- */
-export const TILE = 'divide-y divide-line overflow-hidden rounded-xl bg-tile px-4';
+/** Rows on the page itself, a hairline above each: the names line up with the headings, and nothing is boxed. */
+export const ROWS = 'divide-y divide-line border-t border-line';
 
-/** Rows that belong together, on one tile with a hairline between them. `plain`: no tile (a form, running text). `apart`: a little further down, for what cannot be undone. */
+/** Rows that belong together, under their name. `plain`: no lines (a form, running text). `apart`: a little further down, for what cannot be undone. */
 export function Group({ title, children, apart, plain }: { title?: string; children: ReactNode; apart?: boolean; plain?: boolean }) {
   return (
     <div className={apart ? 'pt-2' : undefined}>
-      {title ? <h3 className="mb-2 text-section text-fg">{title}</h3> : null}
-      <div className={plain ? undefined : TILE}>{children}</div>
+      {title ? <h3 className="mb-2.5 text-section text-fg">{title}</h3> : null}
+      <div className={plain ? undefined : ROWS}>{children}</div>
     </div>
   );
 }
@@ -51,10 +48,10 @@ export function Row({ id, label, description, children, htmlFor, stack }: { id?:
   return (
     <div data-setting={id} className={cn(ROW, stack ? 'grid-cols-1 @min-[520px]:grid-cols-[1fr_auto]' : 'grid-cols-[1fr_auto]')}>
       <Text {...(htmlFor ? { htmlFor } : {})} className="min-w-0">
-        <span id={labelId} className="block text-[13px] leading-5 font-medium text-fg">
+        <span id={labelId} className="block text-[14px] leading-5 font-medium text-fg">
           {label}
         </span>
-        {description ? <span className="block max-w-[58ch] text-[13px] leading-5 text-muted">{description}</span> : null}
+        {description ? <span className="mt-0.5 block max-w-[58ch] text-[13px] leading-5 text-muted">{description}</span> : null}
       </Text>
       {children ? (
         // Switches and segmented controls inside are named by this row's label.
@@ -66,10 +63,10 @@ export function Row({ id, label, description, children, htmlFor, stack }: { id?:
   );
 }
 
-/** The "here it is" highlight of settings search reaches the tile's edges without moving the text. */
+/** The "here it is" highlight of settings search reaches past the text without moving it. */
 export const FOUND = 'transition-colors duration-150 data-[found]:-mx-4 data-[found]:bg-accent-soft data-[found]:px-4';
 
-export const ROW = `grid min-h-12 items-center gap-x-8 gap-y-2.5 py-3 ${FOUND}`;
+export const ROW = `grid min-h-12 items-center gap-x-8 gap-y-2.5 py-3.5 ${FOUND}`;
 
 /** A row whose whole label toggles the switch. */
 export function SwitchRow({ id, label, description, checked, onChange, disabled }: { id?: string; label: ReactNode; description?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -81,10 +78,10 @@ export function SwitchRow({ id, label, description, checked, onChange, disabled 
   );
 }
 
-/** The shared segmented control, named by the row it sits in. Its track is a step darker than the tile under it. */
+/** The shared segmented control, named by the row it sits in. */
 export function RowSegmented<T extends string>(props: { value: T; onChange: (v: T) => void; options: ReadonlyArray<SegmentedOption<T>> }) {
   const labelledBy = useContext(FieldLabelContext);
-  return <Segmented {...props} labelledBy={labelledBy} className="bg-active" />;
+  return <Segmented {...props} labelledBy={labelledBy} />;
 }
 
 /** An in-app question with Cancel and one confirming button (never the browser's own confirm box). */

@@ -16,6 +16,10 @@
  * Besides the bookmarks there are the user's likes (/simuser/likes) and one
  * bookmark folder (/i/bookmarks/77).
  *
+ * `state.rough` makes X misbehave (./run-rough.mjs), on the list of bookmarks: late {page, ms}, twice, blank (this page
+ * comes empty first), fail {page, status, times, code}, silentAfter (pages), replace [[from, to]] in the answers, cover {page, ms} (a dialog),
+ * captcha (page), lang, special (posts of every odd kind on top), badVideo (a "Retry" button inside a post).
+ *
  * `state.variant = 'rebuilt'` serves the site X rebuilt in 2026 instead, with the
  * same library (./server-new.mjs; its switches are described there and below).
  */
@@ -126,15 +130,36 @@ const entry = (p) => ({
 });
 const cursor = (value, type) => ({ entryId: `cursor-${type.toLowerCase()}-${value}`, sortIndex: '0', content: { entryType: 'TimelineTimelineCursor', __typename: 'TimelineTimelineCursor', value, cursorType: type } });
 
+/** Posts of every odd kind; `kept`: whether there is anything of them to save. */
+export const SPECIAL = [
+  { name: 'deleted', kept: false, result: { __typename: 'TweetTombstone', tombstone: { text: { text: 'This Post was deleted by the Post author.' } } } },
+  { name: 'protected', kept: false, result: { __typename: 'TweetUnavailable', reason: 'Protected' } },
+  { name: 'nothing', kept: false, result: undefined },
+  { name: 'withheld', kept: true, legacy: { full_text: '@simauthor0’s account has been withheld in India in response to a legal demand.', withheld_in_countries: ['IN'] } },
+  { name: 'very long', kept: true, tweet: { note_tweet: { note_tweet_results: { result: { text: 'A very long post. '.repeat(1500).trim(), entity_set: { urls: [], hashtags: [], user_mentions: [] } } } } } },
+  { name: 'article', kept: true, legacy: { full_text: 'https://t.co/art' }, tweet: { article: { article_results: { result: { rest_id: '55', title: 'An article about bees', preview_text: 'Bees are busy.' } } } } },
+  { name: 'poll', kept: true, legacy: { full_text: 'Tabs or spaces?' }, tweet: { card: { legacy: { name: 'poll2choice_text_only', binding_values: [{ key: 'choice1_label', value: { string_value: 'Tabs', type: 'STRING' } }, { key: 'choice1_count', value: { string_value: '10', type: 'STRING' } }, { key: 'choice2_label', value: { string_value: 'Spaces', type: 'STRING' } }, { key: 'choice2_count', value: { string_value: '20', type: 'STRING' } }] } } } },
+  { name: 'quotes a deleted post', kept: true, legacy: { full_text: 'What did they say?' }, tweet: { quoted_status_result: { result: { __typename: 'TweetTombstone' } } } },
+  { name: 'community', kept: true, legacy: { full_text: 'Posted in a community' }, tweet: { community_results: { result: { __typename: 'Community', id_str: '88', name: 'Bee keepers' } } } },
+  { name: 'no words at all', kept: true, legacy: { full_text: 'https://t.co/m1', extended_entities: { media: [{ url: 'https://t.co/m1', type: 'photo', media_url_https: 'https://pbs.twimg.com/media/odd.jpg', original_info: { width: 10, height: 10 } }] } } },
+];
+function special({ name, result, legacy, tweet }, i) {
+  const p = makePost(700 + i * 8, NOW + 30 * DAY - i * 60_000);
+  if (!legacy && !tweet) return { ...p, name, result };
+  return { ...p, name, result: { ...p.result, ...tweet, legacy: { ...p.result.legacy, ...legacy, entities: { urls: [], hashtags: [], user_mentions: [] } } } };
+}
+
 export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
   const state = { loggedout: false, extra: 0, ratelimit: -1, rateLimited: false, delay: 0, retryLabel: 'Retry', retryAfter: 0, refuse: false, empty: false, requests: [], posts };
   /** The rebuilt site only. opName: X's name for the bookmarks request. end: how a list ends after a full page (cursors, none, repeat).
    *  exposed: the page may read api.x.com's headers. lockedError: X answers every request with "this account is locked". */
-  Object.assign(state, { variant: 'classic', form: 'a', opName: 'BookmarkTimeline', end: 'cursors', change: '', softRedirect: false, exposed: false, firstDelay: 0, lockedPage: false, lockedError: false, stallAfter: 1e9 });
+  Object.assign(state, { variant: 'classic', form: 'a', opName: 'BookmarkTimeline', end: 'cursors', change: '', softRedirect: false, exposed: false, firstDelay: 0, lockedPage: false, lockedError: false, stallAfter: 1e9, rough: {} });
+  let failed = 0;
   /** Newest first. Extra posts are newer than everything else. */
   const library = () => {
     const out = [];
     if (state.empty) return out;
+    if (state.rough.special) out.push(...SPECIAL.map((change, i) => special(change, i)));
     for (let k = state.extra - 1; k >= 0; k--) out.push(makePost(posts + 100 + k, NOW + (k + 1) * 3_600_000));
     for (let i = 0; i < state.posts; i++) out.push(makePost(i, NOW - i * 7_200_000));
     return out;
@@ -149,14 +174,15 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
 
   /** Each list under the key X gives it. */
   function bookmarksPage(cursorValue, all = library(), op = 'Bookmarks') {
-    const offset = cursorValue ? Number(String(cursorValue).replace(/^c/, '')) || 0 : 0;
-    const slice = all.slice(offset, offset + PAGE);
+    const offset = cursorValue ? Number(String(cursorValue).replace(/^[ce]/, '')) || 0 : 0;
+    const blank = op === 'Bookmarks' && state.rough.blank === offset / PAGE && !String(cursorValue).startsWith('e');
+    const slice = blank ? [] : all.slice(offset, offset + PAGE);
     const entries = slice.map((p) => {
       const e = entry(p);
       if (!isTomb(p)) return e;
       return { ...e, content: { ...e.content, itemContent: { ...e.content.itemContent, tweet_results: { result: { __typename: 'TweetTombstone', tombstone: {} } } } } };
     });
-    entries.push(cursor(`t${offset}`, 'Top'), cursor(`c${offset + PAGE}`, 'Bottom'));
+    entries.push(cursor(`t${offset}`, 'Top'), cursor(blank ? `e${offset}` : `c${offset + PAGE}`, 'Bottom'));
     const list = { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } };
     return { data: op === 'Likes' ? { user: { result: { __typename: 'User', timeline_v2: list } } } : { [op === 'Bookmarks' ? 'bookmark_timeline_v2' : 'bookmark_collection_timeline']: list } };
   }
@@ -240,7 +266,22 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       const op = gql[1];
       if (op === 'Bookmarks') {
         const vars = JSON.parse(url.searchParams.get('variables') || '{}');
-        const pageIndex = vars.cursor ? Number(String(vars.cursor).replace(/^c/, '')) / PAGE : 0;
+        const { rough } = state;
+        const from = vars.cursor ?? vars.after;
+        const pageIndex = from ? Number(String(from).replace(/^[ce]/, '')) / PAGE : 0;
+        state.requests.push(`list bookmark ${pageIndex}`);
+        if (pageIndex === 0) failed = 0;
+        const f = rough.fail;
+        if (f && (f.page === pageIndex || f.page === 'every') && (f.page === 'every' ? failed !== pageIndex + 1 && pageIndex : failed < f.times)) {
+          failed = f.page === 'every' ? pageIndex + 1 : failed + 1;
+          const wait = { ...(f.retryAfter ? { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + f.retryAfter) } : {}) };
+          return json(res, f.status, { errors: [{ message: 'no', code: f.code ?? 131 }] }, wait);
+        }
+        if (Object.keys(rough).length) {
+          const text = (rough.replace ?? []).reduce((t, [a, b]) => t.replaceAll(a, b), JSON.stringify(bookmarksPage(from)));
+          const answer = () => (res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }), res.end(text));
+          return void setTimeout(answer, rough.late?.page === pageIndex ? rough.late.ms : 0);
+        }
         if (pageIndex === state.ratelimit && !state.rateLimited) {
           state.rateLimited = true;
           const reset = state.retryAfter ? { 'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + state.retryAfter) } : {};
@@ -257,7 +298,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
       if (op === 'DeleteBookmark') return json(res, 200, { data: { tweet_bookmark_delete: 'Done' } });
       return json(res, 404, { errors: [{ message: `unknown op ${op}` }] });
     }
-    if (['/i/bookmarks', '/i/bookmarks/77', '/simuser/likes'].includes(url.pathname)) return html(res, state.loggedout ? LOGGED_OUT : BOOKMARKS_PAGE.replace('__RETRY__', state.retryLabel));
+    if (['/i/bookmarks', '/i/bookmarks/77', '/simuser/likes'].includes(url.pathname)) return html(res, state.loggedout ? LOGGED_OUT : BOOKMARKS_PAGE.replace('__RETRY__', state.retryLabel).replace('__ROUGH__', JSON.stringify(state.rough)).replace('<html lang="en">', `<html lang="${state.rough.lang ?? 'en'}"${state.rough.lang === 'ar' ? ' dir="rtl"' : ''}>`));
     if (url.pathname === '/home') return html(res, state.loggedout ? LOGGED_OUT : HOME_PAGE);
     if (url.pathname === '/i/flow/login') return html(res, LOGIN_PAGE);
     if (url.pathname === '/favicon.ico') {
@@ -277,6 +318,8 @@ const BOOKMARKS_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-
 <nav><a data-testid="AppTabBar_Profile_Link" href="/simuser">Profile</a></nav>
 <main><div data-testid="primaryColumn"><h2>Bookmarks</h2><button aria-label="More" aria-haspopup="menu">…</button><section id="tl"></section><div id="status"></div></div></main>
 <script>
+const ROUGH = __ROUGH__;
+let pages = 0;
 const OP = /likes/.test(location.pathname) ? 'Likes' : /77/.test(location.pathname) ? 'BookmarkFolderTimeline' : 'Bookmarks';
 if (OP === 'BookmarkFolderTimeline') fetch('/i/api/graphql/SIMbf/BookmarkFoldersSlice?variables=%7B%7D');
 let cursor = null, loading = false, ended = false, n = 0;
@@ -289,10 +332,12 @@ function get(url) {
   return fetch(url, { credentials: 'include' }).then(async (r) => ({ status: r.status, data: r.ok ? await r.json() : null }));
 }
 async function load() {
-  if (loading || ended) return;
+  if (loading || ended || window.covered || pages >= (ROUGH.silentAfter ?? 1e9)) return;
   loading = true;
-  const vars = { count: 20, ...(cursor ? { cursor } : {}), includePromotedContent: true, ...(OP === 'Likes' ? { userId: '900' } : {}), ...(OP === 'BookmarkFolderTimeline' ? { bookmark_collection_id: '77' } : {}) };
-  const r = await get('/i/api/graphql/SIMbk1/' + OP + '?variables=' + encodeURIComponent(JSON.stringify(vars)));
+  const vars = { count: 20, ...(cursor ? { [ROUGH.after ? 'after' : 'cursor']: cursor } : {}), includePromotedContent: true, ...(OP === 'Likes' ? { userId: '900' } : {}), ...(OP === 'BookmarkFolderTimeline' ? { bookmark_collection_id: '77' } : {}) };
+  const url = '/i/api/graphql/SIMbk1/' + OP + '?variables=' + encodeURIComponent(JSON.stringify(vars));
+  const r = await get(url).catch(() => ({ status: 0 }));
+  if (ROUGH.twice) await get(url);
   if (r.status !== 200) {
     // Like X: a button to try again, labelled in the user's language.
     const s = document.getElementById('status');
@@ -301,19 +346,42 @@ async function load() {
     return;
   }
   const d = r.data.data;
+  pages++;
+  if (ROUGH.cover?.page === pages) {
+    window.covered = true;
+    const box = document.createElement('div');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.style.cssText = 'position:fixed;left:200px;top:100px;width:500px;height:300px;background:#222';
+    box.innerHTML = '<h1>Turn on notifications?</h1><button>Retry</button>';
+    box.querySelector('button').onclick = () => (window.pressed = (window.pressed || 0) + 1);
+    document.body.append(box);
+    if (ROUGH.cover.ms) setTimeout(() => { box.remove(); window.covered = false; }, ROUGH.cover.ms);
+  }
+  if (ROUGH.captcha === pages) {
+    window.covered = true;
+    const f = document.createElement('iframe');
+    f.src = 'https://client-api.arkoselabs.com/fc/sim';
+    f.style.cssText = 'position:fixed;left:200px;top:100px;width:500px;height:400px';
+    document.body.append(f);
+  }
   const entries = (d.user?.result.timeline_v2 ?? d.bookmark_collection_timeline ?? d.bookmark_timeline_v2).timeline.instructions[0].entries;
   for (const e of entries) {
     if (e.content.entryType === 'TimelineTimelineCursor') { if (e.content.cursorType === 'Bottom') cursor = e.content.value; continue; }
-    const res = e.content.itemContent.tweet_results.result;
+    const res = e.content.itemContent.tweet_results.result || {};
     const t = res.tweet || res;
     if (!t.rest_id) continue;
     const a = document.createElement('article');
     a.innerHTML = '<a href="/' + handleOf(t) + '/status/' + t.rest_id + '">post</a><div data-testid="tweetText"></div>';
     a.querySelector('[data-testid=tweetText]').textContent = (t.legacy && t.legacy.full_text) || '';
+    if (ROUGH.badVideo) { const b = document.createElement('button'); b.textContent = 'Retry'; b.onclick = () => (window.pressed = (window.pressed || 0) + 1); a.append(b); }
     document.getElementById('tl').append(a);
   }
-  if (entries.length <= 2) ended = true;
+  const blank = String(cursor).startsWith('e');
+  if (entries.length <= 2 && !blank) ended = true;
   loading = false;
+  // An empty page in the middle: this X goes on by itself.
+  if (blank) setTimeout(load, 300);
 }
 addEventListener('scroll', () => { if (innerHeight + scrollY > document.documentElement.scrollHeight - 900) load(); });
 load();

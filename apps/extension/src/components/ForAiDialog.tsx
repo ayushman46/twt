@@ -1,4 +1,4 @@
-import { Check, ClipboardCopy, FileText } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useId } from 'react';
 import { useT } from '@/i18n';
 import { numberFormat } from '@/i18n/core';
@@ -12,15 +12,15 @@ import { Button, cn } from './ui/primitives';
 const ROW = 'pointer-coarse:h-11';
 
 /** "Copy for an AI app" and "Save a file for an AI app…", for a menu that exports posts. */
-export function ForAiMenuItems({ posts, icons }: { posts: readonly Bookmark[]; icons?: boolean }) {
+export function ForAiMenuItems({ posts }: { posts: readonly Bookmark[] }) {
   const t = useT();
   return (
     <>
       <MenuItem className={ROW} disabled={!posts.length} onSelect={() => void copyForAi(posts)}>
-        {icons ? <ClipboardCopy /> : null} {t('forAi.copy')}
+        {t('forAi.copy')}
       </MenuItem>
       <MenuItem className={ROW} disabled={!posts.length} onSelect={() => void openForAi(posts)}>
-        {icons ? <FileText /> : null} {t('forAi.save')}
+        {t('forAi.save')}
       </MenuItem>
     </>
   );

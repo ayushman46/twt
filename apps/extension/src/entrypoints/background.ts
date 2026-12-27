@@ -2,6 +2,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { restoreBookmarks } from '@/lib/actions';
 import { listenToAddressBar } from '@/lib/address-bar';
+import { rememberUpdate } from '@/lib/after-update';
 import type { CaptureStamp } from '@/lib/bridge-protocol';
 import { HAS_AI } from '@/lib/build';
 import { isFolderId, isPostId, readFolders, readTimelineTweets, readTweet } from '@/lib/captured';
@@ -14,7 +15,7 @@ import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
 import { settled } from '@/lib/journal';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
 import { fixSavedDates } from '@/lib/old-dates';
-import type { Message, MessageMap, MessageType, SyncPing, SyncPong, SyncTask } from '@/lib/messages';
+import { SYNC_LINE, type Message, type MessageMap, type MessageType, type SyncPing, type SyncPong, type SyncTask } from '@/lib/messages';
 import {
   backfillItem,
   getSettings,
@@ -30,9 +31,10 @@ import {
   type SyncMode,
   type SyncState,
 } from '@/lib/storage';
-import { advanceFrontier, belongsToRun, frontierFromHistory, type Frontier } from '@/lib/sync-frontier';
-import { readReport } from '@/lib/sync-report';
+import { advanceFrontier, belongsToRun, frontierFromHistory, NOTHING_COVERED, type Frontier } from '@/lib/sync-frontier';
+import { browserName, readReport, syncReport } from '@/lib/sync-report';
 import type { Bookmark, Source, SyncReason, SyncRun } from '@/lib/types';
+import { currentVersion } from '@/lib/update-check';
 import { wipedAtItem } from '@/lib/wiped-at';
 import { listPath, loginPath, routeKind, X_ORIGIN } from '@/lib/x-route';
 
@@ -55,14 +57,15 @@ async function finishChange() {
 }
 
 export default defineBackground(() => {
-  browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  browser.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
     await ensureCategories();
     if (reason === 'install') return openDashboard('#/welcome');
+    if (reason === 'update') await rememberUpdate(previousVersion, currentVersion()).catch(() => undefined);
     // An AI key stored by a build with AI (see mergeSettings).
     if (!HAS_AI) await updateSettings({}).catch(() => undefined);
     // Pages opened before an update can't talk to this version any more, so a run in one is over.
     const s = await syncStateItem.getValue();
-    if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped');
+    if (isSyncActive(s) && s.runId) await finishSync(s.runId, 'stopped', { reason: reason === 'update' ? 'updated' : undefined });
     await stopWaitingForLogin();
     await mergeDuplicateFolders();
     await localizeDemoPictures();
@@ -88,6 +91,10 @@ export default defineBackground(() => {
     else if (s.tabId === tabId) await stopWaitingForLogin();
   });
 
+  browser.tabs.onUpdated.addListener(async (tabId, change) => {
+    if (change.status === 'complete') await checkOpened(tabId);
+  });
+
   browser.runtime.onMessage.addListener((raw, sender, sendResponse) => {
     const msg = raw as Message;
     // Messages meant for extension pages (e.g. dashboard/focus) are not ours.
@@ -97,6 +104,12 @@ export default defineBackground(() => {
       sendResponse({ error: err instanceof Error ? err.message : String(err) });
     });
     return true;
+  });
+
+  // The line of a syncing page breaks when the page goes, also when its process crashes and it can't say so.
+  browser.runtime.onConnect?.addListener((port) => {
+    const tabId = port.sender?.tab?.id;
+    if (port.name.startsWith(SYNC_LINE) && tabId !== undefined) port.onDisconnect.addListener(() => leftBehind(port.name.slice(SYNC_LINE.length), tabId));
   });
 
   unseenItem.watch(() => void refreshBadge());
@@ -141,7 +154,15 @@ const justRemoved = new Map<string, Bookmark>();
 const REMOVED_LIMIT = 50;
 
 /** A number a page sent along: never more than a page can hold. */
-const unreadIn = (n: unknown) => (typeof n === 'number' && n > 0 && n < 1000 ? Math.floor(n) : 0);
+const unreadIn = (n: unknown, most = 1000) => (typeof n === 'number' && n > 0 && n <= most ? Math.floor(n) : 0);
+
+/**
+ * How many different posts the run has read. X can send a page twice, and a tab that is loaded again starts from the top:
+ * so the page says how many it had before these, and the number only goes up.
+ */
+function foundSoFar(found: number, count: number, { before, repeated }: { before?: unknown; repeated?: unknown }): number {
+  return typeof before === 'number' && typeof repeated === 'number' ? Math.max(found, before + count - repeated) : found + count;
+}
 
 const handlers: Handlers = {
   async 'capture/timeline'(msg, sender) {
@@ -164,7 +185,7 @@ const handlers: Handlers = {
         if (latest.runId !== state.runId || !isSyncActive(latest)) return;
         // A batch doesn't un-pause the run: only the page knows whether it's in front.
         const status = latest.status === 'starting' ? 'running' : latest.status;
-        await syncStateItem.setValue({ ...latest, status, found: latest.found + res.count, added: latest.added + res.added, skipped: (latest.skipped ?? 0) + (res.skipped ?? 0), unread: (latest.unread ?? 0) + unreadIn(msg.unreadable), samplesGone: latest.samplesGone || samplesGone });
+        await syncStateItem.setValue({ ...latest, status, found: foundSoFar(latest.found, res.count, msg), added: latest.added + res.added, skipped: (latest.skipped ?? 0) + (res.skipped ?? 0), unread: (latest.unread ?? 0) + unreadIn(msg.unreadable), samplesGone: latest.samplesGone || samplesGone });
       });
     }
     return { count: res.count, added: res.added, updated: res.updated, addedIds: res.addedIds, skipped: res.skipped };
@@ -259,10 +280,7 @@ const handlers: Handlers = {
   },
 
   async 'sync/leaving'(msg, sender) {
-    // A reload, or X moving to another address, brings a page that claims the run again.
-    await sleep(LEAVE_GRACE_MS);
-    const s = await syncStateItem.getValue();
-    if (s.runId === msg.runId && isSyncActive(s) && sender.tab?.id === s.tabId && !(await isRunAlive(s))) await finishSync(msg.runId, 'stopped');
+    if (sender.tab?.id !== undefined) await leftBehind(msg.runId, sender.tab.id);
     return { ok: true };
   },
 
@@ -277,8 +295,7 @@ const handlers: Handlers = {
   },
 
   async 'sync/finish'(msg) {
-    await finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, frontier: msg.frontier, report: readReport(msg.report) });
-    return { ok: true };
+    return finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, quiet: msg.quiet === true, frontier: msg.frontier, joined: msg.joined, skipped: msg.skipped, unread: msg.unread, report: readReport(msg.report) });
   },
 
   async 'sync/stop'(_msg, sender) {
@@ -405,7 +422,8 @@ async function fromBeforeWipe(msg: Message & CaptureStamp, sender: Browser.runti
  */
 async function firstImport(source: Source): Promise<{ complete: boolean; frontier?: Frontier }> {
   const info = (await backfillItem.getValue())[source];
-  if (info?.completedAt && info.frontier) return { complete: true, frontier: info.frontier };
+  // Posts the version before could not read lie below its frontier: read everything once more.
+  if (info?.completedAt && info.frontier) return { complete: true, frontier: info.unreadBy && info.unreadBy !== currentVersion() ? NOTHING_COVERED : info.frontier };
   const runs = await db.syncRuns.toArray();
   const legacy = runs.find((r) => r.source === source && r.mode === 'full' && r.status === 'done' && r.ended === undefined);
   const completedAt = info?.completedAt ?? (legacy && (legacy.finishedAt ?? legacy.startedAt));
@@ -434,9 +452,18 @@ async function focusTab(tabId: number): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const LEAVE_GRACE_MS = 4000;
+/** The page of a sync has gone. A reload, or X moving to another address, brings one that claims the run again; else it is over. */
+async function leftBehind(runId: string, tabId: number) {
+  if (!runId || (await syncStateItem.getValue()).runId !== runId) return;
+  await sleep(LEAVE_GRACE_MS);
+  const s = await syncStateItem.getValue();
+  if (s.runId === runId && isSyncActive(s) && tabId === s.tabId && !(await isRunAlive(s))) await finishSync(runId, 'stopped');
+}
 /** A tab that was just told to open X may take this long before its page can answer. */
 const START_GRACE_MS = 30_000;
 const PING_TIMEOUT_MS = 1500;
+/** A page that has loaded asks for its sync at once. */
+const OPENED_GRACE_MS = 2500;
 
 /**
  * Is a page still running this sync? The tab may have moved to another site, or its page may belong to
@@ -445,6 +472,29 @@ const PING_TIMEOUT_MS = 1500;
 async function isRunAlive(s: SyncState): Promise<boolean> {
   if (s.tabId === undefined) return false;
   if (s.status === 'starting' && Date.now() - (s.startedAt ?? 0) < START_GRACE_MS) return true;
+  return pageAnswers(s);
+}
+
+/**
+ * The sync tab has finished loading. Without a network, or when X is down, that is a page of the browser's own, where no
+ * script of ours runs: nobody would ever end the sync.
+ */
+async function checkOpened(tabId: number) {
+  const before = await syncStateItem.getValue();
+  if (!isSyncActive(before) || before.tabId !== tabId) return;
+  await sleep(OPENED_GRACE_MS);
+  const s = await syncStateItem.getValue();
+  const offline = globalThis.navigator?.onLine === false;
+  // A tab that went to another site tells so itself (see sync/leaving).
+  if (s.runId !== before.runId || !isSyncActive(s) || (s.status !== 'starting' && !offline)) return;
+  // The blank page before X is complete too.
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  if (!tab || tab.status === 'loading' || tab.discarded || (await pageAnswers(s))) return;
+  await finishSync(s.runId!, 'error', { reason: offline ? 'offline' : 'couldNotOpen' });
+}
+
+async function pageAnswers(s: SyncState): Promise<boolean> {
+  if (s.tabId === undefined) return false;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await sleep(700); // between two pages of the tab, nobody answers for a moment
     const tab = await browser.tabs.get(s.tabId).catch(() => null);
@@ -572,15 +622,51 @@ async function stopSync() {
   await finishSync(s.runId, 'stopped', { reason: 'userStopped' });
 }
 
-type FinishInfo = { reason?: SyncReason; ended?: boolean; frontier?: Frontier; report?: string };
+/** Settings shows the last few syncs: a report nobody can see any more is only weight. */
+const REPORTS_KEPT = 20;
+async function dropOldReports() {
+  const old = await db.syncRuns.orderBy('startedAt').reverse().offset(REPORTS_KEPT).toArray();
+  const heavy = old.filter((r) => r.report);
+  if (heavy.length) await db.syncRuns.bulkPut(heavy.map((r) => ({ ...r, report: undefined })));
+}
 
-function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}) {
+type FinishInfo = { reason?: SyncReason; ended?: boolean; quiet?: boolean; frontier?: Frontier; joined?: boolean; skipped?: number; unread?: number; report?: string };
+/** `ok`: the run is recorded as ending with that status. `early`: not, as its end came too soon to be one (see `cameEarly`). */
+type Finished = { ok: boolean; early: boolean };
+
+function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}): Promise<Finished> {
   return withSyncState(() => finishSyncNow(runId, status, info));
 }
 
-async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, frontier, report }: FinishInfo) {
-  const s = await syncStateItem.getValue();
-  if (s.runId !== runId || !isSyncActive(s)) return;
+/**
+ * X can end its list too soon. In a first import: an earlier run of it got further down than this one. After that: the list
+ * ended before any post that is known to be further down (`joined`: see metFrontier). `twice`: the run before came to the
+ * same end, so that is what there is now, as far as X shows. It still proves nothing about what may lie in between.
+ */
+async function cameEarly(s: SyncState, joined: boolean | undefined): Promise<{ early: boolean; twice: boolean }> {
+  const info = (await backfillItem.getValue())[s.source];
+  const runs = (await db.syncRuns.where('startedAt').aboveOrEqual(info?.startedAt ?? 0).sortBy('startedAt')).filter((r) => r.source === s.source && r.id !== s.runId);
+  const short = info?.completedAt ? joined === false : !!info?.startedAt && runs.some((r) => r.found > s.found + EARLY_SLACK);
+  const last = runs.at(-1);
+  const twice = short && last?.reason === 'loadFailed' && (info?.completedAt ? s.found >= last.found : s.found === last.found);
+  return { early: short && !twice, twice };
+}
+/** Posts taken off the list on X since are no reason to doubt it. */
+const EARLY_SLACK = 5;
+
+/** For a run that no page of X could tell about: its tab was closed, or X never opened. */
+function bareReport(s: SyncState, status: string, reason: SyncReason | undefined, seconds: number): string {
+  return syncReport({ version: browser.runtime.getManifest().version, browser: browserName(globalThis.navigator?.userAgent ?? ''), source: s.source, mode: s.mode, status, reason, read: s.found, added: s.added, unread: s.unread ?? 0, skipped: s.skipped, seconds });
+}
+
+async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, quiet, frontier, joined, skipped, unread, report }: FinishInfo): Promise<Finished> {
+  const state = await syncStateItem.getValue();
+  // Told twice (the first answer got lost), or ended from elsewhere before.
+  if (state.runId !== runId || !isSyncActive(state)) return { ok: state.runId === runId && state.status === status, early: false };
+  // The page counted each post once, whatever X sent twice.
+  const s = { ...state, skipped: skipped ?? state.skipped, unread: unread === undefined ? state.unread : unreadIn(unread, 1e6) };
+  const { early, twice } = status === 'done' && ended ? await cameEarly(s, joined).catch(() => ({ early: false, twice: false })) : { early: false, twice: false };
+  if (early) [status, reason, ended, report] = ['stopped', 'loadFailed', false, report && `${report}\nEarlier syncs read more: not taken for the end`];
   const finishedAt = Date.now();
   const done = status === 'done';
   const why = done ? undefined : reason;
@@ -597,11 +683,15 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     status,
     reason: why,
     ended: reachedEnd,
+    ...(reachedEnd && quiet && { quiet }),
     ...(s.skipped && { skipped: s.skipped }),
     ...(s.unread && { unread: s.unread }),
-    ...(report && { report }),
+    report: report ?? bareReport(s, status, reason, Math.round((finishedAt - (s.startedAt ?? finishedAt)) / 1000)),
   };
-  await db.syncRuns.put(record).catch((err: unknown) => console.error('[twtdash] sync history', err));
+  await db.syncRuns
+    .put(record)
+    .then(dropOldReports)
+    .catch((err: unknown) => console.error('[twtdash] sync history', err));
   // Only a finished run counts as "synced"; a stopped or failed one never does.
   // Written before the state, so no screen ever sees "done" without its facts.
   if (done) {
@@ -609,14 +699,17 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     await lastSyncItem.setValue({ ...last, [s.source]: finishedAt });
     const info = (await backfillItem.getValue())[s.source];
     // Only a run that joined up with older coverage, or read everything, moves the frontier.
-    const patch: BackfillInfo = { frontier: advanceFrontier(info?.frontier, frontier) };
+    const patch: BackfillInfo = { frontier: twice ? (info?.completedAt ? info.frontier : NOTHING_COVERED) : advanceFrontier(info?.frontier, frontier) };
+    if (s.unread) patch.unreadBy = currentVersion();
+    else if (reachedEnd) patch.unreadBy = undefined;
     if (reachedEnd) Object.assign(patch, { startedAt: info?.startedAt ?? info?.completedAt ?? s.startedAt, completedAt: finishedAt });
     if (reachedEnd || info?.completedAt) await patchBackfill(s.source, patch);
   }
   // Only for the failure that every screen explains, with a way to cancel; a missing profile link is not one.
   // Once: a login that did not help must not start the same sync over and over.
   const awaitingLogin = why === 'loggedOut' && status === 'error' && !s.resumed ? true : undefined;
-  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, report: report ? true : undefined, awaitingLogin, message: undefined });
+  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, quiet: (reachedEnd && quiet) || undefined, report: report ? true : undefined, awaitingLogin, message: undefined });
+  return { ok: !early, early };
 }
 
 /**

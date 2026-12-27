@@ -24,6 +24,8 @@ export function authorStats(bookmarks: readonly Bookmark[]): AuthorStat[] {
   const map = new Map<string, AuthorStat>();
   for (const { author, archived } of bookmarks) {
     const key = author.handle.toLowerCase();
+    // Known only by a link that does not name anybody.
+    if (!key) continue;
     let a = map.get(key);
     if (!a) map.set(key, (a = { handle: author.handle, name: author.name, avatar: author.avatar, verified: author.verified, count: 0, live: 0 }));
     a.count++;
@@ -109,13 +111,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const collections = useCollections();
   const locale = useLocale();
 
-  // Search also matches each post's category and collection names, in English and the UI language.
+  // Search also matches the name of each post's category, in English and the UI language. Not of its collections: those
+  // are one person's shelves, not what a post says, and `in:` finds them.
   const labels = useMemo(() => {
     const cat = new Map(categories.map((c) => [c.id, c.name === catName(c) ? c.name : `${c.name} ${catName(c)}`]));
-    const col = new Map(collections.map((c) => [c.id, c.name]));
-    const key = `${locale}|${[...cat.values()].join('|')}|${[...col.entries()].join('|')}`;
-    return { key, of: (b: Bookmark) => [cat.get(b.category) ?? '', ...b.collections.map((id) => col.get(id) ?? '')].join(' ') };
-  }, [categories, collections, locale]);
+    const key = `${locale}|${[...cat.values()].join('|')}`;
+    return { key, of: (b: Bookmark) => cat.get(b.category) ?? '' };
+  }, [categories, locale]);
 
   const value = useMemo<LibraryData>(() => {
     if (raw !== undefined) mark('data:ready');

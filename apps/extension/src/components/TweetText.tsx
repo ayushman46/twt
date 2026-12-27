@@ -1,5 +1,6 @@
 import { Fragment, useMemo, type MouseEvent, type ReactNode } from 'react';
 import { t } from '@/i18n';
+import { isLinkOnly } from '@/lib/from-file';
 import type { Bookmark } from '@/lib/types';
 import { cn } from './ui/primitives';
 
@@ -54,7 +55,7 @@ export function excerpt(text: string, re: RegExp | null, max = 280, lead = LEAD_
 const CLOSING = /[.,;:!?']*([)\]])/y;
 
 /** The address that starts with `url` at `at`, with the brackets at its end that belong to it: "…/Raft_(algorithm)" and "…/Apple_(Inc.)", but not the last one of "(see …/x)". */
-function wholeUrl(text: string, at: number, url: string): string {
+export function wholeUrl(text: string, at: number, url: string): string {
   let out = url;
   for (;;) {
     CLOSING.lastIndex = at + out.length;
@@ -83,7 +84,7 @@ export function cutAtWord(text: string, max: number): string {
 
 /** What a post says, for a screen reader: one line of at most `max` characters, each address as its site's name. */
 export function postSummary(b: Pick<Bookmark, 'text' | 'card' | 'article' | 'quoted'>, max: number): string {
-  const words = b.text || b.card?.title || b.article?.title || b.quoted?.text || t('common.mediaPost');
+  const words = b.text || b.card?.title || b.article?.title || b.quoted?.text || t(isLinkOnly(b) ? 'card.linkOnly' : 'common.mediaPost');
   const line = words.replace(/https?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*/gi, '$1').replace(/\s+/g, ' ').trim();
   return cutAtWord(line, max);
 }

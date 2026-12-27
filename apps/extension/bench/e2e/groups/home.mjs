@@ -1,5 +1,7 @@
 /** Home: the featured post (open, shuffle, dismiss, undo, reload), the reading list, the numbers and the small-library states. */
+import { join } from 'node:path';
 import { launch } from '../lib/browser.mjs';
+import { SHOTS_DIR } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { ariaIn, axeViolations, clickToastAction, idbAll, idbClear, idbPut, overflowReport, readCount, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, detailPosition, stableCount } from './shared.mjs';
@@ -328,6 +330,152 @@ export async function run({ base, suite }) {
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('/');
       assert(await page.evaluate(() => !!document.activeElement?.closest('[data-first-search]') && !document.activeElement.value), '/ did not go to the field');
+    });
+
+    await suite.check('Home search shows posts as you type: arrows and Enter open one, Esc closes the list, Enter alone goes to the Library', async () => {
+      const FIELD = '[data-first-search] input';
+      await setHash(page, '#/home');
+      await page.waitForSelector(FIELD);
+      const rows = () => page.$$eval('[data-found]', (l) => l.map((e) => e.dataset.found));
+      await page.focus(FIELD);
+      assertEq((await rows()).length, 0, 'rows before typing');
+      await page.keyboard.type('design');
+      await page.waitForSelector('[data-found]', { timeout: 5000 });
+      const found = await rows();
+      assert(found.length > 0 && found.length <= 5, `${found.length} rows`);
+      assertEq(await page.$eval(FIELD, (i) => [i.getAttribute('role'), i.getAttribute('aria-expanded'), i.getAttribute('aria-activedescendant')].join()), 'combobox,true,', 'the field to a screen reader');
+      await page.click('[data-first-search] button[aria-label="Clear search"]');
+      assertEq(await page.$eval(FIELD, (i) => `${i.value}|${document.activeElement === i}`), '|true', 'cleared, and still in the field');
+      await page.keyboard.type('design');
+      await page.waitForSelector('[data-found]', { timeout: 5000 });
+      await page.keyboard.press('ArrowDown');
+      const on = await page.$eval(FIELD, (i) => document.getElementById(i.getAttribute('aria-activedescendant'))?.dataset.found);
+      assertEq(on, found[0], 'row after Down');
+      await page.screenshot({ path: join(SHOTS_DIR, 'home-found.png') });
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('[data-detail]', { timeout: 5000 });
+      assertEq(await page.evaluate(() => location.hash.split('?')[0]), '#/home', 'page');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+      await page.focus(FIELD);
+      await page.waitForSelector('[data-found]', { timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-found]'), { timeout: 5000 });
+      assertEq(await page.$eval(FIELD, (i) => i.value), 'design', 'words after Esc');
+      await page.$eval(FIELD, (i) => i.select());
+      await page.keyboard.type('zzqqxx');
+      await page.waitForFunction(() => /No posts found/.test(document.querySelector('[data-found-posts]')?.innerText ?? ''), { timeout: 5000 });
+      await page.$eval(FIELD, (i) => i.select());
+      await page.keyboard.type('design');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => location.hash.startsWith('#/library/all?q=design'), { timeout: 5000 });
+    });
+
+    await suite.check('"Show all" opens as many posts as it says: without those in the Archive, and in the Archive when they are all there', async () => {
+      const FIELD = '[data-first-search] input';
+      const promised = async () => {
+        await setHash(page, '#/home');
+        await page.waitForSelector(FIELD);
+        await page.$eval(FIELD, (i) => i.select());
+        await page.type(FIELD, 'python', { delay: 10 });
+        await page.waitForSelector('[data-found-all]', { timeout: 5000 });
+        await new Promise((r) => setTimeout(r, 400));
+        return page.$eval('[data-found-all]', (e) => Number(e.textContent.match(/\d+/)?.[0] ?? 1));
+      };
+      const follow = async () => {
+        await page.click('[data-found-all]');
+        await page.waitForFunction(() => location.hash.startsWith('#/library/'), { timeout: 5000 });
+        await settle(page);
+        return [await page.evaluate(() => location.hash.split('?')[0]), await stableCount(page)];
+      };
+      const before = await idbAll(page, 'bookmarks');
+      const all = await promised();
+      assertEq((await follow()).join(), `#/library/all,${all}`, 'nothing archived');
+      const ids = await page.$$eval('main [data-id]', (l) => l.map((e) => e.dataset.id));
+      assert(all > 1 && ids.length === all, `${ids.length} of ${all} on screen`);
+      const archive = async (list) => {
+        await idbPut(page, 'bookmarks', before.map((b) => ({ ...b, archived: list.includes(b.id) ? 1 : 0 })));
+        await setHash(page, '#/home');
+        await reload(page);
+      };
+      await archive(ids.slice(0, 1));
+      const some = await promised();
+      assertEq(some, all - 1, 'promised with one archived');
+      assertEq((await follow()).join(), `#/library/all,${some}`, 'opened with one archived');
+      await archive(ids);
+      const none = await promised();
+      assertEq((await follow()).join(), `#/library/archived,${none}`, 'opened with all of them archived');
+      await idbPut(page, 'bookmarks', before);
+      await setHash(page, '#/home');
+      await reload(page);
+    });
+
+    await suite.check('a newer version: one line on Home once, a dot on Settings until About was opened, nothing with the check off', async () => {
+      const store = (patch) =>
+        page.evaluate((p) => {
+          const k = '__twtdash_preview_storage';
+          const all = JSON.parse(localStorage.getItem(k) ?? '{}');
+          localStorage.setItem(k, JSON.stringify({ ...all, ...p, settings: { ...all.settings, ...p.settings } }));
+        }, patch);
+      const line = () => page.$eval('[data-update-notice]', (e) => `${e.dataset.updateNotice}: ${e.innerText}`).catch(() => '');
+      const dot = () => page.$$eval('[data-update-dot]', (l) => l.filter((e) => e.getClientRects().length).length);
+      const open = async () => {
+        await setHash(page, '#/home');
+        await reload(page);
+        await page.waitForSelector(OPEN);
+        await settle(page);
+      };
+      const latest = { version: '9.9.0', notes: 'New: a test release.' };
+      // Checked a moment ago, so that nothing is asked of the network.
+      const known = { checkedAt: Date.now(), latest, offset: 0 };
+      await store({ updateCheck: known, settings: { updateCheck: false } });
+      await open();
+      assertEq(`${await line()}/${await dot()}`, '/0', 'with the check off');
+      await store({ updateCheck: known, settings: { updateCheck: true } });
+      await open();
+      const said = await line();
+      assert(/^newer: /.test(said) && /9\.9\.0/.test(said) && /New: a test release\./.test(said) && /same folder/i.test(said), `the line: ${said}`);
+      assertEq(await dot(), 1, 'dots');
+      assert(!(await page.$('[role="dialog"], [role="alertdialog"]')), 'something popped up');
+      await page.screenshot({ path: join(SHOTS_DIR, 'home-update-newer.png') });
+      await open();
+      assertEq(`${await line()}/${await dot()}`, '/1', 'the next time: line / dot');
+      await setHash(page, '#/settings/about');
+      await page.waitForFunction(() => /9\.9\.0/.test(document.querySelector('main')?.innerText ?? ''), { timeout: 5000 });
+      await setHash(page, '#/home');
+      await page.waitForFunction(() => ![...document.querySelectorAll('[data-update-dot]')].some((e) => e.getClientRects().length), { timeout: 5000 });
+      await store({ updateCheck: null });
+    });
+
+    await suite.check('after an update: one line, once; that the library is unchanged only when it was compared', async () => {
+      const store = (patch) =>
+        page.evaluate((p) => {
+          const k = '__twtdash_preview_storage';
+          localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) ?? '{}'), ...p }));
+        }, patch);
+      const now = await page.evaluate(() => globalThis.chrome?.runtime?.getManifest?.().version ?? '1.0.0');
+      const line = () => page.$eval('[data-update-notice]', (e) => `${e.dataset.updateNotice}: ${e.innerText}`).catch(() => '');
+      const open = async () => {
+        await setHash(page, '#/home');
+        await reload(page);
+        await page.waitForSelector(OPEN);
+        await settle(page);
+      };
+      // The library's own sum is written a few seconds after it was read.
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}').libraryMark, { timeout: 10_000 });
+      await store({ updated: { from: '0.9.0', to: now } });
+      await open();
+      await page.waitForSelector('[data-update-notice]', { timeout: 10_000 });
+      assert(/^done: /.test(await line()) && /unchanged/i.test(await line()), `compared: ${await line()}`);
+      await page.screenshot({ path: join(SHOTS_DIR, 'home-update-done.png') });
+      await open();
+      assertEq(await line(), '', 'the next time');
+      await store({ updated: { from: '0.9.0', to: now }, libraryMark: { posts: 1, sum: 1 } });
+      await open();
+      await page.waitForSelector('[data-update-notice]', { timeout: 10_000 });
+      assert(!/unchanged/i.test(await line()), `not the same: ${await line()}`);
+      await page.click('[data-update-notice] button');
+      await page.waitForFunction(() => !document.querySelector('[data-update-notice]'), { timeout: 3000 });
     });
 
     await suite.check('right after the first import: help with one search, once, with words that find something', async () => {

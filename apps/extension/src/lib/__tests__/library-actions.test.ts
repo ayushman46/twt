@@ -3,6 +3,7 @@ import { isValidElement } from 'react';
 import { Toolbar } from 'radix-ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button, EmptyState } from '@/components/ui/primitives';
+import { ExportItems } from '@/components/ExportItems';
 import { MenuItem, MenuRadioGroup } from '@/components/ui/overlays';
 import { MasonryGrid } from '@/components/Layouts';
 import { usePostKeys } from '@/hooks/post-keys';
@@ -43,6 +44,7 @@ function find(tree: unknown, is: (type: unknown, props: Props) => boolean): Prop
     if (!isValidElement(node)) return;
     const props = node.props as Props;
     if (is(node.type, props)) found.push(props);
+    if (node.type === ExportItems) return walk(mount(ExportItems, props as Parameters<typeof ExportItems>[0]).render());
     if (typeof props.children === 'function') Object.values(props.children('wide') as Props).forEach(walk);
     else Object.values(props).forEach(walk);
   };
@@ -58,7 +60,7 @@ const item = (tree: unknown, label: string) => find(tree, (type, p) => type === 
 const pill = (tree: unknown) => find(tree, (type, p) => type === Toolbar.Button && /^Sort \d/.test(words(p.children)))[0];
 const loading = (tree: unknown) => find(tree, (type) => (type as { name?: string }).name === 'LoadingPosts').length;
 const nothing = (tree: unknown) => find(tree, (type) => type === EmptyState).length;
-const EXPORTS = ['Copy for Notion', 'Markdown (.md)', 'Spreadsheet (.csv)', 'Obsidian vault (.zip)', 'Backup (.json)'];
+const EXPORTS = ['Copy as list', 'Markdown (.md)', 'Spreadsheet (.csv)', 'Obsidian vault (.zip)', 'Backup (.json)'];
 
 const listeners = new Map<string, Set<(e: unknown) => void>>();
 const press = (key: string, repeat = false) => {
@@ -126,11 +128,22 @@ it('the gallery marks as read and exports what it shows', () => {
   expect(vi.mocked(files.exportCsv).mock.calls[0]![0]!.map((b) => b.id)).toEqual(['1']);
 });
 
-it('an export that would take private notes along says so', () => {
+it('private notes go along only when ticked, and every row says which', () => {
   library([post('1', { note: 'mine' }), post('2')]);
-  expect(item(show(), 'Spreadsheet (.csv)')).toBeUndefined();
+  const menu = mount(ExportItems, find(show(), (type) => type === ExportItems)[0] as Parameters<typeof ExportItems>[0]);
+  const tick = (tree: unknown) => find(tree, (_, p) => typeof p.set === 'function' && 'on' in p)[0];
+  let tree = menu.render();
+  expect(tick(tree)!.on).toBe(false);
+  item(tree, 'Spreadsheet (.csv)').onSelect();
+  expect(vi.mocked(files.exportCsv).mock.lastCall![1]).toMatchObject({ notes: false });
+  tick(tree)!.set(true);
+  tree = menu.render();
+  expect(item(tree, 'Copy as list, with your notes')).toBeDefined();
+  item(tree, 'Spreadsheet with your notes (.csv)').onSelect();
+  expect(vi.mocked(files.exportCsv).mock.lastCall![1]).toMatchObject({ notes: true });
+  // Nothing to choose without a note.
   library([post('2')]);
-  expect(item(show(), 'Spreadsheet (.csv)')).toBeDefined();
+  expect(tick(mount(ExportItems, find(show(), (type) => type === ExportItems)[0] as Parameters<typeof ExportItems>[0]).render())).toBeUndefined();
 });
 
 describe('while the rest of the library is loading', () => {

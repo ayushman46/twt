@@ -11,11 +11,13 @@ import { db, defaultCategories, type Dismissed, type LinkMark } from './db';
 import { demoPicture } from './demo-images';
 import { isFolderMark, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
+import { authorName, isFromFile, isLinkOnly, wordless } from './from-file';
 import { changeTime, invalidateCategories } from './ingest';
 import { everyPost, settled } from './journal';
 import { withRightDates } from './old-dates';
 import { bookmarkTimeFromSortIndex, domainOf, placeOf, positionTime, snowflakeToMs, tweetUrl } from './parse';
 import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
+import { mergeSaved, readSavedSearches, savedSearchesItem, type SavedSearch } from './saved-searches';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from './storage';
 import type { Article, Author, Bookmark, Category, Collection, Facet, LinkCard, LinkRef, Media, Poll, QuotedTweet, RecallCard } from './types';
 import { pushUndo } from './undo';
@@ -49,6 +51,8 @@ export interface twtdashBackup {
   dismissed?: Dismissed[];
   /** Links marked read on the Shelf (full backups only). */
   linkMarks?: LinkMark[];
+  /** Searches saved in Smart views (full backups only). */
+  savedSearches?: SavedSearch[];
 }
 
 /** What a scoped export is about: names the file and titles the Markdown. */
@@ -59,6 +63,11 @@ export interface ExportContext {
   description?: string;
   /** Skip the "Exported N posts" toast. */
   silent?: boolean;
+  /**
+   * The person's private notes go along. Files that people read, and copies, hold them only when this is true. A
+   * backup keeps them unless this is false.
+   */
+  notes?: boolean;
 }
 
 export function download(filename: string, content: BlobPart, type: string) {
@@ -94,9 +103,18 @@ export function exportFileName(ext: string, ctx: ExportContext | undefined, whol
   return `twtdash-${prefix}${scope}-${stamp()}.${ext}`;
 }
 
-function done(count: number, ctx?: ExportContext) {
-  if (!ctx?.silent) toast.success(t('export.done', { count }));
+/** `own`: whether the notes are in the file, where the posts have any. */
+function done(count: number, ctx?: ExportContext, own?: boolean) {
+  if (!ctx?.silent) toast.success(t('export.done', { count }), { description: own === undefined ? undefined : t(own ? 'export.notesIn' : 'export.notesOut', { count }) });
 }
+
+/** The posts for a file that people read or for a copy: without the person's notes unless they were asked for. */
+async function readable(list: readonly Bookmark[] | undefined, ctx: ExportContext | undefined): Promise<{ posts: Bookmark[]; own?: boolean }> {
+  const posts = list ? [...list] : await everyPost();
+  if (!posts.some((b) => b.note.trim())) return { posts };
+  return ctx?.notes ? { posts, own: true } : { posts: withoutNotes(posts), own: false };
+}
+const withoutNotes = (posts: readonly Bookmark[]): Bookmark[] => posts.map((b) => (b.note ? { ...b, note: '' } : b));
 
 function backupSettings(s: Settings): BackupSettings {
   // An explicit allow-list, so a future secret field can never leak into a file.
@@ -121,7 +139,9 @@ function backupSettings(s: Settings): BackupSettings {
 
 export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
   // Which X accounts saved a post is nobody else's business; the next sync notes it again.
-  const bookmarks = list?.map(({ savedBy: _, ...b }): Bookmark => b) ?? (await everyPost());
+  const all = list?.map(({ savedBy: _, ...b }): Bookmark => b) ?? (await everyPost());
+  const without = !!list && ctx?.notes === false && all.some((b) => b.note.trim());
+  const bookmarks = without ? withoutNotes(all) : all;
   const ids = list ? new Set(list.map((b) => b.id)) : null;
   const recall = (await db.recall.toArray()).filter((c) => !ids || ids.has(c.id));
   const collections = await db.collections.toArray();
@@ -143,29 +163,40 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
     rest.recallPrefs = normalizePrefs(await recallPrefsItem.getValue().catch(() => null));
     rest.settings = backupSettings(await getSettings());
     rest.dismissed = await db.dismissed.toArray();
+    rest.savedSearches = readSavedSearches(await savedSearchesItem.getValue().catch(() => []));
     rest.linkMarks = await db.linkMarks.toArray();
   }
   // Posts last: a copy that gets cut short then still holds the collections and categories they belong to.
   const backup: twtdashBackup = { ...rest, bookmarks };
   download(list ? exportFileName('json', ctx, false, 'backup-') : `twtdash-backup-${stamp()}.json`, JSON.stringify(backup, null, 2), 'application/json');
-  done(bookmarks.length, ctx);
+  done(bookmarks.length, ctx, list && all.some((b) => b.note.trim()) ? !without : undefined);
 }
 
 /* ------------------------------------------------------------------ */
 /* Spreadsheet                                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * Spreadsheet apps run text cells starting with these as formulas (CSV injection), full-width forms and leading
- * blanks included. Not covered: a file opened with ";" as the separator, where text after any ";" is a new cell.
- */
+/** Spreadsheet apps run text cells starting with these as formulas (CSV injection), full-width forms and leading blanks included. */
 const FORMULA_START = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/;
+/**
+ * In many countries a spreadsheet opens a file with ";" as the separator. Text after a ";", a tab or a line break is
+ * then a cell of its own. An apostrophe goes before what would run there: anything after "=", and a call or a command
+ * after the other signs. ";-)" and "- a list (like this)" stay as they are.
+ */
+const FORMULA_INSIDE = /([;\t\r\n][^\S\t\r\n]{0,40})(?=[=＝]|[+\-@＋－＠][\s\d.+\-*/@]{0,40}[^\s;(]{0,40}\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/g;
+const GUARD_INSIDE = /([;\t\r\n][^\S\t\r\n]{0,40})'(?=[=＝]|[+\-@＋－＠][\s\d.+\-*/@]{0,40}[^\s;(]{0,40}\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/g;
+
+/** The text of a cell without the apostrophes `csvCell` put in. */
+export const unguarded = (s: string) => (s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s).replace(GUARD_INSIDE, '$1');
 
 function csvCell(v: unknown): string {
   let s = v === undefined || v === null ? '' : String(v);
   // Post text, names and notes are attacker-controlled: a leading quote makes them inert text.
-  if (typeof v === 'string' && FORMULA_START.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v === 'string') {
+    if (FORMULA_START.test(s)) s = `'${s}`;
+    s = s.replace(FORMULA_INSIDE, "$1'");
+  }
+  return /[",;\t\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** Local date and time, the way people type it: 2026-10-16 18:39. */
@@ -186,10 +217,37 @@ export async function linkCleaner(): Promise<Cleaner> {
   }
 }
 
+const bareUrl = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+
+/**
+ * The words of a post with its addresses in full. After a sync they are; in a post from another source the words may hold
+ * the form X shows ("epa.gov/sdwa/drinking-wat…"), which leads nowhere.
+ */
+export function wholeLinks(b: Pick<Bookmark, 'text' | 'links'>): string {
+  let { text } = b;
+  for (const { url, display } of b.links) {
+    const cut = /(?:…|\.\.\.)$/.exec(display)?.[0] ?? '';
+    const shown = bareUrl(cut ? display.slice(0, -cut.length) : display);
+    if (!isWebUrl(url) || !/\w\.\w/.test(shown) || text.includes(bareUrl(url))) continue;
+    for (let at = text.indexOf(shown); at >= 0; at = text.indexOf(shown, at + 1)) {
+      const end = at + shown.length + (text.startsWith('…', at + shown.length) ? 1 : 0);
+      // Not part of another address or word.
+      if (/[\w./:@-]/.test(text[at - 1] ?? '') || /[\w/]/.test(text[end] ?? '')) continue;
+      text = text.slice(0, at) + url + text.slice(end);
+      break;
+    }
+  }
+  return text;
+}
+
+/** Addresses a post gave that are nowhere in these words. */
+export const linksBeside = (b: Pick<Bookmark, 'links' | 'card'>, words: string): string[] =>
+  [...new Set([...b.links.map((l) => l.url), b.card?.url ?? ''])].filter((u) => isWebUrl(u) && !/^https?:\/\/t\.co\//i.test(u) && !words.includes(bareUrl(u)));
+
 /** The post with what X shows below it: the title and preview of an article, poll choices, the quoted post. */
-function fullText(b: Bookmark): string {
+export function fullText(b: Bookmark): string {
   const quoted = b.quoted && `${t('export.quoting', { handle: b.quoted.author.handle })} ${b.quoted.text}`;
-  return [b.text, b.article?.title, b.article?.preview, ...(b.poll?.options ?? []).map((o) => `- ${o.label}`), quoted].filter(Boolean).join('\n');
+  return [wholeLinks(b), b.article?.title, b.article?.preview, ...(b.poll?.options ?? []).map((o) => `- ${o.label}`), quoted].filter(Boolean).join('\n');
 }
 
 /** No post ID column: spreadsheets round 19-digit numbers, and the link already ends in the exact ID. */
@@ -235,9 +293,9 @@ export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> 
 }
 
 export async function exportCsv(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await everyPost());
-  download(exportFileName('csv', ctx, !list), await buildCsv(bookmarks), 'text/csv;charset=utf-8');
-  done(bookmarks.length, ctx);
+  const { posts, own } = await readable(list, ctx);
+  download(exportFileName('csv', ctx, !list), await buildCsv(posts), 'text/csv;charset=utf-8');
+  done(posts.length, ctx, own);
 }
 
 /* ------------------------------------------------------------------ */
@@ -297,9 +355,10 @@ interface MdLookups {
 /** One post as Markdown blocks: author line, quote, images, links, note. */
 function postBlocks(b: Bookmark, { cols, clean }: MdLookups, heading = '###'): string[] {
   const lines: string[] = [];
-  lines.push(`${heading} ${mdLine(b.author.name || b.author.handle)} (@${mdLine(b.author.handle)}) · ${postDate(b.createdAt)}`, '');
+  const handle = b.author.handle ? ` (@${mdLine(b.author.handle)})` : '';
+  lines.push(`${heading} ${mdLine(b.author.name || b.author.handle || authorName(b.author))}${handle} · ${postDate(b.createdAt)}`, '');
   const title = b.article?.title;
-  const words = [quote(mdPlain(b.text || title || t('export.mediaPost')))];
+  const words = [quote(mdPlain(wholeLinks(b) || title || wordless(b, 'export.mediaPost')))];
   if (b.text && title) words.push(`> **${mdLine(title)}**`);
   if (b.article?.preview) words.push(quote(mdPlain(b.article.preview)));
   if (b.poll) words.push(b.poll.options.map((o) => `> - ${quote(mdLine(o.label)).slice(2)}`).join('\n'));
@@ -349,19 +408,30 @@ export async function buildMarkdown(list: readonly Bookmark[], ctx?: ExportConte
 }
 
 export async function exportMarkdown(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await everyPost());
-  download(exportFileName('md', ctx, !list), await buildMarkdown(bookmarks, ctx), 'text/markdown;charset=utf-8');
-  done(bookmarks.length, ctx);
+  const { posts, own } = await readable(list, ctx);
+  download(exportFileName('md', ctx, !list), await buildMarkdown(posts, ctx), 'text/markdown;charset=utf-8');
+  done(posts.length, ctx, own);
 }
 
-/** The clipboard API first; where the browser refuses it (page not focused, an older browser), the classic copy command. */
-export async function writeClipboard(text: string): Promise<boolean> {
+/**
+ * The clipboard API first; where the browser refuses it (page not focused, an older browser), the classic copy command.
+ * `html`: the same as rich text. The app it is pasted into takes the one it knows.
+ */
+export async function writeClipboard(text: string, html?: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    if (html === undefined) await navigator.clipboard.writeText(text);
+    else await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
     return true;
   } catch {
     /* fall through to the copy command */
   }
+  const both = (e: ClipboardEvent) => {
+    if (html === undefined || !e.clipboardData) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+    e.clipboardData.setData('text/html', html);
+  };
+  document.addEventListener('copy', both, true);
   try {
     const back = document.activeElement as HTMLElement | null;
     const area = document.createElement('textarea');
@@ -377,6 +447,8 @@ export async function writeClipboard(text: string): Promise<boolean> {
     return ok;
   } catch {
     return false;
+  } finally {
+    document.removeEventListener('copy', both, true);
   }
 }
 
@@ -386,13 +458,13 @@ export async function writeClipboard(text: string): Promise<boolean> {
  * Returns false (after a toast) when the clipboard is unavailable.
  */
 export async function copyMarkdown(list?: Bookmark[], ctx?: ExportContext): Promise<boolean> {
-  const bookmarks = list ?? (await everyPost());
-  const md = await buildMarkdown(bookmarks, ctx);
+  const { posts, own } = await readable(list, ctx);
+  const md = await buildMarkdown(posts, ctx);
   if (!(await writeClipboard(md))) {
     if (!ctx?.silent) toast.error(t('export.copyFailed'), { description: t('export.copyFailedDesc') });
     return false;
   }
-  if (!ctx?.silent) toast.success(t('export.copied', { count: bookmarks.length }), { description: t('export.copiedHint') });
+  if (!ctx?.silent) toast.success(t('export.copied', { count: posts.length }), { description: [t('export.copiedHint'), own === undefined ? '' : t(own ? 'export.notesIn' : 'export.notesOut', { count: posts.length })].filter(Boolean).join(' ') });
   return true;
 }
 
@@ -415,7 +487,7 @@ export function obsidianTag(tag: string): string | null {
 /** A file name Obsidian, Windows and macOS all accept. */
 function noteName(b: Bookmark): string {
   const bare = (s = '') => s.replace(/https?:\/\/\S+/g, '').trim();
-  const words = (bare(b.text) || bare(b.article?.title) || (b.text ? '' : t('export.mediaPost')))
+  const words = (bare(b.text) || bare(b.article?.title) || (b.text ? '' : isLinkOnly(b) ? b.id : t('export.mediaPost')))
     .replace(/[\\/:*?"<>|#^[\]\r\n\t`]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -424,7 +496,8 @@ function noteName(b: Bookmark): string {
     .join(' ')
     .slice(0, 60)
     .replace(/[^\p{L}\p{M}\p{N}]+$/u, '');
-  return `${localDay(b.createdAt)} @${b.author.handle.replace(/[^\w]/g, '')}${words ? ` ${words}` : ''}`;
+  const handle = b.author.handle.replace(/[^\w]/g, '');
+  return `${localDay(b.createdAt)}${handle ? ` @${handle}` : ''}${words ? ` ${words}` : ''}`;
 }
 
 const yamlStr = (s: string) => JSON.stringify(s);
@@ -435,7 +508,7 @@ function noteFor(b: Bookmark, cat: string, lookups: MdLookups): string {
   const front = [
     '---',
     `author: ${yamlStr(b.author.name || b.author.handle)}`,
-    `handle: ${yamlStr(`@${b.author.handle}`)}`,
+    `handle: ${yamlStr(b.author.handle && `@${b.author.handle}`)}`,
     `url: ${yamlStr(b.url)}`,
     `posted: ${localDay(b.createdAt)}`,
     `saved: ${localDay(b.savedAt)}`,
@@ -478,10 +551,10 @@ export async function buildVault(list: readonly Bookmark[], ctx?: ExportContext,
 
 /** Obsidian-ready vault: one Markdown note per post with front-matter, plus an index note. */
 export async function exportObsidian(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await everyPost());
-  const zip = await buildVault(bookmarks, ctx);
+  const { posts, own } = await readable(list, ctx);
+  const zip = await buildVault(posts, ctx);
   download(exportFileName('zip', ctx, !list, 'obsidian-'), zip as BlobPart, 'application/zip');
-  done(bookmarks.length, ctx);
+  done(posts.length, ctx, own);
 }
 
 /* ------------------------------------------------------------------ */
@@ -562,7 +635,7 @@ function xMedia(v: unknown): string | undefined {
 
 /** "Open on X" must open X, whatever the file says. Sample posts link to example.com. */
 const POST_URL = /^https?:\/\/(?:(?:www\.|mobile\.)?(?:x|twitter)\.com\/\w+\/status\/[\w-]+|example\.com\/twtdash-demo\/[\w-]+)$/i;
-function postUrl(url: string, handle: string, id: string): string {
+export function postUrl(url: string, handle: string, id: string): string {
   if (POST_URL.test(url)) return url;
   return tweetUrl(/^\w{1,15}$/.test(handle) && /^\d+$/.test(id) ? handle : 'i', id.replace(/[^\w-]/g, ''));
 }
@@ -951,6 +1024,12 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookma
       else to[k] = from[k];
     }
   }
+  // Both from a file of another tool: the one here may be a bare link.
+  else if (isLinkOnly(mine) && isFromFile(theirs)) {
+    next.text = theirs.text;
+    next.facets = theirs.facets;
+    if (!mine.author.handle && theirs.author.handle) [next.author, next.url] = [theirs.author, theirs.url];
+  }
   if (newerThan(theirs.editedAt, mine.editedAt)) next.editedAt = theirs.editedAt;
   if (!laterSelf) {
     // Two notes, and neither is known to replace the other: both stay.
@@ -1079,9 +1158,15 @@ function settingsPatch(now: Settings, file: ReturnType<typeof readSettings>): Re
 }
 
 /** Same data, whatever the key order; `undefined` counts as absent. */
-const same = (a: object, b: object) => {
+export const same = (a: object, b: object) => {
   const flat = (o: object) => JSON.stringify(Object.entries(o).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
   return flat(a) === flat(b);
+};
+
+/** The same all the way down: Chrome's storage gives objects back with their fields in the order of the alphabet. */
+const sameDeep = (a: unknown, b: unknown) => {
+  const sorted = (_: string, v: unknown) => (isRow(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
+  return JSON.stringify(a, sorted) === JSON.stringify(b, sorted);
 };
 
 /** Preferences a file never changes by itself: they decide what is saved, what is deleted, and whether updates are noticed. */
@@ -1103,7 +1188,7 @@ function askAboutPrefs(prefs: Partial<Omit<Settings, 'ai'>>) {
 }
 
 /** One row a restore wrote, and what was there before (nothing for a new one). */
-interface Change<T, A = T> {
+export interface Change<T, A = T> {
   before?: T;
   after: A;
 }
@@ -1120,7 +1205,7 @@ async function putBack<T extends { id: string }, A extends { id: string }>(table
 }
 
 /** Everything a restore wrote to the library, by table. */
-interface LibraryChanges {
+export interface LibraryChanges {
   posts: Change<Bookmark, PostStamp>[];
   collections: Change<Collection>[];
   categories: Change<Category>[];
@@ -1129,7 +1214,7 @@ interface LibraryChanges {
   linkMarks: Change<LinkMark>[];
 }
 
-async function undoLibrary(c: LibraryChanges): Promise<number> {
+export async function undoLibrary(c: LibraryChanges): Promise<number> {
   await settled();
   const count = await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed, db.linkMarks], async () => {
     // The new time makes open pages notice.
@@ -1194,6 +1279,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   const theirStats = shared ? null : readRecallStats(data.recallStats);
   const theirPrefs = !shared && isRow(data.recallPrefs) ? normalizePrefs(data.recallPrefs) : null;
   const theirSettings = readSettings(shared ? null : data.settings);
+  const theirSearches = shared ? [] : readSavedSearches(data.savedSearches);
 
   // Preferences and streaks live outside IndexedDB: written first, put back if the library can't be (or on Undo).
   const undo: Array<() => Promise<number>> = [];
@@ -1201,7 +1287,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   const replace = async <T extends object>(item: WxtStorageItem<T, any>, was: T, next: T) => {
     if (same(was, next)) return;
     undo.push(async () => {
-      if (!same(await item.getValue(), next)) return 0;
+      if (!sameDeep(await item.getValue(), next)) return 0;
       await item.setValue(was);
       return 1;
     });
@@ -1222,6 +1308,10 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
         ...(mine.categories.length || mine.everything ? {} : { categories: theirPrefs.categories, everything: theirPrefs.everything }),
         hideFirst: mine.hideFirst && theirPrefs.hideFirst,
       });
+    }
+    if (theirSearches.length) {
+      const was = readSavedSearches(await savedSearchesItem.getValue());
+      await replace(savedSearchesItem, was, mergeSaved(was, theirSearches, mergeCollections(await db.collections.toArray(), cols.rows).ids));
     }
     const was = await getSettings();
     const patch = settingsPatch(was, theirSettings);

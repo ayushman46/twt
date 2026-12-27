@@ -9,6 +9,7 @@ import { archivePosts, readPosts, removePosts, removePostsFromCollection, starPo
 import { fmtCompact, fmtLongDate, fmtNumber, isoTime } from '@/lib/format';
 import { pageOf, postHidden, postPopped, postShown } from '@/lib/post-history';
 import { fromAuthor } from '@/lib/query';
+import { relatedPosts } from '@/lib/related-posts';
 import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary } from '@/hooks/library';
@@ -20,11 +21,13 @@ import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
 import { Dot, PostDate } from './PostDate';
 import { savedTimeKnown } from './home/saved-time';
+import { CitePapers } from './shelf/CitePapers';
 import { TagCombobox } from './TagCombobox';
 import { Metrics, READ_TEXT, RemovedFromXChip, StarIcon, isIndic, readScale } from './TweetCard';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
 import { HAS_AI } from '@/lib/build';
 import { TranslateButton, isForeign } from './TranslateButton';
+import { authorName, isFromFile, isLinkOnly } from '@/lib/from-file';
 import { TweetText, postDir, postLang, postSummary } from './TweetText';
 import { LazyTip, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, Tip, focusOrigin, returnFocus } from './ui/overlays';
 import { Button, Textarea, cn } from './ui/primitives';
@@ -116,11 +119,11 @@ function MiniRow({ b, onOpen }: { b: Bookmark; onOpen: (id: string) => void }) {
       <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
       <div className="min-w-0 flex-1">
         <div className="flex text-[12px] whitespace-nowrap text-muted">
-          <span className="min-w-0 truncate font-medium text-fg-2">{b.author.name}</span>
+          <span className="min-w-0 truncate font-medium text-fg-2">{authorName(b.author)}</span>
           <Dot />
           <PostDate b={b} className="shrink-0" />
         </div>
-        <div lang={b.text ? postLang(b.lang) : undefined} dir={postDir(b.text ? b.lang : undefined)} className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t('common.mediaPost')}</div>
+        <div lang={b.text ? postLang(b.lang) : undefined} dir={postDir(b.text ? b.lang : undefined)} className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg">{b.text || b.card?.title || t(isLinkOnly(b) ? 'card.linkOnly' : 'common.mediaPost')}</div>
       </div>
     </button>
   );
@@ -154,6 +157,7 @@ function Field({ label, children, id, htmlFor, phone, stacked }: { label: string
 
 /** "12 December 2026 · from your bookmarks": the label beside it already says Saved. */
 function savedText(b: Bookmark, t: ReturnType<typeof useT>): string {
+  if (isFromFile(b)) return t('detail.savedOnFile', { date: fmtLongDate(b.savedAt) });
   const like = b.sources.includes('like');
   return t(like ? (b.sources.includes('bookmark') ? 'detail.savedOnBoth' : 'detail.savedOnLikes') : 'detail.savedOnBookmarks', { date: fmtLongDate(b.savedAt) });
 }
@@ -218,23 +222,6 @@ function announcePosition(text: string) {
 export const moreFromAuthor = (b: Bookmark, all: Bookmark[]): Bookmark[] =>
   b.author.handle ? all.filter((x) => x.id !== b.id && x.author.handle === b.author.handle).sort((x, y) => y.savedAt - x.savedAt).slice(0, 3) : [];
 
-/** Up to four other posts of the same category, not those in `skip`: those that share a tag, or else (`byTag` false) the latest. */
-export function relatedPosts(b: Bookmark, all: Bookmark[], skip: Bookmark[]): { byTag: boolean; posts: Bookmark[] } {
-  const seen = new Set([b.id, ...skip.map((x) => x.id)]);
-  // The best four so far, best first: sorting a category of thousands would delay every step from post to post.
-  const top: { x: Bookmark; shared: number }[] = [];
-  for (const x of all) {
-    if (x.category !== b.category || x.archived || seen.has(x.id)) continue;
-    const shared = b.tags.length ? x.tags.filter((tag) => b.tags.includes(tag)).length : 0;
-    let at = top.length;
-    while (at && (shared - top[at - 1]!.shared || x.savedAt - top[at - 1]!.x.savedAt) > 0) at--;
-    if (at < 4) top.splice(at, 0, { x, shared });
-    if (top.length > 4) top.pop();
-  }
-  const byTag = !!top[0]?.shared;
-  return { byTag, posts: top.filter((r) => !byTag || r.shared).map((r) => r.x) };
-}
-
 /** What the panel shows. Kept after closing, so the words stay as they were while the panel leaves. */
 interface Shown {
   b: Bookmark;
@@ -242,7 +229,7 @@ interface Shown {
   total: number;
   before?: Bookmark;
   after?: Bookmark;
-  related: { author: Bookmark[]; similar: ReturnType<typeof relatedPosts> };
+  related: { author: Bookmark[]; similar: Bookmark[] };
   highlight?: string[];
 }
 
@@ -335,7 +322,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
         // Within the side padding, so nothing overflows.
         bodyRef.current?.animate([{ opacity: 0.4, transform: `translateX(${back ? -8 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: 120, easing: 'ease-out' });
       }
-      if (index >= 0) announcePosition(t('detail.positionText', { n: index + 1, total: items.length, name: b.author.name || `@${b.author.handle}`, text: postSummary(b, 160) }));
+      if (index >= 0) announcePosition(t('detail.positionText', { n: index + 1, total: items.length, name: authorName(b.author), text: postSummary(b, 160) }));
     }
     session.current = { id: b.id, index };
     lastShown.current = b.id;
@@ -387,7 +374,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   }, [collectionsOpen, categoryOpen]);
 
   const related = useMemo(() => {
-    if (!b) return { author: [], similar: { byTag: false, posts: [] } };
+    if (!b) return { author: [], similar: [] };
     const author = moreFromAuthor(b, lib.bookmarks);
     return { author, similar: relatedPosts(b, lib.bookmarks, author) };
   }, [b, lib.bookmarks]);
@@ -682,12 +669,13 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
               ) : null}
               {b.card ? <LinkPreview card={b.card} full className="mt-5" /> : null}
               {b.quoted ? <QuotedPost q={b.quoted} full highlight={highlight} onHashtag={onSearch} onMention={(h) => onSearch(fromAuthor(h))} className="mt-5" /> : null}
+              <CitePapers key={`cite-${b.id}`} b={b} touch={phone} className="mt-2" />
 
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
                 <time dateTime={isoTime(b.createdAt)}>{fmtLongDate(b.createdAt)}</time>
                 <Metrics b={b} />
               </div>
-              {b.partial ? <p className="mt-3 text-[13px] text-muted">{t('detail.partial')}</p> : null}
+              {b.partial ? <p className="mt-3 text-[13px] text-muted">{t(!isFromFile(b) ? 'detail.partial' : isLinkOnly(b) ? 'detail.linkOnly' : 'detail.fromFile')}</p> : null}
               {b.removedFromX ? (
                 <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-muted">
                   <RemovedFromXChip b={b} />
@@ -784,13 +772,13 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                   </div>
                 </section>
               ) : null}
-              {related.similar.posts.length ? (
+              {related.similar.length ? (
                 <section className="mt-9" aria-labelledby="detail-related">
                   <h3 id="detail-related" className={LABEL}>
-                    {related.similar.byTag ? t('detail.related') : t('detail.moreIn', { category: category ? catName(category) : b.category })}
+                    {t('detail.related')}
                   </h3>
                   <div className="mt-1.5">
-                    {related.similar.posts.map((x) => (
+                    {related.similar.map((x) => (
                       <MiniRow key={x.id} b={x} onOpen={openDetail} />
                     ))}
                   </div>
@@ -815,7 +803,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
       </>
     );
   };
-  const nameOf = (b: Bookmark) => b.author.name || `@${b.author.handle}`;
+  const nameOf = (b: Bookmark) => authorName(b.author);
   const titleCls = 'truncate text-section text-fg outline-none';
 
   if (docked && shown) {

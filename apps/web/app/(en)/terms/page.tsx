@@ -54,7 +54,7 @@ export default function TermsPage() {
       <h2 id="your-data">3. Your data</h2>
       <p>
         Your library belongs to you and is stored locally in your browser. We don&apos;t have a copy, so you are responsible
-        for keeping backups — use the built-in JSON, CSV or Markdown export. If you use your own NVIDIA API key, you are
+        for keeping backups: use Full backup in Settings. CSV and Markdown files don&apos;t hold everything. If you use your own NVIDIA API key, you are
         responsible for that key and for complying with NVIDIA&apos;s terms for it.
       </p>
 

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { fmtShortDate } from '@/lib/format';
+import { authorName, wordless } from '@/lib/from-file';
 import type { Resource } from '@/lib/resources';
 import type { Bookmark } from '@/lib/types';
 import { Avatar } from '../Brand';
@@ -18,6 +19,7 @@ export interface ShelfActions {
   /** Keys of the links marked read. */
   read: ReadonlySet<string>;
   onRead: (r: Resource) => void;
+  onCite: (r: Resource) => void;
 }
 
 /** Two people or more is worth saying. One is only whoever posted it. */
@@ -36,9 +38,9 @@ function PostsList({ r, onPick, onFind }: { r: Resource; onPick: (id: string) =>
             <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={24} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[12px] text-muted">
-                <span className="font-medium text-fg">{b.author.name || b.author.handle}</span> · {savedTimeKnown(b) ? t('shelf.savedWhen', { when: fmtShortDate(b.savedAt) }) : <PostDate b={b} />}
+                <span className="font-medium text-fg">{authorName(b.author)}</span> · {savedTimeKnown(b) ? t('shelf.savedWhen', { when: fmtShortDate(b.savedAt) }) : <PostDate b={b} />}
               </span>
-              <span className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg-2">{b.text || b.card?.title || b.article?.title || t('common.mediaPost')}</span>
+              <span className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-fg-2">{b.text || b.card?.title || b.article?.title || wordless(b)}</span>
             </span>
           </button>
         ))}

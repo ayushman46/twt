@@ -4,7 +4,7 @@ import {
   Bookmark,
   Bot,
   CheckCheck,
-  ClipboardCopy,
+  
   Ellipsis,
   ExternalLink,
   Images,
@@ -22,12 +22,13 @@ import {
 } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
 import { Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { catDescription, catName, tMaybe, tOr, useLocale, useT, type MessageKey } from '@/i18n';
 import { HAS_AI } from '@/lib/build';
 import { DEMO_PREFIX } from '@/lib/demo';
-import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
+import type { ExportContext } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
-import { archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
+import { ACTION_TOAST_MS, archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
 import { applyOperators, asksForArchived, authorMatches, matchesScope, mayRelate, operatorCount, orderInUse, parseQuery, pickedOrder, queryFilters, queryWarnings, resolveByName, SORT_LABELS, SORT_MENU, sortBookmarks, withFilter, withoutUnfinished, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
 import { listed, searchIndex, wordsUsed, type SearchHits } from '@/lib/scan-search';
@@ -38,15 +39,18 @@ import type { Bookmark as Post } from '@/lib/types';
 import { repeatChoice } from '@/lib/repeat-choice';
 import { useLibrary } from '@/hooks/library';
 import { gapAt, type Place } from '@/hooks/post-keys';
-import { navigate, searchLibrary, type Route } from '@/hooks/route';
+import { navigate, scopeHash, searchLibrary, type Route } from '@/hooks/route';
 import { announce, inOverlay, isControlTarget, isTypingTarget, rangeIds, useUi } from '@/store/ui';
 import { Avatar } from '@/components/Brand';
+import { SavedSearchButton, SavedSearchGroup } from '@/components/SavedSearch';
+import { useSavedSearches } from '@/hooks/saved-searches';
+import { findSaved } from '@/lib/saved-searches';
+import { closeNote } from '@/components/library/close-note';
 import { BulkBar } from '@/components/BulkBar';
 import { CategoryGlyph } from '@/components/CategoryGlyph';
 import { CollectionGlyph } from '@/components/CollectionGlyph';
 import { DetailPanel } from '@/components/DetailPanel';
-import { ForAiMenuItems } from '@/components/ForAiDialog';
-import { exportLabels, runExport } from '@/components/run-export';
+import { ExportItems } from '@/components/ExportItems';
 import { askToSort } from '@/lib/send-to-ai';
 import { usePhone } from '@/hooks/media';
 import { galleryColumns, GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
@@ -62,7 +66,7 @@ import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
 import { firstOnScreen, focusCard, isFarAway, useKeepPlace } from '@/components/library/use-place';
 import { barsBottom, stickyBottom, virtualRegistry, type Direction } from '@/components/VirtualMasonry';
 import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, Popover, PopoverTrigger, Tip } from '@/components/ui/overlays';
-import { Button, EmptyState, Input, Kbd, Page, PageChromeContext, cn } from '@/components/ui/primitives';
+import { Button, EmptyState, Input, Page, PageChromeContext, cn } from '@/components/ui/primitives';
 import { useReadingPaneDocked } from '@/components/ui/reading-pane';
 import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Segmented } from '@/components/ui/segmented';
@@ -127,7 +131,7 @@ export function scopeTitle(route: Route, lib: ReturnType<typeof useLibrary>, t: 
 }
 
 /** What is on screen: the scope's name, how many posts, and the one thing you can do to the scope itself. An explanation is the title's tooltip. */
-function ScopeTitle({ route, count, of, fit }: { route: Route; count: number; of?: number; fit: BarFit }) {
+function ScopeTitle({ route, count, of, fit, search }: { route: Route; count: number; of?: number; fit: BarFit; /** Beside the title while something is searched for. */ search?: ReactNode }) {
   const t = useT();
   const lib = useLibrary();
   const openCollectionDialog = useUi((s) => s.openCollectionDialog);
@@ -219,7 +223,7 @@ function ScopeTitle({ route, count, of, fit }: { route: Route; count: number; of
       <span data-count={lib.partial || lib.loading ? undefined : count} className="tabular shrink-0 text-[13px] whitespace-nowrap text-muted">
         {lib.partial || lib.loading ? '…' : of !== undefined && of !== count ? t('library.countOf', { count: fmtNumber(count), total: fmtNumber(of) }) : fmtNumber(count)}
       </span>
-      {actions}
+      {search ?? actions}
     </div>
   );
 }
@@ -295,19 +299,11 @@ function SearchNotes({ pq, hits, posts, offered, setQuery }: { pq: ParsedQuery; 
   // While the field offers the values for it, a filter without one needs no line, which would push the posts down.
   const shown = warnings.filter((w) => !w.atEnd || (settled === pq.raw && !(offered && w.reason === 'missing-value'))).slice(0, 2);
   // Of the posts listed, not of all in the library: a filter may leave out those that had a related word.
-  const { corrections: corrected, related } = useMemo(() => (hits ? wordsUsed(posts, hits) : { corrections: [], related: [] }), [hits, posts]);
-  const partial = !!posts.length && !!hits?.partial;
-  if (!shown.length && !corrected.length && !related.length && !partial) return null;
+  const close = useMemo(() => (hits && posts.length ? closeNote(t, { partial: hits.partial, ...wordsUsed(posts, hits) }) : ''), [t, hits, posts]);
+  if (!shown.length && !close) return null;
   return (
     <div role="status" data-search-notes className="mt-2 space-y-1 text-[13px] leading-5 text-muted">
-      {corrected.length ? (
-        <p>{t('library.corrected', { typed: corrected.map((c) => c.typed).join(', '), used: corrected.flatMap((c) => c.used.slice(0, 2)).join(', ') })}</p>
-      ) : null}
-      {related.length ? (
-        <p>{t(partial ? 'library.relatedSome' : 'library.related', { typed: related.map((c) => c.typed).join(', '), used: [...new Set(related.flatMap((c) => c.used.slice(0, 2)))].slice(0, 4).join(', ') })}</p>
-      ) : partial && !corrected.length ? (
-        <p>{t('library.partialMatch')}</p>
-      ) : null}
+      {close ? <p>{close}</p> : null}
       {shown.map((w) => (
         <p key={w.index}>
           {t(w.reason === 'unknown-operator' && w.token.startsWith('-') ? 'library.warn.unknownOperatorHidden' : WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value })}
@@ -358,6 +354,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const setSelectMode = useUi((s) => s.setSelectMode);
   const searchRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   /** An operator of the help was chosen: once the filters are closed the field takes over, with the caret this far before its end. */
   const operatorBegun = useRef<number | null>(null);
   const phone = usePhone();
@@ -375,7 +372,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     }
   }, [known, settings.defaultView]);
   const tableAsList = phone && wanted === 'table';
-  const view: ViewMode = tableAsList ? 'list' : wanted;
+  /** "Show only what is selected": these posts are the list, in place of the search. One that is unselected stays until this ends. */
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  // The gallery leaves out posts without pictures, and here each of them counts.
+  const view: ViewMode = tableAsList ? 'list' : picked && wanted === 'gallery' ? 'grid' : wanted;
   const density = tableAsList ? 'compact' : settings.density;
   const viewOptions = phone ? VIEW_OPTIONS.filter((v) => v.id !== 'table') : VIEW_OPTIONS;
   const singleKeys = settings.singleKeyShortcuts;
@@ -417,10 +417,11 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const effectiveSort = orderInUse(sort, worded);
   const pickSort = useCallback((s: SortKey) => setSort(pickedOrder(s, worded)), [setSort, worded]);
   const items = useMemo(() => {
+    if (picked) return sortBookmarks(lib.bookmarks.filter((b) => picked.has(b.id)), effectiveSort === 'relevance' ? 'saved' : effectiveSort);
     if (!scores) return sortBookmarks(filtered, effectiveSort);
     const found = listed(filtered, scores);
     return sortBookmarks(found.posts, effectiveSort, found.scores);
-  }, [filtered, scores, effectiveSort]);
+  }, [filtered, scores, effectiveSort, picked, lib.bookmarks]);
 
   /** The categories the search is narrowed to, however they were written. */
   const chosenCategories = useMemo(() => {
@@ -451,8 +452,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
   // With a corrected spelling, what is marked in the posts is the word they really contain.
   const highlight = useMemo(() => (scores?.corrections.length || scores?.also.length || scores?.related.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used), ...scores.related.flatMap((c) => c.used), ...scores.also] : pq.highlight), [pq.highlight, scores]);
-  const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}`;
+  const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}|${picked ? 'picked' : ''}`;
   const filtering = !!query.trim();
+  const savedList = useSavedSearches();
+  const savedSearch = { now: { q: query, sort, scope: route.scope }, list: savedList, saved: findSaved(savedList, query, route.scope) };
   const activeFilters = operatorCount(pq);
   const title = scopeTitle(route, lib, t);
   const exportCtx: ExportContext = { name: route.scope.kind === 'all' && !filtering ? undefined : title, description: route.scope.kind === 'collection' ? lib.collectionMap.get(route.scope.value ?? '')?.description : undefined };
@@ -471,14 +474,18 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   // Latest values for the stable callbacks and the key handler.
   const live = useRef({ items: shown, selection, activeId, focusId, query, selectMode, docked, lib });
   live.current = { items: shown, selection, activeId, focusId, query, selectMode, docked, lib };
+  const address = useRef('');
+  address.current = withLibraryAddress(scopeHash(route.scope), { q: query, sort });
   /** The selection as it was when the range anchor was set: Shift+click / Shift+J extend from it. */
   const rangeBase = useRef<Set<string>>(new Set());
   const lastIndex = useRef(0);
   const focusRoute = useRef(routeKey);
 
-  // Reset selection & focus when the view changes, or a link changes its search (typing does not make a new `route`). A new view starts at the top; coming Back to one returns to where it was.
+  // Reset focus when the view changes, or a link changes its search (typing does not make a new `route`). What is selected stays selected, in another place of the library as in another search: the bulk bar says how many are not shown. A new view starts at the top; coming Back to one returns to where it was.
+  const selectedIn = useRef(routeKey);
   useEffect(() => {
-    setSelectMode(false);
+    if (selectedIn.current !== routeKey && !useUi.getState().selection.size) setSelectMode(false);
+    selectedIn.current = routeKey;
     setFocus(null);
     const y = takePendingScroll();
     window.scrollTo({ top: 0 });
@@ -494,24 +501,18 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     });
   }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // What a search or the gallery hides is no longer selected: a key or the bulk bar only ever acts on posts with a visible tick.
-  // Not on every change of the list: starring or reading a post inside Unread or Starred must not shrink a selection in use.
-  const dropHidden = useCallback(() => {
-    const ui = useUi.getState();
-    if (!ui.selection.size) return;
-    const listed = new Set(live.current.items.map((b) => b.id));
-    rangeBase.current = new Set([...rangeBase.current].filter((id) => listed.has(id)));
-    if (ui.anchorId && !listed.has(ui.anchorId)) ui.setAnchor(null);
-    const kept = [...ui.selection].filter((id) => listed.has(id));
-    if (kept.length < ui.selection.size) ui.setSelection(kept);
-  }, []);
+  // What a search hides stays selected, and the bulk bar says how many. Only posts that are gone from the library go.
   useEffect(() => {
-    if (lib.loading) return;
-    if (document.activeElement !== searchRef.current) return dropHidden();
-    // Half a word ("design fr" on the way to "design from:…") hides posts for a moment: wait for a pause, or for focus to leave the box.
-    const timer = setTimeout(dropHidden, 500);
-    return () => clearTimeout(timer);
-  }, [deferredQuery, view, lib.loading, dropHidden]);
+    if (lib.loading || lib.partial) return;
+    const ui = useUi.getState();
+    const there = [...ui.selection].filter((id) => lib.byId.has(id));
+    if (there.length < ui.selection.size) ui.setSelection(there);
+  }, [lib.byId, lib.loading, lib.partial]);
+  // The list of the selected posts is left by searching, by going elsewhere, and with the selection.
+  useEffect(() => setPicked(null), [query, routeKey]);
+  useEffect(() => {
+    if (!selection.size) setPicked(null);
+  }, [selection.size]);
 
   // The search and sort live in the address (#/library/all?q=…&sort=…), rewritten in place so typing adds no history.
   useEffect(() => {
@@ -545,14 +546,28 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     };
   }, []);
 
-  // Leaving the library ends select mode.
+  // Leaving the library ends select mode: elsewhere there is no bar to show what is selected. More than one post took some work to pick, so it says so, with the way back.
   useEffect(
     () => () => {
-      useUi.getState().setSelectMode(false);
+      const { selection, setSelection, setSelectMode } = useUi.getState();
+      const back = address.current;
+      setSelectMode(false);
+      if (selection.size > 1) {
+        toast(t('library.selectionLeft', { count: selection.size }), {
+          duration: ACTION_TOAST_MS,
+          action: {
+            label: t('library.selectAgain'),
+            onClick: () => {
+              navigate(back);
+              setSelection(selection);
+            },
+          },
+        });
+      }
       // What was said about these posts has been spoken: it does not stay behind on another screen.
       useUi.setState({ liveMessage: '' });
     },
-    [],
+    [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // On a phone the bulk bar takes the tab bar's place: Back leaves the selection first, then the library (lib/select-history).
@@ -599,7 +614,10 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     announcedFor.current ??= key;
     if (lib.loading || lib.partial || announcedFor.current === key) return;
     announcedFor.current = key;
-    const found = t('library.resultsAnnounce', { count: shown.length });
+    const listed = new Set(selection.size ? shown.map((b) => b.id) : []);
+    const unseen = [...selection].filter((id) => !listed.has(id)).length;
+    // What the bulk bar shows to the eye: posts are still selected that this list does not have.
+    const found = [t('library.resultsAnnounce', { count: shown.length }), unseen && `${t('bulk.selected', { count: selection.size })}, ${t('bulk.unseen', { count: unseen })}`].filter(Boolean).join('. ');
     announce(authorName ? `${t('library.postsBy', { name: authorName })}. ${found}` : found, 700);
   }, [shown.length, deferredQuery, routeKey, lib.loading, lib.partial]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -712,8 +730,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       if (mod && !e.altKey && !e.shiftKey && key === 'a') {
         if ((activeId && !onPost) || !items.length) return;
         e.preventDefault();
-        useUi.getState().setSelection(items.map((b) => b.id));
-        rangeBase.current = new Set();
+        const listed = new Set(items.map((b) => b.id));
+        rangeBase.current = new Set([...selection].filter((id) => !listed.has(id)));
+        useUi.getState().setSelection([...rangeBase.current, ...listed]);
         return;
       }
       if (mod || e.altKey) return;
@@ -829,7 +848,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           break;
         case 'd':
           if (selected.length) {
-            removeSelected(selected.map((b) => b.id));
+            const listed = new Set(items.map((b) => b.id));
+            removeSelected(selected.map((b) => b.id), selected.filter((b) => !listed.has(b.id)).length);
           } else if (current) {
             leave(current);
             void removePosts([current.id]);
@@ -945,12 +965,16 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     [setFocus, openDetail],
   );
 
+  // Inside a collection its own name says nothing on a card; the others the post is in do.
+  const here = route.scope.kind === 'collection' ? route.scope.value : undefined;
+  const cardCollections = useMemo(() => (here && lib.collectionMap.has(here) ? new Map([...lib.collectionMap].filter(([id]) => id !== here)) : lib.collectionMap), [lib.collectionMap, here]);
+
   const layoutProps: LayoutProps = {
     resetKey,
     items,
     held,
     categoryMap: lib.categoryMap,
-    collectionMap: lib.collectionMap,
+    collectionMap: cardCollections,
     highlight,
     selection,
     focusId: focusId ?? activeId,
@@ -971,7 +995,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
   // What acts on the whole view acts on the posts it shows, once all of them are here.
   const cannotAct = lib.partial || !shown.length;
-  const exportNames = useMemo(() => exportLabels(shown), [shown, locale]); // eslint-disable-line react-hooks/exhaustive-deps
   const unread = shown.filter((b) => !b.read);
   const markAllRead = () => {
     holder.byHand(unread.map((b) => b.id));
@@ -1047,7 +1070,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     <Page width="full" className="relative pb-28">
       <LibraryBar>
         {(fit) => {
-          const title = <ScopeTitle route={route} count={count} of={filtering || view === 'gallery' ? total : undefined} fit={fit} />;
+          const title = <ScopeTitle route={route} count={count} of={filtering || view === 'gallery' ? total : undefined} fit={fit} search={fit === 'wide' && filtering ? <SavedSearchButton {...savedSearch} /> : undefined} />;
           // A library with nothing in it has nothing to search, sort or filter: the page is its title and one way forward.
           if (emptyLibrary) return { title };
           const stack = fit === 'stack';
@@ -1064,10 +1087,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   onChange={(e) => setTyped(e.target.value)}
                   {...suggestions.field}
                   {...suggestions.listeners}
-                  onBlur={(e) => {
-                    dropHidden();
-                    suggestions.leave(e);
-                  }}
+                  onBlur={suggestions.leave}
                   onKeyDown={(e) => {
                     // Enter and the arrows belong to an input method while it is composing (Hindi, for one).
                     if (e.nativeEvent.isComposing) return;
@@ -1085,22 +1105,20 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     }
                   }}
                   placeholder={t(fit === 'wide' ? 'library.searchPlaceholder' : 'library.searchShort')}
-                  className={cn('h-9 border-transparent text-ellipsis bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', typed ? 'pr-16 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-16' : 'pr-9 @min-[560px]:pr-28 @min-[680px]:@max-[859px]:pr-9')}
+                  className={cn('h-9 border-transparent text-ellipsis bg-tile pl-9 text-[13px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px] [&::-webkit-search-cancel-button]:hidden', speaking ? 'pr-26 @min-[560px]:pr-38 @min-[680px]:@max-[859px]:pr-26' : 'pr-18 @min-[560px]:pr-32 @min-[680px]:@max-[859px]:pr-18')}
                   spellCheck={false}
                   autoComplete="off"
                 />
                 {suggestions.panel}
                 <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
-                  {typed ? (
+                  {/* An empty field can be spoken into; one with words can be cleared. */}
+                  <VoiceSearchButton className={typed && !speaking ? 'hidden' : undefined} purpose={t('library.voiceSearch')} onListeningChange={setSpeaking} onResult={(text) => text && setTyped(text)} />
+                  {typed && !speaking ? (
                     <Tip label={t('library.clearSearch')} shortcut="Esc">
                       <button type="button" onClick={() => (setTyped(''), searchRef.current?.focus({ preventScroll: true }))} className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" aria-label={t('library.clearSearch')}>
                         <X className="size-3.5" />
                       </button>
                     </Tip>
-                  ) : singleKeys ? (
-                    <span aria-hidden className="flex @max-[559px]:hidden @min-[680px]:@max-[859px]:hidden">
-                      <Kbd>/</Kbd>
-                    </span>
                   ) : null}
                   <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
                     <PopoverTrigger asChild>
@@ -1139,7 +1157,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                   </Popover>
                 </div>
               </div>
-              <VoiceSearchButton className={cn('shrink-0', stack ? '-mr-1.5 [&>button]:size-9' : fit === 'tight' && 'gap-0')} purpose={t('library.voiceSearch')} onResult={(text) => text && setTyped(text)} />
             </div>
           );
           const icon = stack ? 'h-11 w-10 rounded-lg max-sm:h-11 max-sm:w-10 [&_svg]:size-[18px]' : '';
@@ -1221,6 +1238,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     </MenuTrigger>
                   </BarTip>
                   <MenuContent className="w-60">
+                    {fit !== 'wide' && filtering ? <SavedSearchGroup {...savedSearch} /> : null}
                     {/* A phone's bar has no room for the layouts: they are here instead. */}
                     {stack ? (
                       <>
@@ -1250,22 +1268,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                     ) : null}
                     <MenuSeparator />
                     <MenuLabel>{t('library.exportView')}</MenuLabel>
-                    <ForAiMenuItems posts={cannotAct ? [] : shown} icons />
-                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => copyMarkdown(shown, exportCtx))}>
-                      <ClipboardCopy /> {exportNames.notion}
-                    </MenuItem>
-                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportMarkdown(shown, exportCtx))}>
-                      {exportNames.md}
-                    </MenuItem>
-                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportCsv(shown, exportCtx))}>
-                      {exportNames.csv}
-                    </MenuItem>
-                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportObsidian(shown, exportCtx))}>
-                      {exportNames.obsidian}
-                    </MenuItem>
-                    <MenuItem disabled={cannotAct} onSelect={() => void runExport(() => exportJson(shown, exportCtx))}>
-                      {exportNames.json}
-                    </MenuItem>
+                    <ExportItems posts={shown} context={exportCtx} disabled={cannotAct} />
                   </MenuContent>
                 </Menu>
               </div>
@@ -1329,7 +1332,15 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       )}
 
       {/* The whole text: a filter left without its value is said so here. */}
-      <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} posts={items} offered={!!suggestions.panel} setQuery={setQuery} />
+      {picked ? null : <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} posts={items} offered={!!suggestions.panel} setQuery={setQuery} />}
+      {picked ? (
+        <p data-only-selected role="status" className="mt-2 text-[13px] leading-5 text-muted">
+          {t('bulk.onlySelected')}{' '}
+          <button type="button" onClick={() => (setPicked(null), focusTitle())} className="rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-4 hover:text-fg hover:decoration-current">
+            {t('bulk.backToList')}
+          </button>
+        </p>
+      ) : null}
       {view === 'gallery' && shown.length > 0 && shown.length < items.length ? (
         <p data-gallery-note className="mt-2 text-[13px] leading-5 text-muted">
           {t('library.galleryOnly')}{' '}
@@ -1340,7 +1351,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       ) : null}
 
       {/* Before the results in the DOM, so the actions are one Shift+Tab from a selected post. */}
-      <BulkBar items={shown} aiAvailable={aiAvailable} onAi={onAi} exportContext={exportCtx} />
+      <BulkBar items={shown} onShowSelected={() => (setPicked(new Set(useUi.getState().selection)), window.scrollTo({ top: 0 }))} aiAvailable={aiAvailable} onAi={onAi} exportContext={exportCtx} />
 
       <span ref={beforeList} tabIndex={-1} className="sr-only" />
       <div

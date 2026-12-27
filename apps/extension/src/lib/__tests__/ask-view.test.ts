@@ -10,10 +10,12 @@ import { VoiceSearchButton } from '@/components/VoiceSearchButton';
 import { t } from '@/i18n';
 import { AskView } from '@/views/AskView';
 import { askAi, loadAskHistory, saveToAskHistory } from '../ask';
+import { bestPosts } from '../best-posts';
 import { announceWipe } from '../wipe-signal';
 import { bookmarkStore, type StoreSnapshot } from '../library-store';
 import { searchIndex } from '../scan-search';
 import { DEFAULT_SETTINGS, type Settings } from '../storage';
+import { isLinkOnly } from '../from-file';
 import type { Bookmark } from '../types';
 import { mount } from './hooks-runner';
 
@@ -262,4 +264,50 @@ it('a question sent while the microphone prompt is open: no dictation begins aft
   allow({ getTracks: () => [] });
   await pause();
   expect(made).not.toHaveBeenCalled();
+});
+
+it('without AI: the posts of the Library for these words, in its order, and its sentence when only some words match', async () => {
+  const posts = [
+    post('1', 'Sourdough: how to feed a starter'),
+    post('2', 'A kitchen compiler joke'),
+    post('3', 'Compiler internals, part one. The compiler reads the compiler'),
+    post('4', 'Sourdough starter in a cold kitchen'),
+  ];
+  library(posts);
+  const listedFor = (q: string) => bestPosts(q, page.lib as never, 50).posts.map((b) => b.id);
+  const view = open(OFF);
+  view.all(Start)[0]!.onPick('What did I save about sourdough starter?');
+  await settled();
+  expect(turns()[0]).toMatchObject({ mode: 'matches', full: 2, close: undefined });
+  expect(turns()[0]!.matchIds.slice(0, 2)).toEqual(listedFor('sourdough starter'));
+  useAsk.getState().reset();
+  view.all(Start)[0]!.onPick('sourdough compiler');
+  await settled();
+  expect(turns()[0]).toMatchObject({ mode: 'matches', close: { partial: true }, weak: false });
+  expect(turns()[0]!.matchIds).toEqual(listedFor('sourdough compiler'));
+});
+
+it('a question with "people say about": the post that has the rest is what the Library shows, and nobody is told that no post has all the words', async () => {
+  library([post('1', 'The 2019 lead results were thrown out and resampled at Harlow'), CRICKET, NEW]);
+  for (const q of ['What did people say about lead results thrown out and resampled?', 'which posts mention harlow?']) {
+    useAsk.getState().reset();
+    open(OFF).all(Start)[0]!.onPick(q);
+    await settled();
+    expect(searchIndex.search(q).partial).toBe(false);
+    expect(turns()[0]).toMatchObject({ matchIds: ['1'], full: 1, close: undefined });
+  }
+});
+
+it('with AI: posts of which only the link is known are shown, not "nothing found", and no AI is asked about them', async () => {
+  const link = (id: string, tags: string[]) => ({ ...post(id, ''), url: `https://x.com/i/status/${id}`, tags, partial: true, sources: [], card: undefined, article: undefined, quoted: undefined, media: [] }) as unknown as Bookmark;
+  const both = [link('7', ['sourdough']), link('8', ['sourdough'])];
+  expect(both.every(isLinkOnly)).toBe(true);
+  library([...both, CRICKET]);
+  const view = open(ON);
+  view.all(Start)[0]!.onPick('sourdough');
+  await settled();
+  expect(askAi).not.toHaveBeenCalled();
+  expect(turns()[0]).toMatchObject({ status: 'done', mode: 'matches', linksOnly: true });
+  expect([...turns()[0]!.matchIds].sort()).toEqual(['7', '8']);
+  expect(turns()[0]!.answer ?? '').toBe('');
 });

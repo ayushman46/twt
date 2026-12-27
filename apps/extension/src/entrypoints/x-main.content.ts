@@ -14,7 +14,7 @@ import { HELLO, MAIN_SOURCE, readConsentEnvelope, type MainEnvelope, type MainMe
 import { collectTweets, hasTimeline, parseBookmarkFolders, parseTimeline } from '@/lib/parse';
 import type { Source, TweetData } from '@/lib/types';
 import { folderOfRoute } from '@/lib/x-route';
-import { embeddedAnswers, isEmptyList, listOfOp, readAnswer, saysEnd, shapeOf, timelineKind, xOperation, type ListKind } from '@/lib/x-shape';
+import { embeddedAnswers, isEmptyList, listOfOp, otherRequest, readAnswer, saysEnd, shapeOf, timelineKind, xOperation, type ListKind } from '@/lib/x-shape';
 
 export default defineContentScript({
   matches: ['https://x.com/*', 'https://twitter.com/*'],
@@ -160,6 +160,12 @@ function hear(req: XRequest, status: number) {
   post(req, { kind: 'heard', op, status });
 }
 
+/** A list X may have moved to another kind of address. Its answer is not looked at: there is only the name, for a report. */
+function noteOther(op: string | undefined, url: string) {
+  const name = !op && allowed !== false ? otherRequest(url, location.origin) : undefined;
+  if (name) ifAllowed(() => hear(xRequest(name, url), 0));
+}
+
 /** How long X asks to wait, by its own clock. */
 function retryAfterMs(header: (name: string) => string | null): number | undefined {
   const reset = Number(header('x-rate-limit-reset')) * 1000;
@@ -191,6 +197,26 @@ function isLocked(answer: string): boolean {
   }
 }
 
+/** X can limit us with status 200 as well, and an error in place of the list. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const statusOf = (data: any, status: number): number => (Array.isArray(data?.errors) && data.errors.some((e: { code?: unknown } | null) => e?.code === 88) ? 429 : status);
+
+/** Cursors that X's answers have named. */
+const cursors = new Set<string>();
+/** The cursor of a request: under its usual name, or whichever value an answer has given as one, if X renames it. */
+function cursorOf(vars: Record<string, unknown>): string | undefined {
+  const v = vars.cursor ?? Object.values(vars).find((x) => typeof x === 'string' && cursors.has(x));
+  return v ? String(v) : undefined;
+}
+
+/** X has asked for a page of a list, or no longer wants it: until the answer is here, silence says nothing. */
+function onAsked(req: XRequest, cancelled?: boolean) {
+  const list = learned.get(req.op) ?? listOfOp(req.op);
+  if (!list) return;
+  const vars = variablesOf(req.url, req.body);
+  if (!isOthersLikes(list, vars)) post(req, { kind: 'asked', ...LISTS[list], asked: req.op, folderId: folderOf(list, vars), cancelled });
+}
+
 /** What the user did to one post. */
 const ACTIONS: Record<string, { kind: 'saved' | 'removed'; source: Source }> = {
   CreateBookmark: { kind: 'saved', source: 'bookmark' },
@@ -209,7 +235,7 @@ const accepted = (json: any) => !json.errors?.length && Object.values(json.data 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function onResponse(req: XRequest, data: any, status: number) {
-  if (!data || typeof data !== 'object' || (data.errors && !data.data)) return onFailure(req, status, { answer: data?.errors ? JSON.stringify(data) : undefined });
+  if (!data || typeof data !== 'object' || (data.errors && !data.data)) return onFailure(req, statusOf(data, status), { answer: data?.errors ? JSON.stringify(data) : undefined });
   const { op } = req;
   const action = Object.hasOwn(ACTIONS, op) ? ACTIONS[op] : undefined;
   if (action) {
@@ -232,10 +258,12 @@ function onResponse(req: XRequest, data: any, status: number) {
   if (list) {
     learned.set(op, list);
     // Errors next to posts are X's business; errors instead of a timeline mean the page did not load.
-    if (data.errors?.length && !hasTimeline(data)) return onFailure(req, status, { list });
+    if (data.errors?.length && !hasTimeline(data)) return onFailure(req, statusOf(data, status), { list });
     const parsed = parseTimeline(data);
     for (const t of parsed.tweets) remember(t.tweet);
     const vars = req.embedded ? {} : variablesOf(req.url, req.body);
+    const cursor = cursorOf(vars);
+    if (parsed.cursorBottom && cursors.size < 5000) cursors.add(parsed.cursorBottom);
     if (isOthersLikes(list, vars)) return;
     const empty = isEmptyList(data);
     // The list's own name is there and what was in it is not: not an empty list.
@@ -248,18 +276,19 @@ function onResponse(req: XRequest, data: any, status: number) {
       tweets: parsed.tweets,
       entryCount: parsed.entryCount,
       folderId: folderOf(list, vars),
-      cursor: vars.cursor ? String(vars.cursor) : req.embedded || Object.keys(vars).length ? undefined : '',
+      cursor: cursor ? cursor : req.embedded || Object.keys(vars).length ? undefined : '',
       bottom: parsed.cursorBottom,
       top: parsed.cursorTop,
       last: saysEnd(data) || undefined,
       empty: empty || undefined,
       unreadable: parsed.unreadable,
+      gone: parsed.gone || undefined,
       ...(parsed.unreadable ? { shape: shapeOf(data) } : {}),
     });
     return;
   }
   // By its name this was one of the lists, and nothing in it looks like one.
-  if (listOfOp(op)) return onFailure(req, status, data.errors?.length ? {} : { changed: true, shape: shapeOf(data) });
+  if (listOfOp(op)) return onFailure(req, statusOf(data, status), data.errors?.length ? {} : { changed: true, shape: shapeOf(data) });
   hear(req, status);
 
   // Any other read: remember posts so real-time bookmark captures have full data.
@@ -358,6 +387,7 @@ function install() {
     // Asked for while the answer is no: it stays unread, also when that changes meanwhile.
     if (op && allowed !== false) {
       const req = xRequest(op, url, body);
+      ifAllowed(() => safely(() => onAsked(req)));
       const onLoad = () => {
         if (this.status < 200 || this.status >= 300) {
           safely(() => {
@@ -376,10 +406,16 @@ function install() {
           () => onFailure(req, this.status, { lost: true }),
         );
       };
-      this.addEventListener('load', () => ifAllowed(onLoad));
-      // No answer at all. (Not `abort`: X cancels requests itself when the user moves on.)
-      for (const type of ['error', 'timeout']) this.addEventListener(type, () => ifAllowed(() => safely(() => onFailure(req, 0))));
-    }
+      // One object can be used for several requests: what is said about this one ends with it.
+      const over = new AbortController();
+      const once = { signal: over.signal };
+      this.addEventListener('loadend', () => over.abort(), once);
+      this.addEventListener('load', () => ifAllowed(onLoad), once);
+      // X cancels requests itself when the user moves on.
+      this.addEventListener('abort', () => ifAllowed(() => safely(() => onAsked(req, true))), once);
+      // No answer at all.
+      for (const type of ['error', 'timeout']) this.addEventListener(type, () => ifAllowed(() => safely(() => onFailure(req, 0))), once);
+    } else noteOther(op, url);
     return origSend.call(this, body);
   };
 
@@ -394,13 +430,16 @@ function install() {
       if (typeof init?.body === 'string') bodyPromise = Promise.resolve(init.body);
       else if (input instanceof Request && !init?.body) bodyPromise = input.clone().text().catch(() => '');
       else bodyPromise = Promise.resolve('');
-      void bodyPromise.then((body) => (req.body = body));
-    }
+      void bodyPromise.then((body) => {
+        req.body = body;
+        ifAllowed(() => safely(() => onAsked(req)));
+      });
+    } else noteOther(op, url);
     let res: Response;
     try {
       res = await origFetch.call(this, input, init);
     } catch (err) {
-      if (req && (err as Error | null)?.name !== 'AbortError') void bodyPromise?.then(() => ifAllowed(() => safely(() => onFailure(req, 0))));
+      if (req) void bodyPromise?.then(() => ifAllowed(() => safely(() => ((err as Error | null)?.name === 'AbortError' ? onAsked(req, true) : onFailure(req, 0)))));
       throw err;
     }
     if (req && !res.ok) {
@@ -433,7 +472,7 @@ function install() {
             })
             .catch((err: unknown) => {
               // The answer broke off or wasn't JSON. X reads the same bytes, so it can't show the page either.
-              if ((err as Error | null)?.name !== 'AbortError') void bodyPromise?.then(() => safely(() => onFailure(req, res.status)));
+              void bodyPromise?.then(() => safely(() => ((err as Error | null)?.name === 'AbortError' ? onAsked(req, true) : onFailure(req, res.status))));
             }),
         () => void copy.body?.cancel().catch(() => undefined),
       );

@@ -154,8 +154,27 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
     else onDone?.();
   };
 
-  const latest = useRef({ settle, cancel });
-  latest.current = { settle, cancel };
+  const left = () => {
+    // The post was closed or changed meanwhile, which has settled it.
+    if (!editing.current) return;
+    setOpen(false);
+    setActive(-1);
+    // Not when only the window lost focus.
+    if (document.activeElement === input.current) return;
+    setFocused(false);
+    editing.current = false;
+    settle();
+    if (!entered.current) return;
+    setTeach(false);
+    try {
+      localStorage.setItem(LEARNED, '1');
+    } catch {
+      /* storage blocked: the line shows again next time */
+    }
+  };
+
+  const latest = useRef({ settle, cancel, left });
+  latest.current = { settle, cancel, left };
   useEffect(() => {
     // Escape cancels, and it has to say so before the panel or popover around the field takes the focus away.
     const onEscape = (e: globalThis.KeyboardEvent) => {
@@ -168,7 +187,9 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
       window.removeEventListener('keydown', onEscape, true);
       off();
       // Another post, or the panel closed, with no blur first.
-      if (editing.current) latest.current.settle();
+      if (!editing.current) return;
+      editing.current = false;
+      latest.current.settle();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -232,22 +253,9 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
               // What the posts have is worth seeing before anything is typed.
               if (theirs.length) setOpen(true);
             }}
-            onBlur={() => {
-              setOpen(false);
-              setActive(-1);
-              // Not when only the window lost focus.
-              if (document.activeElement === input.current) return;
-              setFocused(false);
-              editing.current = false;
-              settle();
-              if (!entered.current) return;
-              setTeach(false);
-              try {
-                localStorage.setItem(LEARNED, '1');
-              } catch {
-                /* storage blocked: the line shows again next time */
-              }
-            }}
+            // Not before the focus has arrived where it goes: a line or a row that leaves the page while nothing has it makes
+            // the dialog around the field take the focus back, and Tab could never get past.
+            onBlur={() => setTimeout(() => latest.current.left())}
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             className={cn(

@@ -71,7 +71,7 @@ function CategoryRow({
 
   return (
     <div data-cat-row={c.id}>
-      <div className={cn('group grid h-11 grid-cols-[1fr_auto] items-center gap-2 pr-4 transition-colors duration-150 has-[>button:active]:bg-tile-active has-[>button:active]:duration-0', open ? 'bg-tile-hover' : 'hover:bg-tile-hover')}>
+      <div className={cn('group -mx-4 grid h-11 grid-cols-[1fr_auto] items-center gap-2 pr-4 transition-colors duration-150 has-[>button:active]:bg-tile-hover has-[>button:active]:duration-0', open ? 'bg-tile' : 'hover:bg-tile')}>
         <button
           type="button"
           onClick={onToggle}
@@ -104,7 +104,7 @@ function CategoryRow({
       </div>
 
       {open ? (
-        <div id={panelId} className="space-y-4 bg-tile-hover px-4 pt-1.5 pb-5 sm:pl-[42px]">
+        <div id={panelId} className="-mx-4 space-y-4 bg-tile px-4 pt-1.5 pb-5 sm:pl-[42px]">
           {isOther ? (
             <p className="text-[13px] leading-5 text-muted">{t('settings.otherNote')}</p>
           ) : (
@@ -289,7 +289,7 @@ export function CategoriesSection() {
       </Group>
 
       <Group title={t('settings.yourCategories')}>
-        <div data-setting="categories" className={cn(FOUND, '-mx-4 divide-y divide-line data-[found]:px-0')}>
+        <div data-setting="categories" className={cn(FOUND, 'divide-y divide-line')}>
           {categories.map((c) => {
             const i = movable.findIndex((m) => m.id === c.id);
             return (

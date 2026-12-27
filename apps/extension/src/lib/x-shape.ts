@@ -25,6 +25,21 @@ export function xOperation(url: string, base = 'https://x.com/'): string | undef
   return u.pathname.match(/^\/(?:i\/api\/)?graphql\/[^/]+\/([A-Za-z0-9_]+)\/?$/)?.[1];
 }
 
+/** Words of X's own addresses. Any other part of one could be somebody's name. */
+const PATH_WORDS = new Set(['i', 'api', 'graphql', 'timeline', 'timelines', 'bookmark', 'bookmarks', 'history', 'likes', 'favorites', 'folders', 'collections', 'list', 'all', 'json', 'v1', 'v2', 'rpc', 'query', 'content']);
+/** What X asked for at an address of its own that is not a GraphQL one: its known words, for a report. Undefined for other sites. */
+export function otherRequest(url: string, base = 'https://x.com/'): string | undefined {
+  try {
+    const u = new URL(url, base);
+    if (u.protocol !== 'https:' || !/^(?:api\.|www\.)?(?:x|twitter)\.com$/.test(u.hostname)) return undefined;
+    const words = u.pathname.split(/[/.]/).filter(Boolean).slice(0, 5).map((w) => (PATH_WORDS.has(w) ? w : 'x'));
+    // Only those that could be a list: X asks for a lot else.
+    return words.some((w) => /^(?:bookmark|histor|like|favorite|timeline)/.test(w)) ? `path_${words.join('_')}`.slice(0, 40) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export type ListKind = 'bookmark' | 'folder' | 'like';
 
 /** Names X has used for the requests of each list. A hint only: the names changed twice in 2026, the keys in the answers did not. */
@@ -250,7 +265,8 @@ function graft(whole: Json, part: Json) {
   const path = part.path;
   if (!Array.isArray(path) || !isObj(part.data)) return;
   let at = whole.data;
-  for (const k of path) at = at && typeof at === 'object' ? at[k] : undefined;
+  // Own fields only: a path must not lead out of the answer.
+  for (const k of path) at = at && typeof at === 'object' && Object.hasOwn(at, k) ? at[k] : undefined;
   if (isObj(at)) Object.assign(at, part.data);
 }
 
@@ -279,13 +295,30 @@ const SAFE_NAME = /^[A-Za-z_$][A-Za-z_$0-9]{0,40}$/;
 /** A name that X's programmers gave, as opposed to data used as a key. */
 export const safeName = (k: string): string => (SAFE_NAME.test(k) && !/\d{4}/.test(k) ? k : '*');
 
-/** The fields of an answer with the type of each, and never what is in them: for a report that people can send. */
+/** Short texts in an answer: names, handles and the like. */
+function shortTexts(json: Json, limit = 50_000): Set<string> {
+  const out = new Set<string>();
+  const stack: Json[] = [json];
+  for (let left = limit; stack.length && left > 0; left--) {
+    const v = stack.pop();
+    if (typeof v === 'string' && v.length <= 41) out.add(v.toLowerCase());
+    else if (v && typeof v === 'object') for (const k of Object.keys(v)) stack.push(v[k]);
+  }
+  return out;
+}
+
+/**
+ * The fields of an answer with the type of each, and never what is in them: for a report that people can send. A key that is
+ * also somewhere a value is data (posts by the handle of their author, say), not a name X gave.
+ */
 export function shapeOf(json: Json, limit = 300): string[] {
   const paths = new Set<string>();
+  const texts = shortTexts(json);
+  const nameOf = (k: string) => (texts.has(k.toLowerCase()) ? '*' : safeName(k));
   const walk = (v: Json, path: string, d: number) => {
     if (paths.size >= limit || d > 20) return;
     if (Array.isArray(v)) return v.slice(0, 3).forEach((x) => walk(x, `${path}[]`, d + 1));
-    if (isObj(v)) return Object.keys(v).forEach((k) => walk(v[k], path ? `${path}.${safeName(k)}` : safeName(k), d + 1));
+    if (isObj(v)) return Object.keys(v).forEach((k) => walk(v[k], path ? `${path}.${nameOf(k)}` : nameOf(k), d + 1));
     paths.add(`${path}: ${v === null ? 'null' : typeof v}`);
   };
   walk(json, '', 0);

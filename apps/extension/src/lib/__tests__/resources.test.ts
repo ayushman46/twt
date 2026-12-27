@@ -700,6 +700,21 @@ describe('one link, one identity', () => {
   });
 
   it('a paper is called by its name, not by Hugging Face’s page about it', () => {
+    for (const [raw, domain, title] of [
+      ['BERT: Pre-training of Deep Bidirectional Transformers - ACL Anthology', 'aclanthology.org', 'BERT: Pre-training of Deep Bidirectional Transformers'],
+      ['Navigating the Jagged Frontier by Fabrizio Dell’Acqua, Edward McFowland III, Ethan R. Mollick :: SSRN', 'papers.ssrn.com', 'Navigating the Jagged Frontier'],
+      ['Learning by Doing :: SSRN', 'ssrn.com', 'Learning by Doing'],
+      ['LoRA | OpenReview', 'openreview.net', 'LoRA'],
+      ['On the Dangers of Stochastic Parrots | Proceedings of the 2021 ACM Conference on Fairness, Accountability, and Transparency', 'dl.acm.org', 'On the Dangers of Stochastic Parrots'],
+      ['Deep Residual Learning | IEEE Conference Publication | IEEE Xplore', 'ieeexplore.ieee.org', 'Deep Residual Learning'],
+      ['Deep learning | Nature', 'nature.com', 'Deep learning'],
+      ['Deep nets | Nature Methods', 'nature.com', 'Deep nets'],
+      ['(PDF) Deep nets', 'researchgate.net', 'Deep nets'],
+      // Not at the end, not a paper's site, or all there is.
+      ['SSRN - a history', 'ssrn.com', 'SSRN - a history'],
+      ['How I search | PubMed', 'example.com', 'How I search | PubMed'],
+      ['ACL Anthology', 'aclanthology.org', 'ACL Anthology'],
+    ] as const) expect(cleanCardTitle(raw, { subtype: 'doi', domain }).title).toBe(title);
     expect(cleanCardTitle('Paper page - Attention Is All You Need', { subtype: 'arxiv', domain: 'arxiv.org' }).title).toBe('Attention Is All You Need');
   });
 

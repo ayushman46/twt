@@ -2,12 +2,14 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { overlayStringsItem } from '@/i18n/overlay-en';
+import { libraryMarkItem, updatedItem } from '../after-update';
 import { db, ensureCategories } from '../db';
 import { ingestTweets } from '../ingest';
 import { MessageError, send } from '../messages';
 import { normalizeTweet } from '../parse';
 import { recallPrefsItem, recallSessionItem, recallStatsItem } from '../recall';
 import { DEFAULT_SETTINGS, IDLE_SYNC, backfillItem, getSettings, lastSyncItem, settingsItem, syncStateItem, unseenItem, updateSettings, viewerItem } from '../storage';
+import { savedSearchesItem } from '../saved-searches';
 import { wipeEverything, wipeSummary } from '../wipe';
 import { cardTweet } from './fixtures';
 
@@ -50,6 +52,9 @@ async function fill() {
   await syncStateItem.setValue({ ...IDLE_SYNC, status: 'done', runId: 'run_1' });
   await viewerItem.setValue({ handle: 'me', seenAt: 1 });
   await unseenItem.setValue(3);
+  await updatedItem.setValue({ from: '1.4.0', to: '1.5.0' } as never);
+  await libraryMarkItem.setValue({ n: 1 } as never);
+  await savedSearchesItem.setValue([{ id: 's1', name: 'Mine', q: 'maya' }] as never);
   await recallSessionItem.setValue({} as never);
   await recallStatsItem.setValue({ ...(await recallStatsItem.getValue()), totalReviews: 4 });
   await updateSettings({ theme: 'dark', ai: { ...DEFAULT_SETTINGS.ai, provider: 'byok', apiKey: 'nvapi-test' } });
@@ -85,6 +90,9 @@ describe('Delete everything', () => {
     expect(await wipeSummary()).toEqual({ posts: 0, collections: 0, customCategories: 0, recallCards: 0, syncRuns: 0 });
     expect(await db.linkMarks.count()).toBe(0);
     expect(await db.papers.count()).toBe(0);
+    expect(await updatedItem.getValue()).toBeNull();
+    expect(await libraryMarkItem.getValue()).toBeNull();
+    expect(await savedSearchesItem.getValue()).toEqual([]);
     // Built-in categories are back to their defaults.
     expect((await db.categories.get('ai'))!.name).not.toBe('Renamed');
     expect(await db.categories.count()).toBeGreaterThan(5);

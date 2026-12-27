@@ -41,6 +41,9 @@ import { API_BASE, aiReady, requestAiAccess, whileAiAllowed } from './ai-config'
 import { AskError, accessError, toAskError } from './ai-errors';
 import { findPeople, type NamedPeople, type PeopleIn } from './ask-person';
 import { neverOpened } from './habits';
+import { isLinkOnly } from './from-file';
+import { heldTogether } from './query';
+import { listed, wordsUsed, type Correction, type SearchHits } from './scan-search';
 import { onWipe } from './wipe-signal';
 export { AskError, toAskError } from './ai-errors';
 import { normalizeText, scriptOf, skeleton, stem, synonymsOf } from './crossscript';
@@ -704,6 +707,32 @@ export function rankBookmarks(question: string | QuestionAnalysis, bookmarks: Bo
   return scored.filter((r) => r.score > 1e-3).sort((x, y) => y.score - x.score);
 }
 
+/**
+ * An answer without AI is a search: the posts the Library lists for the same words, in the Library's order. The rest of what
+ * the question found (its words in part, in another script) comes after them, unless those are themselves only close.
+ * `close`: they are, and the Library's own sentence says so. Null when the Library has nothing to say here.
+ */
+export function asLibrary({ ranked, words, people, analysis }: Pick<Retrieval, 'ranked' | 'words' | 'people' | 'analysis'>, search: (words: string) => SearchHits): { ranked: RankedPost[]; full: number; close?: Closeness } | null {
+  if (!words || people?.nothing || !ranked.length) return null;
+  const hits = search(words);
+  const rows = new Map(ranked.map((r) => [r.b.id, r]));
+  const { posts, scores } = listed(ranked.map((r) => r.b), hits);
+  if (!posts.length) return null;
+  const first = posts.sort((a, b) => scores.get(b.id)! - scores.get(a.id)! || b.savedAt - a.savedAt).map((b) => rows.get(b.id)!);
+  const { corrections, related } = wordsUsed(posts, hits);
+  const partial = hits.partial && analysis.terms.length > 1;
+  if (partial || corrections.length || related.length) return { ranked: first, full: 0, close: { partial, corrections, related } };
+  const listedIds = new Set(posts.map((b) => b.id));
+  return { ranked: [...first, ...ranked.filter((r) => !listedIds.has(r.b.id))], full: first.length };
+}
+
+/** How far the Library's search had to go: some of the words, another spelling, or words that mean nearly the same. */
+export interface Closeness {
+  partial: boolean;
+  corrections: Correction[];
+  related: Correction[];
+}
+
 /** Posts with every word of the question first, each half in its own order. Returns how many those are. */
 export function fullFirst(ranked: RankedPost[], terms: number): { ranked: RankedPost[]; full: number } {
   if (terms < 2) return { ranked, full: ranked.length };
@@ -766,10 +795,12 @@ export function selectContext(ranked: RankedPost[], opts: { limit?: number; minR
   for (const { b, score } of ranked) {
     if (picked.length >= limit) break;
     if (score < floor) break;
+    // Found by a tag or a note, but its words are not here: nothing to answer from.
+    if (isLinkOnly(b)) continue;
     const sh = new Set(indexTokens(postBody(b)).filter((t) => !isStopword(t)));
     if (sh.size >= 4 && shingles.some((s) => jaccard(s, sh) >= 0.8)) continue;
     const key = b.author.handle.toLowerCase();
-    if ((byAuthor.get(key) ?? 0) >= perAuthor) {
+    if (key && (byAuthor.get(key) ?? 0) >= perAuthor) {
       overflow.push(b);
       continue;
     }
@@ -801,6 +832,8 @@ export interface Retrieval {
   topic: string;
   /** The question asks for these people's posts, and only theirs were searched. */
   people?: PeopleAsked;
+  /** The words of its topic as the Library's search takes them. Unset when that reads one of them differently (IT, C++), or there are none. */
+  words?: string;
 }
 
 export interface PeopleAsked {
@@ -812,6 +845,15 @@ export interface PeopleAsked {
   nothing?: 'topic' | 'time';
 }
 
+/** The words that only say who tells ("what did people say about"), as the Library's search takes the question: else each would look for something else. */
+function askingWords(question: string): (word: string) => boolean {
+  const typed = question.split(/\s+/).filter(Boolean);
+  const held = heldTogether(typed);
+  const words = (asking: boolean) => new Set(typed.filter((_, i) => held[i] === asking).flatMap((w) => rawTokens(normalizeText(w))));
+  const [out, rest] = [words(true), words(false)];
+  return (w) => out.has(w) && !rest.has(w);
+}
+
 /** The analysis of a question, without the words that only say whose posts, or what to do with them. */
 function understand(question: string, bookmarks: Bookmark[], now: number): { analysis: QuestionAnalysis; people: NamedPeople | null; aside: Asides } {
   const { named: people, without, topic, rest } = findPeople(question, bookmarks, isStopword);
@@ -819,7 +861,9 @@ function understand(question: string, bookmarks: Bookmark[], now: number): { ana
   // Somebody the posts are about did not write them.
   const authors = topic ? full.authors.filter((a) => !topic.handles.has(a)) : full.authors;
   const gist = !!people || isSummaryRequest(question);
-  const asked = full.words.map((w) => !(gist && GIST_WORDS.has(w)) && !(people && PERSON_GIST_WORDS.has(w)));
+  const asking = askingWords(question);
+  const topical = full.words.some((w) => !asking(w));
+  const asked = full.words.map((w) => !(gist && GIST_WORDS.has(w)) && !(people && PERSON_GIST_WORDS.has(w)) && !(topical && asking(w)));
   // "Useful" and "best" are not a topic, unless the question has no other word, person or time to go by.
   const named = !!people || !!without || full.since !== undefined || full.unread || full.words.some((w, i) => asked[i] && !isValueWord(w, full.words));
   const keep = full.words.map((w, i) => asked[i] && !(named && isValueWord(w, full.words)));
@@ -903,10 +947,12 @@ export function retrieveForQuestion(
     boostIds = [...(boostIds ?? []), ...opts.previous.citedIds];
   }
   // The scanner folds case, so it would find every "it" for IT. And it reads "c++" as "c".
-  const typed = analysis.words.filter((w) => !analysis.acronyms.includes(w) && !/[+#]$/.test(w)).join(' ');
+  const plain = analysis.words.filter((w) => !analysis.acronyms.includes(w) && !/[+#]$/.test(w));
+  const typed = plain.join(' ');
+  const words = plain.length === analysis.words.length ? typed || undefined : undefined;
   const substring = opts.substring ?? (opts.substringSearch && typed ? opts.substringSearch(typed) : undefined);
   const { without, topic: about } = aside;
-  if (people) return { ...fromPeople(people, analysis, bookmarks, { ...opts, substring, boostIds, now }), topic };
+  if (people) return { ...fromPeople(people, analysis, bookmarks, { ...opts, substring, boostIds, now }), topic, words };
   const only = without ? (b: Bookmark) => !without.isTheirs(b) && (!analysis.unread || neverOpened(b)) : analysis.unread ? neverOpened : undefined;
   const windowed = analysis.since !== undefined || analysis.until !== undefined;
   const windowEmpty = windowed && !bookmarks.some((b) => (!only || only(b)) && (analysis.since === undefined || b.savedAt >= analysis.since) && (analysis.until === undefined || b.savedAt < analysis.until));
@@ -924,7 +970,7 @@ export function retrieveForQuestion(
   if (about) ranked = [...ranked.filter((r) => !about.isTheirs(r.b)), ...ranked.filter((r) => about.isTheirs(r.b))];
   const needsTopic = !analysis.terms.length && !analysis.authors.length && !windowed && !analysis.recency && !analysis.unread && !without;
   const weak = !!ranked.length && !analysis.authors.length && analysis.terms.length > 1 && (ranked[0]!.matched ?? 0) < analysis.terms.length / 2;
-  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, topicNotThen, needsTopic, weak, topic };
+  return { analysis, ranked, context: selectContext(ranked, { limit: opts.limit }), windowEmpty, topicNotThen, needsTopic, weak, topic, words };
 }
 
 /** How many posts match in all, when an answer reads only some of them. Undefined when it reads them all, or when nothing says what a match is. */
@@ -982,7 +1028,7 @@ export function toAskPost(b: Bookmark, categoryName?: string): AskPostInput {
   const text = [b.article?.title, b.text || b.article?.preview].filter(Boolean).join('\n');
   const post: AskPostInput = {
     id: b.id,
-    author: sliceText(`@${b.author.handle} (${b.author.name})`, 200),
+    author: sliceText(b.author.handle ? `@${b.author.handle} (${b.author.name})` : 'unknown', 200),
     text: clipText(text || b.card?.title || '', 1400),
     saved: isoDate(b.savedAt),
   };
@@ -1338,7 +1384,7 @@ export function answerToClipboard(answer: string, sources: Array<{ n: number; b:
     .replace(/`([^`]+)`/g, '$1')
     .trim();
   if (!sources.length) return text;
-  return `${text}\n\n${heading}:\n${sources.map(({ n, b }) => `[${n}] @${b.author.handle}: ${b.url}`).join('\n')}`;
+  return `${text}\n\n${heading}:\n${sources.map(({ n, b }) => `[${n}] ${b.author.handle ? `@${b.author.handle}: ` : ''}${b.url}`).join('\n')}`;
 }
 
 /* ------------------------------------------------------------ AI calls */

@@ -19,6 +19,9 @@ const REASONS: Record<SyncReason, MessageKey> = {
   pageMissing: 'sync.reason.pageMissing',
   noList: 'sync.reason.noList',
   locked: 'sync.reason.locked',
+  covered: 'sync.reason.covered',
+  offline: 'sync.reason.offline',
+  updated: 'sync.reason.updated',
 };
 
 export function syncReasonText(reason: SyncReason | undefined): string {
@@ -98,6 +101,8 @@ const FIXES: Partial<Record<SyncReason, MessageKey>> = {
   pageMissing: 'sync.fix.pageMissing',
   noList: 'sync.fix.noList',
   locked: 'sync.fix.locked',
+  covered: 'sync.fix.covered',
+  offline: 'sync.fix.offline',
 };
 
 /** What to do about a sync that failed, stopped or never finished. */
@@ -108,10 +113,10 @@ export function syncFixText(v: SyncView): string | undefined {
       if (v.login === 'back') return undefined;
       return t((v.reason && FIXES[v.reason]) || 'sync.fix.generic');
     case 'interrupted':
-      return t('sync.fix.interrupted');
+      return t(v.reason === 'covered' ? 'sync.fix.covered' : 'sync.fix.interrupted');
     case 'stopped':
       if (stoppedByHand(v)) return undefined;
-      return t(v.reason === 'pageMissing' ? 'sync.fix.pageMissing' : 'sync.fix.stopped');
+      return t(v.reason === 'pageMissing' || v.reason === 'covered' ? FIXES[v.reason]! : 'sync.fix.stopped');
     case 'paused':
       return t('sync.fix.paused');
     default:
@@ -178,6 +183,7 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
         retry: { label: t('sync.resumeImport'), mode: 'full' },
       };
     }
+    if (s.quiet) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }), description: t('sync.resultQuiet') };
     if (s.added) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }) };
     return { kind: 'success', title: t(likes ? 'sync.resultNoneLikes' : 'sync.resultNone') };
   }
@@ -185,7 +191,7 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
     return { kind: 'info', title: t('sync.statusPartly', { count: s.found }), description: t('sync.fix.pageMissing'), retry: { label: t('sync.tryAgain'), mode: s.mode } };
   }
   if (s.status === 'stopped') {
-    return { kind: 'info', title: t('sync.statusStopped', { count: s.found, reason: syncReasonText(s.reason) }), retry: { label: t('sync.resume'), mode: s.mode } };
+    return { kind: 'info', title: t('sync.statusStopped', { count: s.found, reason: syncReasonText(s.reason) }), description: s.reason === 'covered' ? t('sync.fix.covered') : undefined, retry: { label: t('sync.resume'), mode: s.mode } };
   }
   if (s.status === 'error') {
     return {
@@ -200,14 +206,15 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
 }
 
 /** How a past run ended, for the sync history (nothing to add for a run that finished). */
-export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'skipped' | 'unread'>): string | undefined {
+export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet' | 'skipped' | 'unread'>): string | undefined {
   return [runEnd(r), skippedText(r.skipped), unreadText(r.unread)].filter(Boolean).join(' · ') || undefined;
 }
 
-function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended'>): string | undefined {
+function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet'>): string | undefined {
   if (r.status === 'error') return t('sync.runFailed', { reason: syncReasonText(r.reason) });
   if (r.reason === 'pageMissing') return t('sync.runPartly');
   if (r.status === 'stopped') return t('sync.runStopped', { reason: syncReasonText(r.reason) });
+  if (r.quiet) return t('sync.runQuiet');
   // Runs recorded before `ended` existed say nothing either way.
   if (r.mode === 'full' && r.ended === false) return t('sync.runEarly');
   return undefined;

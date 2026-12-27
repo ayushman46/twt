@@ -4,11 +4,12 @@
  * the rest are plain lines. Opening the thing itself is always the title's link, which covers the
  * whole cell; the site and the posts it came from sit above it (z-10).
  */
-import { Check, CircleCheck, Copy, Play } from 'lucide-react';
+import { Check, CircleCheck, Copy, Play, Quote } from 'lucide-react';
 import { memo, useMemo, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { t, useT } from '@/i18n';
 import { useLibrary } from '@/hooks/library';
 import { fmtLongDate, fmtShortDate, isoTime } from '@/lib/format';
+import { authorName } from '@/lib/from-file';
 import { classifyUrl, cut, firstWords, isUnnamedPaper, type Resource, type ResourceType } from '@/lib/resources';
 import type { Bookmark } from '@/lib/types';
 import { copyText } from '../BookmarkMenu';
@@ -98,7 +99,8 @@ function Meta({ r, actions, lead, stack, say, site = true, siteName, postedDate 
           <span className="sr-only">{t('shelf.show.read')}</span>
         </span>
       ) : null}
-      {/* A finger has no hover: there the button stands in the row. */}
+      {/* A finger has no hover: there the buttons stand in the row. */}
+      <CiteButton r={r} actions={actions} className="relative z-10 -my-1 mr-2 hidden shrink-0 pointer-coarse:grid pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']" />
       <ReadButton r={r} actions={actions} className="relative z-10 -my-1 hidden shrink-0 pointer-coarse:grid pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']" />
       {/* Over the end of the row, not in it: hidden, it must not take width from the names. */}
       <span className={cn('absolute right-0 bottom-0 z-10 -mb-0.5 flex rounded-md transition-opacity duration-150 pointer-coarse:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100', surface, end && 'sm:static sm:order-first sm:-my-1 sm:shrink-0 sm:bg-transparent')}>
@@ -107,11 +109,26 @@ function Meta({ r, actions, lead, stack, say, site = true, siteName, postedDate 
             <Copy className="size-3.5" />
           </button>
         </LazyTip>
+        {r.type === 'paper' ? (
+          <LazyTip label={t('shelf.cite')}>
+            <CiteButton r={r} actions={actions} className="grid" />
+          </LazyTip>
+        ) : null}
         <LazyTip label={t(read ? 'shelf.tipUnread' : 'shelf.tipRead')} shortcut="R">
           <ReadButton r={r} actions={actions} className="grid" />
         </LazyTip>
       </span>
     </div>
+  );
+}
+
+/** On a paper: its citation, without selecting it first. */
+function CiteButton({ r, actions, className, ...props }: ItemProps & ComponentPropsWithRef<'button'>) {
+  if (r.type !== 'paper') return null;
+  return (
+    <button {...props} type="button" data-cite-one aria-label={t('shelf.citeOne', { title: r.title })} onClick={() => actions.onCite(r)} className={cn('size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg', className)}>
+      <Quote className="size-3.5" />
+    </button>
   );
 }
 
@@ -147,7 +164,7 @@ function Blurb({ r, lines, sharerShown }: { r: Resource; lines: 'line-clamp-1' |
     <p dir="auto" className={cn('mt-1 text-[13px] leading-5 text-muted', lines)}>
       {by && !named ? (
         <>
-          <bdi>{by.name || `@${by.handle}`}</bdi>:{' '}
+          <bdi>{authorName(by)}</bdi>:{' '}
         </>
       ) : null}
       {said ? `“${said.text}”` : r.description}
@@ -158,7 +175,7 @@ function Blurb({ r, lines, sharerShown }: { r: Resource; lines: 'line-clamp-1' |
 /** "Priya Raman", or "Priya Raman +2": whose posts brought it here. */
 const sharerNames = (r: Resource) => {
   const first = r.sharers[0];
-  return first ? `${first.name || `@${first.handle}`}${r.sharers.length > 1 ? ` +${r.sharers.length - 1}` : ''}` : null;
+  return first ? `${authorName(first)}${r.sharers.length > 1 ? ` +${r.sharers.length - 1}` : ''}` : null;
 };
 
 function VideoItem({ r, actions }: ItemProps) {

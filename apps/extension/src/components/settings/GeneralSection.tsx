@@ -85,10 +85,18 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
     <Section title={t('settings.general')}>
       <Group>
         <LanguagePicker settings={settings} update={update} />
+      </Group>
+      <Group title={t('settings.look')}>
         <Row id="theme" stack label={t('settings.theme')}>
           <ThemePicker value={settings.theme} onChange={(theme) => void update({ theme })} />
         </Row>
+        {/* Below 1024px there is no choice: a rail, or on a phone the menu. Not the last row: the one above would keep its line. */}
+        <div className="hidden lg:block">
+          <SwitchRow id="rail" label={t('settings.sidebarRail')} description={t('settings.sidebarRailDesc')} checked={rail} onChange={(v) => setSidebarRail(v)} />
+        </div>
         <SwitchRow id="contrast" label={t('settings.contrast')} description={t(deviceContrast ? 'settings.contrastDevice' : 'settings.contrastDesc')} checked={deviceContrast || settings.moreContrast} disabled={deviceContrast} onChange={(moreContrast) => void update({ moreContrast })} />
+      </Group>
+      <Group title={t('settings.howPosts')}>
         <Row id="layout" stack label={t('settings.defaultLayout')} description={<span className="kbd-hint">{t('settings.defaultLayoutDesc')}</span>}>
           <RowSegmented<ViewMode>
             value={settings.defaultView}
@@ -114,10 +122,6 @@ export function GeneralSection({ settings, update }: { settings: Settings; updat
             ]}
           />
         </Row>
-        {/* Below 1024px there is no choice: a rail, or on a phone the menu. */}
-        <div className="hidden lg:block">
-          <SwitchRow id="rail" label={t('settings.sidebarRail')} description={t('settings.sidebarRailDesc')} checked={rail} onChange={(v) => setSidebarRail(v)} />
-        </div>
         {HAS_AI ? <SwitchRow id="gists" label={t('settings.showGists')} description={t('settings.showGistsDesc')} checked={settings.showSummaries} onChange={(v) => void update({ showSummaries: v })} /> : null}
       </Group>
 

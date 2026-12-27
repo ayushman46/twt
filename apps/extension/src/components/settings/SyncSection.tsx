@@ -60,7 +60,7 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
         <Group title={t('settings.recentSyncs')}>
           {/* A stopped or failed run says why in words; the dot is only for the eye. */}
           <ul data-setting="recent-syncs" className={cn('divide-y divide-line', FOUND)}>
-            {runs.map((r) => {
+            {runs.map((r, i) => {
               const note = syncRunText(r);
               return (
                 <li key={r.id} className="grid grid-cols-[1fr_auto] gap-x-6 py-2.5 text-[13px] leading-5">
@@ -73,7 +73,8 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
                     {note ? <span className={cn('block', r.status === 'error' ? 'text-bad' : 'text-muted')}>{note}</span> : null}
                   </span>
                   <span className="text-right text-muted tabular-nums">{rich(t('settings.runCounts', { found: r.found, added: r.added }), { b: (s) => <b className="font-medium text-fg">{s}</b> })}</span>
-                  {r.report ? <SyncReport id={r.id} text={r.report} /> : null}
+                  {/* Always for the last one: its numbers can look wrong although nothing failed. */}
+                  {r.report && (note || i === 0) ? <SyncReport id={r.id} text={r.report} /> : null}
                 </li>
               );
             })}
@@ -84,7 +85,7 @@ export function SyncSection({ settings, update }: { settings: Settings; update: 
   );
 }
 
-/** The report of a sync that could not read something: shown in full before it can be copied. */
+/** The report of a sync: shown in full before it can be copied. */
 function SyncReport({ id, text }: { id: string; text: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);

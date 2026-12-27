@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SortKey } from '@/lib/query';
+import type { Scope, SortKey } from '@/lib/query';
 import { updateSettings, type ViewMode } from '@/lib/storage';
 
 interface AiState {
@@ -28,8 +28,13 @@ interface UiState {
   shortcutsOpen: boolean;
   collectionDialog: { open: boolean; editId?: string; addIds?: string[] };
   renameTag: string | null;
-  /** Posts waiting for "Remove 120 posts?" to be answered. */
+  /** The search being given a name: one that is saved already (`id`), or one to save. */
+  namingSearch: { id?: string; name: string; q: string; sort: SortKey; scope: Scope } | null;
+  /** A search was just saved: the sidebar brings its row into view, once. */
+  showSaved: boolean;
+  /** Posts waiting for "Remove 120 posts?" to be answered, and how many of them the list does not show. */
   removing: string[] | null;
+  removingUnseen: number;
   /** Posts waiting for "Sort 120 saved posts with AI?" to be answered (lib/send-to-ai). */
   sending: { ids: string[]; force: boolean } | null;
   /** Set by t / n / m; the detail panel or the bulk bar picks it up and clears it. */
@@ -52,7 +57,9 @@ interface UiState {
   openCollectionDialog: (opts?: { editId?: string; addIds?: string[] }) => void;
   closeCollectionDialog: () => void;
   setRenameTag: (tag: string | null) => void;
-  setRemoving: (ids: string[] | null) => void;
+  setNamingSearch: (search: UiState['namingSearch']) => void;
+  setShowSaved: (on: boolean) => void;
+  setRemoving: (ids: string[] | null, unseen?: number) => void;
   setSending: (sending: UiState['sending']) => void;
   requestEditor: (intent: EditorIntent, target: 'detail' | 'bulk') => void;
   clearEditor: () => void;
@@ -72,7 +79,10 @@ export const useUi = create<UiState>((set) => ({
   shortcutsOpen: false,
   collectionDialog: { open: false },
   renameTag: null,
+  namingSearch: null,
+  showSaved: false,
   removing: null,
+  removingUnseen: 0,
   sending: null,
   editor: null,
   liveMessage: '',
@@ -102,7 +112,9 @@ export const useUi = create<UiState>((set) => ({
   openCollectionDialog: (opts) => set({ collectionDialog: { open: true, ...opts } }),
   closeCollectionDialog: () => set({ collectionDialog: { open: false } }),
   setRenameTag: (renameTag) => set({ renameTag }),
-  setRemoving: (removing) => set({ removing }),
+  setNamingSearch: (namingSearch) => set({ namingSearch }),
+  setShowSaved: (showSaved) => set({ showSaved }),
+  setRemoving: (removing, removingUnseen = 0) => set({ removing, removingUnseen }),
   setSending: (sending) => set({ sending }),
   requestEditor: (intent, target) => set({ editor: { intent, target, at: Date.now() } }),
   clearEditor: () => set({ editor: null }),

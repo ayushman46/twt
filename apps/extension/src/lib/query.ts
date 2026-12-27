@@ -224,11 +224,19 @@ const POINTING = setOf('that the this a an some my one');
 const LEADS_ON = setOf("about on where that which from by who whose saying says said of with when how i i'd talking explaining");
 const TELLS = setOf('saying says said talking talks talked posted tweeted explaining');
 const ASKS = setOf('find show search looking');
+/** "What did people say about", "which posts mention", "who wrote about": who tells, and that they do. */
+const QUESTION = setOf('what which who did do does has have where when');
+const TELLERS = setOf('people anyone anybody everyone everybody they folks');
+const TELLING = setOf('say says said saying think thinks thought write writes wrote written mention mentions mentioned mentioning talk talks talked talking tell tells told discuss discusses discussed');
+/** "Logon ne X ke baare mein kya kaha": said last. */
+const ASKED_HI = setOf('kya kisne kis क्या किसने किस');
+const TELLERS_HI = setOf('log logon logo लोग लोगों');
+const TELLING_HI = setOf('kaha kahaa kahte kehte likha bola bataya कहा कहते लिखा बोला बताया');
 const MET = setOf('saw read saved bookmarked liked');
 
 /**
  * Which of these words, as typed, are only there to hold a sentence together? Always the fillers; and those that say what is
- * looked for rather than what it is about: "that tweet about", "someone who said", "the thread I saved", "pricing wala tweet".
+ * looked for rather than what it is about: "that tweet about", "someone who said", "the thread I saved", "what did people say about", "pricing wala tweet".
  * "post" in "blog post" stays, and so does a search that would have nothing left.
  */
 export function heldTogether(words: readonly string[]): boolean[] {
@@ -238,6 +246,8 @@ export function heldTogether(words: readonly string[]): boolean[] {
   const w = words.map((x) => tokenize(x).join(' '));
   const out = [...plain];
   if (ASKS.has(w[0]!) && (w[1] === 'me' || w[1] === 'for' || POINTING.has(w[1]!))) out[0] = true;
+  const asks = QUESTION.has(w[0]!);
+  const asksHi = w.some((x) => ASKED_HI.has(x));
   let subject = false;
   for (let i = 0; i < w.length; i++) {
     const x = w[i]!;
@@ -249,6 +259,9 @@ export function heldTogether(words: readonly string[]): boolean[] {
     else if (names && (before === 'wala' || before === 'wali')) out[i] = true;
     else if (subject && names && i === w.length - 1 && POINTING.has(w[0]!)) out[i] = true;
     else if (!subject && i > 0 && TELLS.has(x)) out[i] = true;
+    else if (x === 'who' && !i && words[0] !== 'WHO' && TELLING.has(w[1]!)) out[i] = true;
+    else if (asks && i > 0 && before !== 'to' && ((!subject && (POST_WORDS.has(x) || TELLERS.has(x) || TELLING.has(x))) || (TELLING.has(x) && w[i + 1] === 'about'))) out[i] = true;
+    else if (asksHi && (TELLERS_HI.has(x) || (TELLING_HI.has(x) && i >= w.length - 2))) out[i] = true;
     else if (MET.has(x) && before === 'i') out[i] = true;
     // In capitals these are IT and the WHO.
     else if ((x === 'who' || x === 'it') && words[i] !== words[i]!.toUpperCase() && ((!subject && i > 0) || plain.filter(Boolean).length > 1)) out[i] = true;

@@ -5,7 +5,7 @@
  */
 import { launch, newPage } from '../lib/browser.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { aria, axeViolations, ctrlK, dismissToasts, icon, openApp, overflowReport, readCount, setHash, waitCount } from '../lib/ui.mjs';
+import { aria, axeViolations, ctrlK, dismissToasts, icon, idbAll, idbPut, openApp, overflowReport, readCount, setHash, waitCount } from '../lib/ui.mjs';
 
 export const name = 'mobile';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -660,6 +660,11 @@ export async function run({ base, suite, opts = {} }) {
       });
 
       await suite.check(`${lang}: Insights and the sample-data line fit 360px`, async () => {
+        // The hours of the sample posts follow the clock, and "when you save" is shown only when one part of the day stands out: so make one do.
+        const rows = await idbAll(page, 'bookmarks');
+        await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: i % 4 ? new Date(b.savedAt).setHours(21, 10, 0, 0) - 864e5 : b.savedAt })));
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('main');
         await setHash(page, '#/insights');
         await page.waitForSelector('[data-insight=when] [role=grid]');
         const wide = await overflowReport(page);

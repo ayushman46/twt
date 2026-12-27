@@ -7,6 +7,7 @@ import { aiReady, hasAiAccess, pendingAiCount, requestAiAccess } from '@/lib/ai-
 import { HAS_AI, HAS_PRO, HAS_UPDATE_CHECK } from '@/lib/build';
 import { ensureCategories } from '@/lib/db';
 import { undoLast } from '@/lib/library-ops';
+import { checkLibraryAfterUpdate } from '@/lib/after-update';
 import { recoverDrafts } from '@/lib/drafts';
 import { useOverlayHistory } from '@/lib/menu-history';
 import { postEntry, takePostLink } from '@/lib/post-history';
@@ -31,7 +32,9 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { DemoBanner } from '@/components/DemoBanner';
 import { DetailPanel } from '@/components/DetailPanel';
 import { CollectionDialog, RemovePostsDialog, RenameTagDialog, ShortcutsDialog } from '@/components/Dialogs';
+import { SaveSearchDialog } from '@/components/SavedSearch';
 import { ForAiDialog } from '@/components/ForAiDialog';
+import { ImportPostsDialog } from '@/components/ImportPostsDialog';
 import { LibraryFailed, ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { Sidebar } from '@/components/Sidebar';
 import { TabBar } from '@/components/TabBar';
@@ -415,6 +418,15 @@ function Shell() {
     if (!lib.loading && !lib.partial) warmLaterScreens();
   }, [lib.loading, lib.partial]);
 
+  // How the library is, for the line after the next update: at once when it is first there, then when changes have settled.
+  const marked = useRef(false);
+  useEffect(() => {
+    if (lib.loading || lib.partial) return;
+    const timer = setTimeout(() => void checkLibraryAfterUpdate(lib.bookmarks).catch(() => undefined), marked.current ? 4000 : 0);
+    marked.current = true;
+    return () => clearTimeout(timer);
+  }, [lib.loading, lib.partial, lib.bookmarks]);
+
   const fullBleedWelcome = route.page === 'welcome' && !lib.counts.total;
 
   // Screens with a PageHeader draw the page bar themselves; the shell only fills in for the few without one.
@@ -575,9 +587,11 @@ function Shell() {
       <CommandPalette />
       <CollectionDialog />
       <RenameTagDialog />
+      <SaveSearchDialog />
       <RemovePostsDialog />
       <ShortcutsDialog />
       <ForAiDialog />
+      <ImportPostsDialog />
       <Toaster
         position="bottom-right"
         theme={settings.theme === 'system' ? 'system' : settings.theme}

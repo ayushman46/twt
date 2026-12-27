@@ -2,12 +2,11 @@ import { format } from 'date-fns';
 import { Ellipsis, Library, ListChecks, Quote, Search, SearchX, X } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { toast } from 'sonner';
-import { download, writeClipboard } from '@/lib/export';
+import { download } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type ShelfSort } from '@/lib/resources';
 import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
-import { CITE, paperOf, type CiteFormat, type Papers } from '@/lib/shelf-cite';
 import { readLinks } from '@/lib/shelf-read';
 import type { Bookmark } from '@/lib/types';
 import { rich, t, useT } from '@/i18n';
@@ -141,7 +140,6 @@ export function ShelfView({ route }: { route: Route }) {
   const [sort, setSortState] = useState<ShelfSort>(() => readPref('twtdash.shelf.sort', SORTS, 'people'));
   const [layout, setLayoutState] = useState<ShelfLayout>(() => readPref('twtdash.shelf.layout', ['grid', 'list'] as const, 'grid'));
   const [detailIds, setDetailIds] = useState<string[]>([]);
-  const [citeFormat, setCiteFormat] = useState<CiteFormat>(() => readPref('twtdash.shelf.cite', ['bibtex', 'ris'] as const, 'bibtex'));
   /** The links the citation window is about; null while it is closed. */
   const [citing, setCiting] = useState<readonly Resource[] | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -313,6 +311,7 @@ export function ShelfView({ route }: { route: Route }) {
       },
       read,
       onRead: (r) => markRead([r.key]),
+      onCite: (r) => setCiting([r]),
     }),
     [openDetail, read, markRead],
   );
@@ -410,20 +409,6 @@ export function ShelfView({ route }: { route: Route }) {
     if (!list.length) return;
     download(`twtdash-shelf${slug ? '-' + slug : ''}-${format(Date.now(), 'yyyy-MM-dd')}.md`, shelfToMarkdown(list, { scope }), 'text/markdown;charset=utf-8');
     toast.success(t('shelf.exported', { count: list.length }), { description: t('shelf.exportedDesc') });
-  };
-
-  const cite = async (list: readonly Resource[], papers: Papers, how: 'copy' | 'save') => {
-    const { name, ext, mime, build } = CITE[citeFormat];
-    const said = { count: list.length, format: name };
-    const yes = list.filter((r) => paperOf(r, papers)).length;
-    const description = !yes ? t('shelf.citeCheck') : yes === list.length ? t('shelf.citeCheckAll') : t('shelf.citeCheckSome', { yes, no: list.length - yes });
-    const text = build(list, papers);
-    if (how === 'save') {
-      download(`twtdash-citations-${format(Date.now(), 'yyyy-MM-dd')}.${ext}`, text, mime);
-      toast.success(t('shelf.citeSaved', said), { description });
-    } else if (await writeClipboard(text)) toast.success(t('shelf.citeCopied', said), { description });
-    else return void toast.error(t('export.copyFailed'), { description: t('shelf.citeCopyFailed') });
-    setCiting(null);
   };
 
   usePaintMark('route:shelf:painted', !!shelf);
@@ -647,12 +632,6 @@ export function ShelfView({ route }: { route: Route }) {
 
       <CiteDialog
         links={citing}
-        format={citeFormat}
-        onFormat={(f) => {
-          setCiteFormat(f);
-          writePref('twtdash.shelf.cite', f);
-        }}
-        onCite={(list, papers, how) => void cite(list, papers, how)}
         onClose={() => setCiting(null)}
       />
       <DetailPanel items={detailItems} onSearch={searchLibrary} />

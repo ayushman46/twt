@@ -37,7 +37,7 @@ export function SamplePreview({ className }: { className?: string }) {
               {column.map((i, row) => {
                 const post = SAMPLE_TILES[i]!;
                 return (
-                  <div key={i} className={cn('rounded-xl bg-tile p-4', row === 0 && '[@media(max-height:799px)]:hidden')}>
+                  <div key={i} className={cn('rounded-xl border border-line p-[15px]', row === 0 && '[@media(max-height:799px)]:hidden')}>
                     <p lang={post.lang} className={cn('text-pretty text-fg', post.lead ? 'text-[17px] leading-[25px] font-medium tracking-[-0.01em]' : post.lang === 'hi' ? 'text-[14px] leading-[24px]' : 'text-[14px] leading-[22px]')}>
                       {post.text}
                     </p>

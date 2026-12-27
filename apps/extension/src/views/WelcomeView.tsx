@@ -6,6 +6,7 @@ import { rich, useT, type MessageKey } from '@/i18n';
 import { HAS_AI } from '@/lib/build';
 import { loadDemoLibrary } from '@/lib/demo';
 import { importJson } from '@/lib/export';
+import { isTableFile, openImport } from '@/store/import-posts';
 import { fmtNumber } from '@/lib/format';
 import type { Settings } from '@/lib/storage';
 import { primaryAction, stoppedByHand } from '@/lib/sync-status';
@@ -243,13 +244,18 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
           <input
             ref={fileRef}
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,.csv,.tsv,.txt"
             aria-label={t('welcome.restore')}
             className="hidden"
             onChange={async (e) => {
               const input = e.target;
               const f = input.files?.[0];
               if (!f) return;
+              if (isTableFile(f)) {
+                input.value = '';
+                openImport(f);
+                return;
+              }
               setRestoring(true);
               announce(t('welcome.restoring'), 0);
               try {

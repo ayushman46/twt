@@ -288,7 +288,8 @@ const EN: Copy = {
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>
-        .
+        . The report under <Kbd>Settings → Sync &amp; capture</Kbd> helps us: you can read all of it before you copy it, and it
+        is made without posts or names.
       </>
     ),
     steps: [
@@ -342,7 +343,7 @@ const EN: Copy = {
   },
   update: {
     title: "Updating twtdash",
-    lead: "twtdash doesn’t update by itself. It checks this site once a day and tells you when a new version is out.",
+    lead: "twtdash doesn’t update by itself. Once a day, while it is open, it checks this site for a new version. From 1.5.0 on, a line on Home tells you once, and a dot stays on Settings until you have looked.",
     latest: (version, date) => `Latest version: ${version}, released ${date}.`,
     steps: [
       { title: "Download the new zip", body: null },
@@ -367,7 +368,8 @@ const EN: Copy = {
         body: (
           <p>
             Open <ExtensionsAddress /> and click the reload icon on the twtdash card. Your library
-            and settings stay as they were.
+            and settings stay as they were. Home then shows the new version number. When you update from 1.5.0 or later, twtdash
+            also compares your library and tells you if it is unchanged.
           </p>
         ),
       },
@@ -409,6 +411,18 @@ const EN: Copy = {
             , open any model, click <Kbd>Get API Key</Kbd> and copy the key. It starts with <code className={code}>nvapi-</code>. In
             twtdash, open <Kbd>Settings → AI features</Kbd>, choose <Kbd>Free NVIDIA key</Kbd> and paste it. Requests then go
             straight from your browser to NVIDIA.
+          </>
+        ),
+      },
+      {
+        id: "import",
+        q: "How do I bring in posts from another tool?",
+        a: (
+          <>
+            Open <Kbd>Settings → Data &amp; export</Kbd> and start <Kbd>Import from another tool</Kbd>. Choose a .csv, .tsv or .txt
+            file with links to posts on X, or paste the links. Save an Excel file as CSV first. Check what twtdash found, correct a
+            column if it is wrong, then import. You can undo the import, and posts you already have are only added to: nothing
+            is replaced.
           </>
         ),
       },
@@ -650,7 +664,8 @@ const HI: Copy = {
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>{" "}
-        पर बताएं।
+        पर बताएं। <Kbd>सेटिंग्स → सिंक और कैप्चर</Kbd> में मिलने वाली रिपोर्ट से हमें मदद मिलती है: कॉपी करने से पहले आप उसे पूरा पढ़ सकते
+        हैं, और उसे पोस्ट और नाम छोड़कर बनाया जाता है।
       </>
     ),
     steps: [
@@ -710,7 +725,7 @@ const HI: Copy = {
   },
   update: {
     title: "twtdash अपडेट करना",
-    lead: "twtdash अपने-आप अपडेट नहीं होता। यह दिन में एक बार यह साइट देखता है और नया वर्ज़न आने पर आपको बता देता है।",
+    lead: "twtdash अपने-आप अपडेट नहीं होता। खुला हो, तो दिन में एक बार इस साइट पर नया वर्ज़न देखता है। 1.5.0 से होम पर एक लाइन इसे एक बार बताती है, और सेटिंग्स पर एक बिंदी तब तक रहती है जब तक आप देख न लें।",
     latest: (version, date) => `सबसे नया वर्ज़न: ${version}, ${date} को जारी।`,
     steps: [
       { title: "नई ज़िप डाउनलोड करें", body: null },
@@ -736,7 +751,8 @@ const HI: Copy = {
         body: (
           <p>
             <ExtensionsAddress /> खोलें और twtdash कार्ड पर रीलोड वाला आइकन दबाएं। आपकी लाइब्रेरी और
-            सेटिंग्स जैसी थीं वैसी ही रहती हैं।
+            सेटिंग्स जैसी थीं वैसी ही रहती हैं। इसके बाद होम पर नए वर्ज़न का नंबर दिखता है। 1.5.0 या उसके बाद के वर्ज़न से अपडेट करने पर twtdash
+            आपकी लाइब्रेरी की तुलना भी करता है, और वह वैसी ही हो तो बता देता है।
           </p>
         ),
       },
@@ -778,6 +794,18 @@ const HI: Copy = {
             पर साइन इन करें, कोई भी मॉडल खोलें, <Kbd lang="en">Get API Key</Kbd> दबाएं और key कॉपी करें। यह <code className={code}>nvapi-</code> से
             शुरू होती है। twtdash में <Kbd>सेटिंग्स → AI फ़ीचर</Kbd> खोलें, <Kbd>फ़्री NVIDIA key</Kbd> चुनें और key पेस्ट करें। इसके बाद
             रिक्वेस्ट सीधे आपके ब्राउज़र से NVIDIA जाती हैं।
+          </>
+        ),
+      },
+      {
+        id: "import",
+        q: "दूसरे टूल की पोस्ट यहां कैसे लाएं?",
+        a: (
+          <>
+            <Kbd>सेटिंग्स → डेटा और एक्सपोर्ट</Kbd> खोलें और <Kbd>दूसरे टूल से इंपोर्ट करें</Kbd> शुरू करें। ऐसी .csv, .tsv या .txt फ़ाइल चुनें
+            जिसमें X की पोस्ट के लिंक हों, या लिंक पेस्ट करें। Excel फ़ाइल को पहले CSV में सेव कर लें। देखें कि twtdash को क्या मिला, कोई कॉलम
+            ग़लत हो तो ठीक करें, फिर इंपोर्ट करें। इंपोर्ट को वापस लिया जा सकता है, और जो पोस्ट पहले से हैं उनमें सिर्फ़ जोड़ा जाता है, कुछ बदला नहीं
+            जाता।
           </>
         ),
       },

@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { catName, useT } from '@/i18n';
 import { mediaUrl } from '@/lib/format';
+import { authorName, isLinkOnly } from '@/lib/from-file';
 import type { Bookmark, Category } from '@/lib/types';
 import { PostDate } from '@/components/PostDate';
 import { UnreadDot } from '@/components/TweetCard';
@@ -18,7 +19,7 @@ export function ItemWords({ b, category, className }: { b: Bookmark; category?: 
   return (
     <span className="block min-w-0 flex-1">
       <span lang={postLang(lang)} dir={postDir(lang)} className={cn('fp-words text-body text-pretty break-words text-fg', className)}>
-        {text || t('common.mediaPost')}
+        {text || t(isLinkOnly(b) ? 'card.linkOnly' : 'common.mediaPost')}
       </span>
       <span className="mt-1.5 flex min-w-0 items-center gap-[5px] text-[12px] leading-4 whitespace-nowrap text-muted">
         {b.read ? null : (
@@ -27,7 +28,7 @@ export function ItemWords({ b, category, className }: { b: Bookmark; category?: 
             <span className="sr-only">{t('card.unread')}</span>
           </>
         )}
-        <span className={cn(ONE_LINE, 'min-w-0 font-medium text-fg-2')}>{b.author.name || `@${b.author.handle}`}</span>
+        <span className={cn(ONE_LINE, 'min-w-0 font-medium text-fg-2')}>{authorName(b.author)}</span>
         <span className="shrink-0">
           · <PostDate b={b} />
         </span>

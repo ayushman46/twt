@@ -11,7 +11,8 @@ import { Avatar, Verified } from './Brand';
 import { savedTimeKnown } from './home/saved-time';
 import { Dot, PostDate, SortedCount, postDateTitle } from './PostDate';
 import { useUi } from '@/store/ui';
-import { AvatarSelect, CARD_LINES, CategoryChip, CheckMark, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, PostNumbers, cardClick, isIndic, isLongPost, postHeading, postScale } from './TweetCard';
+import { AvatarSelect, CARD_LINES, CategoryChip, CheckMark, CollectionChip, PostActions, RemovedFromXChip, SelectBox, TweetCard, UnreadDot, PostNumbers, cardClick, isIndic, isLeadPost, isLongPost, postHeading } from './TweetCard';
+import { authorName, isLinkOnly } from '@/lib/from-file';
 import { REASON_LABEL, matchReason, rowText, tileText, type MatchReason } from '@/lib/match-reason';
 import { MatchLine } from './library/MatchLine';
 import { Highlight, excerpt, highlightRegex, postDir, postLang, postSummary } from './TweetText';
@@ -57,11 +58,12 @@ function useTabStop(items: Bookmark[], focusId: string | null): string | undefin
 
 /*
  * Tile height estimates, refined by measurement once a tile is mounted. They follow TweetCard's geometry
- * line by line (padding 16/12, text at its postScale, 12px between blocks, a 28px footer): when they are
+ * line by line (padding 16/12, text at 15/23 or 18/26 for a headline, 12px between blocks, a 28px footer): when they are
  * right, nothing moves while you scroll. Change one, change the other.
  */
-/** Average character width and line height per scale: [px a character, Latin line, Indic line]. */
-const TYPE = { display: [11.1, 29, 34], narrow: [10.1, 27, 31], lead: [9.05, 26, 30], body: [7.6, 23, 25] } as const;
+/** The words of a tile: average width of a character, height of a Latin line and of an Indic one. */
+const [CHAR, LATIN, INDIC] = [7.6, 23, 25] as const;
+const LEAD_CHAR = 9.3;
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const FOOTER = COARSE ? 36 : 28;
 
@@ -75,26 +77,27 @@ function countLines(text: string, perLine: number, max: number): number {
   return n;
 }
 
-function estimateCard(b: Bookmark, colWidth: number, showSummary: boolean, terms?: string[]): number {
+function estimateCard(b: Bookmark, colWidth: number, showSummary: boolean, collections: ReadonlyMap<string, Collection>, terms?: string[]): number {
   const textW = colWidth - 32;
   const blocks: number[] = [];
   const linkImage = !b.media.length && !!b.card?.image;
   if (b.text) {
-    const scale = postScale(b);
-    const [char, latin, indic] = TYPE[scale === 'display' && textW <= 240 ? 'narrow' : scale];
     // What a folded post shows starts shortly before the match (TweetCard).
     const words = terms?.length && isLongPost(b) ? tileText(b.text, terms) : b.text;
-    blocks.push(countLines(words, textW / char, CARD_LINES) * (isIndic(b) ? indic : latin) + (isLongPost(b) ? 24 : 0));
-  }
+    const lead = isLeadPost(b);
+    blocks.push(countLines(words, textW / (lead ? LEAD_CHAR : CHAR), CARD_LINES) * (lead ? 26 : isIndic(b) ? INDIC : LATIN) + (isLongPost(b) ? 24 : 0));
+  } else if (isLinkOnly(b)) blocks.push(20);
   const small = textW / 6.6;
-  if (b.article) blocks.push((b.article.cover ? textW / 2.4 : 0) + 38 + 20 * countLines(b.article.title, small * 0.87, 2) + (b.article.preview ? 40 : 0));
+  // A band under its hairline; the first of a tile has none.
+  const band = () => (blocks.length ? 13 : 0);
+  if (b.article) blocks.push(band() + (b.article.cover ? textW / 2.4 + 10 : 0) + 20 + 20 * countLines(b.article.title, textW / 7.6, 2) + (b.article.preview ? 40 : 0));
   if (b.poll) blocks.push(b.poll.options.length * 37.5 + (b.poll.options.some((o) => o.votes) ? 18 : -6));
-  if (!b.media.length && b.card) blocks.push(36 + (b.card.title ? 2 + 18 * countLines(b.card.title, (textW - 24) / 6.8, 2) : 0) + (b.card.description && !b.card.image ? 20 : 0));
-  if (b.quoted) blocks.push(44 + (b.quoted.text ? 6 + 20 * countLines(b.quoted.text, (textW - 24) / 6.7, 5) : 0) + (b.quoted.media.length ? Math.min(260, (textW - 24) * 0.6) + 8 : 0));
+  if (!b.media.length && b.card) blocks.push(band() + 16 + (b.card.title ? 2 + 18 * countLines(b.card.title, textW / 6.8, 2) : 0) + (b.card.description && !b.card.image ? 20 : 0));
+  if (b.quoted) blocks.push(20 + (b.quoted.text ? 4 + 20 * countLines(b.quoted.text, (textW - 14) / 6.7, 5) : 0) + (b.quoted.media.length ? Math.min(260, (textW - 14) * 0.6) + 8 : 0));
   // It starts with "AI summary:".
   if (showSummary && b.summary) blocks.push(20 * countLines(`AI summary: ${b.summary}`, small, 12));
   if (b.note.trim()) blocks.push(20 * countLines(b.note, (textW - 22) / 6.6, 3));
-  if (b.collections.length || b.removedFromX) blocks.push(24);
+  if (b.removedFromX || b.collections.some((id) => collections.has(id))) blocks.push(24);
   // The line that says where the match is, the last block before the footer.
   if (terms?.length && matchReason(b, terms, 'tile', showSummary)) blocks.push(20);
 
@@ -143,7 +146,7 @@ export function MasonryGrid(p: LayoutProps) {
   );
   const terms = p.highlight;
   const first = useFirst(p.items, terms);
-  const estimate = useCallback((b: Bookmark, width: number) => estimateCard(b, width, p.showSummary, first.has(b.id) ? terms : undefined), [p.showSummary, terms, first]);
+  const estimate = useCallback((b: Bookmark, width: number) => estimateCard(b, width, p.showSummary, p.collectionMap, first.has(b.id) ? terms : undefined), [p.showSummary, p.collectionMap, terms, first]);
   // 290: three columns in the sheet at 1440, two beside the docked reading pane.
   return <VirtualMasonry items={p.items} getKey={getId} estimate={estimate} render={render} minColWidth={290} maxCols={5} gap={12} keepKey={p.focusId} resetKey={p.resetKey} itemClass={useHeldClass(p.held)} label={t('layout.posts')} />;
 }
@@ -264,7 +267,7 @@ const ListRow = memo(function ListRow({ b, selected, focused, tabStop, current, 
         <div className="mt-0.5 flex h-6 min-w-0 items-center gap-x-3 text-[12px] text-muted pointer-coarse:h-9">
           <span className="flex min-w-0 items-center gap-1.5">
             {b.read ? null : <UnreadDot />}
-            <span className={cn('truncate font-medium text-fg-2', wordy && 'min-w-10 shrink-[1000]')}>{b.author.name || `@${b.author.handle}`}</span>
+            <span className={cn('truncate font-medium text-fg-2', wordy && 'min-w-10 shrink-[1000]')}>{authorName(b.author)}</span>
             {b.author.verified ? <Verified className="size-3.5" /> : null}
             {metric ? <SortedCount b={b} metric={metric} className="ml-0.5 shrink-0 whitespace-nowrap" /> : <PostDate b={b} by={dateBy} className={cn('ml-0.5', wordy ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap')} />}
           </span>
@@ -323,7 +326,7 @@ const CompactRow = memo(function CompactRow({ b, selected, focused, tabStop, cur
       </span>
       <AvatarSelect b={b} selected={selected} selectMode={selectMode} onToggle={(e) => onToggleSelect(b.id, e.shiftKey)} />
       {/* On a phone the picture says who; the name would leave the words 80px. */}
-      <span className="w-36 shrink-0 truncate text-[13px] font-medium text-fg @max-[560px]:w-24 @max-[440px]:hidden">{b.author.name || `@${b.author.handle}`}</span>
+      <span className="w-36 shrink-0 truncate text-[13px] font-medium text-fg @max-[560px]:w-24 @max-[440px]:hidden">{authorName(b.author)}</span>
       <span className="flex min-w-0 flex-1 text-[13px]">
         <LineWords b={b} why={why ?? who} re={re} lead={LEAD} className="text-fg-2" labelClass="@max-[560px]:sr-only" reasonClass={who ? '@min-[440px]:hidden' : undefined} />
       </span>
@@ -748,7 +751,7 @@ export function TableLayout(p: LayoutProps) {
                     {star ? <span className={cn('absolute inset-0 grid place-items-center pointer-coarse:hidden', FADE, showBox ? 'opacity-0' : 'group-hover:opacity-0 group-focus-visible:opacity-0 group-has-[[role=checkbox]:focus-visible]:opacity-0')}>{star}</span> : null}
                     <SelectBox
                       checked={selected}
-                      label={t('card.selectPost', { name: b.author.name || b.author.handle })}
+                      label={t('card.selectPost', { name: authorName(b.author) })}
                       describedBy={`post-w-${b.id}`}
                       className={cn('relative size-7', FADE, showBox ? '' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100')}
                       onToggle={(e) => p.onToggleSelect(b.id, e.shiftKey)}
@@ -771,7 +774,7 @@ export function TableLayout(p: LayoutProps) {
                 <td className="px-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />
-                    <span className={slim ? 'sr-only' : 'truncate text-fg-2'}>@{b.author.handle}</span>
+                    <span className={slim ? 'sr-only' : 'truncate text-fg-2'}>{b.author.handle ? `@${b.author.handle}` : authorName(b.author)}</span>
                   </div>
                 </td>
                 {full ? (
@@ -850,11 +853,11 @@ const GalleryTile = memo(function GalleryTile({ tile, selected, current, selectM
         </span>
       ) : null}
       {/* The name is these words, so what is read on the tile can also be said to it. */}
-      <span className="sr-only">{t('layout.galleryTile', { name: b.author.name || `@${b.author.handle}` })}</span>
+      <span className="sr-only">{t('layout.galleryTile', { name: authorName(b.author) })}</span>
       <span className="absolute inset-x-0 bottom-0 bg-black/70 p-2.5 text-left opacity-0 transition-opacity duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100">
         <span className="flex items-center gap-1.5 text-[12px] font-medium text-white">
           <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={18} />
-          <span className="truncate">@{b.author.handle}</span>
+          <span className="truncate">{b.author.handle ? `@${b.author.handle}` : authorName(b.author)}</span>
         </span>
         {b.text ? <span className="mt-1 line-clamp-2 text-[12px] leading-snug text-white/85">{b.text}</span> : null}
       </span>

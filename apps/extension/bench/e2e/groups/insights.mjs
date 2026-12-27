@@ -17,6 +17,17 @@ const asTable = (page, id, on = true) =>
   page.evaluate((s, i) => document.querySelectorAll(`[data-insight="${s}"] [role=radio], [data-insight="${s}"] [aria-pressed]`)[i].click(), id, on ? 1 : 0);
 const focused = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
+/** Demo hours follow the clock it was loaded at. Every other save on a Tuesday, at any hour: a day stands out, and no time of day. */
+const tuesdays = async (page) => {
+  const rows = await idbAll(page, 'bookmarks');
+  const move = (b, i) => {
+    const d = new Date(b.savedAt - 7 * 86_400_000);
+    if (i % 2) d.setDate(d.getDate() + ((2 - d.getDay() + 7) % 7));
+    return d.setHours((i * 5) % 24, 0, 0, 0);
+  };
+  await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: move(b, i) })));
+};
+
 export async function run({ base, suite }) {
   const { browser, close } = await launch('insights');
   try {
@@ -91,9 +102,7 @@ export async function run({ base, suite }) {
     });
 
     await suite.check('few saves: the week is 56 blocks of three hours with their counts, one Tab stop, every block readable', async () => {
-      // The demo's hours follow the clock it was loaded at: spread them, so that no time of day stands out.
-      const rows = await idbAll(page, 'bookmarks');
-      await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: new Date(b.savedAt - 86_400_000).setHours((i * 5) % 24, 0, 0, 0) })));
+      await tuesdays(page);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-insight=when] h2', { timeout: 60_000 });
       await range(page, /all time/);
@@ -140,12 +149,23 @@ export async function run({ base, suite }) {
       assertEq((await page.$$('[data-insight=when] [data-cell]')).length, 168, 'cells');
     });
 
+    await suite.check('no day or hour stands out: the week is left out, and nothing says that nothing was found', async () => {
+      const rows = await idbAll(page, 'bookmarks');
+      await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: new Date(2026, 5, 1 + (i % 7), (i * 5) % 24).getTime() })));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-insight=topics] h2', { timeout: 60_000 });
+      await range(page, /all time/);
+      assert(!(await page.$('[data-insight=when]')), 'a week without a pattern is drawn');
+      const all = (await page.$$eval('[data-insight] h2', (els) => els.map((e) => e.textContent))).join(' | ');
+      assert(!/stands? out|too few|too early/i.test(all), all);
+    });
+
     await suite.check('five posts: no pattern is claimed and no week grid is drawn', async () => {
       const rows = (await idbAll(page, 'bookmarks')).sort((a, b) => b.savedAt - a.savedAt).slice(0, 5);
       await idbClear(page, 'bookmarks');
       await idbPut(page, 'bookmarks', rows);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('[data-insight=when] h2', { timeout: 60_000 });
+      await page.waitForSelector('[data-insight=topics] h2', { timeout: 60_000 });
       await settle(page);
       assert(!(await page.$('[data-cell]')), 'week grid drawn for 5 posts');
       const all = (await page.$$eval('[data-insight] h2', (els) => els.map((e) => e.textContent))).join(' | ');
@@ -167,6 +187,7 @@ export async function run({ base, suite }) {
       const m = await demoPage(browser, suite, base, { hash: '#/insights', viewport: { width: 360, height: 740 }, label: `insights:${language}` });
       await suite.check(`${language}/360: the names of the days keep clear of the first column`, async () => {
         await m.page.evaluate((l) => localStorage.setItem('__twtdash_preview_storage', JSON.stringify({ ...JSON.parse(localStorage.getItem('__twtdash_preview_storage') ?? '{}'), settings: { language: l } })), language);
+        await tuesdays(m.page);
         await m.page.reload({ waitUntil: 'domcontentloaded' });
         await m.page.waitForSelector('[data-insight=when] [data-day]', { timeout: 60_000 });
         await settle(m.page);

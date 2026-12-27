@@ -17,7 +17,7 @@ import { ColumnChart } from '@/components/ColumnChart';
 import { DetailPanel } from '@/components/DetailPanel';
 import { plainText } from '@/components/home/featured';
 import { TEXT_LINK } from '@/components/home/styles';
-import { defaultRange, leader, makeup, PART_ORDER, rangeOf, rangeQuery, select, timeFinding, timeline, usualRate, WHEN_MIN, whenSaved, type Range, type Timeline, type Unit, type When } from '@/components/insights/analyze';
+import { defaultRange, leader, makeup, PART_ORDER, rangeOf, rangeQuery, select, timeFinding, timeline, usualRate, topicShift, whenSaved, type Range, type Timeline, type Unit, type When } from '@/components/insights/analyze';
 import { RankedList } from '@/components/insights/RankedList';
 import { DataTable, Section } from '@/components/insights/Section';
 import { WeekGrid, weekdays } from '@/components/insights/WeekGrid';
@@ -54,15 +54,15 @@ function periodTick(start: number, unit: Unit, first: boolean): string {
 
 const UNIT_LABEL: Record<Unit, MessageKey> = { day: 'insights.day', week: 'insights.week', month: 'insights.month', year: 'insights.year' };
 
-/** About how many, without false precision: 0.7, 4.3, 27. Under 0.05 it would say 0. */
+/** About how many, without false precision: 1.7, 4.3, 27. */
 const about = (n: number) => (n < 10 ? String(Math.round(n * 10) / 10) : fmtNumber(Math.round(n)));
 
+/** Without a period that stands out the chart has a plain name: there is nothing to say about it. */
 function OverTime({ line }: { line: Timeline }) {
   const locale = useLocale();
   const { unit, buckets } = line;
   const finding = timeFinding(line);
   const rate = usualRate(line);
-  const total = buckets.reduce((s, b) => s + b.count, 0);
   const data = useMemo(
     () =>
       buckets.map((b, i) => {
@@ -75,15 +75,13 @@ function OverTime({ line }: { line: Timeline }) {
   const title =
     peak !== undefined
       ? t(finding.kind === 'peak' && finding.soFar ? 'insights.timePeakSoFar' : 'insights.timePeak', { unit, period: periodName(buckets[peak]!.start, unit), count: buckets[peak]!.count })
-      : finding.kind === 'even'
-        ? t('insights.timeEven', { unit })
-        : t('insights.timeThin', { count: total });
+      : t('insights.timePlain');
   const unitNote = t('insights.timeUnit', { unit });
   return (
     <Section
       id="time"
       title={title}
-      note={rate !== undefined && rate >= 0.05 ? `${unitNote} ${t('insights.timeRate', { unit, n: about(rate) })}` : unitNote}
+      note={rate !== undefined ? `${unitNote} ${t('insights.timeRate', { unit, n: about(rate) })}` : unitNote}
       table={
         <DataTable
           caption={t('chart.aria')}
@@ -97,32 +95,24 @@ function OverTime({ line }: { line: Timeline }) {
   );
 }
 
-function whenTitle(w: When): string {
-  const f = w.finding;
-  switch (f.kind) {
-    case 'cell':
-      return t('insights.whenCell', { day: weekdays('long')[f.day]!, part: f.part });
-    case 'day':
-      return t('insights.whenDay', { day: weekdays('long')[f.day]! });
-    case 'part':
-      return t('insights.whenPart', { part: f.part });
-    case 'even':
-      return t('insights.whenEven');
-    case 'thin':
-      return t('insights.whenThin');
-  }
+type WhenFinding = Exclude<When['finding'], { kind: 'even' | 'thin' }>;
+
+function whenTitle(f: WhenFinding): string {
+  if (f.kind === 'cell') return t('insights.whenCell', { day: weekdays('long')[f.day]!, part: f.part });
+  return f.kind === 'day' ? t('insights.whenDay', { day: weekdays('long')[f.day]! }) : t('insights.whenPart', { part: f.part });
 }
 
+/** Only for someone with a habit: a week of evenly grey squares tells nobody anything. */
 function WhenYouSave({ when }: { when: When }) {
   useLocale();
   const f = when.finding;
-  if (f.kind === 'thin') return <Section id="when" title={whenTitle(when)} note={t('insights.whenThinBody', { count: when.total, min: WHEN_MIN })} />;
+  if (f.kind === 'thin' || f.kind === 'even') return null;
   const days = weekdays('long');
   return (
     <Section
       id="when"
-      title={whenTitle(when)}
-      note={f.kind === 'even' ? t('insights.whenEvenBody', { count: when.total }) : t('insights.whenShare', { count: f.count, total: when.total })}
+      title={whenTitle(f)}
+      note={t('insights.whenShare', { count: f.count, total: when.total })}
       table={
         <DataTable
           caption={t('insights.heatmapAria')}
@@ -161,10 +151,10 @@ export function InsightsView() {
   const usual = useMemo(() => defaultRange(lib.bookmarks), [lib.bookmarks]);
   const range = chosen ?? usual;
 
-  const { posts, timed, undated, line, when, mix, savedIn } = useMemo(() => {
+  const { posts, timed, undated, line, when, mix, savedIn, shift } = useMemo(() => {
     const now = Date.now();
     const s = select(lib.bookmarks, range, now);
-    return { ...s, line: timeline(s.timed, range, now), when: whenSaved(s.timed), mix: makeup(s.posts), savedIn: rangeQuery(range, now) };
+    return { ...s, line: timeline(s.timed, range, now), when: whenSaved(s.timed), mix: makeup(s.posts), savedIn: rangeQuery(range, now), shift: topicShift(s.timed, FALLBACK_CATEGORY_ID) };
   }, [lib.bookmarks, range]);
 
   // Only beside an open post: with none, J must not take the page to this one list.
@@ -252,8 +242,20 @@ export function InsightsView() {
           />
         ) : (
           <div className="space-y-16 pt-6 @4xl:pt-8">
-            {timed.length ? <OverTime line={line} /> : null}
-            {timed.length ? <WhenYouSave when={when} /> : null}
+            {shift ? (
+              <section data-insight="lately" aria-labelledby="insight-lately" className="max-w-[720px]">
+                <h2 id="insight-lately" className="text-[24px] leading-8 font-semibold tracking-[-0.015em] text-balance text-fg">
+                  {t('insights.lately', { name: catLabel(shift.category) })}
+                </h2>
+                <p className="mt-1.5 text-body text-pretty text-fg-2">
+                  {t('insights.latelyShare', { count: shift.count, of: shift.of, before: shift.before, beforeOf: shift.beforeOf })}{' '}
+                  <a href={withLibraryAddress(scopeHash({ kind: 'category', value: shift.category }), { q: '', sort: 'saved' })} className={TEXT_LINK}>
+                    {t('insights.latelySee')}
+                  </a>
+                </p>
+              </section>
+            ) : null}
+            {line.buckets.length > 2 ? <OverTime line={line} /> : null}
 
             <div className="grid grid-cols-1 gap-x-16 gap-y-16 @4xl:grid-cols-2">
               <Section
@@ -263,7 +265,7 @@ export function InsightsView() {
                     ? t('insights.topicOne', { name: catLabel(topic.top.key), count: topic.top.count, total })
                     : topic.kind === 'two'
                       ? t('insights.topicTwo', { a: catLabel(topic.top.key), b: catLabel(topic.second.key), count: topic.top.count })
-                      : t(topic.kind === 'thin' ? 'insights.topicThin' : 'insights.topicEven', { count: total })
+                      : t('sidebar.categories')
                 }
                 note={unsorted && topic.kind !== 'thin' && topic.kind !== 'even' && unsorted >= topic.top.count ? t('insights.topicOther', { count: unsorted }) : undefined}
               >
@@ -283,7 +285,7 @@ export function InsightsView() {
                     ? t('insights.personOne', { name: nameOf(person.top.key), count: person.top.count })
                     : person.kind === 'two'
                       ? t('insights.personTwo', { a: nameOf(person.top.key), b: nameOf(person.second.key), count: person.top.count })
-                      : t(person.kind === 'thin' ? 'insights.personThin' : 'insights.personEven', { count: total, people: mix.peopleCount })
+                      : t('sidebar.topAuthors')
                 }
               >
                 <RankedList
@@ -293,25 +295,31 @@ export function InsightsView() {
                 />
               </Section>
 
-              {/* Beside the popular posts, the two short answers share a column; without any, they sit side by side. */}
-              <div className={mix.popular.length ? 'min-w-0 space-y-16' : 'contents'}>
+              {when.finding.kind === 'even' || when.finding.kind === 'thin' ? null : (
+                <div className="@4xl:col-span-2">
+                  <WhenYouSave when={when} />
+                </div>
+              )}
+
+              {/* Two short answers side by side, then the posts over the whole width. */}
+              <div className="contents">
+                {kind.kind === 'one' ? (
                 <Section
                   id="kinds"
                   title={
-                    kind.kind === 'one'
-                      ? kind.top.key === 'text'
-                        ? t('insights.kindText', { count: kind.top.count, total })
-                        : t('insights.kindOne', { kind: kindLabel(kind.top.key), count: kind.top.count, total })
-                      : t(kind.kind === 'thin' ? 'insights.kindThin' : 'insights.kindEven', { count: total })
+                    kind.top.key === 'text'
+                      ? t('insights.kindText', { count: kind.top.count, total })
+                      : t('insights.kindOne', { kind: kindLabel(kind.top.key), count: kind.top.count, total })
                   }
                   note={t('insights.kindNote')}
                 >
                   <RankedList
                     key={range}
                     max={total}
-                    rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : link({ kind: 'facet', value: r.key }), lead: kind.kind === 'one' && kindLead.has(r.key) }))}
+                    rows={mix.kinds.map((r) => ({ ...r, name: kindLabel(r.key), href: r.key === 'text' ? undefined : link({ kind: 'facet', value: r.key }), lead: kindLead.has(r.key) }))}
                   />
                 </Section>
+                ) : null}
 
                 <Section id="read" title={mix.read === total ? t('insights.readAll', { count: total }) : t('insights.readSome', { read: mix.read, count: total })}>
                   <div aria-hidden className="h-1.5 rounded-[3px] bg-tile forced-colors:border forced-colors:border-[CanvasText]">
@@ -326,10 +334,10 @@ export function InsightsView() {
               </div>
 
               {mix.popular.length ? (
-                <Section id="popular" title={t('insights.popularTitle', { likes: fmtCompact(mix.popular[0]!.metrics.likes) })} note={t('insights.popularSub')}>
-                  <ol className="-mx-3">
+                <Section id="popular" className="@4xl:col-span-2" title={t('insights.popularTitle', { likes: fmtCompact(mix.popular[0]!.metrics.likes) })} note={t('insights.popularSub')}>
+                  <ol className="-mx-3 gap-x-10 @4xl:columns-2">
                     {mix.popular.map((b) => (
-                      <li key={b.id}>
+                      <li key={b.id} className="break-inside-avoid">
                         <button
                           type="button"
                           data-id={b.id}

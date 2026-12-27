@@ -70,6 +70,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { section: 'sync', id: 'recent-syncs', label: 'settings.recentSyncs', words: 'history log' },
   { section: 'data', id: 'export-json', label: 'settings.backup', desc: HAS_PRO ? 'settings.backupDesc' : HAS_AI ? 'settings.backupDescKey' : 'settings.backupDescPlain', words: 'json export' },
   { section: 'data', id: 'restore', label: 'settings.restore', desc: 'settings.restoreDesc', words: 'import' },
+  { section: 'data', id: 'import', label: 'importPosts.title', desc: 'importPosts.rowDesc', words: 'csv links other app move migrate' },
+  { section: 'data', id: 'export-notes', label: 'export.includeNotes', desc: 'export.includeNotesDesc', words: 'private export copy' },
   { section: 'data', id: 'export-csv', label: 'settings.spreadsheet', desc: 'settings.spreadsheetDesc', words: 'csv export excel' },
   { section: 'data', id: 'export-copy', label: 'settings.copyNotion', desc: 'settings.copyNotionDesc', words: 'export' },
   { section: 'data', id: 'export-md', label: 'settings.markdown', desc: 'settings.markdownDesc', words: 'export' },

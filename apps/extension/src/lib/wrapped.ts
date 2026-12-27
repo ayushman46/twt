@@ -1067,7 +1067,7 @@ function buildFunFacts(s: WrappedStats, firstB: Bookmark | null, firstDay: numbe
   if (s.when.part === 'night' && s.nightShare >= 0.3) facts.push({ id: 'night', emoji: '🌙', text: `${pct(s.nightShare)}% of your saves happened after 11 PM.`, key: 'night', vars: { pct: pct(s.nightShare) }, score: 0.5 + s.nightShare / 5 });
 
   // A post without a save time may have been the first.
-  if (firstB && !s.undated && s.firstSaveLabel && s.period === 'year') {
+  if (firstB?.author.handle && !s.undated && s.firstSaveLabel && s.period === 'year') {
     const handle = firstB.author.handle;
     facts.push({ id: 'first', emoji: '🌱', text: `Your first save of ${s.label} was on ${s.firstSaveLabel.replace(/, \d{4}$/, '')}, from @${handle}.`, key: 'first', vars: { year: s.label, date: firstDay, handle }, score: 0.35, mentionsAuthor: true });
   }

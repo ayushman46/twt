@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import { useState } from 'react';
 import { t, useT } from '@/i18n';
 import { DEMO_PREFIX } from '@/lib/demo';
@@ -9,6 +8,7 @@ import { useLibrary } from '@/hooks/library';
 import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { runSyncAction, startSync } from '@/components/SyncControl';
 import { cn } from '@/components/ui/primitives';
+import { NoticeLine } from './NoticeLine';
 import { TEXT_LINK } from './styles';
 
 /** The day on which "last synced … ago" was hidden. */
@@ -32,21 +32,14 @@ function StaleNotice({ days, today }: { days: number; today: string }) {
     } catch {
       /* hidden until the page is loaded again */
     }
-    // The button is gone: go on from the top of the page, not from nowhere.
-    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
   };
   return (
-    <div data-sync-notice="stale" className="flex items-start gap-3 py-2 text-[13px] leading-5 text-muted">
-      <p className="min-w-0 flex-1 text-pretty">
-        {t('home.stale', { count: days })}{' '}
-        <button type="button" className={cn(TEXT_LINK, 'whitespace-nowrap')} onClick={() => void startSync('bookmark', 'quick')}>
-          {t('home.staleSync')}
-        </button>
-      </p>
-      <button type="button" aria-label={t('home.staleHide')} title={t('home.staleHide')} onClick={hide} className="relative -my-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active pointer-coarse:after:absolute pointer-coarse:after:-inset-2">
-        <X aria-hidden className="size-4" />
+    <NoticeLine data-sync-notice="stale" hideLabel={t('home.staleHide')} onHide={hide}>
+      {t('home.stale', { count: days })}{' '}
+      <button type="button" className={cn(TEXT_LINK, 'whitespace-nowrap')} onClick={() => void startSync('bookmark', 'quick')}>
+        {t('home.staleSync')}
       </button>
-    </div>
+    </NoticeLine>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, ClipboardCopy, Copy, ExternalLink, FolderPlus, Layers, Minus, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, CircleCheck, CircleDot, Copy, ExternalLink, FolderPlus, Layers, Minus, PanelRight, Plus, Share2, Star, Trash, UserRound } from 'lucide-react';
 import { cloneElement, useRef, useState, type KeyboardEvent, type ReactElement, type SyntheticEvent } from 'react';
 import { toast } from 'sonner';
 import { catName, t, useT } from '@/i18n';
@@ -8,10 +8,10 @@ import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
 import { searchLibrary } from '@/hooks/route';
 import { useLibrary } from '@/hooks/library';
-import { copyForAi } from '@/store/for-ai';
 import { useUi } from '@/store/ui';
 import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
+import { CopyPostItems } from './ExportItems';
 import { LazyTip, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from './ui/overlays';
 
 export async function copyText(text: string, label = t('common.linkCopied')) {
@@ -193,9 +193,7 @@ export function BookmarkMenu({ b, children, align = 'end', tip }: { b: Bookmark;
         <MenuItem className={ROW} onSelect={() => void copyText(b.url)}>
           <Copy /> {t('common.copyLink')}
         </MenuItem>
-        <MenuItem className={ROW} onSelect={() => void copyForAi([b])}>
-          <ClipboardCopy /> {t('forAi.copy')}
-        </MenuItem>
+        <CopyPostItems b={b} />
         <AuthorMenuItem b={b} />
         <MenuSeparator />
         <MenuItem className={ROW} onSelect={() => void starPosts([b], !b.starred)} shortcut="S">

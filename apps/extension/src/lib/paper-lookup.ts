@@ -45,6 +45,9 @@ export async function knownPapers(dois: readonly string[]): Promise<Map<string, 
   return new Map(rows.flatMap((p) => (p ? [[p.id, p] as const] : [])));
 }
 
+/** All that is remembered: the keys of citations are made of it (shelf-cite.ts), so that a paper has the same one in every file. */
+export const allPapers = async (): Promise<Map<string, PaperFacts>> => new Map((await db.papers.toArray()).map((p) => [p.id, p]));
+
 /** Not asked for yet, or nothing was found and that is a while ago. */
 export const toAsk = (dois: readonly string[], known: ReadonlyMap<string, PaperFacts>, now = Date.now()) =>
   dois.filter((id) => {

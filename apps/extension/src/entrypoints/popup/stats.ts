@@ -13,6 +13,7 @@ import { db } from '@/lib/db';
 import { DEMO_PREFIX } from '@/lib/demo';
 import { savedTimeKnown } from '@/lib/saved-time';
 import type { Bookmark } from '@/lib/types';
+import { authorName, isLinkOnly, wordless } from '@/lib/from-file';
 
 export interface PopupStats {
   /** Every post, archived ones included. */
@@ -74,8 +75,8 @@ const firstWords = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, RECENT_
 function recentPost(b: Bookmark): RecentPost {
   return {
     id: b.id,
-    text: firstWords(b.text || b.article?.title || b.card?.title || ''),
-    name: b.author.name || b.author.handle,
+    text: firstWords(b.text || b.article?.title || b.card?.title || (isLinkOnly(b) ? wordless(b) : '')),
+    name: authorName(b.author),
     lang: b.lang,
     savedAt: savedTimeKnown(b) ? b.savedAt : 0,
   };

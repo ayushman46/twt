@@ -651,6 +651,12 @@ var POINTING = setOf("that the this a an some my one");
 var LEADS_ON = setOf("about on where that which from by who whose saying says said of with when how i i'd talking explaining");
 var TELLS = setOf("saying says said talking talks talked posted tweeted explaining");
 var ASKS = setOf("find show search looking");
+var QUESTION = setOf("what which who did do does has have where when");
+var TELLERS = setOf("people anyone anybody everyone everybody they folks");
+var TELLING = setOf("say says said saying think thinks thought write writes wrote written mention mentions mentioned mentioning talk talks talked talking tell tells told discuss discusses discussed");
+var ASKED_HI = setOf("kya kisne kis क्या किसने किस");
+var TELLERS_HI = setOf("log logon logo लोग लोगों");
+var TELLING_HI = setOf("kaha kahaa kahte kehte likha bola bataya कहा कहते लिखा बोला बताया");
 var MET = setOf("saw read saved bookmarked liked");
 function heldTogether(words) {
   if (words.some(isOr)) return words.map(isSmall);
@@ -659,6 +665,8 @@ function heldTogether(words) {
   const w = words.map((x) => tokenize(x).join(" "));
   const out = [...plain];
   if (ASKS.has(w[0]) && (w[1] === "me" || w[1] === "for" || POINTING.has(w[1]))) out[0] = true;
+  const asks = QUESTION.has(w[0]);
+  const asksHi = w.some((x) => ASKED_HI.has(x));
   let subject = false;
   for (let i = 0; i < w.length; i++) {
     const x = w[i];
@@ -669,6 +677,9 @@ function heldTogether(words) {
     else if (names && (before === "wala" || before === "wali")) out[i] = true;
     else if (subject && names && i === w.length - 1 && POINTING.has(w[0])) out[i] = true;
     else if (!subject && i > 0 && TELLS.has(x)) out[i] = true;
+    else if (x === "who" && !i && words[0] !== "WHO" && TELLING.has(w[1])) out[i] = true;
+    else if (asks && i > 0 && before !== "to" && (!subject && (POST_WORDS.has(x) || TELLERS.has(x) || TELLING.has(x)) || TELLING.has(x) && w[i + 1] === "about")) out[i] = true;
+    else if (asksHi && (TELLERS_HI.has(x) || TELLING_HI.has(x) && i >= w.length - 2)) out[i] = true;
     else if (MET.has(x) && before === "i") out[i] = true;
     else if ((x === "who" || x === "it") && words[i] !== words[i].toUpperCase() && (!subject && i > 0 || plain.filter(Boolean).length > 1)) out[i] = true;
     else subject = true;
@@ -1698,7 +1709,7 @@ var SearchIndex = class {
   labeler = null;
   /**
    * O(1): remember the current library. Its text is prepared on demand.
-   * `labels` names each post's category and collections; change its `key` when those names change.
+   * `labels` names each post's category; change its `key` when those names change.
    */
   sync(list2, labels) {
     if (list2 !== this.list || (labels?.key ?? "") !== (this.labeler?.key ?? "")) this.view = null;

@@ -3,7 +3,7 @@ import { launch, newPage } from '../lib/browser.mjs';
 import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { clickText, idbAll, idbPut, openApp, overflowReport, settle } from '../lib/ui.mjs';
+import { clickText, idbAll, idbPut, keys, openApp, overflowReport, setHash, settle } from '../lib/ui.mjs';
 import { demoPage } from './shared.mjs';
 
 export const name = 'ask';
@@ -82,6 +82,28 @@ export async function run({ base, suite }) {
       assert(asks.length >= 4, `suggestions: ${asks.join(' | ')}`);
       for (const q of asks) assert(/^(What did I save (about .+|this week)\?|Posts from @\w+)$/.test(q), `suggests: ${q}`);
       return { note: asks.join(' | ') };
+    });
+    await suite.check('without AI: the cursor is in the question field on opening; the posts are those the Library lists, in its order', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/library/all?q=design%20system&sort=relevance', label: 'ask:library' });
+      const { page: p } = c;
+      const ids = () => p.$$eval('main [data-id]', (l) => [...new Set(l.map((e) => e.dataset.id))]);
+      await p.waitForSelector('main [data-id]');
+      await keys(p, '2');
+      await settle(p);
+      const listed = await ids();
+      await setHash(p, '#/ask');
+      await p.waitForSelector(FIELD);
+      await p.waitForFunction((s) => document.activeElement === document.querySelector(s), { timeout: 5000 }, FIELD);
+      await p.keyboard.type('What did I save about design system?');
+      await p.keyboard.press('Enter');
+      await waitTurn(p, 'done', 1);
+      const asked = await ids();
+      const same = Math.min(listed.length, asked.length, 8);
+      assertEq(asked.slice(0, same).join(), listed.slice(0, same).join(), 'the first posts');
+      assert(same > 0, 'no posts');
+      await p.close();
+      suite.untrack(c);
+      return { note: `${same} posts compared` };
     });
     await suite.check('without AI: a summary request shows the posts and says why; the offer comes once; no disclaimer', async () => {
       const c = await demoPage(browser, suite, base, { hash: '#/ask', theme: 'light', label: 'ask:summary' });
@@ -266,7 +288,8 @@ export async function run({ base, suite }) {
     });
     await suite.check('without AI: "Show all" opens the rest of the matches in place, as many as it says', async () => {
       // More matches than the first eight open right here, exactly as many as the button says; no trip to a stricter search.
-      await askFor(off.page, 'How do I learn data engineering?');
+      // (A question no post has all the words of shows what the Library shows for it, which may be fewer than nine.)
+      await askFor(off.page, 'What did I save about startups?');
       await waitTurn(off.page, 'done', 1);
       const rowsOf = () => off.page.$$eval('main [data-turn]', (l) => l.at(-1).querySelectorAll('[data-id]').length);
       assertEq(await rowsOf(), 8, 'first matches');
@@ -293,7 +316,7 @@ export async function run({ base, suite }) {
       assert(/protein/i.test((await turn()).text), 'no health post');
       await askFor(off.page, 'quantum knitting tips');
       await waitTurn(off.page, 'done', 3);
-      assert(/Closest posts/.test((await turn()).text), 'a poor match is called a match');
+      assert(/^No post contains all of these words, so these match some of them/m.test((await turn()).text), `a poor match is called a match: ${(await turn()).text.slice(0, 200)}`);
       await off.page.screenshot({ path: join(SHOTS_DIR, 'ask-nokey-dark.png'), fullPage: true });
     });
     await suite.check('without AI: "IT" after another topic does not list that topic; yesterday and last week work as typed', async () => {

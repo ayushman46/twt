@@ -142,4 +142,16 @@ describe('ranking and query words', () => {
     expect(r.partial).toBe(true);
     expect(idx.search('weights').partial).toBe(false);
   });
+
+  it('a question is about its subject: who says it, and that they do, is not looked for', () => {
+    const asked = new SearchIndex();
+    asked.sync([bm('lead', 'I ran the plant at Harlow. The 2019 lead results were thrown out and resampled.'), bm('say', 'People say sourdough is hard. Write it down.')]);
+    for (const q of ['What did people say about lead results thrown out and resampled?', 'which posts mention harlow?', 'who wrote about lead results', 'did anyone talk about resampled lead', 'what does the plant say about lead', 'logon ne harlow ke baare mein kya kaha', 'लोगों ने harlow के बारे में क्या कहा']) {
+      const hits = asked.search(q);
+      expect([q, [...hits.keys()], hits.partial]).toEqual([q, ['lead'], false]);
+    }
+    // As a subject they are looked for.
+    expect([...asked.search('people say').keys()]).toEqual(['say']);
+    expect(asked.search('how to write lead results').partial).toBe(true);
+  });
 });

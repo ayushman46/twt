@@ -8,6 +8,7 @@ import {
   ClipboardCopy,
   Download,
   FileText,
+  FileUp,
   FolderPlus,
   Gift,
   Hash,
@@ -41,22 +42,27 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { HAS_AI, HAS_PRO } from '@/lib/build';
+import { bestPosts } from '@/lib/best-posts';
+import { hasNotes } from '@/lib/copy-list';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian } from '@/lib/export';
 import { fmtNumber, fmtShortDate } from '@/lib/format';
+import { authorName, wordless } from '@/lib/from-file';
 import { useOverlayHistory } from '@/lib/menu-history';
 import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
 import { saidCommand, type SaidCommand } from '@/lib/palette-command';
 import { orderGroups } from '@/lib/palette-order';
-import { applyOperators, foldText, isEmptyQuery, mayRelate, parseQuery, withoutUnfinished } from '@/lib/query';
-import { listed, searchIndex } from '@/lib/scan-search';
+import { foldText, parseQuery } from '@/lib/query';
+import { savedHash } from '@/lib/saved-searches';
 import type { ViewMode } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary, type LibraryData } from '@/hooks/library';
 import { navigate, scopeHash, searchLibrary, useRoute } from '@/hooks/route';
 import { useSettings } from '@/hooks/data';
+import { useSavedSearches } from '@/hooks/saved-searches';
 import { usePhone } from '@/hooks/media';
 import { copyForAi, openForAi } from '@/store/for-ai';
+import { openImport } from '@/store/import-posts';
 import { useUi } from '@/store/ui';
 import { Avatar } from './Brand';
 import { CategoryGlyph } from './CategoryGlyph';
@@ -146,25 +152,7 @@ export function commandScore(said: SaidCommand | undefined, e: Pick<Entry, 'labe
   return named ? SURE : Math.min(score, SURE - 1);
 }
 
-/** The best posts for what is typed, read as the Library reads it: its operators filter, its words are searched for. */
-export function palettePosts(typed: string, lib: Pick<LibraryData, 'bookmarks' | 'byId' | 'categories' | 'collections'>): Bookmark[] {
-  const pq = parseQuery(withoutUnfinished(typed));
-  if (isEmptyQuery(pq)) return [];
-  const hits = pq.text.trim() ? searchIndex.search(pq.text, { related: mayRelate(pq) }) : undefined;
-  const list = hits ? [...hits.keys(), ...hits.weaker.keys()].flatMap((id) => lib.byId.get(id) ?? []) : lib.bookmarks;
-  const all = applyOperators(list, pq, { categories: lib.categories, collections: lib.collections, matchText: (text) => searchIndex.search(text, { related: false }) });
-  const { posts: found, scores } = hits ? listed(all, hits) : { posts: all, scores: undefined };
-  // One pass, not a sort: a common word or `is:unread` finds most of a big library, and this runs on every key.
-  const order = (a: Bookmark, b: Bookmark) => (scores ? scores.get(b.id)! - scores.get(a.id)! : 0) || b.savedAt - a.savedAt;
-  const best: Bookmark[] = [];
-  for (const b of found) {
-    if (best.length === MAX_POSTS && order(b, best[MAX_POSTS - 1]!) >= 0) continue;
-    const at = best.findIndex((x) => order(b, x) < 0);
-    best.splice(at < 0 ? best.length : at, 0, b);
-    if (best.length > MAX_POSTS) best.pop();
-  }
-  return best;
-}
+export const palettePosts = (typed: string, lib: Pick<LibraryData, 'bookmarks' | 'byId' | 'categories' | 'collections'>): Bookmark[] => bestPosts(typed, lib, MAX_POSTS, { archive: true }).posts;
 
 /** Vowel signs stack above and below the letters: 22px a line instead of 20. */
 const INDIC_LEADING = '[&:is(:lang(hi),:lang(mr),:lang(bn),:lang(pa),:lang(gu),:lang(ta),:lang(te),:lang(kn),:lang(ml))]:leading-[22px]';
@@ -231,6 +219,7 @@ export function CommandPalette() {
   const setOpen = useUi((s) => s.setPaletteOpen);
   const lib = useLibrary();
   const [settings, update] = useSettings();
+  const savedSearches = useSavedSearches();
   const [value, setValue] = useState('');
   const origin = useRef<HTMLElement | null>(null);
   /** The command moves focus itself (a dialog, the detail panel, another page): don't pull it back. */
@@ -290,11 +279,13 @@ export function CommandPalette() {
       { value: 'settings data export', label: t('settings.data'), words: 'data export backup restore download', means: ['export', 'download', 'backup', 'back up'], icon: <Download />, run: go('#/settings/data') },
     ];
 
-    // Every export of the whole library has the private notes in it.
-    const notes = lib.bookmarks.some((b) => b.note.trim()) ? t('export.withNotes') : undefined;
+    // Said only where there are notes. Settings → Data has the choice.
+    const noted = hasNotes(lib.bookmarks);
+    const notes = noted ? t('export.withoutNotes') : undefined;
     const commands: Entry[] = [
       { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', means: ['sync', 'sync now'], icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
       { value: `full sync bookmarks refresh ${t('palette.fullSync')}`, label: t('palette.fullSync'), words: 'full sync bookmarks refresh resync', icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'full')) },
+      { value: 'import posts from a file', label: t('palette.importFile'), words: 'import posts file csv spreadsheet links list raindrop dewey bookmarks tool', icon: <FileUp />, run: act(() => openImport()) },
       { value: `import likes ${t('palette.importLikes')}`, label: t('palette.importLikes'), words: 'import likes', icon: <Heart />, run: act(() => void startSync('like', 'full')) },
       { value: `new collection create ${t('sidebar.newCollection')}`, label: t('sidebar.newCollection'), words: 'new collection create folder', icon: <FolderPlus />, run: act(() => ui.openCollectionDialog()) },
       {
@@ -373,7 +364,7 @@ export function CommandPalette() {
       { value: `export markdown notion ${t('palette.exportMd')}`, label: t('palette.exportMd'), note: notes, words: 'export markdown md notion download', icon: <Download />, run: act(() => void runExport(() => exportMarkdown()), true) },
       { value: `export csv spreadsheet ${t('palette.exportCsv')}`, label: t('palette.exportCsv'), note: notes, words: 'export csv spreadsheet excel sheets download', icon: <Download />, run: act(() => void runExport(() => exportCsv()), true) },
       { value: `export obsidian vault ${t('palette.exportObsidian')}`, label: t('palette.exportObsidian'), note: notes, words: 'export obsidian vault zip download', icon: <Download />, run: act(() => void runExport(() => exportObsidian()), true) },
-      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), note: notes, words: 'export backup json download', icon: <Download />, run: act(() => void runExport(() => exportJson()), true) },
+      { value: `export backup json ${t('palette.backup')}`, label: t('palette.backup'), note: noted ? t('export.withNotes') : undefined, words: 'export backup json download', icon: <Download />, run: act(() => void runExport(() => exportJson()), true) },
       { value: `keyboard shortcuts help ${t('palette.shortcuts')}`, label: t('palette.shortcuts'), words: 'keyboard shortcuts help keys', icon: <Keyboard />, keys: ['?'], run: act(() => ui.setShortcutsOpen(true)) },
     ];
 
@@ -398,12 +389,15 @@ export function CommandPalette() {
         run: go(scopeHash({ kind: 'category', value: c.id })),
       }));
 
+    const saved: Entry[] = savedSearches.map((s) => ({ value: `saved:${s.id}`, label: s.name, words: `saved search ${s.q}`, icon: <Search />, run: go(savedHash(s)) }));
+
     // Nothing typed: places first (Enter goes Home), then what you can do.
     if (!typed) {
       return [
         { id: 'pages', heading: t('palette.goTo'), entries: pages },
         { id: 'commands', heading: t('palette.actions'), entries: commands },
         { id: 'collections', heading: t('common.collections'), entries: collections },
+        { id: 'saved', heading: t('sidebar.smartViews'), entries: saved },
         { id: 'categories', heading: t('sidebar.categories'), entries: categories },
       ].filter((g) => g.entries.length);
     }
@@ -451,6 +445,7 @@ export function CommandPalette() {
         rank('pages', t('palette.goTo'), pages),
         rank('commands', t('palette.actions'), commands),
         rank('collections', t('common.collections'), collections),
+        rank('saved', t('sidebar.smartViews'), saved),
         rank('categories', t('sidebar.categories'), categories),
         people,
         tags,
@@ -465,11 +460,11 @@ export function CommandPalette() {
         ? []
         : palettePosts(typed, lib).map((b) => ({
             value: `post:${b.id}`,
-            label: `@${b.author.handle}`,
+            label: b.author.handle ? `@${b.author.handle}` : authorName(b.author),
             lang: b.text ? postLang(b.lang) : undefined,
             icon: <Avatar src={b.author.avatar} name={b.author.name} handle={b.author.handle} size={20} />,
             // "Search …" leaves archived posts out, so say which these are.
-            post: { date: [fmtShortDate(postDate(b).at), b.archived ? t('export.col.archived') : ''].filter(Boolean).join(' · '), words: excerpt(b.text || b.card?.title || t('common.mediaPost'), mark), mark },
+            post: { date: [fmtShortDate(postDate(b).at), b.archived ? t('export.col.archived') : ''].filter(Boolean).join(' · '), words: excerpt(b.text || b.card?.title || wordless(b), mark), mark },
             run: act(() => ui.openDetail(b.id)),
           }));
 
@@ -483,7 +478,7 @@ export function CommandPalette() {
     const matches: Group[] = [...rest, ...(posts.length ? [{ id: 'posts', heading: t('palette.bookmarks'), entries: posts }] : [])];
     const searchGroup: Group = { id: 'search', heading: t('palette.search'), entries: [search] };
     return best ? [{ id: 'top', heading: t('palette.topResult'), entries: [best] }, ...matches, searchGroup] : [searchGroup, ...matches];
-  }, [open, typed, value, lib, settings.density, settings.theme, locale, route.page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, typed, value, lib, savedSearches, settings.density, settings.theme, locale, route.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // cmdk tells screen readers which row is selected by its id, and looks the id up only when the selected *value*
   // changes. A best match that left the list and came back while typing has a new id: point at the row that is there.

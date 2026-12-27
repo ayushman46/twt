@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseQuery } from '@/lib/query';
 import type { Bookmark } from '@/lib/types';
-import { defaultRange, leader, makeup, namedCell, rangeOf, rangeQuery, rangeStart, select, timeFinding, timeline, usualRate, weekBlocks, whenSaved } from '../analyze';
+import { defaultRange, leader, makeup, namedCell, rangeOf, rangeQuery, rangeStart, select, timeFinding, timeline, topicShift, usualRate, weekBlocks, whenSaved } from '../analyze';
 
 const DAY = 86_400_000;
 /** Friday, 25 December 2026, 10:00 local. */
@@ -140,6 +140,11 @@ describe('timeFinding', () => {
   it('leaves the running and the first period out of the usual rate', () => {
     expect(usualRate(months(1, 10, 20, 2))).toBe(15);
     expect(usualRate(months(1, 10, 2))).toBeUndefined();
+    // "About 0.3 a month" beside "20 posts in May" helps nobody: no rate where most periods are far from it.
+    expect(usualRate(months(20, 1, 0, 0, 1, 0, 0))).toBeUndefined();
+    expect(usualRate(months(5, 0, 0, 60, 1, 0, 0))).toBeUndefined();
+    expect(usualRate(months(30, 2, 2, 2, 2))).toBeUndefined();
+    expect(usualRate(months(300, 339, 306, 339, 0, 2))).toBe(246);
   });
 });
 
@@ -203,5 +208,22 @@ describe('leader and makeup', () => {
     const poll = bm(1, { facets: ['poll'], poll: { options: [] } as unknown as Bookmark['poll'] });
     const article = bm(2, { facets: ['article'], article: { title: 'A' } as Bookmark['article'] });
     expect(makeup([poll, article]).kinds).toEqual([{ key: 'article', count: 1 }, { key: 'poll', count: 1 }]);
+  });
+});
+
+describe('what someone has got into lately', () => {
+  const saves = (n: number, from: number, category: (i: number) => string) => Array.from({ length: n }, (_, i) => bm(from + i * 1000, { category: category(i) }));
+  const mixed = (i: number) => ['dev', 'ai', 'health', 'news', 'other'][i % 5]!;
+
+  it('names the topic, with both counts', () => {
+    const posts = [...saves(60, at(2026, 1, 1), mixed), ...saves(20, at(2026, 6, 1), (i) => (i < 11 ? 'design' : mixed(i)))];
+    expect(topicShift(posts, 'other')).toEqual({ category: 'design', count: 11, of: 20, before: 0, beforeOf: 60 });
+  });
+
+  it('says nothing for few saves, for what was always there, for chance, and for unsorted posts', () => {
+    expect(topicShift(saves(59, 1, (i) => (i > 40 ? 'design' : 'dev')), 'other')).toBeUndefined();
+    expect(topicShift(saves(100, 1, () => 'dev'), 'other')).toBeUndefined();
+    expect(topicShift([...saves(60, 1, mixed), ...saves(20, 1e9, (i) => (i < 6 ? 'dev' : mixed(i)))], 'other')).toBeUndefined();
+    expect(topicShift([...saves(60, 1, mixed), ...saves(20, 1e9, () => 'other')], 'other')).toBeUndefined();
   });
 });

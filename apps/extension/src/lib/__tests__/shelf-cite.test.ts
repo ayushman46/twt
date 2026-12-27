@@ -4,8 +4,8 @@
  * special characters. RIS: "XX  - value" lines ending in CRLF, TY first, ER last.
  */
 import { describe, expect, it } from 'vitest';
-import { buildShelf } from '../resources';
-import { arxivYear, citeKey, toBibtex, toRis, type Citable } from '../shelf-cite';
+import { buildShelf, classifyUrl } from '../resources';
+import { arxivYear, citationCount, citeKey, toBibtex, toRis, type Citable } from '../shelf-cite';
 import type { PaperAuthor, PaperFacts } from '../paper-facts';
 import type { Bookmark } from '../types';
 
@@ -62,9 +62,10 @@ function readBibtex(src: string): Entry[] {
 }
 
 const COMMANDS: Record<string, string> = { textbackslash: '\\', textbraceleft: '{', textbraceright: '}', textasciitilde: '~', textasciicircum: '^', textless: '<', textgreater: '>', textbar: '|' };
-/** What TeX prints for a field; anything it would trip over is an error. */
+/** What TeX prints for a field; anything it would trip over is an error. A group ("{NLP}") prints what is in it. */
 function printed(s: string): string {
   let out = '';
+  let open = 0;
   for (let i = 0; i < s.length; ) {
     const cmd = /^\{\\([a-z]+)\}/.exec(s.slice(i));
     const esc = /^\\([#$%&_])/.exec(s.slice(i));
@@ -75,11 +76,18 @@ function printed(s: string): string {
     } else if (esc) {
       out += esc[1];
       i += 2;
+    } else if (/^\{[\p{L}\p{N}]/u.test(s.slice(i))) {
+      if (open++) throw new Error(`a group in a group in ${s}`);
+      i++;
+    } else if (s[i] === '}' && open) {
+      open--;
+      i++;
     } else {
       if (/[\\{}#$%&_~^]/.test(s[i]!)) throw new Error(`unescaped ${s[i]} in ${s}`);
       out += s[i++];
     }
   }
+  if (open) throw new Error(`an open group in ${s}`);
   return out;
 }
 
@@ -145,7 +153,7 @@ const NASTY = [
 
 describe('BibTeX', () => {
   it('writes an article as @misc with only what is known', () => {
-    expect(readBibtex(toBibtex([link()]))).toEqual([{ type: 'misc', key: expect.stringMatching(/^example-a-title-[a-z0-9]{4}$/), fields: { title: 'A title', howpublished: 'example.com', url: 'https://example.com/a', urldate: '2026-05-09' } }]);
+    expect(readBibtex(toBibtex([link()]))).toEqual([{ type: 'misc', key: 'example-title', fields: { title: 'A title', howpublished: 'example.com', url: 'https://example.com/a', urldate: '2026-05-09' } }]);
   });
 
   it('reads an arXiv paper’s number and year from its address', () => {
@@ -154,7 +162,7 @@ describe('BibTeX', () => {
       key: 'arxiv-1706.03762',
       fields: { title: 'Attention Is All You Need', year: '2017', eprint: '1706.03762', archivePrefix: 'arXiv', url: 'https://arxiv.org/abs/1706.03762', urldate: '2026-05-09' },
     });
-    expect(readBibtex(toBibtex([paper('math.gt/0309136')]))[0]).toMatchObject({ key: 'arxiv-math.gt-0309136', fields: { eprint: 'math.GT/0309136', year: '2003' } });
+    expect(readBibtex(toBibtex([paper('math.gt/0309136')]))[0]).toMatchObject({ key: 'arxiv-math.gt-0309136', fields: { eprint: 'math/0309136', primaryClass: 'math.GT', year: '2003' } });
   });
 
   it('keeps a DOI and an ISBN', () => {
@@ -248,7 +256,7 @@ describe('papers that were looked up', () => {
     );
     expect(bib).toEqual({
       type: 'article',
-      key: citeKey(doi('10.1038/nature14539')),
+      key: 'lecun2015deep',
       fields: { author: 'LeCun, Yann and Bengio, Yoshua', title: 'Deep learning', journal: 'Nature', volume: '521', number: '7553', pages: '436--444', year: '2015', doi: '10.1038/nature14539', url: 'https://doi.org/10.1038/nature14539', urldate: '2026-05-09' },
     });
     expect(ris).toEqual({ TY: 'JOUR', AU: 'LeCun, Yann / Bengio, Yoshua', TI: 'Deep learning', T2: 'Nature', PB: 'Springer', VL: '521', IS: '7553', SP: '436', EP: '444', PY: '2015', DO: '10.1038/nature14539', UR: 'https://doi.org/10.1038/nature14539', Y2: '2026/05/09/' });
@@ -256,7 +264,7 @@ describe('papers that were looked up', () => {
 
   it('an arXiv paper stays @misc with its number, also one with an old number', () => {
     const { bib, ris } = both(paper('1706.03762', 'arXiv 1706.03762'), found('10.48550/arxiv.1706.03762', { kind: 'preprint', title: 'Attention Is All You Need', year: 2017, publisher: 'arXiv' }));
-    expect(bib).toMatchObject({ type: 'misc', key: 'arxiv-1706.03762', fields: { author: 'Rao, Ana', title: 'Attention Is All You Need', eprint: '1706.03762', year: '2017' } });
+    expect(bib).toMatchObject({ type: 'misc', key: 'rao2017attention', fields: { author: 'Rao, Ana', title: 'Attention Is All You Need', eprint: '1706.03762', year: '2017' } });
     expect(bib.fields).not.toHaveProperty('howpublished');
     expect(ris).toMatchObject({ TY: 'UNPB', AU: 'Rao, Ana', T2: 'arXiv', PY: '2017', AN: 'arXiv:1706.03762' });
     expect(both(paper('math.gt/0309136'), found('10.48550/arxiv.math/0309136', { kind: 'preprint' })).bib.fields.author).toBe('Rao, Ana');
@@ -316,11 +324,122 @@ describe('papers that were looked up', () => {
     expect(has(at('Just a moment, checking your browser', 'doi.org'))).toBe(true);
   });
 
-  it('one that was not found is written as before, and a key stays the same', () => {
+  it('one that was not found is written as before', () => {
     const list = [paper('1706.03762'), doi('10.1234/x')];
     const none = new Map([...found('10.1234/x', { authors: [], title: 'Never this' }), ...found('10.48550/arxiv.1706.03762', { authors: [] })]);
     expect([toBibtex(list, none), toRis(list, none)]).toEqual([toBibtex(list), toRis(list)]);
-    const keys = (s: string) => readBibtex(s).map((e) => e.key);
-    expect(keys(toBibtex(list, found('10.1234/x', { title: 'Another title' })))).toEqual(keys(toBibtex(list)));
+  });
+});
+
+/* 1.5.0: what a PhD student who writes in LaTeX asked for. */
+
+const facts = (id: string, p: Partial<PaperFacts> = {}): PaperFacts => ({ id, at: 1, kind: 'article', authors: [{ family: 'Rao', given: 'Ana' }], ...p });
+const known = (...ps: PaperFacts[]) => new Map(ps.map((p) => [p.id, p]));
+const at = (doi: string, title = 'DOI ' + doi, more: Partial<Citable> = {}) => link({ key: `doi:${doi}`, type: 'paper', subtype: 'doi', id: doi, url: `https://doi.org/${doi}`, title, domain: 'doi.org', ...more } as Partial<Citable>);
+const keysIn = (s: string) => readBibtex(s).map((e) => e.key);
+
+describe('keys', () => {
+  const keyFor = (author: PaperAuthor, title: string | undefined, year: number | undefined = 2020) => keysIn(toBibtex([at('10.1234/x', 'On the card of a link')], known(facts('10.1234/x', { authors: [author], title, year }))))[0];
+
+  it.each([
+    [{ family: 'Vaswani', given: 'A' }, 'Attention Is All You Need', 'vaswani2020attention'],
+    [{ family: 'Bender', given: 'E' }, 'On the Dangers of Stochastic Parrots: Can Language Models Be Too Big? 🦜', 'bender2020dangers'],
+    [{ family: 'Hérnández-Lobato', given: 'J' }, '“The” U-Net, again', 'hernandezlobato2020unet'],
+    [{ family: 'Groß', given: 'X' }, '1000 genomes', 'gross2020genomes'],
+    [{ family: 'Østergård', given: 'X' }, 'Łódź', 'ostergard2020lodz'],
+    [{ family: 'van den Oord', given: 'A' }, 'WaveNet: A Generative Model', 'vandenoord2020wavenet'],
+    [{ family: "Dell'Acqua", given: 'F' }, 'Navigating the Jagged Frontier', 'dellacqua2020navigating'],
+    [{ family: 'McFowland III', given: 'E' }, 'How to do it', 'mcfowland2020'],
+    [{ name: 'The ATLAS Collaboration' }, 'Observation of a new particle', 'atlas2020observation'],
+    [{ name: 'Suharto' }, undefined, 'suharto2020'],
+    // No Latin form: no wrong name, a key of the other kind.
+    [{ family: '山田', given: '太郎' }, 'Deep Learning', 'card-link'],
+  ] as Array<[PaperAuthor, string | undefined, string]>)('%j, %j: %s', (author, title, key) => {
+    expect(keyFor(author, title)).toBe(key);
+  });
+
+  it('are readable without authors, in letters that LaTeX takes', () => {
+    const k = (patch: Partial<Citable>) => citeKey(link(patch));
+    expect(k({ type: 'paper', subtype: 'doi', id: '10.1145/3442188.3445922', title: 'On the Dangers of Stochastic Parrots', domain: 'dl.acm.org', key: 'doi:x' })).toBe('dangers-stochastic-parrots');
+    expect(k({ type: 'paper', subtype: 'doi', id: '10.1145/3442188.3445922', title: 'DOI 10.1145/3442188.3445922', key: 'doi:x' })).toBe('doi-10.1145-3442188.3445922');
+    expect(k({ type: 'paper', subtype: 'openreview', id: 'nZeVKeeFYf9', title: 'OpenReview paper' })).toBe('openreview-nZeVKeeFYf9');
+    expect(k({ type: 'paper', subtype: 'ssrn', id: '4573321', title: 'SSRN paper' })).toBe('ssrn-4573321');
+    expect(k({ type: 'paper', subtype: 'acl', id: 'n19-1423', title: classifyUrl('https://aclanthology.org/n19-1423.pdf')!.title })).toBe('acl-n19-1423');
+    expect(k({ type: 'repo', subtype: 'github', id: 'facebook/react', title: 'facebook/react', domain: 'github.com' })).toBe('facebook-react');
+    expect(k({ title: 'हिंदी शीर्षक' })).toMatch(/^example-[a-z0-9]{4}$/);
+    for (const title of NASTY) expect(k({ title })).toMatch(/^[a-z0-9]+(-[a-z0-9]+)+$/);
+  });
+
+  it('two papers that would share a key are told apart in the same way in every file', () => {
+    const a = facts('10.1234/a', { title: 'Deep learning', year: 2020, at: 10 });
+    const b = facts('10.1234/b', { title: 'Deep nets', year: 2020, at: 20 });
+    const all = known(b, a);
+    const [A, B] = [at('10.1234/a'), at('10.1234/b')];
+    expect(keysIn(toBibtex([A, B], all))).toEqual(['rao2020deep', 'rao2020deepb']);
+    expect(keysIn(toBibtex([B, A], all))).toEqual(['rao2020deepb', 'rao2020deep']);
+    expect(keysIn(toBibtex([B], all))).toEqual(['rao2020deepb']);
+    // Links without authors: the one saved first keeps the short key.
+    const [first, second] = [link({ key: 'web:1', title: 'Attention heads explained', firstSavedAt: 1 }), link({ key: 'web:2', title: 'Attention heads: explained', firstSavedAt: 2 })];
+    const shelf = [second, first];
+    const alone = keysIn(toBibtex([second], undefined, shelf));
+    expect(alone[0]).toMatch(/^attention-heads-explained-[a-z0-9]{4}$/);
+    expect(keysIn(toBibtex([first, second], undefined, shelf))).toEqual(['attention-heads-explained', alone[0]]);
+  });
+
+  it('do not differ in capitals alone', () => {
+    const open = (id: string) => link({ key: `openreview:${id}`, type: 'paper', subtype: 'openreview', id, title: 'OpenReview paper' } as Partial<Citable>);
+    const keys = keysIn(toBibtex([open('aBc'), open('AbC')]));
+    expect(new Set(keys.map((k) => k.toLowerCase())).size).toBe(2);
+  });
+
+  it('one paper behind two links is one entry', () => {
+    const acl = link({ key: 'acl:n19-1423', type: 'paper', subtype: 'acl', id: 'n19-1423', title: 'BERT', domain: 'aclanthology.org' } as Partial<Citable>);
+    const papers = known(facts('10.18653/v1/n19-1423', { title: 'BERT: Pre-training', year: 2019 }));
+    const list = [acl, at('10.18653/v1/n19-1423')];
+    expect([readBibtex(toBibtex(list, papers)).length, readRis(toRis(list, papers)).length, citationCount(list, papers)]).toEqual([1, 1, 1]);
+    expect(citationCount(list, new Map())).toBe(2);
+  });
+});
+
+describe('capitals in a title', () => {
+  const title = (s: string) => readBibtex(toBibtex([link({ title: s })]))[0]!.fields.title;
+  it.each([
+    ['LoRA: Low-Rank Adaptation of Large Language Models', '{LoRA}: Low-Rank Adaptation of Large Language Models'],
+    ['U-Net: Convolutional Networks for Biomedical Image Segmentation', '{U-Net}: Convolutional Networks for Biomedical Image Segmentation'],
+    ['BERT: Pre-training of Deep Bidirectional Transformers', '{BERT}: Pre-training of Deep Bidirectional Transformers'],
+    ['A Survey of NLP (and GPT-4) in 3D', 'A Survey of {NLP} (and {GPT-4}) in {3D}'],
+    ['Auto-Encoding Variational Bayes', 'Auto-Encoding Variational {Bayes}'],
+    ['Vitamin C and R&D in C++', 'Vitamin {C} and {R\\&D} in {C++}'],
+    ['Measuring poverty from satellite images in Kenya and Ghana', 'Measuring poverty from satellite images in {Kenya} and {Ghana}'],
+    ['Reading the news: How people in Kenya follow local politics', 'Reading the news: How people in {Kenya} follow local politics'],
+    ['Attention Is All You Need', 'Attention Is All You Need'],
+    ['DEEP LEARNING FOR ALL', 'DEEP LEARNING FOR ALL'],
+  ])('%s', (s, tex) => {
+    expect(title(s)).toBe(tex);
+    expect(printed(tex)).toBe(s);
+  });
+});
+
+describe('types of entry', () => {
+  const entry = (r: Citable, p: PaperFacts) => readBibtex(toBibtex([r], known(p)))[0]!;
+  it('a preprint on arXiv has its class; one that was looked up in 1.4.0 has none', () => {
+    const id = '10.48550/arxiv.2106.09685';
+    expect(entry(paper('2106.09685'), facts(id, { kind: 'preprint', primaryClass: 'cs.CL' }))).toMatchObject({ type: 'misc', fields: { eprint: '2106.09685', archivePrefix: 'arXiv', primaryClass: 'cs.CL' } });
+    expect(entry(paper('2106.09685'), facts(id, { kind: 'preprint' })).fields).not.toHaveProperty('primaryClass');
+  });
+  it('a paper in the ACL Anthology is @inproceedings with its DOI, which is there only once a registry knew it', () => {
+    const r = link({ key: 'acl:n19-1423', type: 'paper', subtype: 'acl', id: 'n19-1423', url: 'https://aclanthology.org/N19-1423/', title: 'BERT', domain: 'aclanthology.org' } as Partial<Citable>);
+    expect(entry(r, facts('10.18653/v1/n19-1423', { kind: 'proceedings', year: 2019, title: 'BERT: Pre-training', container: 'Proc. of NAACL', pages: '4171-4186' }))).toMatchObject({ type: 'inproceedings', key: 'rao2019bert', fields: { booktitle: 'Proc. of NAACL', pages: '4171--4186', doi: '10.18653/v1/N19-1423' } });
+    expect(toBibtex([r])).not.toContain('10.18653');
+  });
+  it('SSRN is named, not the company that owns it', () => {
+    const r = link({ key: 'ssrn:4573321', type: 'paper', subtype: 'ssrn', id: '4573321', title: 'SSRN paper', domain: 'papers.ssrn.com' } as Partial<Citable>);
+    expect(entry(r, facts('10.2139/ssrn.4573321', { kind: 'preprint', publisher: 'Elsevier BV' }))).toMatchObject({ type: 'misc', fields: { howpublished: 'SSRN', doi: '10.2139/ssrn.4573321' } });
+    expect(readRis(toRis([r], known(facts('10.2139/ssrn.4573321', { kind: 'preprint', publisher: 'Elsevier BV' }))))[0]).toMatchObject({ TY: 'UNPB', PB: 'SSRN' });
+  });
+  it('a conference paper that Springer registers as a chapter is one; a chapter stays one', () => {
+    const chapter = (container: string) => entry(at('10.1234/x'), facts('10.1234/x', { kind: 'chapter', year: 2015, container, publisher: 'Springer' })).type;
+    for (const c of ['Medical Image Computing and Computer-Assisted Intervention – MICCAI 2015', 'Computer Vision – ECCV 2014', 'Proceedings of X', "Advances in Cryptology — CRYPTO '99"]) expect(chapter(c), c).toBe('inproceedings');
+    for (const c of ['Handbook of Statistics', 'The Economy since 2008']) expect(chapter(c), c).toBe('incollection');
   });
 });

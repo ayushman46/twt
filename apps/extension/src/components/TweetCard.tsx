@@ -5,6 +5,7 @@ import { parseHash } from '@/hooks/route';
 import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
 import { postDate, type DateBasis, type SortMetric } from '@/lib/post-date';
+import { authorName, isLinkOnly } from '@/lib/from-file';
 import { REASON_LABEL, matchReason, tileText } from '@/lib/match-reason';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark, Category, Collection } from '@/lib/types';
@@ -22,8 +23,6 @@ import { cn } from './ui/primitives';
 /** Body text is clamped to this many lines on tiles (keep in sync with `line-clamp-[8]` below). */
 export const CARD_LINES = 8;
 const CLAMP_AT = 360;
-const DISPLAY_MAX = 100;
-const LEAD_MAX = 150;
 
 const newlines = (s: string) => s.match(/\n/g)?.length ?? 0;
 
@@ -32,34 +31,13 @@ export function isIndic(b: Pick<Bookmark, 'text' | 'lang'>): boolean {
   return /^(hi|mr|bn|pa|gu|ta|te|kn|ml)\b/.test(b.lang ?? '') || /[\u0900-\u0D7F]{3}/.test(b.text);
 }
 
-export type PostScale = 'display' | 'lead' | 'body';
+/** One size for the words of a tile, but for a headline (`isLeadPost`). Indian scripts take more line height. */
+const TILE_TEXT: [latin: string, indic: string] = ['text-pretty text-body', 'text-pretty text-body leading-[25px]'];
 
-/**
- * How large a post's words are set: the shorter it is, the larger, which gives the wall its rhythm. Only for
- * posts that stand on their words alone; with a picture, a quote, a poll or a link card they are `body`.
- * Tiles, the reading pane and the height estimates (Layouts.tsx) all ask this one function.
- */
-export function postScale(b: Bookmark): PostScale {
-  if (!b.text || b.text.length > LEAD_MAX + 60 || b.media.length || b.card || b.article || b.poll || b.quoted) return 'body';
-  // An address says nothing about how long the thought is.
-  const words = b.text.replace(/https?:\/\/\S+/g, '').trim();
-  const breaks = newlines(words);
-  if (!words) return 'body';
-  return words.length <= DISPLAY_MAX && breaks <= 1 ? 'display' : words.length <= LEAD_MAX && breaks <= 2 ? 'lead' : 'body';
+/** A line that stands alone, with no picture and no address in it, is set as a headline: that gives a wall of words its rhythm. */
+export function isLeadPost(b: Bookmark): boolean {
+  return !!b.text && b.text.length <= 90 && newlines(b.text) < 2 && !b.media.length && !b.card?.image && !b.text.includes('://') && !isIndic(b);
 }
-
-/** A short post, set larger than body text. */
-export const isLeadPost = (b: Bookmark) => postScale(b) !== 'body';
-
-/**
- * The tile's type for each scale: 22/29 (20/27 where the words have less than 240px), 18/26, 15/23. Indian scripts take
- * more line height, no tracking, and no medium: their fonts jump to bold.
- */
-const TILE_TEXT: Record<PostScale, [latin: string, indic: string]> = {
-  display: ['text-pretty text-[22px] leading-[29px] font-medium tracking-[-0.018em] @max-[240px]:text-[20px] @max-[240px]:leading-[27px]', 'text-pretty text-[21px] leading-[34px] @max-[240px]:text-[19px] @max-[240px]:leading-[31px]'],
-  lead: ['text-pretty text-[18px] leading-[26px] font-medium tracking-[-0.011em]', 'text-pretty text-[18px] leading-[30px]'],
-  body: ['text-pretty text-body', 'text-pretty text-body leading-[25px]'],
-};
 
 /** Whether a tile folds the text behind "Show more". */
 export function isLongPost(b: Bookmark): boolean {
@@ -223,7 +201,7 @@ export function AvatarSelect({ b, selected, selectMode, onToggle, size = 20 }: {
       <SelectBox
         checked={selected}
         onToggle={onToggle}
-        label={t('card.selectPost', { name: b.author.name || b.author.handle })}
+        label={t('card.selectPost', { name: authorName(b.author) })}
         describedBy={`post-w-${b.id}`}
         className={cn(
           'peer absolute -inset-2 z-10 size-auto transition-opacity duration-[120ms] focus-visible:opacity-100 motion-reduce:transition-none',
@@ -273,7 +251,7 @@ export function StarIcon({ b, className }: { b: Pick<Bookmark, 'id' | 'starred'>
  */
 export function postHeading(b: Bookmark, t: ReturnType<typeof useT>, by?: DateBasis): string {
   const { at, basis } = postDate(b, by);
-  const base = t(basis === 'saved' ? 'card.headingSaved' : 'card.heading', { name: b.author.name || `@${b.author.handle}`, when: fmtRelative(at) });
+  const base = t(basis === 'saved' ? 'card.headingSaved' : 'card.heading', { name: authorName(b.author), when: fmtRelative(at) });
   return [base, !b.read && t('card.unread').toLowerCase(), b.starred && t('card.starred').toLowerCase()].filter(Boolean).join(', ');
 }
 
@@ -388,13 +366,13 @@ export function PostActions({ b, category, categoryOnTouch, className }: { b: Bo
 const TILE_MEDIA = 'rounded-none rounded-t-xl border-0 [&_button:focus-visible]:-outline-offset-3';
 
 /**
- * A saved post as a tile: media, then the words, then one quiet line about them. No border: the edge is
- * an overlay (`after:`) drawn only for the current or selected post, so media can run to the tile's rim.
+ * A saved post as a tile: media, then the words, then one quiet line about them. The paper is the sheet's own;
+ * its hairline edge is an overlay (`after:`), so media can run to the rim, and is stronger for the current or selected post.
  */
 export const TweetCard = memo(function TweetCard({ b, category, collections, highlight, selected, focused, tabStop, current, selectMode, showSummary = true, dateBy, metric, onOpen, onToggleSelect, onSearch }: CardProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
-  const type = TILE_TEXT[postScale(b)][isIndic(b) ? 1 : 0];
+  const type = isLeadPost(b) ? 'text-pretty text-lead' : TILE_TEXT[isIndic(b) ? 1 : 0];
   const long = isLongPost(b);
   const summary = showSummary ? b.summary : undefined;
   const reason = useMemo(() => matchReason(b, highlight, 'tile', showSummary), [b, highlight, showSummary]);
@@ -417,13 +395,13 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
       aria-current={current || undefined}
       onClick={(e) => cardClick(e, b.id, !!selectMode, onOpen, onToggleSelect)}
       className={cn(
-        'group relative cursor-pointer rounded-xl pointer-coarse:select-none [-webkit-touch-callout:none] transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:border-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
-        selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-tile hover:bg-tile-hover [&:active:not(:has(:is(a,button):active))]:bg-tile-active',
+        'group relative cursor-pointer rounded-xl pointer-coarse:select-none [-webkit-touch-callout:none] transition-colors duration-150 ease-out after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border after:transition-colors after:duration-150 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-accent focus-visible:after:border-transparent',
+        selected ? 'bg-accent-soft after:border-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:outline-[Highlight]' : 'bg-bg [&:active:not(:has(:is(a,button):active))]:bg-tile',
+        !selected && !current && (focused ? 'after:border-accent/60' : 'after:border-line hover:after:border-line-strong'),
         // Open beside the wall: a neutral edge, so the reader can find their place again.
         current &&
           !selected &&
-          'bg-tile-hover before:pointer-events-none before:absolute before:inset-y-3 before:left-0 before:z-10 before:w-0.5 before:rounded-full before:bg-ink after:border-line-strong forced-colors:before:hidden forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
-        focused && !current && !selected && 'after:border-accent/60',
+          'bg-tile before:pointer-events-none before:absolute before:inset-y-3 before:left-0 before:z-10 before:w-0.5 before:rounded-full before:bg-ink after:border-line-strong forced-colors:before:hidden forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
       )}
     >
       <h2 id={headingId} className="sr-only">
@@ -470,11 +448,14 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
                 </button>
               ) : null}
             </div>
+          ) : isLinkOnly(b) ? (
+            // One 20px line, counted in the estimate.
+            <p className="truncate text-[13px] leading-5 text-muted">{t('card.linkOnly')}</p>
           ) : null}
-          {b.article ? <ArticleCard article={b.article} url={b.url} /> : null}
+          {b.article ? <ArticleCard article={b.article} url={b.url} plain /> : null}
           {b.poll ? <PollView poll={b.poll} /> : null}
-          {!b.media.length && b.card ? <LinkPreview card={b.card} noImage /> : null}
-          {b.quoted ? <QuotedPost q={b.quoted} highlight={highlight} onHashtag={onSearch} onMention={onSearch && ((h) => onSearch(fromAuthor(h)))} /> : null}
+          {!b.media.length && b.card ? <LinkPreview card={b.card} noImage plain /> : null}
+          {b.quoted ? <QuotedPost q={b.quoted} plain highlight={highlight} onHashtag={onSearch} onMention={onSearch && ((h) => onSearch(fromAuthor(h)))} /> : null}
           {/* What was added here rather than on X: the AI summary, your note, where you filed it. */}
           {summary ? (
             <p className="text-[13px] leading-5 text-muted">
@@ -512,20 +493,20 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
             {COARSE ? (
               // A finger on the name means the post; more from its author is in the menu.
               <span data-author={b.author.handle} className={cn('truncate font-medium text-fg-2', wordy ? 'min-w-10 shrink-[1000]' : 'min-w-0')}>
-                {b.author.name || `@${b.author.handle}`}
+                {authorName(b.author)}
               </span>
             ) : (
               <button
                 type="button"
                 data-author={b.author.handle}
-                title={`@${b.author.handle}`}
+                title={b.author.handle ? `@${b.author.handle}` : undefined}
                 className={cn('truncate rounded font-medium text-fg-2 hover:text-fg hover:underline', wordy ? 'min-w-10 shrink-[1000]' : 'min-w-0')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSearch?.(fromAuthor(b.author.handle));
                 }}
               >
-                {b.author.name || `@${b.author.handle}`}
+                {authorName(b.author)}
               </button>
             )}
             {b.author.verified ? <Verified className="size-3.5 @max-[228px]:hidden" /> : null}

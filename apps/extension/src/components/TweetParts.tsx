@@ -1,6 +1,7 @@
 /*
  * What a post carries besides its words. On a tile or in the reading pane each is a borderless block in
- * a translucent fill (`BLOCK`), so it reads on any surface in both themes.
+ * a translucent fill (`BLOCK`), so it reads on any surface in both themes. `plain`, for a tile: no fill. What leads elsewhere is
+ * a band under a hairline from edge to edge, and what somebody else said stands behind a rule at its left.
  */
 import { FileText, Link2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -16,6 +17,9 @@ import { cn } from './ui/primitives';
 
 const FILL = 'block overflow-hidden rounded-lg bg-hover';
 const BLOCK = `${FILL} transition-colors duration-150 ease-out hover:bg-active`;
+/** In a tile's 16px of padding. First in the tile there is nothing to divide it from. */
+const BAND = 'group/band block -mx-4 border-t border-line px-4 pt-3 first:border-t-0 first:pt-0 focus-visible:-outline-offset-2';
+const BAND_TITLE = 'decoration-line-strong underline-offset-[3px] group-hover/band:underline';
 /** Saved words of a link or an article, whole. */
 const FULL_TEXT = 'mt-1 break-words text-[13px] leading-5 text-fg-2';
 
@@ -40,22 +44,23 @@ interface QuotedPostProps {
   compact?: boolean;
   /** All its words, with whole addresses, for the reader. */
   full?: boolean;
+  plain?: boolean;
   onHashtag?: (tag: string) => void;
   onMention?: (handle: string) => void;
 }
 
-export function QuotedPost({ q, highlight, className, compact, full, onHashtag, onMention }: QuotedPostProps) {
+export function QuotedPost({ q, highlight, className, compact, full, plain, onHashtag, onMention }: QuotedPostProps) {
   const t = useT();
   if (compact) return <CompactLink href={q.url} source={q.author.name || (q.author.handle ? `@${q.author.handle}` : undefined)} title={q.text.replace(/\s+/g, ' ')} className={className} />;
   // Only the author's row leads to X: the words have links of their own, and a click on the media opens the picture or plays the video.
   return (
-    <div className={cn(FILL, className)}>
+    <div className={cn(plain ? 'border-l-2 border-line-strong pl-3' : FILL, className)}>
       <a
         href={q.url}
         target="_blank"
         rel="noreferrer noopener"
         onClick={(e) => e.stopPropagation()}
-        className={cn('group/quote block rounded-lg px-3 pt-3 focus-visible:-outline-offset-2', q.text ? 'pb-1.5' : q.media.length ? 'pb-2' : 'pb-3')}
+        className={cn('group/quote block rounded-lg focus-visible:-outline-offset-2', !plain && 'px-3 pt-3', q.text ? (plain ? 'pb-1' : 'pb-1.5') : q.media.length ? 'pb-2' : !plain && 'pb-3')}
       >
         <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
           <Avatar src={q.author.avatar} name={q.author.name} handle={q.author.handle} size={18} />
@@ -76,11 +81,11 @@ export function QuotedPost({ q, highlight, className, compact, full, onHashtag, 
       </a>
       {q.text ? (
         // The space under the words is outside them: a cut sixth line would show in it.
-        <div className={cn('px-3', q.media.length ? 'pb-2' : 'pb-3')}>
+        <div className={cn(!plain && 'px-3', q.media.length ? 'pb-2' : !plain && 'pb-3')}>
           <TweetText text={q.text} highlight={highlight} fullLinks={full} onHashtag={onHashtag} onMention={onMention} className={cn('text-fg-2', full ? 'text-[15px] leading-6' : 'line-clamp-5 text-[13px] leading-5')} />
         </div>
       ) : null}
-      {q.media.length ? <MediaGrid media={q.media} post={q} compact className="mx-3 mb-3 rounded-md border-0" /> : null}
+      {q.media.length ? <MediaGrid media={q.media} post={q} compact className={cn('rounded-md border-0', !plain && 'mx-3 mb-3')} /> : null}
     </div>
   );
 }
@@ -121,7 +126,7 @@ function LinkFigure({ card, className, fit }: { card: LinkCard; className?: stri
  * `full`: all the saved words, for the reader.
  * `fit` (px): the whole picture instead of a cropped one, no taller than this, with the link under it.
  */
-export function LinkPreview({ card, className, noImage, fit, compact, full }: { card: LinkCard; className?: string; noImage?: boolean; fit?: number; compact?: boolean; full?: boolean }) {
+export function LinkPreview({ card, className, noImage, fit, compact, full, plain }: { card: LinkCard; className?: string; noImage?: boolean; fit?: number; compact?: boolean; full?: boolean; plain?: boolean }) {
   if (compact) return <CompactLink href={card.url} source={card.domain} title={card.title} className={className} />;
   const large = !!card.image && !noImage;
   if (large && fit !== undefined) return <LinkFigure card={card} className={className} fit={fit} />;
@@ -131,20 +136,20 @@ export function LinkPreview({ card, className, noImage, fit, compact, full }: { 
       target="_blank"
       rel="noreferrer noopener"
       onClick={(e) => e.stopPropagation()}
-      className={cn(BLOCK, className)}
+      className={cn(plain ? BAND : BLOCK, className)}
     >
       {large ? (
         <div className="aspect-[1.91/1] overflow-hidden bg-hover">
           <img src={mediaUrl(card.image!, 'medium')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
         </div>
       ) : null}
-      <div className="px-3 py-2.5">
+      <div className={plain ? undefined : 'px-3 py-2.5'}>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[12px] leading-4 text-muted">
             <Link2 aria-hidden className="size-3.5 shrink-0" />
             <span className={cn(ONE_LINE, 'min-w-0')}>{card.domain}</span>
           </div>
-          {card.title ? <div dir="auto" className={cn('mt-0.5 text-[13px] leading-[18px] font-medium break-words text-fg', !full && 'line-clamp-2')}>{card.title}</div> : null}
+          {card.title ? <div dir="auto" className={cn('mt-0.5 text-[13px] leading-[18px] font-medium break-words text-fg', !full && 'line-clamp-2', plain && BAND_TITLE)}>{card.title}</div> : null}
           {card.description && (full || !card.image) ? <div dir="auto" className={full ? FULL_TEXT : 'mt-0.5 line-clamp-1 text-[12px] text-muted'}>{card.description}</div> : null}
         </div>
       </div>
@@ -195,17 +200,17 @@ export function PollView({ poll, compact }: { poll: Poll; compact?: boolean }) {
 }
 
 /** `full`: the whole title and preview, for the reader. */
-export function ArticleCard({ article, url, compact, full }: { article: Article; url: string; compact?: boolean; full?: boolean }) {
+export function ArticleCard({ article, url, compact, full, plain }: { article: Article; url: string; compact?: boolean; full?: boolean; plain?: boolean }) {
   const t = useT();
   if (compact) return <CompactLink href={url} source={t('parts.article')} title={article.title} />;
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className={BLOCK}>
-      {article.cover ? <img src={article.cover} alt="" loading="lazy" className="aspect-[2.4/1] w-full object-cover" /> : null}
-      <div className="px-3 py-2.5">
+    <a href={url} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} className={plain ? BAND : BLOCK}>
+      {article.cover ? <img src={article.cover} alt="" loading="lazy" className={cn('aspect-[2.4/1] w-full object-cover', plain && 'mb-2.5 rounded-lg')} /> : null}
+      <div className={plain ? undefined : 'px-3 py-2.5'}>
         <div className="flex items-center gap-1.5 text-[12px] text-muted">
           <FileText className="size-3.5" /> {t('parts.article')}
         </div>
-        <div dir="auto" className={cn('mt-0.5 text-[15px] leading-5 font-medium break-words text-fg', !full && 'line-clamp-2')}>{article.title}</div>
+        <div dir="auto" className={cn('mt-0.5 text-[15px] leading-5 font-medium break-words text-fg', !full && 'line-clamp-2', plain && BAND_TITLE)}>{article.title}</div>
         {article.preview ? <div dir="auto" className={full ? FULL_TEXT : 'mt-1 line-clamp-2 text-[12px] leading-[18px] text-muted'}>{article.preview}</div> : null}
       </div>
     </a>

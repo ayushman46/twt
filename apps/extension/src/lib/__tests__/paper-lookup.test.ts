@@ -5,6 +5,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { db } from '../db';
 import { paperDoi, readCrossref, readDatacite } from '../paper-facts';
 import { doisOf, GAP_MS, knownPapers, lookUpPapers, toAsk } from '../paper-lookup';
+import { classifyUrl } from '../resources';
 import { announceWipe } from '../wipe-signal';
 
 /* As the services answered on 27 December 2026, shortened. */
@@ -22,6 +23,27 @@ describe('the DOI of a link', () => {
   it('is not there for other links, or for what would be another address', () => {
     for (const id of ['10.1234/..', '10.1234/.', '10.1234/', '10.1234/a b', '../x', `10.1234/${'x'.repeat(400)}`, undefined]) expect(paperDoi({ subtype: 'doi', id })).toBeUndefined();
     expect(paperDoi({ subtype: 'github', id: '10.1234/x' })).toBeUndefined();
+  });
+});
+
+describe('the DOI that a site makes of its own number', () => {
+  const of = (url: string) => paperDoi(classifyUrl(url)!);
+  it.each([
+    ['https://aclanthology.org/N19-1423/', '10.18653/v1/n19-1423'],
+    ['https://www.aclweb.org/anthology/N19-1423.pdf', undefined],
+    ['https://aclanthology.org/2020.acl-main.747.pdf', '10.18653/v1/2020.acl-main.747'],
+    ['https://aclanthology.org/2023.findings-emnlp.12v2.pdf', '10.18653/v1/2023.findings-emnlp.12'],
+    ['https://aclanthology.org/D14-1162/', '10.3115/v1/d14-1162'],
+    ['https://aclanthology.org/P15-1001/', '10.3115/v1/p15-1001'],
+    ['https://aclanthology.org/D15-1166/', '10.18653/v1/d15-1166'],
+    // No DOI made of the number: older, journals, LREC and COLING.
+    ...['P02-1040', 'Q19-1026', 'J93-2004', 'L18-1001', 'C18-1001', '2020.tacl-1.54', '2020.lrec-1.1', '2020.coling-main.1', '2024.lrec-main.1'].map((id): [string, undefined] => [`https://aclanthology.org/${id}/`, undefined]),
+    ['https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4573321', '10.2139/ssrn.4573321'],
+    ['https://ssrn.com/abstract=4573321', '10.2139/ssrn.4573321'],
+    ['https://papers.ssrn.com/sol3/papers.cfm?abstract_id=../../x', undefined],
+    ['https://openreview.net/forum?id=nZeVKeeFYf9', undefined],
+  ])('%s: %s', (url, doi) => {
+    expect(of(url)).toBe(doi);
   });
 });
 
@@ -75,6 +97,20 @@ describe('reading DataCite', () => {
       }),
     ).toMatchObject({ kind: 'software', publisher: 'Zenodo', year: 2026, authors: [{ name: 'The pandas development team' }, { name: 'OpenAI' }, { family: 'Rao', given: 'Ana' }, { name: 'Univ. of X, Y' }, { name: 'Acme, Inc.' }] });
     expect(readDatacite({ errors: [{ status: '404' }] }, 'x', 1)).toBeUndefined();
+  });
+});
+
+describe('the class of an arXiv paper', () => {
+  const ID = '10.48550/arxiv.2106.09685';
+  const read = (subjects: unknown, id = ID) => readDatacite({ data: { attributes: { doi: id, subjects } } }, id, 1)!.primaryClass;
+  // As DataCite answered on 27 December 2026: the class it was submitted to comes first, not the first of the alphabet.
+  const LORA = [{ lang: 'en', subject: 'Computation and Language (cs.CL)', subjectScheme: 'arXiv' }, { lang: 'en', subject: 'Artificial Intelligence (cs.AI)', subjectScheme: 'arXiv' }, { subject: 'FOS: Computer and information sciences', subjectScheme: 'Fields of Science and Technology (FOS)' }];
+  it('is the first one arXiv names', () => {
+    expect(read(LORA)).toBe('cs.CL');
+    expect(read([{ subject: 'High Energy Physics - Theory (hep-th)', subjectScheme: 'arXiv' }])).toBe('hep-th');
+    expect(read(LORA.slice(2))).toBeUndefined();
+    expect(read(LORA, '10.5281/zenodo.1')).toBeUndefined();
+    for (const bad of [null, 'x', [null], [{ subjectScheme: 'arXiv' }], [{ subject: 'x (}\\evil)', subjectScheme: 'arXiv' }]]) expect(read(bad)).toBeUndefined();
   });
 });
 

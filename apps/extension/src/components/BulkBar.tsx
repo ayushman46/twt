@@ -1,9 +1,10 @@
 import { Toolbar } from 'radix-ui';
-import { Archive, ArchiveRestore, Bot, CircleCheck, CircleDot, Download, Ellipsis, FolderPlus, Layers, FolderMinus, Star, Tag, Trash, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Bot, ChevronDown, CircleCheck, CircleDot, Download, Ellipsis, FolderPlus, Layers, FolderMinus, Star, Tag, Trash, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useT } from '@/i18n';
 import { HAS_AI } from '@/lib/build';
-import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
+import { asShown } from '@/lib/copy-list';
+import type { ExportContext } from '@/lib/export';
 import { draftTag } from '@/lib/drafts';
 import { archivePosts, readPosts, removeSelected, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
 import { dropBottomBar, setBottomBar } from '@/lib/scroll-room';
@@ -14,8 +15,7 @@ import { useRoute } from '@/hooks/route';
 import { useLongPressSelect } from '@/hooks/use-long-press';
 import { useUi } from '@/store/ui';
 import { CategoryMenuItems, CollectionMenuItems, countBy } from './BookmarkMenu';
-import { ForAiMenuItems } from './ForAiDialog';
-import { exportLabels, runExport } from './run-export';
+import { ExportItems } from './ExportItems';
 import { SendToAiDialog } from './SendToAiDialog';
 import { TagCombobox } from './TagCombobox';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Popover, PopoverAnchor, PopoverContent, PopoverTrigger, Tip } from './ui/overlays';
@@ -66,7 +66,10 @@ const NO_TAGS: string[] = [];
 const DRAFT = 'selection';
 
 interface BarProps {
+  /** The posts the list shows. */
   items: Bookmark[];
+  /** Lists the selected posts alone. */
+  onShowSelected: () => void;
   aiAvailable: boolean;
   exportContext?: ExportContext;
 }
@@ -86,7 +89,7 @@ export function BulkBar({ onAi, ...bar }: BarProps & { onAi: (ids: string[], for
  * away, not hundreds) while it stays pinned to the bottom of the screen: a floating ink bar, and on a
  * phone a docked paper one in the tab bar's place.
  */
-function Bar({ items, aiAvailable, exportContext }: BarProps) {
+function Bar({ items, onShowSelected, aiAvailable, exportContext }: BarProps) {
   const t = useT();
   const { byId, collectionMap } = useLibrary();
   const { scope } = useRoute();
@@ -107,6 +110,12 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
   const phone = useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches);
   const ids = useMemo(() => [...selection], [selection]);
   const n = ids.length;
+  /** Selected before the search or a filter changed: they stay selected, and the bar says so. */
+  const unseen = useMemo(() => {
+    if (!ids.length) return ids;
+    const listed = new Set(items.map((b) => b.id));
+    return ids.filter((id) => !listed.has(id));
+  }, [ids, items]);
   const selected = useMemo(() => ids.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b), [ids, byId]);
   const allStarred = selected.length > 0 && selected.every((b) => b.starred);
   const allRead = selected.length > 0 && selected.every((b) => b.read);
@@ -175,10 +184,42 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
       {t('bulk.selected', { count: n })}
     </span>
   );
+  const elsewhere = unseen.length ? (
+    <Menu>
+      <MenuTrigger asChild>
+        <Item>
+          <Button size="sm" variant="ghost" data-bulk-unseen className={phone ? 'h-11 w-full justify-start px-3 text-[13px] whitespace-nowrap' : cn(FLOAT, '-ml-1 px-1.5')}>
+            {t('bulk.unseen', { count: unseen.length })}
+            <ChevronDown aria-hidden className="size-3.5" />
+          </Button>
+        </Item>
+      </MenuTrigger>
+      <MenuContent side="top" align="start" className="w-max max-w-72">
+        <MenuItem className={ROW} onSelect={onShowSelected}>
+          {t('bulk.showSelected')}
+        </MenuItem>
+        <MenuItem
+          className={ROW}
+          onSelect={() => {
+            const gone = new Set(unseen);
+            setSelection(ids.filter((id) => !gone.has(id)));
+          }}
+        >
+          {t('bulk.dropUnseen', { count: unseen.length })}
+        </MenuItem>
+        {/* On a phone this button is where "Select all" was. */}
+        {phone && n - unseen.length < items.length ? (
+          <MenuItem className={ROW} onSelect={() => setSelection([...ids, ...items.map((b) => b.id)])}>
+            {t('bulk.selectAll', { count: items.length })}
+          </MenuItem>
+        ) : null}
+      </MenuContent>
+    </Menu>
+  ) : null;
   const selectAll =
-    n < items.length ? (
+    n - unseen.length < items.length ? (
       <Item>
-        <Button size="sm" variant="ghost" className={phone ? 'h-auto min-h-11 w-full justify-end px-3 text-right text-[15px] leading-5 whitespace-normal [&:lang(ml)]:px-1 [&:lang(ml)]:text-[13px]' : FLOAT} onClick={() => setSelection(items.map((b) => b.id))} aria-keyshortcuts="Control+A">
+        <Button size="sm" variant="ghost" className={phone ? 'h-auto min-h-11 w-full justify-end px-3 text-right text-[15px] leading-5 whitespace-normal [&:lang(ml)]:px-1 [&:lang(ml)]:text-[13px]' : FLOAT} onClick={() => setSelection([...ids, ...items.map((b) => b.id)])} aria-keyshortcuts="Control+A">
           {t('bulk.selectAll', { count: items.length })}
         </Button>
       </Item>
@@ -193,21 +234,8 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
     </Tip>
   );
 
-  // A selection may be meant for someone else: whether your notes go along is said before, not found out after.
-  const names = exportLabels(selected);
-  const exports = (
-    <>
-      <ForAiMenuItems posts={selected} />
-      <MenuItem onSelect={() => void runExport(() => copyMarkdown(selected, exportContext))}>{names.notion}</MenuItem>
-      <MenuItem onSelect={() => void runExport(() => exportMarkdown(selected, exportContext))}>{names.md}</MenuItem>
-      <MenuItem onSelect={() => void runExport(() => exportCsv(selected, exportContext))}>{names.csv}</MenuItem>
-      <MenuItem onSelect={() => void runExport(() => exportObsidian(selected, exportContext))}>{names.obsidian}</MenuItem>
-      <MenuItem onSelect={() => void runExport(() => exportJson(selected, exportContext))}>{names.json}</MenuItem>
-      {selected.some((b) => b.note.trim()) ? (
-        <MenuItem onSelect={() => void runExport(() => exportJson(selected.map((b) => ({ ...b, note: '' })), exportContext))}>{t('export.jsonWithoutNotes')}</MenuItem>
-      ) : null}
-    </>
-  );
+  // In the order of the list, not of the clicks.
+  const exports = <ExportItems posts={asShown(selected, items)} context={exportContext} />;
   const collectionItems = (
     <>
       {here ? (
@@ -251,7 +279,7 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
       <div className="fixed inset-x-0 bottom-0 z-[33] animate-sheet-in border-t border-line bg-bg pb-[env(safe-area-inset-bottom)]">
         <Toolbar.Root ref={bar} data-bulk aria-label={t('bulk.toolbar')} loop className="grid grid-cols-5 items-center px-1">
           {count}
-          <div className="col-span-2 min-w-0">{selectAll}</div>
+          <div className="col-span-2 min-w-0">{elsewhere ?? selectAll}</div>
           {close}
           <Slot icon={<Star className={allStarred ? 'fill-star text-star' : ''} />} label={t('bulk.slotStar')} aria-pressed={allStarred} onClick={() => void starPosts(selected, !allStarred)} />
           <Slot
@@ -313,7 +341,7 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
                     <MenuLabel>{t('bulk.export')}</MenuLabel>
                     {exports}
                     <MenuSeparator />
-                    <MenuItem danger className={ROW} onSelect={() => removeSelected(ids)}>
+                    <MenuItem danger className={ROW} onSelect={() => removeSelected(ids, unseen.length)}>
                       <Trash /> {t('bulk.removeFromTwtdash')}
                     </MenuItem>
                   </MenuContent>
@@ -441,7 +469,7 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
       </Menu>
       <Tip label={t('bulk.removeFromTwtdash')}>
         <Item>
-          <Button size="icon-sm" variant="ghost" className={cn(ICON, 'hover:text-bad')} aria-label={t('bulk.removeFromTwtdash')} onClick={() => removeSelected(ids)}>
+          <Button size="icon-sm" variant="ghost" className={cn(ICON, 'hover:text-bad')} aria-label={t('bulk.removeFromTwtdash')} onClick={() => removeSelected(ids, unseen.length)}>
             <Trash />
           </Button>
         </Item>
@@ -459,6 +487,7 @@ function Bar({ items, aiAvailable, exportContext }: BarProps) {
         className="on-ink pointer-events-auto flex max-w-full animate-rise flex-wrap items-center justify-center gap-0.5 rounded-xl border border-transparent bg-ink p-1.5 text-ink-fg shadow-pop"
       >
         {count}
+        {elsewhere}
         {selectAll}
         <Toolbar.Separator className="mx-1 h-5 w-px bg-line" />
         {actions}
