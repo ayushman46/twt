@@ -59,6 +59,16 @@ export async function run({ base, suite }) {
       });
     }
 
+    await suite.check('"Sync bookmarks" has the round arrows of every other sync button', async () => {
+      await open(page);
+      await page.keyboard.type('sync bookmarks');
+      await sleep(300);
+      const icon = await page.$$eval('[cmdk-item]', (l) => l.find((e) => e.textContent.trim().startsWith('Sync bookmarks'))?.querySelector('svg')?.getAttribute('class'));
+      assert(/lucide-refresh-cw/.test(icon ?? ''), `icon: ${icon}`);
+      await page.keyboard.press('Escape');
+      await closed(page);
+    });
+
     await suite.check('palette keyboard: Enter on the first item, ArrowDown + Enter on the next', async () => {
       await setHash(page, '#/insights');
       await open(page);

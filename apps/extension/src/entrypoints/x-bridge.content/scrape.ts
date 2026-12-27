@@ -47,15 +47,20 @@ export function findViewerHandle(): string | null {
   return handle && /^\w{1,15}$/.test(handle) ? handle : null;
 }
 
+/** The number of the account, from X's cookie. It can stay there after a logout. */
+export const accountNumber = (): string | undefined => document.cookie?.match(/(?:^|;\s*)twid=(?:"|%22)?u(?:=|%3D)(\d+)/i)?.[1];
+
 /**
  * Somebody is logged in, though the page does not say who: the rebuilt site. X's cookie holds an account number, and this is
- * a page X shows to nobody else. (It can look so for a moment on the way to the login page: ask more than once.)
+ * a page X shows to nobody else. (It can look so for a while on the way to the login page: ask more than once, and for longer
+ * while there are no posts on it.)
  */
 export function isLoggedIn(): boolean {
   if (siteVersion() !== 'rebuilt' || isLoggedOut()) return false;
   const kind = routeKind(location.pathname);
-  return (kind === 'bookmark' || kind === 'folder' || kind === 'like' || location.pathname === '/home') && /(?:^|;\s*)twid=(?:"|%22)?u(?:=|%3D)\d/i.test(document.cookie);
+  return (kind === 'bookmark' || kind === 'folder' || kind === 'like' || location.pathname === '/home') && !!accountNumber();
 }
+export const showsPosts = (): boolean => !!document.querySelector('article');
 
 export function isLoggedOut(): boolean {
   const p = location.pathname;

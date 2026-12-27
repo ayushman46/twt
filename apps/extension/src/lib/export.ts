@@ -177,24 +177,43 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
 /* ------------------------------------------------------------------ */
 
 /** Spreadsheet apps run text cells starting with these as formulas (CSV injection), full-width forms and leading blanks included. */
-const FORMULA_START = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/;
+const FORMULA_START = /^[\s']*[=+\-@＝＋－＠]|^'*[\t\r\n]/;
 /**
  * In many countries a spreadsheet opens a file with ";" as the separator. Text after a ";", a tab or a line break is
  * then a cell of its own, also behind a quote. An apostrophe goes before what would run there: anything after "=", and a
  * call or a command after the other signs. ";-)" and "- a list (like this)" stay as they are.
  */
-const FORMULA_INSIDE = /([;\t\r\n](?:[^\S\t\r\n]|"){0,40})(?=[=＝]|[+\-@＋－＠][^;\r\n]{0,80}[\p{L}\p{N}_.]\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/gu;
-const GUARD_INSIDE = /([;\t\r\n](?:[^\S\t\r\n]|"){0,40})'(?=[=＝]|[+\-@＋－＠][^;\r\n]{0,80}[\p{L}\p{N}_.]\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/gu;
+const SIGN_INSIDE = /([;\t\r\n](?:[^\S\t\r\n]|")*)('*)([=+\-@＝＋－＠])/g;
+
+/** Adds that apostrophe, or takes it out again. Text with apostrophes of its own there gets one more, so that nothing of it is lost. */
+function guardInside(s: string, add: boolean): string {
+  let end = -1;
+  /** Where the last call and the last command of this cell begin: all of it counts, however long. */
+  let runs = -1;
+  return s.replace(SIGN_INSIDE, (all: string, before: string, own: string, sign: string, at: number) => {
+    const from = at + all.length - 1;
+    if (from >= end) {
+      const rest = s.slice(from);
+      const stop = rest.search(/[;\r\n]/);
+      const cell = stop < 0 ? rest : rest.slice(0, stop);
+      end = from + cell.length;
+      runs = from + cell.lastIndexOf('|', cell.lastIndexOf('!'));
+      for (const call of cell.matchAll(/[\p{L}\p{N}_.]\(/gu)) runs = Math.max(runs, from + call.index);
+    }
+    if (!/[=＝]/.test(sign) && runs <= from) return all;
+    return before + (add ? `'${own}` : own.slice(1)) + sign;
+  });
+}
 
 /** The text of a cell without the apostrophes `csvCell` put in. */
-export const unguarded = (s: string) => (s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s).replace(GUARD_INSIDE, '$1');
+export const unguarded = (s: string) => guardInside(s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s, false);
 
 function csvCell(v: unknown): string {
   let s = v === undefined || v === null ? '' : String(v);
   // Post text, names and notes are attacker-controlled: a leading quote makes them inert text.
   if (typeof v === 'string') {
     if (FORMULA_START.test(s)) s = `'${s}`;
-    s = s.replace(FORMULA_INSIDE, "$1'");
+    s = guardInside(s, true);
   }
   return /[",;\t\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

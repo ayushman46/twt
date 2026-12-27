@@ -537,6 +537,13 @@
   .fade-below {
     mask-image: linear-gradient(to top, transparent, #000 24px);
   }
+  /* The same at its top, once it has scrolled. */
+  .fade-above {
+    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  }
+  .fade-above.fade-below {
+    mask-image: linear-gradient(to bottom, transparent, #000 24px calc(100% - 24px), transparent);
+  }
   .text-balance {
     text-wrap: balance;
   }

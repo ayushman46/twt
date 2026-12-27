@@ -35,6 +35,8 @@ interface UiState {
   /** Posts waiting for "Remove 120 posts?" to be answered, and how many of them the list does not show. */
   removing: string[] | null;
   removingUnseen: number;
+  /** Where they go: out of twtdash, or into the Archive. */
+  removingTo: 'nowhere' | 'archive';
   /** Posts waiting for "Sort 120 saved posts with AI?" to be answered (lib/send-to-ai). */
   sending: { ids: string[]; force: boolean } | null;
   /** Set by t / n / m; the detail panel or the bulk bar picks it up and clears it. */
@@ -59,7 +61,7 @@ interface UiState {
   setRenameTag: (tag: string | null) => void;
   setNamingSearch: (search: UiState['namingSearch']) => void;
   setShowSaved: (on: boolean) => void;
-  setRemoving: (ids: string[] | null, unseen?: number) => void;
+  setRemoving: (ids: string[] | null, unseen?: number, to?: 'nowhere' | 'archive') => void;
   setSending: (sending: UiState['sending']) => void;
   requestEditor: (intent: EditorIntent, target: 'detail' | 'bulk') => void;
   clearEditor: () => void;
@@ -83,6 +85,7 @@ export const useUi = create<UiState>((set) => ({
   showSaved: false,
   removing: null,
   removingUnseen: 0,
+  removingTo: 'nowhere',
   sending: null,
   editor: null,
   liveMessage: '',
@@ -114,7 +117,7 @@ export const useUi = create<UiState>((set) => ({
   setRenameTag: (renameTag) => set({ renameTag }),
   setNamingSearch: (namingSearch) => set({ namingSearch }),
   setShowSaved: (showSaved) => set({ showSaved }),
-  setRemoving: (removing, removingUnseen = 0) => set({ removing, removingUnseen }),
+  setRemoving: (removing, removingUnseen = 0, removingTo = 'nowhere') => set({ removing, removingUnseen, removingTo }),
   setSending: (sending) => set({ sending }),
   requestEditor: (intent, target) => set({ editor: { intent, target, at: Date.now() } }),
   clearEditor: () => set({ editor: null }),

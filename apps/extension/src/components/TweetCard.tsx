@@ -16,7 +16,7 @@ import { CollectionGlyph } from './CollectionGlyph';
 import { MediaGrid } from './Media';
 import { PostDate, SortedCount } from './PostDate';
 import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
-import { Highlight, highlightRegex, postLang, postSummary, TweetText } from './TweetText';
+import { excerpt, Highlight, highlightRegex, postLang, postSummary, TweetText } from './TweetText';
 import { LazyTip } from './ui/overlays';
 import { cn } from './ui/primitives';
 
@@ -376,7 +376,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
   const long = isLongPost(b);
   const summary = showSummary ? b.summary : undefined;
   const reason = useMemo(() => matchReason(b, highlight, 'tile', showSummary), [b, highlight, showSummary]);
-  const re = useMemo(() => (reason || summary ? highlightRegex(highlight) : null), [reason, summary, highlight]);
+  const re = useMemo(() => (reason || summary || b.note ? highlightRegex(highlight) : null), [reason, summary, b.note, highlight]);
   // "Posted Dec 18, 2023" is long for a narrow tile: then the author keeps 40px and the date is what is cut.
   const wordy = !metric && postDate(b, dateBy).basis !== (dateBy ?? 'saved');
   // Folded, the words start shortly before a match that would be past the fold. Layouts measures the same text.
@@ -401,7 +401,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
         // Open beside the wall: a neutral edge, so the reader can find their place again.
         current &&
           !selected &&
-          'bg-tile before:pointer-events-none before:absolute before:inset-y-3 before:left-0 before:z-10 before:w-0.5 before:rounded-full before:bg-ink after:border-line-strong forced-colors:before:hidden forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
+          'bg-tile before:pointer-events-none before:absolute before:inset-0 before:z-10 before:rounded-xl before:border-l-[3px] before:border-ink after:border-line-strong forced-colors:before:hidden forced-colors:[forced-color-adjust:auto]! forced-colors:bg-[Canvas]! forced-colors:text-[CanvasText]! forced-colors:outline-2 forced-colors:outline-solid',
       )}
     >
       <h2 id={headingId} className="sr-only">
@@ -466,7 +466,10 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
             <div className="flex gap-2 text-[13px] leading-5 text-fg-2">
               <StickyNote aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted" />
               <span className="sr-only">{t('common.note')}:</span>
-              <span className="line-clamp-3 whitespace-pre-wrap">{b.note}</span>
+              {/* The edge of a mark on the first folded line would show below the last one. */}
+              <span className="line-clamp-3 whitespace-pre-wrap [clip-path:inset(-2px_-2px_1px)]">
+                <Highlight text={b.note} re={re} />
+              </span>
             </div>
           ) : null}
           {filed ? (
@@ -480,7 +483,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
             <p data-match={reason.field} className="flex min-w-0 gap-1.5 text-[12px] leading-5 text-muted">
               <span className="shrink-0">{t(REASON_LABEL[reason.field])}</span>
               <span dir="auto" className="min-w-0 truncate text-fg-2">
-                <Highlight text={reason.text} re={re} />
+                <Highlight text={excerpt(reason.text, re, undefined, 10)} re={re} />
               </span>
             </p>
           ) : null}

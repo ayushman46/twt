@@ -29,6 +29,9 @@ describe('matchReason', () => {
     expect(note.field).toBe('note');
     expect(note.text.includes('biryani')).toBe(true);
     expect(note.text.length <= 81).toBe(true);
+    // The tile folds a note after three lines, however short they are.
+    expect(matchReason(post({ note: 'one\ntwo\nthree\nbiryani' }), ['biryani'])?.field).toBe('note');
+    expect(matchReason(post({ note: 'one\ntwo\nbiryani' }), ['biryani'])).toBe(null);
   });
 
   it('two words: the first one that is not to be seen', () => {

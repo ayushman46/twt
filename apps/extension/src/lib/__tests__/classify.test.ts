@@ -84,6 +84,13 @@ describe('rule-based categorizer', () => {
 });
 
 describe('words with a second meaning', () => {
+  it('"viral" alone is not marketing: news, maps and fevers are viral too', () => {
+    expect(cat(post('Fact check: the viral map of closed wells is from 2019, not this week.'))).not.toBe('marketing');
+    expect(cat(post('That viral photo of the bridge is fake'))).not.toBe('marketing');
+    expect(cat(post('How to go viral: write better hooks'))).toBe('marketing');
+    expect(cat(post('A viral reel brought us 900 followers'))).toBe('marketing');
+  });
+
   it.each([
     // "Share this" is not a stock tip.
     ['इस पोस्ट को ज्यादा से ज्यादा शेयर करें', 'other'],

@@ -37,7 +37,6 @@ import {
   Sun,
   Table2,
   Undo2,
-  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
@@ -283,7 +282,7 @@ export function CommandPalette() {
     const noted = hasNotes(lib.bookmarks);
     const notes = noted ? t('export.withoutNotes') : undefined;
     const commands: Entry[] = [
-      { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', means: ['sync', 'sync now'], icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
+      { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', means: ['sync', 'sync now'], icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'quick')) },
       { value: `full sync bookmarks refresh ${t('palette.fullSync')}`, label: t('palette.fullSync'), words: 'full sync bookmarks refresh resync', icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'full')) },
       { value: 'import posts from a file', label: t('palette.importFile'), words: 'import posts file csv spreadsheet links list raindrop dewey bookmarks tool', icon: <FileUp />, run: act(() => openImport()) },
       { value: `import likes ${t('palette.importLikes')}`, label: t('palette.importLikes'), words: 'import likes', icon: <Heart />, run: act(() => void startSync('like', 'full')) },

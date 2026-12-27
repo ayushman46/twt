@@ -74,7 +74,7 @@ export interface MainEnvelope extends CaptureStamp {
 
 declare module './messages' {
   interface SyncTask {
-    /** Started by a login in this tab: if that did not help, it does not wait for another. */
+    /** Logins in this tab have started it so often, without help, that it does not wait for another. */
     resumed?: boolean;
   }
   interface MessageMap {

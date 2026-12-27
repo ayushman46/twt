@@ -36,6 +36,7 @@ import {
 } from './actions';
 import { startChange, type Outcome, type Store } from './bulk-write';
 import { db, uid } from './db';
+import { DEMO_PREFIX } from './demo';
 import { pending, promised, screen, settled } from './journal';
 import { chose } from './last-choice';
 import type { Scope } from './query';
@@ -544,10 +545,21 @@ export function removePosts(postIds: string[], { onUndone }: ChangeOptions = {})
         await restoreBookmarks(removed);
         return removed.length;
       };
-      record(t('menu.removed', { count: removed.length }), ids(removed), thenCall(undo, onUndone), { toast: true, description: t('menu.removedDesc') });
+      // Posts from a file were never seen on X, and sample posts are nobody's: nothing to say about X.
+      const synced = removed.some((b) => b.sources.length > 0 && !b.id.startsWith(DEMO_PREFIX));
+      record(t('menu.removed', { count: removed.length }), ids(removed), thenCall(undo, onUndone), { toast: true, description: synced ? t('menu.removedSynced') : undefined });
       return true;
     }, t('ops.removingAll', { count: postIds.length })),
   );
+}
+
+/** Archive the selected posts, or take them out of the Archive. With posts the list does not show (`unseen`) archiving asks first, as removing does. */
+export function archiveSelected(posts: Bookmark[], unseen = 0) {
+  const ui = useUi.getState();
+  const value = !posts.every((p) => p.archived);
+  if (value && unseen) return ui.setRemoving(ids(posts), unseen, 'archive');
+  void archivePosts(posts, value);
+  ui.clearSelection();
 }
 
 /** Remove the selected posts. A large selection asks first (RemovePostsDialog), and so does one with posts the list does not show (`unseen`); it stays selected until the answer is yes. */

@@ -191,7 +191,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {पोस्ट twtdash मधून काढली} other {# पोस्ट twtdash मधून काढल्या}}',
-  'menu.removedDesc': 'X वर बुकमार्क तसाच राहील.',
   'menu.newCollection': 'नवीन कलेक्शन…',
   'menu.openDetails': 'पूर्ण माहिती पहा',
   'menu.markAsRead': 'वाचली असे मार्क करा',
@@ -895,7 +894,6 @@ const messages: Messages = {
   'welcome.demo': 'नमुना डेटा पहा',
   'welcome.demoLoaded': '{count} नमुना पोस्ट लोड झाल्या',
   'welcome.sampleCaption': 'नमुना पोस्ट, विषयानुसार',
-  'welcome.imported': '{count, plural, one {# बुकमार्क आला} other {# बुकमार्क आले}}',
   'welcome.restore': 'बॅकअप रिस्टोअर करा',
   'welcome.noPassword': 'twtdash तुमचा X पासवर्ड कधीही मागत नाही.',
   'welcome.permissionsLink': 'परवानग्या, सोप्या शब्दांत',

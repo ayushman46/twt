@@ -65,7 +65,7 @@ describe('the line after an update', () => {
     expect(en.match(/[.!?](?= |$)/g)).toHaveLength(2);
     expect(hi.match(/।/g)).toHaveLength(2);
     expect(en.length).toBeLessThan(220);
-    for (const word of [/access to x\.com/, /log in/, /import/, /list/]) expect(en).toMatch(word);
+    for (const word of [/bulk action/, /search box/, /notes/]) expect(en).toMatch(word);
   });
 });
 

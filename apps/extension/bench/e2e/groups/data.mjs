@@ -419,7 +419,7 @@ export async function run({ base, suite }) {
       await setHash(page, '#/home');
       const input = await page.waitForSelector('input[type="file"]', { timeout: 10_000 });
       await input.uploadFile(backupFile);
-      await waitToast(page, new RegExp(`Imported ${rows.length} bookmarks`, 'i'));
+      await waitToast(page, new RegExp(`(^|\\D)${rows.length} new · 0 already here`));
       await waitIdb(page, 'bookmarks', (l) => l.length === rows.length, { timeout: 15_000 });
       const after = await readLibrary(page);
       for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);

@@ -135,11 +135,11 @@ export function PopupApp() {
   const keys = useShortcut();
 
   // The popup closes only once X is really opening; otherwise it says what went wrong.
-  const start = async (source: Source, mode: SyncMode) => {
+  const start = async (source: Source, mode: SyncMode, asked = false) => {
     setStartError('');
     // What there is to agree to first is on the welcome screen.
     if (needsConsent) return openDashboard('#/welcome');
-    await requestXAccess({ source, mode });
+    if (!asked) await requestXAccess({ source, mode });
     try {
       const res = await send('sync/start', { source, mode });
       if (res.ok) window.close();
@@ -155,9 +155,11 @@ export function PopupApp() {
   };
   /** `source` and `mode`: what to start instead when the tab is gone. */
   const showTab = async (source?: Source, mode?: SyncMode) => {
+    // Before anything else is waited for: Firefox forgets the click then.
+    if (source && mode && !needsConsent) await requestXAccess({ source, mode });
     const res = await send('sync/focus', {}).catch(() => null);
     if (res?.ok) window.close();
-    else if (source && mode) await start(source, mode);
+    else if (source && mode) await start(source, mode, true);
     else setStartError(t('sync.tabGone'));
   };
 

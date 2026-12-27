@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { deleteBookmarks, restoreBookmarks } from '../actions';
 import { db, ensureCategories } from '../db';
-import { backfillItem, lastSyncItem, syncStateItem, IDLE_SYNC } from '../storage';
+import { backfillItem, lastSyncItem, syncStateItem, IDLE_SYNC, viewerItem } from '../storage';
 import { idOf, item, range, runSync, savedAt, startBackground } from './sync-sim';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -194,6 +194,12 @@ describe('posts removed from twtdash (sync-removed-posts-return)', () => {
 });
 
 describe('a likes import (tests-likes-sync-uncovered)', () => {
+  it('opens the likes of the account on the page, not of the one known from before', async () => {
+    await viewerItem.setValue({ handle: 'first_account', seenAt: 1 });
+    const r = await runSync(bg, range(0, 20), { source: 'like', mode: 'full', setup: (x) => (x.path = '/i/history/likes'), minutes: 2 });
+    expect(r.x.went).toEqual(['/me/likes']);
+  });
+
   it('imports likes and keeps bookmark dates', async () => {
     await bg.call({ type: 'capture/timeline', source: 'bookmark', op: 'Bookmarks', tweets: [item(1)], entryCount: 3 });
     const at = (await db.bookmarks.get(idOf(1)))!.savedAt;

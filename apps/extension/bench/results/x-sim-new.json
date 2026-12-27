@@ -1,6 +1,6 @@
 {
   "suite": "x-sim-new",
-  "at": "2026-12-27T15:00:23.580Z",
+  "at": "2026-12-27T20:47:03.131Z",
   "summary": {
     "total": 19,
     "pass": 19,
@@ -13,13 +13,13 @@
       "group": "x-sim-new",
       "name": "before the agreement the posts written into X’s page are not kept",
       "status": "pass",
-      "ms": 6045
+      "ms": 6118
     },
     {
       "group": "x-sim-new",
       "name": "1. a full sync of 90 from the button on Welcome, then a quick one that adds nothing",
       "status": "pass",
-      "ms": 24541,
+      "ms": 24519,
       "data": {
         "stored": 87,
         "pages": 5,
@@ -40,7 +40,7 @@
       "group": "x-sim-new",
       "name": "2. libraries of 1, 11, 20 and 21 posts",
       "status": "pass",
-      "ms": 77175,
+      "ms": 77089,
       "data": {
         "1": "23s",
         "11": "23s",
@@ -52,7 +52,7 @@
       "group": "x-sim-new",
       "name": "3. nothing saved on X says so; posts that cannot be read never do",
       "status": "pass",
-      "ms": 9472,
+      "ms": 9389,
       "data": {
         "none": "done/ found 0 added 0 unread 0",
         "unreadable": "error/xChanged found 0 added 0 unread 87"
@@ -62,7 +62,7 @@
       "group": "x-sim-new",
       "name": "4. a first page that breaks off, or that nobody knows how to read: partly synced",
       "status": "pass",
-      "ms": 123094,
+      "ms": 123157,
       "data": {
         "cut": "stopped/pageMissing found 87 added 87 unread 0",
         "unknown": "stopped/pageMissing found 67 added 67 unread 0"
@@ -72,7 +72,7 @@
       "group": "x-sim-new",
       "name": "5. X changes its posts once more: said so, and not one stored post changes",
       "status": "pass",
-      "ms": 4067,
+      "ms": 4071,
       "data": {
         "text": "error/xChanged found 0 added 0 unread 87",
         "moved": "error/xChanged found 0 added 0 unread 90"
@@ -82,7 +82,7 @@
       "group": "x-sim-new",
       "name": "13. the report holds none of X’s texts, handles or ids",
       "status": "pass",
-      "ms": 129,
+      "ms": 127,
       "data": {
         "checked": 159,
         "lines": 141
@@ -92,7 +92,7 @@
       "group": "x-sim-new",
       "name": "6. X gives its request a name nobody has seen",
       "status": "pass",
-      "ms": 23245,
+      "ms": 23294,
       "data": {
         "stored": 87
       }
@@ -101,13 +101,13 @@
       "group": "x-sim-new",
       "name": "7. an account that moves from the old site to the new one, and back, loses nothing",
       "status": "pass",
-      "ms": 37225
+      "ms": 37165
     },
     {
       "group": "x-sim-new",
       "name": "8. likes, a folder and the list of folders; a folder never counts as the bookmarks",
       "status": "pass",
-      "ms": 47045,
+      "ms": 47075,
       "data": {
         "likes": 30,
         "folder": 4
@@ -117,13 +117,13 @@
       "group": "x-sim-new",
       "name": "9. the bookmark button on X’s home page saves, and takes out",
       "status": "pass",
-      "ms": 1490
+      "ms": 1477
     },
     {
       "group": "x-sim-new",
       "name": "10. every way a list can end after a full page",
       "status": "pass",
-      "ms": 34222,
+      "ms": 34315,
       "data": {
         "cursors": "8s",
         "none": "2s",
@@ -135,7 +135,7 @@
       "group": "x-sim-new",
       "name": "11. X limits us, with a time to wait and without; and a first answer after 20 seconds",
       "status": "pass",
-      "ms": 160328,
+      "ms": 160146,
       "data": {
         "withTime": 33,
         "without": 84,
@@ -146,31 +146,31 @@
       "group": "x-sim-new",
       "name": "12. signed out, and a locked account: stops at once and leaves it to the user",
       "status": "pass",
-      "ms": 10560,
+      "ms": 11460,
       "data": {
         "signed out": "0s",
         "locked page": "0s",
-        "locked answers": "1s"
+        "locked answers": "2s"
       }
     },
     {
       "group": "x-sim-new",
       "name": "14. signed out, then logged in on the X tab: the import goes on by itself, and nothing says signed out any more",
       "status": "pass",
-      "ms": 58721,
+      "ms": 66012,
       "data": {
-        "from X’s own login page, which goes on to Home": "25s",
-        "from “Log in to X” in twtdash": "25s"
+        "from X’s own login page, which goes on to Home": "29s",
+        "from “Log in to X” in twtdash": "28s"
       }
     },
     {
       "group": "x-sim-new",
       "name": "an update from 1.2.4 with 20,000 posts, no page of twtdash open: every date is put right",
       "status": "pass",
-      "ms": 52003,
+      "ms": 52990,
       "data": {
         "posts": 20000,
-        "seconds": 22.886,
+        "seconds": 24.464,
         "counted": 20000
       }
     },
@@ -178,10 +178,10 @@
       "group": "x-sim-new",
       "name": "an update from 1.2.4 with the dashboard open and the browser stopping halfway: the same",
       "status": "pass",
-      "ms": 69110,
+      "ms": 84592,
       "data": {
         "posts": 20000,
-        "seconds": 34.873,
+        "seconds": 50.727,
         "stoppedAfter": 499,
         "counted": 20000
       }
@@ -190,7 +190,7 @@
       "group": "x-sim-new",
       "name": "no errors in the service worker or the dashboard",
       "status": "pass",
-      "ms": 126
+      "ms": 127
     }
   ],
   "errors": []

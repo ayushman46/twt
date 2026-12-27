@@ -98,6 +98,8 @@ export class FakeX {
   emptyBefore = -1;
   /** Which of X's two sites this is. */
   site: 'classic' | 'rebuilt' = 'classic';
+  /** The page shows posts: the rebuilt site does so only to somebody who is logged in. */
+  posts = false;
   /** The rebuilt site stops asking after a page that was not full, without a last empty one. */
   endsQuietly = false;
   /** Something lies over the page (a dialog of X). */
@@ -186,7 +188,7 @@ export class FakeX {
       removeEventListener() {},
       // The rebuilt site says nowhere on the page who is logged in; X's cookie does, by number.
       cookie: 'twid=u%3D900',
-      querySelector: (q: string) => (q.includes('primaryColumn') ? scope : q.includes('Profile_Link') && x.site !== 'rebuilt' ? { getAttribute: () => '/me' } : null),
+      querySelector: (q: string) => (q.includes('primaryColumn') ? scope : q.includes('Profile_Link') && x.site !== 'rebuilt' ? { getAttribute: () => '/me' } : q === 'article' && x.posts ? {} : null),
       querySelectorAll: (q: string) => (q.includes('aria-modal') ? (x.covered ? [dialog] : []) : scope.querySelectorAll(q)),
     };
   }

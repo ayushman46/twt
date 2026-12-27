@@ -206,7 +206,8 @@ for (const name of only) {
     let said;
     if (phase === 'z' || phase === 'close') {
       // Undo at once, while the change is being stored; or only the page goes, and Chrome stays.
-      if (phase === 'z') await sleep(100);
+      // E and D wait 200 ms before they do anything (hooks/key-hold.ts); a Z in that time only cancels them.
+      if (phase === 'z') await sleep(300);
       else await toast(p, a.said);
       const t1 = Date.now();
       let look = p;

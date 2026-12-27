@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowUpRight,
   BookOpen,
   Brain,
   ChartColumn,
@@ -22,7 +23,6 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Pause,
   Pencil,
   Plus,
   RefreshCw,
@@ -362,13 +362,17 @@ const FACET_ICONS: Partial<Record<Facet, ReactNode>> = {
   article: <FileText />,
 };
 
-/** Whether a scrolling list goes on below its edge: it fades out there instead of cutting a row in half. */
-function useMoreBelow(): [(el: HTMLElement | null) => void, boolean] {
+/** Whether a scrolling list goes on below its edge, and above it: it fades out there instead of cutting a row in half. */
+function useMore(): [(el: HTMLElement | null) => void, below: boolean, above: boolean] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [more, setMore] = useState(false);
+  const [below, setBelow] = useState(false);
+  const [above, setAbove] = useState(false);
   useEffect(() => {
     if (!el) return;
-    const check = () => setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+    const check = () => {
+      setBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+      setAbove(el.scrollTop > 1);
+    };
     check();
     el.addEventListener('scroll', check, { passive: true });
     // The window, the footer or a folded section changes what fits.
@@ -386,7 +390,7 @@ function useMoreBelow(): [(el: HTMLElement | null) => void, boolean] {
       kids.disconnect();
     };
   }, [el]);
-  return [setEl, more];
+  return [setEl, below, above];
 }
 
 /** Section header action. Always visible (touch has no hover), quieter until hovered or focused. */
@@ -434,7 +438,7 @@ function RailSync({ outline }: { outline?: boolean }) {
           !outline && syncNeedsRow(view) && !busy && 'btn-brand hover:bg-ink-hover hover:text-ink-fg active:bg-ink-active',
         )}
       >
-        {view.kind === 'paused' ? <Pause className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' || action === 'logIn' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
+        {view.kind === 'paused' ? <ArrowUpRight className="size-4" /> : busy ? <RefreshCw className="size-4 animate-spin" /> : action === 'sync' || action === 'firstSync' || action === 'logIn' ? <RefreshCw className="size-4" /> : <RotateCw className="size-4" />}
       </button>
     </Tip>
   );
@@ -633,7 +637,8 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
   const short = useShortRail();
   const setRail = setSidebarRail;
   const isPro = HAS_PRO && settings.license?.status === 'active';
-  const [navRef, moreBelow] = useMoreBelow();
+  const [navRef, moreBelow, moreAbove] = useMore();
+  const fades = cn(moreBelow && 'fade-below', moreAbove && 'fade-above');
   const syncState = useSyncState();
   const syncView = useSyncView();
   // An empty library's page already carries the one primary "Sync bookmarks": the sidebar shows Sync (and the Pro row) once there is
@@ -756,7 +761,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
         <div className="flex h-[60px] shrink-0 items-center justify-center pt-2">
           <Logo className="size-6" />
         </div>
-        <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area flex w-full flex-1 flex-col items-center pb-4', moreBelow && 'fade-below')}>
+        <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area flex w-full flex-1 flex-col items-center pb-4', fades)}>
           <Tip label={t('sidebar.searchOrJump')} side="right" shortcut={`${mod} K`}>
             <button type="button" onClick={() => setPaletteOpen(true)} className={RAIL_BTN} aria-label={t('sidebar.searchOrJump')}>
               <Search />
@@ -836,7 +841,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
           </span>
         </button>
       </div>
-      <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area pt-px', sheet ? 'min-h-[132px] px-3 pb-3' : 'flex-1 px-2.5 pb-6', moreBelow && 'fade-below')}>
+      <nav ref={navRef} data-more-below={moreBelow || undefined} className={cn('scroll-area pt-px', sheet ? 'min-h-[132px] px-3 pb-3' : 'flex-1 px-2.5 pb-6', fades)}>
         {sheet ? (
           <SheetGrid>{navItems(sheetItems)}</SheetGrid>
         ) : (

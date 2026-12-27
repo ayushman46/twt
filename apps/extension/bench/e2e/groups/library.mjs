@@ -527,6 +527,27 @@ export async function run({ base, suite }) {
       assertEq(await save('Design, no Figma'), 'design -figma', 'name offered');
       await waitRows('Design, no Figma');
       assert(await page.$('[data-saved-search]'), 'the bar does not name the search');
+      // The name of the search gives way to the title, never the other way round.
+      const cutBy = () =>
+        page.$eval('main h1', (h) => {
+          const words = document.createRange();
+          words.selectNodeContents(h);
+          // Exact: scrollWidth is rounded, and a tenth of a pixel is enough for "…".
+          return Math.round((words.getBoundingClientRect().width - h.getBoundingClientRect().width) * 100) / 100;
+        });
+      for (const width of [1280, 1024]) {
+        await page.setViewport({ width, height: 900 });
+        await sleep(300);
+        const cut = await cutBy();
+        assert(cut <= 0, `the title is cut by ${cut}px at ${width}px`);
+      }
+      await go('#/library/category/startups?q=team');
+      await page.setViewport({ width: 1280, height: 900 });
+      await page.waitForFunction(() => /^Startups/.test(document.querySelector('main h1')?.textContent ?? '') && document.querySelector('[data-save-search]'), { timeout: 5000 });
+      await sleep(300);
+      const cut = await cutBy();
+      assert(cut <= 0, `a category's name is cut by ${cut}px at 1280px`);
+      await page.setViewport({ width: 1440, height: 900 });
       await go('#/library/all?q=python');
       await page.waitForFunction(() => document.querySelector('[data-library-toolbar] input[type=search]').value === 'python', { timeout: 5000 });
       await page.waitForSelector('[data-save-search]', { timeout: 5000 });

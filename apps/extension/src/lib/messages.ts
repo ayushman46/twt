@@ -26,7 +26,7 @@ export interface MessageMap {
   'sync/leaving': { req: { runId: string }; res: { ok: boolean } };
   /** The sync tab went to the background (X stops loading there) or came back. */
   'sync/progress': { req: { runId: string; paused: boolean }; res: { ok: boolean } };
-  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; quiet?: boolean; frontier?: Frontier; /** The run met posts that an earlier complete one covered; undefined: there is nothing to compare with. */ joined?: boolean; skipped?: number; unread?: number; report?: string }; res: { /** It is recorded as ending so. */ ok: boolean; /** Earlier runs saw more: it does not count as the end. */ early?: boolean } };
+  'sync/finish': { req: { runId: string; status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended?: boolean; quiet?: boolean; doubt?: boolean; frontier?: Frontier; /** The run met posts that an earlier complete one covered; undefined: there is nothing to compare with. */ joined?: boolean; skipped?: number; unread?: number; report?: string }; res: { /** It is recorded as ending so. */ ok: boolean; /** Earlier runs saw more: it does not count as the end. */ early?: boolean; /** It counts, but posts are known to be missing. */ doubt?: boolean } };
   'sync/stop': { req: Record<string, never>; res: { ok: boolean } };
   /** Bring the running sync's X tab to the front. */
   'sync/focus': { req: Record<string, never>; res: { ok: boolean } };

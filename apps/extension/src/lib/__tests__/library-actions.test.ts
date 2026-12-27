@@ -21,7 +21,7 @@ import { mount } from './hooks-runner';
 const page = vi.hoisted(() => ({ lib: {} as Record<string, unknown> }));
 vi.mock('@/hooks/library', async (original) => ({ ...(await original<typeof import('@/hooks/library')>()), useLibrary: () => page.lib }));
 vi.mock('@/components/library/SearchSuggestions', () => ({ useSearchSuggestions: () => ({ panel: null, field: {}, listeners: {}, leave: () => {}, onKey: () => false }) }));
-vi.mock('../library-ops', async (original) => ({ ...(await original<typeof import('../library-ops')>()), readPosts: vi.fn(), removePosts: vi.fn(), focusPost: vi.fn() }));
+vi.mock('../library-ops', async (original) => ({ ...(await original<typeof import('../library-ops')>()), readPosts: vi.fn(), starPosts: vi.fn(), archivePosts: vi.fn(async () => {}), removePosts: vi.fn(async () => true), focusPost: vi.fn() }));
 vi.mock('../export', async (original) => ({ ...(await original<typeof import('../export')>()), exportCsv: vi.fn() }));
 vi.mock('@/components/run-export', async (original) => ({ ...(await original<typeof import('@/components/run-export')>()), runExport: (run: () => unknown) => run() }));
 
@@ -63,8 +63,8 @@ const nothing = (tree: unknown) => find(tree, (type) => type === EmptyState).len
 const EXPORTS = ['Copy as list', 'Markdown (.md)', 'Spreadsheet (.csv)', 'Obsidian vault (.zip)', 'Backup (.json)'];
 
 const listeners = new Map<string, Set<(e: unknown) => void>>();
-const press = (key: string, repeat = false) => {
-  const e = { key, repeat, target: null, defaultPrevented: false, preventDefault: vi.fn() };
+const press = (key: string, repeat = false, ctrlKey = false) => {
+  const e = { key, repeat, ctrlKey, target: null, defaultPrevented: false, preventDefault: vi.fn() };
   for (const l of [...(listeners.get('keydown') ?? [])]) l(e);
 };
 
@@ -89,7 +89,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.stubGlobal('cancelAnimationFrame', () => undefined);
   vi.stubGlobal('CSS', { escape: (s: string) => s });
-  useUi.setState({ query: '', sort: 'saved', view: 'grid', selection: new Set(), focusId: null, activeId: null, selectMode: false, sending: null });
+  useUi.setState({ query: '', sort: 'saved', view: 'grid', selection: new Set(), focusId: null, activeId: null, selectMode: false, sending: null, removing: null });
 });
 
 describe('what leaves the browser', () => {
@@ -252,6 +252,44 @@ describe('a view without a post to show', () => {
   });
 });
 
+describe('a list that an action emptied', () => {
+  const emptied = (route: Route, query: string, before: Bookmark[], after: Bookmark[]) => {
+    library(before);
+    useUi.setState({ query });
+    const page = mount(LibraryView, { route, settings: DEFAULT_SETTINGS, aiAvailable: true, onAi }, { effects: true });
+    page.render();
+    library(after);
+    const [state] = find(page.render(), (type) => type === EmptyState);
+    const buttons = find(state!.action, (type) => type === Button);
+    return { title: state!.title, body: words(state!.children), labels: buttons.map((b) => words(b.children)), press: (i: number) => buttons[i]!.onClick() };
+  };
+  const raft = (over: Partial<Bookmark> = {}) => post('1', { text: 'raft', category: 'other', ...over });
+  const other = { page: 'library', scope: { kind: 'category', value: 'other' } } as unknown as Route;
+
+  it.each([
+    ['archived', ALL, 'raft', [raft({ archived: 1 }), post('2')], 'The posts that were here are in the archive now.', ['Search the archive', 'View all bookmarks']],
+    ['moved', other, 'raft', [raft({ category: 'tech' }), post('2')], 'The posts that were here no longer fit this view.', ['View all bookmarks']],
+    ['moved, without a search', other, '', [raft({ category: 'tech' }), post('2', { category: 'tech' })], 'The posts that were here no longer fit this view.', ['View all bookmarks']],
+    ['untagged in the archive', { page: 'library', scope: { kind: 'archived' } } as unknown as Route, 'raft', [raft({ archived: 1, text: 'x' }), post('2')], 'The posts that were here no longer fit this view.', ['View all bookmarks']],
+    ['removed', ALL, 'raft', [post('2')], 'The posts that were here were removed from twtdash.', ['View all bookmarks']],
+  ] as const)('%s: says so, with the way back, and no advice on spelling', (_, route, query, after, body, labels) => {
+    const e = emptied(route, query, [raft(route.page === 'library' && route.scope.kind === 'archived' ? { archived: 1 } : {}), post('2', { category: 'tech' })], [...after]);
+    expect([e.title, e.body, e.labels]).toEqual(['No posts left here', body, labels]);
+    location.hash = '#/library/x';
+    e.press(labels.length - 1);
+    expect(location.hash).toBe('#/library/all');
+  });
+
+  it('a word typed after that is a search that found nothing', () => {
+    library([raft(), post('2')]);
+    useUi.setState({ query: 'raft' });
+    const page = mount(LibraryView, { route: ALL, settings: DEFAULT_SETTINGS, aiAvailable: true, onAi }, { effects: true });
+    page.render();
+    useUi.setState({ query: 'paxos' });
+    expect(find(page.render(), (type) => type === EmptyState)[0]!.title).toBe('No matches');
+  });
+});
+
 it('a search typed while the library loads is announced once all of it is here', () => {
   vi.useFakeTimers();
   try {
@@ -272,8 +310,131 @@ it('a search typed while the library loads is announced once all of it is here',
   }
 });
 
+describe('what stays selected', () => {
+  const view = (route: Route) => mount(LibraryView, { route, settings: DEFAULT_SETTINGS, aiAvailable: true, onAi }, { effects: true });
+  const other = { page: 'library', scope: { kind: 'category', value: 'other' } } as unknown as Route;
+
+  it('posts that an action took off the list are not selected any more, the others are', () => {
+    library([post('1', { category: 'other' }), post('2', { category: 'other' }), post('3', { category: 'other' })]);
+    const page = view(other);
+    page.render();
+    useUi.setState({ selection: new Set(['1', '2', '3']) });
+    page.render();
+    library([post('1', { category: 'tech' }), post('2', { category: 'tech' }), post('3', { category: 'other' })]);
+    page.render();
+    expect([...useUi.getState().selection]).toEqual(['3']);
+    // Undo brings them back to the list, not into the selection: the next action is not about them.
+    library([post('1', { category: 'other' }), post('2', { category: 'other' }), post('3', { category: 'other' })]);
+    page.render();
+    expect([...useUi.getState().selection]).toEqual(['3']);
+  });
+
+  it('another search, and another view of the library, change nothing about it', () => {
+    library([post('1', { text: 'raft' }), post('2', { text: 'paxos' })]);
+    const page = view(ALL);
+    useUi.setState({ query: 'raft' });
+    page.render();
+    useUi.setState({ selection: new Set(['1']) });
+    page.render();
+    useUi.setState({ query: 'paxos' });
+    page.render();
+    page.render({ route: { page: 'library', scope: { kind: 'starred' } } as unknown as Route, settings: DEFAULT_SETTINGS, aiAvailable: true, onAi });
+    expect([...useUi.getState().selection]).toEqual(['1']);
+  });
+
+  it('E asks first when it would archive posts that are not in the list', () => {
+    vi.useFakeTimers();
+    try {
+      library([post('1', { text: 'raft' }), post('2', { text: 'paxos' })]);
+      useUi.setState({ query: 'raft', selection: new Set(['1', '2']) });
+      const page = view(ALL);
+      page.render();
+      press('e');
+      vi.advanceTimersByTime(300);
+      expect(ops.archivePosts).not.toHaveBeenCalled();
+      expect(useUi.getState()).toMatchObject({ removing: ['1', '2'], removingUnseen: 1, removingTo: 'archive', selection: new Set(['1', '2']) });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/** Keys typed one after the other, `gap` ms apart, on a list of three with the first one open; what they did, in order. */
+describe.each(['Library', 'Home'])('E and D typed as part of a word, on %s', (where) => {
+  const posts = ['5', '4', '3', '2', '1'].map((id) => post(id));
+  const type = (keys: string[], gap: number) => {
+    vi.useFakeTimers();
+    try {
+      listeners.clear();
+      const did: string[] = [];
+      vi.mocked(ops.archivePosts).mockImplementation(async ([b]) => void did.push(`archive ${b!.id}`));
+      vi.mocked(ops.removePosts).mockImplementation(async ([id]) => (did.push(`remove ${id}`), true));
+      library(posts);
+      const page =
+        where === 'Library'
+          ? mount(LibraryView, { route: ALL, settings: DEFAULT_SETTINGS, aiAvailable: true, onAi }, { effects: true })
+          : mount(() => usePostKeys(posts, new Map(posts.map((b) => [b.id, b])), true), {} as never, { effects: true });
+      page.render();
+      useUi.setState({ activeId: '5' });
+      page.render();
+      for (const key of keys) {
+        if (key.startsWith('Ctrl+')) press(key.slice(5), false, true);
+        else press(key);
+        vi.advanceTimersByTime(gap);
+        page.render();
+      }
+      vi.advanceTimersByTime(1000);
+      return did.join(', ');
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(ops.archivePosts).mockReset();
+      vi.mocked(ops.removePosts).mockReset();
+    }
+  };
+
+  it.each([
+    // A word, at the speed people type.
+    ['kept', 90, ''],
+    ['data', 90, ''],
+    ['kept data', 120, ''],
+    ['keep', 90, ''],
+    ['jeep', 90, ''],
+    ['keep data', 120, ''],
+    ['deed', 90, ''],
+    ['feed', 90, ''],
+    ['red', 90, ''],
+    ['like', 120, ''],
+    ['joke', 120, ''],
+    ['Every', 150, ''],
+    // Meant: alone, one after the other, and with J and K between them.
+    ['e', 0, 'archive 5'],
+    ['d', 0, 'remove 5'],
+    ['ee', 100, 'archive 5, archive 4'],
+    ['dd', 100, 'remove 5, remove 4'],
+    ['ejej', 100, 'archive 5, archive 3'],
+    ['jeje', 100, 'archive 4, archive 2'],
+    ['ed', 300, 'archive 5, remove 4'],
+    ['se', 300, 'archive 5'],
+  ])('%s, %i ms apart: %s', (text, gap, done) => {
+    expect(type([...text], gap)).toBe(done);
+  });
+
+  it('an arrow, Enter or Ctrl carries it out at once', () => {
+    for (const key of ['ArrowDown', 'Enter', 'Control']) expect(type(['e', key], 10)).toBe('archive 5');
+  });
+
+  it('a letter pressed with Ctrl is no part of a word', () => {
+    expect(type(['Ctrl+c', 'e'], 40)).toBe('archive 5');
+    expect(type(['e', 'Ctrl+c'], 40)).toBe('archive 5');
+  });
+});
+
 describe('a key held down', () => {
   const posts = [post('3'), post('2'), post('1')];
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => void vi.useRealTimers();
+  });
 
   it('removes one post in the Library, and J goes on', () => {
     library(posts);
@@ -282,6 +443,7 @@ describe('a key held down', () => {
     useUi.setState({ activeId: '3' });
     view.render();
     press('d');
+    vi.advanceTimersByTime(250);
     view.render();
     press('d', true);
     press('o', true);
@@ -296,6 +458,7 @@ describe('a key held down', () => {
     mount(() => usePostKeys(posts, new Map(posts.map((b) => [b.id, b])), true), {}, { effects: true }).render();
     useUi.setState({ activeId: '3' });
     press('d');
+    vi.advanceTimersByTime(250);
     press('d', true);
     expect(vi.mocked(ops.removePosts).mock.calls).toEqual([[['3']]]);
     press('j', true);

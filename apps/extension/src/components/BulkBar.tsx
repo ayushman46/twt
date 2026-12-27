@@ -6,7 +6,7 @@ import { HAS_AI } from '@/lib/build';
 import { asShown } from '@/lib/copy-list';
 import type { ExportContext } from '@/lib/export';
 import { draftTag } from '@/lib/drafts';
-import { archivePosts, readPosts, removeSelected, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
+import { archiveSelected, readPosts, removeSelected, removePostsFromCollection, starPosts, tagPosts, untagPosts } from '@/lib/library-ops';
 import { dropBottomBar, setBottomBar } from '@/lib/scroll-room';
 import { askToSort } from '@/lib/send-to-ai';
 import type { Bookmark } from '@/lib/types';
@@ -285,10 +285,7 @@ function Bar({ items, onShowSelected, aiAvailable, exportContext }: BarProps) {
           <Slot
             icon={allArchived ? <ArchiveRestore /> : <Archive />}
             label={t(allArchived ? 'bulk.slotUnarchive' : 'bulk.slotArchive')}
-            onClick={() => {
-              void archivePosts(selected, !allArchived);
-              clear();
-            }}
+            onClick={() => archiveSelected(selected, unseen.length)}
           />
           <Menu open={categoryOpen} onOpenChange={setCategoryOpen}>
             <MenuTrigger asChild>
@@ -390,10 +387,7 @@ function Bar({ items, onShowSelected, aiAvailable, exportContext }: BarProps) {
             className={ICON}
             aria-label={allArchived ? t('common.unarchive') : t('common.archive')}
             aria-keyshortcuts="Shift+E E"
-            onClick={() => {
-              void archivePosts(selected, !allArchived);
-              clear();
-            }}
+            onClick={() => archiveSelected(selected, unseen.length)}
           >
             {allArchived ? <ArchiveRestore /> : <Archive />}
           </Button>

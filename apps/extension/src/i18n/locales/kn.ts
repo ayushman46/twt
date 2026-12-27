@@ -190,7 +190,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {twtdash ನಿಂದ ಪೋಸ್ಟ್ ತೆಗೆದಿದೆ} other {twtdash ನಿಂದ # ಪೋಸ್ಟ್‌ಗಳನ್ನು ತೆಗೆದಿದೆ}}',
-  'menu.removedDesc': 'X ನಲ್ಲಿ ಬುಕ್‌ಮಾರ್ಕ್ ಹಾಗೇ ಇರುತ್ತದೆ.',
   'menu.newCollection': 'ಹೊಸ ಕಲೆಕ್ಷನ್…',
   'menu.openDetails': 'ವಿವರ ನೋಡಿ',
   'menu.markAsRead': 'ಓದಿದೆ ಎಂದು ಗುರುತಿಸಿ',
@@ -894,7 +893,6 @@ const messages: Messages = {
   'welcome.demo': 'ಸ್ಯಾಂಪಲ್ ಡೇಟಾ ನೋಡಿ',
   'welcome.demoLoaded': '{count} ಸ್ಯಾಂಪಲ್ ಪೋಸ್ಟ್‌ಗಳು ಲೋಡ್ ಆಗಿವೆ',
   'welcome.sampleCaption': 'ಸ್ಯಾಂಪಲ್ ಪೋಸ್ಟ್‌ಗಳು, ವಿಷಯದ ಪ್ರಕಾರ',
-  'welcome.imported': '{count, plural, one {# ಬುಕ್‌ಮಾರ್ಕ್ ಇಂಪೋರ್ಟ್ ಆಗಿದೆ} other {# ಬುಕ್‌ಮಾರ್ಕ್‌ಗಳು ಇಂಪೋರ್ಟ್ ಆಗಿವೆ}}',
   'welcome.restore': 'ಬ್ಯಾಕಪ್ ರಿಸ್ಟೋರ್ ಮಾಡಿ',
   'welcome.noPassword': 'twtdash ನಿಮ್ಮ X ಪಾಸ್‌ವರ್ಡ್ ಎಂದಿಗೂ ಕೇಳುವುದಿಲ್ಲ.',
   'welcome.permissionsLink': 'ಯಾವ ಪರ್ಮಿಶನ್ ಯಾಕೆ ಬೇಕು',

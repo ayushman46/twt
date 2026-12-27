@@ -1,10 +1,21 @@
 /** Opening the dashboard from the popup, X or the shortcut: one tab goes there, the others stay where they are. */
 import 'fake-indexeddb/auto';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { PopupApp } from '@/entrypoints/popup/App';
+import { Button } from '@/components/ui/primitives';
+import type { SyncView } from '../sync-status';
+import { mount } from './hooks-runner';
 import { startBackground } from './sync-sim';
 
-afterEach(() => vi.restoreAllMocks());
+/** What the popup knows about syncing. */
+const sync = vi.hoisted(() => ({ view: {} as unknown, needsConsent: false }));
+vi.mock('@/hooks/sync', () => ({ useSyncView: () => sync.view, useSyncSnapshot: () => ({ last: { bookmark: null, like: null } }), useNeedsConsent: () => sync.needsConsent }));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const URL_ = 'chrome-extension://x/dashboard.html';
 
@@ -63,4 +74,30 @@ it('changes the address of the tab when its page does not answer', async () => {
 it('opens a new tab when there is none, or it was closed meanwhile', async () => {
   expect((await open('#/recall')).created).toEqual([{ url: `${URL_}#/recall` }]);
   expect((await open('#/recall', { tabs: [4], closed: true })).created).toEqual([{ url: `${URL_}#/recall` }]);
+});
+
+describe('"Log in to X" in the popup', () => {
+  /** Presses it, and tells what was done, in order. */
+  async function press(needsConsent = false) {
+    const done: string[] = [];
+    sync.needsConsent = needsConsent;
+    sync.view = { kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut', login: 'waiting', first: true, loaded: true, firstImport: true } satisfies SyncView & { loaded: boolean; firstImport: boolean };
+    vi.stubGlobal('window', { close: () => done.push('close') });
+    Object.assign(fakeBrowser, { permissions: { request: async () => (done.push('ask'), false) } });
+    Object.assign(fakeBrowser.runtime, { sendMessage: async (m: { type: string }) => (done.push(m.type), { ok: false, noAccess: true }) });
+    mount(PopupApp, {}).all(Button)[0]!.onClick();
+    const first = [...done];
+    await new Promise((r) => setTimeout(r, 30));
+    return { first, done };
+  }
+
+  it('asks for x.com first thing in the click, as Firefox forgets it after any wait, and once', async () => {
+    const r = await press();
+    expect(r.first).toEqual(['ask']);
+    expect(r.done).toEqual(['ask', 'sync/focus', 'sync/start']);
+  });
+
+  it('asks for nothing before the user has agreed', async () => {
+    expect((await press(true)).done).not.toContain('ask');
+  });
 });

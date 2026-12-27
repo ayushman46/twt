@@ -22,6 +22,7 @@ import {
   IDLE_SYNC,
   isSyncActive,
   lastSyncItem,
+  MAX_RESUMES,
   syncStateItem,
   unseenItem,
   updateSettings,
@@ -184,16 +185,16 @@ const handlers: Handlers = {
     // Neither is an answer the page before the run was still waiting for: X is asked for those posts again.
     const early = msg.at !== undefined && msg.at < (state.startedAt ?? 0);
     const inRun = isSyncActive(state) && sender.tab?.id === state.tabId && !early && belongsToRun(state.source, msg);
+    // X had sent it before the run was stopped: read all the same, so the run says so.
+    const late = !inRun && !early && stoppedLately(state) && msg.at !== undefined && msg.at <= state.finishedAt! && sender.tab?.id === state.tabId && belongsToRun(state.source, msg);
     // Just looking at one's likes on X doesn't import them.
-    if (msg.source === 'like' && !inRun && !(await getSettings()).captureLikes) return { count: 0, added: 0, updated: 0 };
+    if (msg.source === 'like' && !inRun && !late && !(await getSettings()).captureLikes) return { count: 0, added: 0, updated: 0 };
     let collectionId: string | undefined;
     if (isFolderId(msg.folderId)) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
     let samplesGone = false;
     const makeRoom = () => clearUntouchedDemo().then((samples) => (samplesGone = samples.removed > 0 && !samples.kept));
     const res = await ingestTweets(readTimelineTweets(msg.tweets), { source: msg.source, account: msg.account, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved, beforeAdding: makeRoom });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
-    // X had sent it before the run was stopped: read all the same, so the run says so.
-    const late = !inRun && !early && stoppedLately(state) && msg.at !== undefined && msg.at <= state.finishedAt! && sender.tab?.id === state.tabId && belongsToRun(state.source, msg);
     if (inRun || late) {
       await withSyncState(async () => {
         const latest = await syncStateItem.getValue();
@@ -268,7 +269,12 @@ const handlers: Handlers = {
     // The login the last sync was waiting for, in its own tab: go on with it. Started before the login is recorded,
     // so that no screen offers to start it in between.
     if (sender.tab?.id !== undefined && sender.tab.id === s.tabId && waitsForLogin(s)) await startSync(s.source, s.mode, sender, true);
-    await viewerItem.setValue({ handle: msg.handle ?? (await viewerItem.getValue())?.handle, seenAt: Date.now() });
+    const before = await viewerItem.getValue();
+    const account = isPostId(msg.account) ? msg.account : undefined;
+    // A page that does not say who it is: the name known before stays, unless the number is another one.
+    const same = msg.handle === null ? !account || !before?.account || account === before.account : msg.handle === before?.handle;
+    const viewer = { handle: msg.handle ?? (same ? before?.handle : undefined), account: account ?? (same ? before?.account : undefined) };
+    await viewerItem.setValue({ ...(viewer.handle && { handle: viewer.handle }), ...(viewer.account && { account: viewer.account }), seenAt: Date.now() });
     return { ok: true };
   },
 
@@ -292,7 +298,7 @@ const handlers: Handlers = {
       backfillComplete: complete,
       frontier,
       ownTab: !!s.ownTab,
-      resumed: s.resumed,
+      resumed: (s.resumes ?? 0) >= MAX_RESUMES,
     };
     await withSyncState(async () => {
       const now = await syncStateItem.getValue();
@@ -317,7 +323,7 @@ const handlers: Handlers = {
   },
 
   async 'sync/finish'(msg) {
-    return finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, quiet: msg.quiet === true, frontier: msg.frontier, joined: msg.joined, skipped: msg.skipped, unread: msg.unread, report: readReport(msg.report) });
+    return finishSync(msg.runId, msg.status, { reason: msg.reason, ended: msg.ended, quiet: msg.quiet === true, doubt: msg.doubt === true, frontier: msg.frontier, joined: msg.joined, skipped: msg.skipped, unread: msg.unread, report: readReport(msg.report) });
   },
 
   async 'sync/stop'(_msg, sender) {
@@ -622,7 +628,7 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
     // Full resync, chosen from the menu: the way to get back posts removed from twtdash. An import that
     // is only being finished, or repeated for likes, leaves them out.
     restoreRemoved: complete && requested === 'full' && source === 'bookmark',
-    resumed: afterLogin ? true : undefined,
+    ...(afterLogin && { resumed: true, resumes: (current.resumes ?? 0) + 1 }),
   };
   await syncStateItem.setValue(state);
   if (state.restoreRemoved) await undismissFolders();
@@ -653,9 +659,9 @@ async function dropOldReports() {
   if (heavy.length) await db.syncRuns.bulkPut(heavy.map((r) => ({ ...r, report: undefined })));
 }
 
-type FinishInfo = { reason?: SyncReason; ended?: boolean; quiet?: boolean; frontier?: Frontier; joined?: boolean; skipped?: number; unread?: number; report?: string };
+type FinishInfo = { reason?: SyncReason; ended?: boolean; quiet?: boolean; doubt?: boolean; frontier?: Frontier; joined?: boolean; skipped?: number; unread?: number; report?: string };
 /** `ok`: the run is recorded as ending with that status. `early`: not, as its end came too soon to be one (see `cameEarly`). */
-type Finished = { ok: boolean; early: boolean };
+type Finished = { ok: boolean; early: boolean; doubt?: boolean };
 
 function finishSync(runId: string, status: 'done' | 'stopped' | 'error', info: FinishInfo = {}): Promise<Finished> {
   return withSyncState(() => finishSyncNow(runId, status, info));
@@ -682,7 +688,7 @@ function bareReport(s: SyncState, status: string, reason: SyncReason | undefined
   return syncReport({ version: browser.runtime.getManifest().version, browser: browserName(globalThis.navigator?.userAgent ?? ''), source: s.source, mode: s.mode, status, reason, read: s.found, added: s.added, unread: s.unread ?? 0, skipped: s.skipped, seconds });
 }
 
-async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, quiet, frontier, joined, skipped, unread, report }: FinishInfo): Promise<Finished> {
+async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error', { reason, ended, quiet, doubt, frontier, joined, skipped, unread, report }: FinishInfo): Promise<Finished> {
   const state = await syncStateItem.getValue();
   // Told twice (the first answer got lost), or ended from elsewhere before.
   if (state.runId !== runId || !isSyncActive(state)) return { ok: state.runId === runId && state.status === status, early: false };
@@ -690,6 +696,8 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
   const s = { ...state, skipped: skipped ?? state.skipped, unread: unread === undefined ? state.unread : unreadIn(unread, 1e6) };
   const { early, twice } = status === 'done' && ended ? await cameEarly(s, joined).catch(() => ({ early: false, twice: false })) : { early: false, twice: false };
   if (early) [status, reason, ended, report] = ['stopped', 'loadFailed', false, report && `${report}\nEarlier syncs read more: not taken for the end`];
+  // Earlier runs read more, and X ends there again: believed, but posts are known to be missing.
+  if (twice && quiet) doubt = true;
   const finishedAt = Date.now();
   const done = status === 'done';
   const why = done ? undefined : reason;
@@ -707,6 +715,7 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     reason: why,
     ended: reachedEnd,
     ...(reachedEnd && quiet && { quiet }),
+    ...(reachedEnd && doubt && { doubt }),
     ...(s.skipped && { skipped: s.skipped }),
     ...(s.unread && { unread: s.unread }),
     report: report ?? bareReport(s, status, reason, Math.round((finishedAt - (s.startedAt ?? finishedAt)) / 1000)),
@@ -729,10 +738,10 @@ async function finishSyncNow(runId: string, status: 'done' | 'stopped' | 'error'
     if (reachedEnd || info?.completedAt) await patchBackfill(s.source, patch);
   }
   // Only for the failure that every screen explains, with a way to cancel; a missing profile link is not one.
-  // Once: a login that did not help must not start the same sync over and over.
-  const awaitingLogin = why === 'loggedOut' && status === 'error' && !s.resumed ? true : undefined;
-  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, quiet: (reachedEnd && quiet) || undefined, report: report ? true : undefined, awaitingLogin, message: undefined });
-  return { ok: !early, early };
+  // Not for ever: logins that do not help must not start the same sync over and over.
+  const awaitingLogin = why === 'loggedOut' && status === 'error' && (s.resumes ?? 0) < MAX_RESUMES ? true : undefined;
+  await syncStateItem.setValue({ ...s, status, finishedAt, reason: why, ended: reachedEnd, quiet: (reachedEnd && quiet) || undefined, doubt: (reachedEnd && doubt) || undefined, report: report ? true : undefined, awaitingLogin, message: undefined });
+  return { ok: !early, early, doubt: (reachedEnd && doubt) || undefined };
 }
 
 /**

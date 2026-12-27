@@ -1,4 +1,4 @@
-import { Pause, RotateCw } from 'lucide-react';
+import { ArrowUpRight, RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BRAND } from '@twtdash/shared';
@@ -176,7 +176,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
             {run ? (
               <>
                 <Button size="lg" variant="primary" className="max-sm:flex-1" onClick={() => void focusSyncTab()}>
-                  {view.kind === 'paused' ? <Pause /> : null}
+                  {view.kind === 'paused' ? <ArrowUpRight /> : null}
                   {t('sync.goToXTab')}
                 </Button>
                 <Button size="lg" variant="ghost" onClick={() => void stopSync()}>
@@ -270,7 +270,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
               announce(t('welcome.restoring'), 0);
               try {
                 const r = await importJson(f);
-                toast.success(t('welcome.imported', { count: r.bookmarks }), { action: undoButton(r.undoId) });
+                toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { action: undoButton(r.undoId) });
                 navigate('#/home');
               } catch (err) {
                 toastRestoreError(err);

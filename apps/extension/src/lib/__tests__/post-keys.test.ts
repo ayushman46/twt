@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dropHeld, HOLD_MS, KeyHold } from '@/hooks/key-hold';
 import { gapAt, usePostKeys } from '@/hooks/post-keys';
 import type { Bookmark } from '@/lib/types';
 import { useUi } from '@/store/ui';
@@ -34,7 +35,9 @@ describe('where the reader stands when the open post is not in the list', () => 
 });
 
 describe('a page without a list of its own', () => {
+  beforeEach(() => void vi.useFakeTimers());
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     useUi.setState({ activeId: null });
     starPosts.mockClear();
@@ -48,6 +51,7 @@ describe('a page without a list of its own', () => {
     mount(() => usePostKeys([], new Map([['a', post]]), singleKeys), {}, { effects: true }).render();
     const e = Object.assign(new Event('keydown', { cancelable: true }), { key });
     win.dispatchEvent(e);
+    vi.advanceTimersByTime(HOLD_MS);
     return e.defaultPrevented;
   };
   it('has the letters of the open post, and leaves moving to the page', () => {
@@ -71,5 +75,50 @@ describe('a page without a list of its own', () => {
     useUi.setState({ activeId: 'a' });
     press('s', false);
     expect(starPosts).not.toHaveBeenCalled();
+  });
+});
+
+it('Z while E is still waiting takes back that E, and nothing before it', () => {
+  vi.useFakeTimers();
+  try {
+    const hold = new KeyHold();
+    const run = vi.fn();
+    expect(dropHeld()).toBe(false);
+    hold.press({ key: 'e', ctrlKey: false, metaKey: false, altKey: false });
+    hold.hold('e', run);
+    vi.advanceTimersByTime(HOLD_MS / 2);
+    expect(dropHeld()).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(run).not.toHaveBeenCalled();
+    expect(dropHeld()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+describe('E right after posts were selected', () => {
+  const typed = (word: string, gap: number) => {
+    vi.useFakeTimers();
+    try {
+      const hold = new KeyHold();
+      let done = 0;
+      for (const key of word) {
+        hold.press({ key, ctrlKey: false, metaKey: false, altKey: false })?.();
+        if (key === 'e') hold.hold(key, () => done++);
+        vi.advanceTimersByTime(gap);
+      }
+      vi.advanceTimersByTime(1000);
+      return done;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  it('counts, however fast: X, J, J, E', () => {
+    expect(typed('xe', 60)).toBe(1);
+    expect(typed('xjje', 60)).toBe(1);
+    expect(typed('xjxe', 60)).toBe(1);
+  });
+  it('but not in a word with an X', () => {
+    for (const word of ['boxed', 'text', 'xerox', 'exam', 'index']) expect([word, typed(word, 90)]).toEqual([word, 0]);
   });
 });

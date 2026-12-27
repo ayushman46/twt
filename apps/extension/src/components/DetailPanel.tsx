@@ -28,7 +28,7 @@ import { ArticleCard, LinkPreview, PollView, QuotedPost } from './TweetParts';
 import { HAS_AI } from '@/lib/build';
 import { TranslateButton, isForeign } from './TranslateButton';
 import { authorName, isFromFile, isLinkOnly } from '@/lib/from-file';
-import { TweetText, postDir, postLang, postSummary } from './TweetText';
+import { Highlight, TweetText, highlightRegex, postDir, postLang, postSummary } from './TweetText';
 import { LazyTip, Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, Tip, focusOrigin, returnFocus } from './ui/overlays';
 import { Button, Textarea, cn } from './ui/primitives';
 import { ReadingPane, useReaderLayout } from './ui/reading-pane';
@@ -80,7 +80,7 @@ function TagEditor({ b, phone, inputRef, onDone }: { b: Bookmark; phone: boolean
   );
 }
 
-function NoteEditor({ b, textareaRef }: { b: Bookmark; textareaRef: RefObject<HTMLTextAreaElement | null> }) {
+export function NoteEditor({ b, highlight, textareaRef }: { b: Bookmark; highlight?: string[]; textareaRef: RefObject<HTMLTextAreaElement | null> }) {
   const t = useT();
   // One per post (the pane renders this with a key), so words can never be saved to another one.
   const [note] = useState(() => editNote(b.id, b));
@@ -96,19 +96,45 @@ function NoteEditor({ b, textareaRef }: { b: Bookmark; textareaRef: RefObject<HT
       save();
     };
   }, [note]);
-  return (
+  // A field cannot mark a word: the same words stand behind it, unseen but for their marks.
+  const re = useMemo(() => highlightRegex(highlight), [highlight]);
+  const marked = !!re && value.search(re) >= 0;
+  const behind = useRef<HTMLDivElement>(null);
+  const follow = (el: HTMLTextAreaElement | null) => {
+    if (el && behind.current) behind.current.scrollTop = el.scrollTop;
+  };
+  // Opened at the word that was looked for.
+  useLayoutEffect(() => {
+    const mark = behind.current?.querySelector('mark');
+    if (!mark || !textareaRef.current) return;
+    textareaRef.current.scrollTop = Math.max(0, mark.offsetTop - 32);
+    follow(textareaRef.current);
+  }, [re]); // eslint-disable-line react-hooks/exhaustive-deps
+  const field = (
     <Textarea
       ref={textareaRef}
       id="detail-note"
       value={value}
       rows={3}
       placeholder={t('detail.notePlaceholder')}
-      className="block min-h-[72px] border-transparent bg-tile text-[14px] leading-[22px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px]"
+      className={cn('block min-h-[72px] border-transparent bg-tile text-[14px] leading-[22px] hover:bg-tile-hover focus:bg-panel max-sm:text-[16px]', marked && 'relative bg-transparent [scrollbar-gutter:stable] hover:bg-transparent focus:bg-transparent')}
+      onScroll={(e) => follow(e.currentTarget)}
       onChange={(e) => note.change(e.target.value)}
       onBlur={() => void note.save()}
       // Letters typed here are words, never shortcuts. Escape goes on to the panel, which leaves the field.
       onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
     />
+  );
+  // The same elements with and without marks: the field keeps its focus when the last marked word is typed over.
+  return (
+    <div className="relative rounded-lg bg-tile hover:bg-tile-hover focus-within:bg-panel">
+      {marked ? (
+        <div ref={behind} aria-hidden className="absolute inset-0 overflow-hidden border border-transparent px-3 py-2.5 text-[14px] leading-[22px] wrap-break-word whitespace-pre-wrap text-transparent [scrollbar-gutter:stable] max-sm:text-[16px]">
+          <Highlight text={value} re={re} />
+        </div>
+      ) : null}
+      {field}
+    </div>
   );
 }
 
@@ -750,7 +776,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                 </Field>
 
                 <Field label={t('common.note')} id="detail-f-note" htmlFor="detail-note" phone={phone} stacked={phone}>
-                  <NoteEditor key={b.id} b={b} textareaRef={noteRef} />
+                  <NoteEditor key={b.id} b={b} highlight={highlight} textareaRef={noteRef} />
                 </Field>
 
                 {savedTimeKnown(b) ? (

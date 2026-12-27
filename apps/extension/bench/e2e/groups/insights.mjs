@@ -22,7 +22,9 @@ const tuesdays = async (page) => {
   const rows = await idbAll(page, 'bookmarks');
   const move = (b, i) => {
     const d = new Date(b.savedAt - 7 * 86_400_000);
-    if (i % 2) d.setDate(d.getDate() + ((2 - d.getDay() + 7) % 7));
+    // The rest goes round the week, so that the picture is the same whatever day the test runs on.
+    const day = i % 2 ? 2 : (i / 2) % 7;
+    d.setDate(d.getDate() + ((day - d.getDay() + 7) % 7));
     return d.setHours((i * 5) % 24, 0, 0, 0);
   };
   await idbPut(page, 'bookmarks', rows.map((b, i) => ({ ...b, savedAt: move(b, i) })));
@@ -79,6 +81,18 @@ export async function run({ base, suite }) {
       await range(page, /30 days/);
       assert((await page.$$('[data-insight=time] svg[role=group] line')).length > 1, '30 columns have no scale');
       await range(page, /all time/);
+    });
+
+    await suite.check('no number stands on the end of its bar', async () => {
+      const at = await page.$$eval('[data-insight=topics] li', (l) =>
+        l.map((li) => {
+          const [bar, , count] = (li.firstElementChild).children;
+          const text = document.createRange();
+          text.selectNodeContents(count);
+          return Math.round(text.getBoundingClientRect().left - bar.getBoundingClientRect().right);
+        }),
+      );
+      assert(at.length > 3 && at.every((gap) => gap >= 0), `pixels between bars and numbers: ${at.join()}`);
     });
 
     await suite.check('a row opens the posts of the chosen period, and Back finds that period again', async () => {

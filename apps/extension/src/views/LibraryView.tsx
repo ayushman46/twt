@@ -22,13 +22,14 @@ import {
 } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
 import { Fragment, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import { catDescription, catName, tMaybe, tOr, useLocale, useT, type MessageKey } from '@/i18n';
 import { HAS_AI } from '@/lib/build';
 import { DEMO_PREFIX } from '@/lib/demo';
 import type { ExportContext } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
-import { ACTION_TOAST_MS, archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
+import { ACTION_TOAST_MS, archivePosts, archiveSelected, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
 import { applyOperators, asksForArchived, authorMatches, matchesScope, mayRelate, operatorCount, orderInUse, parseQuery, pickedOrder, queryFilters, queryWarnings, resolveByName, SORT_LABELS, SORT_MENU, sortBookmarks, withFilter, withoutUnfinished, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
 import { listed, searchIndex, wordsUsed, type SearchHits } from '@/lib/scan-search';
@@ -38,6 +39,7 @@ import { DEFAULT_SETTINGS, updateSettings, type Settings, type ViewMode } from '
 import type { Bookmark as Post } from '@/lib/types';
 import { repeatChoice } from '@/lib/repeat-choice';
 import { useLibrary } from '@/hooks/library';
+import { KeyHold } from '@/hooks/key-hold';
 import { gapAt, type Place } from '@/hooks/post-keys';
 import { navigate, scopeHash, searchLibrary, type Route } from '@/hooks/route';
 import { announce, inOverlay, isControlTarget, isTypingTarget, rangeIds, useUi } from '@/store/ui';
@@ -215,9 +217,9 @@ function ScopeTitle({ route, count, of, fit, search }: { route: Route; count: nu
   }
 
   return (
-    <div className={cn('flex h-page-bar items-center gap-2', fit === 'wide' ? 'min-w-[120px] flex-[0.7] @min-[900px]:flex-1' : fit === 'tight' ? 'min-w-[120px] flex-[0_1_auto]' : 'min-w-0 flex-1')}>
+    <div className={cn('flex h-page-bar items-center gap-2', fit === 'wide' ? 'min-w-[120px] flex-[0.7] @min-[900px]:flex-[1.25]' : fit === 'tight' ? 'min-w-[120px] flex-[0_1_auto]' : 'min-w-0 flex-1')}>
       {icon ? <span className="grid size-5 shrink-0 place-items-center text-[16px] leading-none text-muted">{icon}</span> : null}
-      <h1 tabIndex={-1} title={description || title} className="text-bar -my-1 min-w-0 truncate py-1 text-fg outline-none">
+      <h1 tabIndex={-1} title={description || title} className="text-bar -my-1 min-w-0 shrink truncate py-1 text-fg outline-none">
         {title}
       </h1>
       <span data-count={lib.partial || lib.loading ? undefined : count} className="tabular shrink-0 text-[13px] whitespace-nowrap text-muted">
@@ -345,7 +347,6 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const viewState = useUi((s) => s.view);
   const setView = useUi((s) => s.setView);
   const selection = useUi((s) => s.selection);
-  const clearSelection = useUi((s) => s.clearSelection);
   const focusId = useUi((s) => s.focusId);
   const setFocus = useUi((s) => s.setFocus);
   const openDetail = useUi((s) => s.openDetail);
@@ -479,6 +480,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   /** The selection as it was when the range anchor was set: Shift+click / Shift+J extend from it. */
   const rangeBase = useRef<Set<string>>(new Set());
   const lastIndex = useRef(0);
+  const [hold] = useState(() => new KeyHold());
   const focusRoute = useRef(routeKey);
 
   // Reset focus when the view changes, or a link changes its search (typing does not make a new `route`). What is selected stays selected, in another place of the library as in another search: the bulk bar says how many are not shown. A new view starts at the top; coming Back to one returns to where it was.
@@ -508,6 +510,23 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     const there = [...ui.selection].filter((id) => lib.byId.has(id));
     if (there.length < ui.selection.size) ui.setSelection(there);
   }, [lib.byId, lib.loading, lib.partial]);
+  // What an action took off this list goes from the selection too: the next one must not hit it unseen.
+  const before = useRef<{ list: string; ids: Set<string> }>({ list: '', ids: new Set() });
+  /** The last list that had posts. */
+  const filled = useRef<{ list: string; ids: string[] }>({ list: '', ids: [] });
+  const listKey = `${routeKey}|${filterQuery}|${view === 'gallery'}|${!!picked}`;
+  useEffect(() => {
+    const was = before.current;
+    const now = new Set(shown.map((b) => b.id));
+    before.current = { list: listKey, ids: now };
+    if (now.size) filled.current = { list: listKey, ids: [...now] };
+    if (was.list !== listKey) return;
+    const left = (id: string) => was.ids.has(id) && !now.has(id);
+    const ui = useUi.getState();
+    if (![...ui.selection].some(left)) return;
+    ui.setSelection([...ui.selection].filter((id) => !left(id)));
+    rangeBase.current = new Set([...rangeBase.current].filter((id) => !left(id)));
+  }, [shown, listKey]);
   // The list of the selected posts is left by searching, by going elsewhere, and with the selection.
   useEffect(() => setPicked(null), [query, routeKey]);
   useEffect(() => {
@@ -719,13 +738,18 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   // Keyboard: j/k and arrows move real focus between posts; letters act on the focused post or the selection.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const meant = e.repeat ? undefined : hold.press(e);
+      if (meant) flushSync(meant);
       if (e.defaultPrevented || e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (isTypingTarget(target) || inOverlay(target)) return;
-      const { items, selection, activeId, focusId, query, selectMode } = live.current;
+      const { items, query, lib } = live.current;
+      const { selection, activeId, focusId, selectMode } = useUi.getState();
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const mod = e.metaKey || e.ctrlKey;
-      const onPost = target?.closest?.('main [data-id]')?.getAttribute('data-id') ?? null;
+      const under = target?.closest?.('main [data-id]')?.getAttribute('data-id') ?? null;
+      // What was held has just been done to that post, and the keyboard went on from it.
+      const onPost = under && meant ? focusId : under;
 
       if (mod && !e.altKey && !e.shiftKey && key === 'a') {
         if ((activeId && !onPost) || !items.length) return;
@@ -742,7 +766,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
 
       const nothingFocused = !target || target === document.body || target.tagName === 'MAIN' || target.tagName === 'H1';
       // Beside an open post the list stays live: a post that has focus comes before the one being read.
-      const currentId = onPost ?? activeId ?? (nothingFocused ? focusId : null);
+      const currentId = onPost ?? activeId ?? (nothingFocused || meant ? focusId : null);
       const idx = currentId ? items.findIndex((b) => b.id === currentId) : -1;
       /** The open post is not listed (archived or read by hand, in another tab, opened from "Related" …): the keys go on from where the reader was. */
       const gone = idx < 0 && !!activeId && currentId === activeId;
@@ -750,6 +774,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       const current = idx >= 0 ? items[idx] : gone ? lib.byId.get(activeId) : undefined;
       const selected = (!activeId || onPost) && selection.size ? [...selection].map((id) => lib.byId.get(id)).filter((b): b is Post => !!b) : [];
       const acting = selected.length ? selected : current ? [current] : [];
+      const listed = new Set(selected.length ? items.map((b) => b.id) : []);
+      const unseen = selected.filter((b) => !listed.has(b.id)).length;
 
       /** By steps in the list's order (j / k), or to the post that lies that way on the wall (arrows). */
       const move = (d: number | Direction, extend = false) => {
@@ -778,6 +804,8 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       };
       /** On from a post that is about to go, and remember where to: Undo comes back here. */
       const leave = (post: Post) => {
+        // Closed or changed while the key was held: the reader has gone on already.
+        if (useUi.getState().activeId !== activeId) return;
         if (activeId) {
           const to = items[gone ? gap : idx + 1]?.id ?? null;
           left.current = [...left.current.filter((l) => l.id !== post.id), { id: post.id, to, archived: !!post.archived, gone: false }].slice(-30);
@@ -837,23 +865,23 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           void readPosts(acting);
           break;
         case 'e':
-          if (selected.length) {
-            void archivePosts(selected);
-            clearSelection();
-          } else if (current) {
-            // Not in this list, it has nothing to leave: it stays open, as with the button.
-            if (!gone) leave(current);
-            void archivePosts([current], !current.archived);
-          }
+          hold.hold(key, () => {
+            if (selected.length) archiveSelected(selected, unseen);
+            else if (current) {
+              // Not in this list, it has nothing to leave: it stays open, as with the button.
+              if (!gone) leave(current);
+              void archivePosts([current], !current.archived);
+            }
+          });
           break;
         case 'd':
-          if (selected.length) {
-            const listed = new Set(items.map((b) => b.id));
-            removeSelected(selected.map((b) => b.id), selected.filter((b) => !listed.has(b.id)).length);
-          } else if (current) {
-            leave(current);
-            void removePosts([current.id]);
-          }
+          hold.hold(key, () => {
+            if (selected.length) removeSelected(selected.map((b) => b.id), unseen);
+            else if (current) {
+              leave(current);
+              void removePosts([current.id]);
+            }
+          });
           break;
         case 'x':
           if (activeId && !onPost) break;
@@ -1038,6 +1066,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   /** This view would have posts, were they not in the Archive. */
   const allArchived = emptyView && !filtering && route.scope.kind !== 'unread' && lib.bookmarks.some((b) => b.archived && matchesScope(b, route.scope, true));
   const onlySaved = !!savedName && query.trim() === `saved:${savedRaw}`;
+  // Emptied while the reader was looking at it, by what they did to its posts: the search was right, and the words say where they went.
+  const gone = emptyView && filled.current.list === listKey && (filtering || route.scope.kind !== 'unread') ? filled.current.ids.map((id) => lib.byId.get(id)) : null;
+  const emptied = !gone ? '' : t(gone.every((b) => !b) ? 'library.emptiedRemoved' : gone.every((b) => b?.archived) && route.scope.kind !== 'archived' && !asksForArchived(pq) ? 'library.emptiedArchive' : 'library.emptiedMoved');
   const cleared = withoutFilters(pq);
   const canClearFilters = !!cleared && operatorCount(parseQuery(cleared)) < activeFilters;
   const searchAgain = (q: string) => {
@@ -1384,10 +1415,21 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
           </>
         ) : !items.length ? (
           <EmptyState
-            icon={filtering ? <SearchX /> : route.scope.kind === 'archived' ? <Archive /> : route.scope.kind === 'starred' ? <Star /> : route.scope.kind === 'unread' ? <CheckCheck /> : <Bookmark />}
-            title={t(filtering ? 'library.noMatches' : route.scope.kind === 'unread' ? 'library.noUnread' : 'library.nothingHere')}
+            icon={filtering && !emptied ? <SearchX /> : route.scope.kind === 'archived' ? <Archive /> : route.scope.kind === 'starred' ? <Star /> : route.scope.kind === 'unread' ? <CheckCheck /> : <Bookmark />}
+            title={t(emptied ? 'library.emptiedTitle' : filtering ? 'library.noMatches' : route.scope.kind === 'unread' ? 'library.noUnread' : 'library.nothingHere')}
             action={
-              filtering ? (
+              emptied ? (
+                <>
+                  {inArchive || allArchived ? (
+                    <Button variant="secondary" onClick={() => navigate(withLibraryAddress('#/library/archived', { q: query, sort: 'saved' }))}>
+                      {t(filtering ? 'library.searchArchive' : 'home.openArchive')}
+                    </Button>
+                  ) : null}
+                  <Button variant={inArchive || allArchived ? 'ghost' : 'secondary'} onClick={() => searchLibrary('')}>
+                    {t('library.viewAll')}
+                  </Button>
+                </>
+              ) : filtering ? (
                 // Two at most: where the search does find something, then the way back from it.
                 <>
                   {inLibrary ? (
@@ -1421,7 +1463,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
               )
             }
           >
-            {filtering ? (
+            {emptied ? (
+              emptied
+            ) : filtering ? (
               <>
                 {onlySaved ? t('library.noneSaved', { when: savedName }) : emptyReason}
                 {inArchive ? <p>{t('library.archivedMatch', { count: elsewhere.archive })}</p> : null}

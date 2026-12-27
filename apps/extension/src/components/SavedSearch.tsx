@@ -8,7 +8,7 @@ import type { Scope, SortKey } from '@/lib/query';
 import { useUi } from '@/store/ui';
 import { FIELD_LABEL } from './Dialogs';
 import { Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from './ui/overlays';
-import { Button, Input } from './ui/primitives';
+import { Button, cn, Input } from './ui/primitives';
 
 export interface SearchNow {
   q: string;
@@ -78,6 +78,9 @@ async function remove(s: SavedSearch) {
   record(t('saved.removed', { name: s.name }), [], await removeSaved(s.id), { toast: true });
 }
 
+/** Beside the title: where there is no room for both, this is what gets shorter, and never the title (a hundredth of a pixel less would cost it its last letters). */
+const GIVES_WAY = 'min-w-7 shrink-[99999]';
+
 /** What can be done with the search on screen, as rows of a menu. */
 export function SavedSearchItems({ now, list, saved }: { now: SearchNow; list: readonly SavedSearch[]; saved?: SavedSearch }) {
   useT();
@@ -117,15 +120,19 @@ export function SavedSearchButton({ now, list, saved }: { now: SearchNow; list: 
   useT();
   if (!saved) {
     return (
-      <Button size="xs" variant="ghost" data-save-search className="shrink-0" onClick={() => nameIt(now, list)}>
-        {t('saved.short')}
+      <Button size="xs" variant="ghost" data-save-search className={cn(GIVES_WAY, 'flex-wrap content-start gap-y-0 overflow-hidden')} aria-label={t('saved.short')} onClick={() => nameIt(now, list)}>
+        {/* All of its words or none: they wrap below the icon, out of sight. */}
+        <span aria-hidden className="grid h-7 place-items-center">
+          <BookmarkPlus />
+        </span>
+        <span className="leading-7">{t('saved.short')}</span>
       </Button>
     );
   }
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button size="xs" variant="ghost" data-saved-search className="min-w-0" aria-label={t('saved.actions', { name: saved.name })}>
+        <Button size="xs" variant="ghost" data-saved-search className={GIVES_WAY} aria-label={t('saved.actions', { name: saved.name })}>
           <span className="min-w-0 truncate">{saved.name}</span>
           <ChevronDown aria-hidden />
         </Button>

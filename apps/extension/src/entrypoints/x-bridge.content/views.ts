@@ -57,7 +57,7 @@ export const isFirstFind = (task: CardTask, r: { status: string; ended: boolean;
 
 export function resultCard(
   task: CardTask,
-  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; /** X just stopped, without saying that this was all. */ quiet?: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
+  r: { status: 'done' | 'stopped' | 'error'; reason?: SyncReason; ended: boolean; /** X just stopped, without saying that this was all. */ quiet?: boolean; /** … and older posts may be missing. */ doubt?: boolean; stats: CardStats; /** The page is X's login page. */ atLogin?: boolean; /** There is a report about this run. */ report?: boolean },
   h: ResultHandlers,
 ): SyncCardView {
   const likes = task.source === 'like';
@@ -70,7 +70,7 @@ export function resultCard(
     onClick: h.open,
   });
 
-  // The background starts the run again after a login in this tab, once (see awaitingLogin in lib/storage).
+  // The background starts the run again after a login in this tab, a few times (see awaitingLogin in lib/storage).
   if (r.status === 'error' && r.reason === 'loggedOut' && !task.resumed) {
     const stop: OverlayAction = { label: ot('overlay.stop'), kind: 'ghost', onClick: h.cancel ?? h.close };
     return {
@@ -179,7 +179,7 @@ export function resultCard(
     title: ot(r.quiet ? 'overlay.syncedShown' : likes ? 'overlay.allLikesSynced' : 'overlay.allBookmarksSynced'),
     subtitle: stats.added ? ot(likes ? 'overlay.addedLikes' : 'overlay.addedBookmarks', { count: stats.added }) : ot(r.quiet ? 'overlay.nothingNew' : 'overlay.upToDate'),
     stats,
-    hint: [r.quiet ? ot('overlay.quietEnd') : '', hint].filter(Boolean).join(' ') || undefined,
+    hint: [r.quiet ? ot(r.doubt ? 'overlay.quietEnd' : 'overlay.noMore') : '', hint].filter(Boolean).join(' ') || undefined,
     actions,
     onClose: h.close,
   };

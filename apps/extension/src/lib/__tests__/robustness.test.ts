@@ -987,6 +987,58 @@ describe('export / import', () => {
       if (harmless.includes(name)) expect(author).toBe(name);
     }
   });
+
+  /** The name as it stands in the file, read the way a spreadsheet does. */
+  const inFile = async (name: string) => {
+    const post = bookmark('s1', { text: 'words', author: { id: '1', name, handle: 'h', avatar: '', verified: false }, createdAt: NOW, savedAt: NOW });
+    return parseCsv((await buildCsv([post])).slice(1))[1]![1]!;
+  };
+
+  it('however much stands before or inside a formula, it is made harmless', async () => {
+    const formulas = [`+1${'+1'.repeat(41)}+WEBSERVICE(A1)`, `${' '.repeat(41)}=WEBSERVICE(A1)`, `${' "'.repeat(500)}=1+1`, `-1${' '.repeat(5000)}+cmd|'${'x'.repeat(5000)}'!A0`, '-\tSUM(A1)'];
+    for (const formula of formulas) {
+      for (const before of [';', '\t', '\n', '\r']) {
+        const name = `nice${before}${formula};`;
+        const cell = await inFile(name);
+        const sign = name.search(/[=+-]/);
+        expect(cell.slice(0, sign + 2), JSON.stringify(name.slice(0, 60))).toBe(`${name.slice(0, sign)}'${name[sign]}`);
+        expect(unguarded(cell)).toBe(name);
+      }
+    }
+  });
+
+  it('any text is the same again after export and import, also with apostrophes of its own', async () => {
+    const own = ["a;'=b", "'=SUM(A1)", "''=1", "' =1", " '=1", "x\n'=1", "see:\n'- use f(x)", "use ;\"'=x", '\n- use useState(x)', "\t'=1", "'\t=1", "it's; 'fine'"];
+    const parts = [';', "'", '"', '\t', '\n', '\r', ' ', '=', '+', '-', '@', '＝', '|', '!', '(', ')', 'f', 'x1', '7', 'क', '𝐀'];
+    const r = rng(0xc5f);
+    const random = Array.from({ length: 20_000 }, () => Array.from({ length: 1 + int(r, 16) }, () => pick(r, parts)).join(''));
+    const posts = [...own, ...random].map((name, i) => bookmark(`s${i}`, { text: 'words', author: { id: '1', name, handle: 'h', avatar: '', verified: false }, createdAt: NOW, savedAt: NOW }));
+    const cells = parseCsv((await buildCsv(posts)).slice(1)).slice(1).map((row) => row[1]!);
+    expect(cells).toHaveLength(posts.length);
+    const bad: string[] = [];
+    cells.forEach((cell, i) => {
+      const { name } = posts[i]!.author;
+      const live = /[;\t\r\n](?:[^\S\t\r\n]|")*(?:[=＝]|[+\-@][^;\r\n]*[\p{L}\p{N}]\()/u.test(cell) || /^\s*[=+\-@＝]/.test(cell);
+      if (unguarded(cell) !== name || live) bad.push(JSON.stringify([name, cell]));
+    });
+    expect(bad.sort((a, b) => a.length - b.length).slice(0, 5)).toEqual([]);
+  });
+
+  it('files of 1.5.0 and 1.5.1 are read as before', () => {
+    const long = `nice;+1${'+1'.repeat(41)}+f(A1)`;
+    for (const [cell, text] of [["'=1+1", '=1+1'], ["a;'=1+1", 'a;=1+1'], ["a;\"'+SUM(A1)", 'a;"+SUM(A1)'], ["'\n'- use f(x)", '\n- use f(x)'], ["a;'-\tf(x)", 'a;-\tf(x)'], ["'tis; 'twas", "'tis; 'twas"], [long, long]]) {
+      expect(unguarded(cell!)).toBe(text);
+    }
+  });
+
+  it('a long text made of signs takes no time', async () => {
+    const t0 = performance.now();
+    for (const s of [`;+${'|'.repeat(80)}`, ';"', ';', '\t', "'", ';+a(', '\t+', "\t'", ' ', '"', '+a|!']) {
+      const name = `w;${s.repeat(Math.ceil(200_000 / s.length))}`;
+      expect(unguarded(await inFile(name)) === name, JSON.stringify(s.slice(0, 5))).toBe(true);
+    }
+    expect(performance.now() - t0).toBeLessThan(5000);
+  });
 });
 
 /* ------------------------------------------------------------------ */

@@ -27,6 +27,7 @@ export const REASON_LABEL: Record<ReasonField, MessageKey> = {
 /** Characters that surely are inside the 5 lines of a quoted post and the 3 of a note on the narrowest tile. */
 const QUOTE_SEEN = 150;
 const NOTE_SEEN = 90;
+const NOTE_LINES = 3;
 /** The same for the two lines of an article's opening. */
 const PREVIEW_SEEN = 70;
 const MAX = 80;
@@ -66,7 +67,7 @@ export function matchReason(b: Bookmark, terms: string[] | undefined, on: 'tile'
   for (const re of wordsOf(terms)) {
     const inQuote = at(b.quoted?.text, re);
     const inNote = at(b.note, re);
-    if (on === 'tile' && (within(inQuote, QUOTE_SEEN) || within(inNote, NOTE_SEEN) || within(at(b.article?.preview, re), PREVIEW_SEEN))) continue;
+    if (on === 'tile' && (within(inQuote, QUOTE_SEEN) || (within(inNote, NOTE_SEEN) && b.note.slice(0, inNote).split('\n').length <= NOTE_LINES) || within(at(b.article?.preview, re), PREVIEW_SEEN))) continue;
     if (shown.some((x) => at(x, re) >= 0)) continue;
     const tag = b.tags.find((x) => at(`#${x}`, re) >= 0);
     if (tag) return { field: 'tag', text: `#${tag}` };

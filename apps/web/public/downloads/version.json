@@ -1,14 +1,14 @@
 {
-  "version": "1.5.1",
-  "released": "2026-12-27",
-  "notes": "Sync asks for access to x.com when your browser withholds it, instead of failing, and goes on by itself after you log in to X, also on X’s rebuilt site. The first screen, the popup and small libraries are clearer. The install guide is shorter and avoids a mix-up with OneDrive.",
-  "notesHi": "ब्राउज़र ने x.com की अनुमति रोक रखी हो, तो सिंक रुकने के बजाय अनुमति मांगता है, और X में लॉग इन करने के बाद अपने-आप आगे बढ़ता है, X की नई साइट पर भी। पहली स्क्रीन, पॉपअप और छोटी लाइब्रेरी अब ज़्यादा साफ़ हैं। इंस्टॉल गाइड छोटी है और OneDrive की गड़बड़ी से बचाती है।",
+  "version": "1.5.2",
+  "released": "2026-12-28",
+  "notes": "Fixes. A bulk action no longer reaches posts it has just moved, and asks before it archives posts you cannot see. A word typed quickly outside the search box no longer archives or removes posts. Words found in your notes are marked. A complete first sync says so more calmly. A sync waits for a real login on X. Spreadsheet files are safer to open.",
+  "notesHi": "सुधार। एक साथ कई पोस्ट पर किया गया काम अब उन पोस्ट तक नहीं पहुंचता जो अभी हटाई गई हैं, और जो पोस्ट दिख नहीं रहीं उन्हें आर्काइव करने से पहले पूछता है। सर्च बॉक्स के बाहर तेज़ी से टाइप किए शब्द से पोस्ट आर्काइव या डिलीट नहीं होतीं। नोट में मिले शब्द हाइलाइट होते हैं। सिंक X पर असली लॉग इन का इंतज़ार करता है। स्प्रेडशीट फ़ाइलें खोलना ज़्यादा सुरक्षित है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "0537e58c5b667ec6537a2424806827fb16e899720774b4fab2a0a9b6ab7d7cd0",
-    "firefox": "c6c3c6c01b8ccd808da4dc9a25e2bd1ec64a3384618855cc5b9dceefd75465f4"
+    "chrome": "cb14b4e7ca82ae018740d10813660ab690eeed888071bd0912bb121938dfd4af",
+    "firefox": "fc28054c10e19bcdece1dcd4177f62cb229a6de223670d7d50789c13e589565d"
   }
 }

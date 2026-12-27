@@ -133,6 +133,8 @@ export async function run({ base, suite }) {
         await keys(page, 'z');
         await flag(ids[1], field, !!was[field]);
       }
+      // Right after another letter E would be part of a word.
+      await sleep(250);
       await keys(page, 'e');
       await flag(ids[1], 'archived', true);
       await page.waitForFunction((s, id) => !document.querySelector(`${s}[data-id="${id}"]`), { timeout: 5000 }, NEWEST, ids[1]);

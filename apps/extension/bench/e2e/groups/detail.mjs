@@ -301,6 +301,8 @@ export async function run({ base, suite }) {
       await showing(a);
       assertEq((await detailPosition(page))?.i, 1, 'position');
       // Reading on after archiving: Undo leaves the reader where they are.
+      // Right after another letter E would be part of a word.
+      await sleep(250);
       await keys(page, 'e');
       await showing(b);
       await sleep(300);

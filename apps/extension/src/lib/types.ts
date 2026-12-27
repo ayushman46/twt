@@ -219,6 +219,8 @@ export interface SyncRun {
   ended?: boolean;
   /** That end was silence after a page that was not full: X did not say that there is no more. */
   quiet?: boolean;
+  /** … and not in the way X's lists usually end: older posts may be missing. */
+  doubt?: boolean;
   /** Posts X showed that could not be read. */
   unread?: number;
   /** What a developer needs to know about the run (see ./sync-report): no content of anybody. */

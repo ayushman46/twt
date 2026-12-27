@@ -488,6 +488,37 @@ describe('removing posts that are not on screen', () => {
   });
 });
 
+describe('what removing says about X', () => {
+  it.each([
+    ['a post that a sync read', { sources: ['bookmark'] }, 'Nothing was changed on X.'],
+    ['a post from a file, never seen on X', { sources: [], partial: true }, undefined],
+    ['a post that is not bookmarked there any more', { sources: [], removedFromX: 5 }, undefined],
+    ['a sample post', { id: 'demo-1' }, undefined],
+  ] as const)('%s', async (_, over, line) => {
+    const b = post('1', over as unknown as Partial<Bookmark>);
+    await db.bookmarks.add(b);
+    await ops.removePosts([b.id]);
+    expect(last()).toMatchObject({ label: 'Removed post from twtdash', description: line });
+  });
+});
+
+describe('archiving the selected posts', () => {
+  it('goes at once when all of them are in the list, and asks first when some are not', async () => {
+    await db.bookmarks.bulkAdd(['1', '2'].map((id) => post(id)));
+    useUi.getState().setSelection(['1', '2']);
+    ops.archiveSelected(await all(), 1);
+    expect(useUi.getState()).toMatchObject({ removing: ['1', '2'], removingUnseen: 1, removingTo: 'archive', selection: new Set(['1', '2']) });
+    expect((await all()).map((b) => b.archived)).toEqual([0, 0]);
+    useUi.getState().setRemoving(null);
+    ops.archiveSelected(await all());
+    expect(useUi.getState()).toMatchObject({ removing: null, removingTo: 'nowhere', selection: new Set() });
+    await vi.waitFor(async () => expect((await all()).map((b) => b.archived)).toEqual([1, 1]));
+    // One step takes all of it back.
+    await ops.undoLast();
+    expect((await all()).map((b) => b.archived)).toEqual([0, 0]);
+  });
+});
+
 describe('what a bulk change says', () => {
   it('names the tag, and counts the posts', async () => {
     await db.collections.add(col());

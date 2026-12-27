@@ -189,7 +189,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {twtdash నుంచి పోస్ట్ తీసేశాం} other {twtdash నుంచి # పోస్ట్‌లు తీసేశాం}}',
-  'menu.removedDesc': 'Xలో బుక్‌మార్క్ అలాగే ఉంటుంది.',
   'menu.newCollection': 'కొత్త కలెక్షన్…',
   'menu.openDetails': 'వివరాలు చూడండి',
   'menu.markAsRead': 'చదివినట్టు పెట్టండి',
@@ -893,7 +892,6 @@ const messages: Messages = {
   'welcome.demo': 'శాంపిల్ డేటా చూడండి',
   'welcome.demoLoaded': '{count} శాంపిల్ పోస్ట్‌లు లోడ్ అయ్యాయి',
   'welcome.sampleCaption': 'శాంపిల్ పోస్ట్‌లు, టాపిక్ వారీగా',
-  'welcome.imported': '{count, plural, one {# బుక్‌మార్క్ ఇంపోర్ట్ అయింది} other {# బుక్‌మార్క్‌లు ఇంపోర్ట్ అయ్యాయి}}',
   'welcome.restore': 'బ్యాకప్ రీస్టోర్ చేయండి',
   'welcome.noPassword': 'twtdash మీ X పాస్‌వర్డ్ ఎప్పుడూ అడగదు.',
   'welcome.permissionsLink': 'పర్మిషన్లు, సులువైన మాటల్లో',

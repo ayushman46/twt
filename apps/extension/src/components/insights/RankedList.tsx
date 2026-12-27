@@ -21,6 +21,8 @@ export function RankedList({ rows, max, total = rows.length }: { rows: RankedRow
   useT();
   const [all, setAll] = useState(false);
   const top = max ?? Math.max(1, ...rows.map((r) => r.count));
+  /** The numbers have a column of their own, past the end of the longest bar. */
+  const digits = Math.max(1, ...rows.map((r) => fmtNumber(r.count).length));
   return (
     <>
       <ol>
@@ -29,8 +31,8 @@ export function RankedList({ rows, max, total = rows.length }: { rows: RankedRow
             <>
               <span
                 aria-hidden
-                className={cn('absolute inset-y-0.5 left-0 rounded-md transition-colors duration-150 forced-colors:border forced-colors:border-[CanvasText]', r.lead ? 'bg-accent/20' : 'bg-fg/[0.07] group-hover:bg-fg/[0.11]')}
-                style={{ width: `max(4px, ${(r.count / top) * 100}%)` }}
+                className={cn('absolute inset-y-0.5 left-0 rounded-md text-[13px] transition-colors duration-150 forced-colors:border forced-colors:border-[CanvasText]', r.lead ? 'bg-accent/20' : 'bg-fg/[0.07] group-hover:bg-fg/[0.11]')}
+                style={{ width: `max(4px, calc((100% - ${digits}ch - 20px) * ${r.count / top}))` }}
               />
               <span className={cn('relative flex min-w-0 flex-1 items-center gap-2.5 text-[14px] leading-5', r.lead ? 'font-medium text-fg' : 'text-fg-2 group-hover:text-fg')}>
                 {r.icon}

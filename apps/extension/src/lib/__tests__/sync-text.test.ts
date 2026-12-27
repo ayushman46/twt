@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@/i18n';
 import { MessageError } from '../messages';
 import { IDLE_SYNC, type SyncState } from '../storage';
-import { sendErrorText, syncActionLabel, syncFixText, syncResult, syncStatusShort, syncStatusText } from '../sync-text';
+import { sendErrorText, syncActionLabel, syncFixText, syncResult, syncRunText, syncStatusShort, syncStatusText } from '../sync-text';
 
 const run = (patch: Partial<SyncState>): SyncState => ({ ...IDLE_SYNC, runId: 'run_1', mode: 'full', startedAt: 1000, ...patch });
 
@@ -89,6 +89,14 @@ describe('status line', () => {
 });
 
 describe('result of a run', () => {
+  it('a list that just stops: what came, and that X showed no more, never that this was all; the caution only with a sign of a gap', () => {
+    const quiet = { status: 'done', ended: true, quiet: true, found: 87, added: 87 } as const;
+    expect(syncResult(run(quiet))).toEqual({ kind: 'success', title: '87 bookmarks added', description: 'X showed no more.' });
+    expect(syncResult(run({ ...quiet, doubt: true }))!.description).toMatch(/run a Full resync/);
+    expect(syncRunText({ ...quiet, mode: 'full' })).toBeUndefined();
+    expect(syncRunText({ ...quiet, mode: 'full', doubt: true })).toMatch(/without saying/);
+  });
+
   it('a finished import reports what it added', () => {
     expect(syncResult(run({ status: 'done', ended: true, found: 86, added: 86 }))).toEqual({ kind: 'success', title: '86 bookmarks added' });
     expect(syncResult(run({ status: 'done', mode: 'quick', found: 40, added: 0 }), true)).toEqual({ kind: 'success', title: 'No new bookmarks — you’re up to date' });
@@ -154,7 +162,6 @@ describe('messages that got no answer', () => {
 
 describe('sync history', () => {
   it('says how a run ended, in words and not only by colour', async () => {
-    const { syncRunText } = await import('../sync-text');
     expect(syncRunText({ status: 'error', reason: 'loggedOut', mode: 'quick' })).toBe('Failed — you’re logged out of X');
     expect(syncRunText({ status: 'stopped', reason: 'tabClosed', mode: 'full' })).toBe('Stopped — the X tab was closed');
     expect(syncRunText({ status: 'done', mode: 'full', ended: false })).toMatch(/Ended early/);

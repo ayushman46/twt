@@ -130,8 +130,8 @@ export const DEFAULT_CATEGORIES: CategoryDefinition[] = [
     description: 'Growth, distribution, SEO, copywriting, content creation, audience building and sales.',
     terms: {
       3: 'marketing, marketer*, growth hack*, seo, copywriting, copywriter*, virality, go viral, content creator*, content creation, creator economy, advertising, paid ads, facebook ads, google ads, meta ads, funnel*, conversion rate*, cold email*, lead gen*, personal brand*, storytelling, ugc, influencer*, affiliate*, email list, open rate*, positioning, brand deal*, youtube channel, instagram reels, reply rate*, cold dm*, signup page, signups, sign-ups, best performing ad, ad spend, ad campaign*, landing page copy, a/b test*, click-through, ctr, roas, cac, word of mouth, call to action, reels strategy, content strategy, content calendar, posting every day, cold dms, cold outreach, demos, linkedin post*, social media manager, product photo*, customer testimonial*, organic reach, organic traffic, search traffic, brand voice, tagline*, slogan*, billboard*',
-      2: 'newsletter*, audience, followers, engagement, viral, headline*, ads, cta, distribution, outreach, sales, impressions, hooks, brand, reels, subscriber*, youtuber*, campaign*, ad, signup, clicks, audience*',
-      1: 'hook, conversion, landing page, leads, tiktok, algorithm, growth, retention, messaging, content, instagram, collab*, d2c, onboarding, kirana, whatsapp marketing, whatsapp-first, repeat customer*, traffic, views, reach, copy, posting, replies',
+      2: 'newsletter*, audience, followers, engagement, headline*, ads, cta, distribution, outreach, sales, impressions, hooks, brand, reels, subscriber*, youtuber*, campaign*, ad, signup, clicks, audience*',
+      1: 'viral, hook, conversion, landing page, leads, tiktok, algorithm, growth, retention, messaging, content, instagram, collab*, d2c, onboarding, kirana, whatsapp marketing, whatsapp-first, repeat customer*, traffic, views, reach, copy, posting, replies',
     },
     hinglish: {
       3: 'reel pe, views aaye, followers badh, content banao, followers kaise, brand deal',

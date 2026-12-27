@@ -3,15 +3,17 @@
  * operations of lib/library-ops; `usePostKeys` adds J / K and the arrows for a page that lists posts as plain
  * buttons with `data-id` (Home, Insights).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { archivePosts, focusPost, readPosts, removePosts, starPosts } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { firstOnScreen, focusCard } from '@/components/library/use-place';
 import { scrollToSee, stickyBottom } from '@/components/VirtualMasonry';
 import { inOverlay, isControlTarget, isTypingTarget, useUi } from '@/store/ui';
+import { KeyHold } from './key-hold';
 
-/** Runs a letter on `post`; false when the letter means nothing for a post. `leave`: go on to the next one, as this one is about to go. */
-export function runPostKey(key: string, post: Bookmark, leave: () => void): boolean {
+/** Runs a letter on `post`; false when the letter means nothing for a post. `leave`: go on to the next one, as this one is about to go. `hold`: E and D may be part of a word. */
+export function runPostKey(key: string, post: Bookmark, leave: () => void, hold: KeyHold): boolean {
   switch (key) {
     case 'o':
       window.open(post.url, '_blank', 'noopener');
@@ -23,12 +25,16 @@ export function runPostKey(key: string, post: Bookmark, leave: () => void): bool
       void readPosts([post]);
       return true;
     case 'e':
-      leave();
-      void archivePosts([post], !post.archived);
+      hold.hold(key, () => {
+        leave();
+        void archivePosts([post], !post.archived);
+      });
       return true;
     case 'd':
-      leave();
-      void removePosts([post.id]);
+      hold.hold(key, () => {
+        leave();
+        void removePosts([post.id]);
+      });
       return true;
     case 'c':
     case 't':
@@ -87,14 +93,17 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
   }, [open, items]);
   /** Where the keyboard went by one of these keys, and when. */
   const went = useRef({ id: '', at: 0 });
+  const [hold] = useState(() => new KeyHold());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const meant = e.repeat ? undefined : hold.press(e);
+      if (meant) flushSync(meant);
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (isTypingTarget(target) || inOverlay(target)) return;
       const { items, byId } = live.current;
-      const { activeId, openDetail, setFocus } = useUi.getState();
+      const { activeId, focusId, openDetail, setFocus } = useUi.getState();
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const arrow = key === 'ArrowDown' || key === 'ArrowUp';
       if (!arrow && !singleKeys) return;
@@ -103,7 +112,9 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
       if (moves && (!items.length || (arrow && target?.closest?.('video')))) return;
 
       // A post that has focus comes before the one being read.
-      const onPost = (items.length && target?.closest?.('main [data-id]')?.getAttribute('data-id')) || null;
+      const under = (items.length && target?.closest?.('main [data-id]')?.getAttribute('data-id')) || null;
+      // What was held has just been done to that post, and the keyboard went on from it.
+      const onPost = under && meant ? focusId : under;
       const currentId = onPost ?? activeId;
       const index = items.findIndex((b) => b.id === currentId);
       /** The open post is not on the page (it came from "Related"): the keys go on from where the reader was. */
@@ -132,6 +143,8 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
       // Held down, a letter acts once: the next post has moved up.
       if (!current || e.repeat) return;
       const leave = () => {
+        // Closed or changed while the key was held: the reader has gone on already.
+        if (useUi.getState().activeId !== activeId) return;
         // Archiving a post that is not on the page takes nothing away: it stays open, as with the button.
         if (gone && key === 'e') return;
         if (activeId && (gone ? gap : index + 1) >= items.length) {
@@ -139,7 +152,7 @@ export function usePostKeys(items: Bookmark[], byId: ReadonlyMap<string, Bookmar
           openDetail(null);
         } else move(1);
       };
-      if (runPostKey(key, current, leave)) e.preventDefault();
+      if (runPostKey(key, current, leave, hold)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

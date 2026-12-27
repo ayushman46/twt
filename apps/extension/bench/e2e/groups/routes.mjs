@@ -62,15 +62,17 @@ export async function run({ base, suite, opts = {} }) {
         page.$eval('aside nav', (nav) => {
           const more = [...nav.querySelectorAll('button[data-nav-item][aria-expanded]')].find((b) => b.textContent.trim() === 'More');
           const edge = nav.getBoundingClientRect().bottom;
-          return { scrolls: nav.scrollHeight - nav.clientHeight > 1, mask: getComputedStyle(nav).maskImage, moreVisible: !!more && more.getBoundingClientRect().bottom < edge, last: edge - nav.lastElementChild.getBoundingClientRect().bottom };
+          return { scrolls: nav.scrollHeight - nav.clientHeight > 1, mask: getComputedStyle(nav).maskImage, maskAbove: /to bottom|^linear-gradient\(rgba?\(0, 0, 0, 0\)/.test(getComputedStyle(nav).maskImage), moreVisible: !!more && more.getBoundingClientRect().bottom < edge, last: edge - nav.lastElementChild.getBoundingClientRect().bottom };
         });
       const top = await read();
+      assert(!top.maskAbove, 'the first row is faded at the top of the list');
       assert(top.scrolls, 'the list should be longer than the sidebar here');
       assert(top.moreVisible, 'More is below the fold');
       assert(top.mask !== 'none', 'the list ends without a sign that it goes on');
       await page.$eval('aside nav', (nav) => nav.scrollTo(0, nav.scrollHeight));
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('aside nav')).maskImage === 'none', { timeout: 3000 });
+      await page.waitForFunction(() => !document.querySelector('aside nav').dataset.moreBelow, { timeout: 3000 });
       const end = await read();
+      assert(end.maskAbove, 'a row is cut at the top, with no sign that the list goes on there');
       assert(end.last >= 0, `the last row is cut by ${-end.last}px`);
     });
     await suite.check('sidebar: More is a row, its screens are rows under it, and it stays as it was left', async () => {

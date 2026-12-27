@@ -14,7 +14,7 @@ import { browserName, syncReport } from '@/lib/sync-report';
 import type { Source, SyncReason } from '@/lib/types';
 import { LIKES_PATH, listPath, loginPath, profileLikesPath, routeKind, routePattern } from '@/lib/x-route';
 import { forgetHeard, heard, type LoadedPage } from './heard';
-import { findRetryButton, findViewerHandle, isCovered, isHeldUp, isLoggedIn, isLoggedOut, scrapeTweet, siteVersion } from './scrape';
+import { accountNumber, findRetryButton, findViewerHandle, isCovered, isHeldUp, isLoggedIn, isLoggedOut, scrapeTweet, showsPosts, siteVersion } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
 import { isFirstFind, progressCard, resultCard } from './views';
 
@@ -148,6 +148,8 @@ async function forward(msg: MainMessage, stamp: CaptureStamp) {
       case 'timeline': {
         if (!msg.embedded) answered(msg);
         note(msg.asked, 200, listName(msg), msg.embedded);
+        // The rebuilt site does not say who is logged in, but it gives a list to nobody else.
+        if (!viewerFound && stamp.account && stamp.at! > signedOutAt && siteVersion() === 'rebuilt' && !isLoggedOut()) void tellViewer(null, stamp);
         const stored = storePage(msg, stamp);
         pending.add(stored);
         try {
@@ -302,25 +304,31 @@ async function start(ctx: ContentScriptContext) {
 
 let viewerSearch = 0;
 let viewerFound = false;
+/** When nobody was logged in here, last: what X was asked for before that says nothing about a login. */
+let signedOutAt = 0;
+/** How often in a row, 750 ms apart, the rebuilt site has to look logged in: about 5 seconds with posts, 15 without. */
+const SURE = 8;
+const SURE_WITHOUT_POSTS = 21;
+
+async function tellViewer(handle: string | null, stamp: CaptureStamp) {
+  viewerFound = true;
+  await send('capture/viewer', { handle, ...stamp }).catch(() => (viewerFound = false));
+}
 
 /** Tell the background who is logged in, once per page and login: when it opens, or after a login in it. */
 async function reportViewer() {
   if (!consent) return;
   // X can log out and in again without loading a page: the next login is news.
-  if (isLoggedOut()) viewerFound = false;
+  if (isLoggedOut()) [viewerFound, signedOutAt] = [false, Date.now()];
   if (viewerFound) return;
   const search = ++viewerSearch;
-  const stamp: CaptureStamp = { at: Date.now() };
+  const at = Date.now();
   let nameless = 0;
-  for (let i = 0; i < 20 && consent && search === viewerSearch && contextAlive(); i++) {
+  for (let i = 0; i < 40 && !viewerFound && consent && search === viewerSearch && contextAlive(); i++) {
     // On its way to the login page, X can still show the navigation bar of the account that was logged out.
     const handle = isLoggedOut() ? null : findViewerHandle();
     nameless = isLoggedIn() ? nameless + 1 : 0;
-    if (handle || nameless > 2) {
-      viewerFound = true;
-      await send('capture/viewer', { handle, ...stamp }).catch(() => (viewerFound = false));
-      return;
-    }
+    if (handle || nameless >= (showsPosts() ? SURE : SURE_WITHOUT_POSTS)) return tellViewer(handle, { at, account: accountNumber() });
     await sleep(750);
   }
 }
@@ -417,6 +425,8 @@ class SyncRunner {
   private wasOffline = false;
   /** X stopped asking for more after a page that was not full. */
   private endedQuietly = false;
+  /** … where X usually says more: older posts may be missing. */
+  private doubt = false;
   private report?: string;
   /** Hides the card that says the sync starts by itself after a login, while it is there. */
   private closeLoginCard?: () => void;
@@ -553,7 +563,7 @@ class SyncRunner {
     if (this.finished) return;
     this.finished = true;
     // The logged-out notice can appear without a change of address: the next login is news then too.
-    if (reason === 'loggedOut') viewerFound = false;
+    if (reason === 'loggedOut') [viewerFound, signedOutAt] = [false, Date.now()];
     document.removeEventListener('visibilitychange', this.onVisibility);
     const run = this.pages;
     // A page X showed and we did not get: what came is kept, and the posts in the gap are not taken for read.
@@ -573,7 +583,7 @@ class SyncRunner {
     const joined = ended ? metFrontier(run, before, reader) : undefined;
     const frontier = ended ? frontierAtEnd(run, this.endedQuietly, before, reader) : done ? frontierOf(run, reader) : undefined;
     // An answer without posts and without a way on is not X's word for the end either.
-    if (ended && !this.endedQuietly && run.some((p) => p.posts.length)) this.endedQuietly = endIsWeak(run, false);
+    if (ended && !this.endedQuietly && run.some((p) => p.posts.length)) this.endedQuietly = this.doubt = endIsWeak(run, false);
     try {
       this.report = this.makeReport(status, reason);
     } catch (err) {
@@ -582,11 +592,13 @@ class SyncRunner {
     }
     const { skipped, unread } = this.stats;
     const quiet = (done && this.endedQuietly) || undefined;
-    const res = await insist(() => send('sync/finish', { runId: this.task.runId, status, reason, ended, quiet, frontier, joined, skipped, unread, report: this.report })).catch(() => undefined);
+    const doubt = (quiet && this.doubt) || undefined;
+    const res = await insist(() => send('sync/finish', { runId: this.task.runId, status, reason, ended, quiet, doubt, frontier, joined, skipped, unread, report: this.report })).catch(() => undefined);
     // The background knows what earlier runs saw: this end came too soon.
     if (done && res?.early) [status, reason, done, ended] = ['stopped', 'loadFailed', false, false];
     // Nobody wrote it down, or the run had been ended from elsewhere: then this card can't say that all is synced.
     else if (done && !res?.ok) [status, done, ended] = ['stopped', false, false];
+    else if (res?.doubt) this.doubt = true;
     this.hangUp();
     this.showResult(status, reason, ended);
     forget();
@@ -651,7 +663,7 @@ class SyncRunner {
     o.showSync(
       resultCard(
         this.task,
-        { status, reason, ended, stats: this.stats, atLogin: routeKind(location.pathname) === 'signedOut', quiet: status === 'done' && this.endedQuietly, report: !!this.report && (!!this.stats.unread || (!!reason && REPORTED.includes(reason))) },
+        { status, reason, ended, stats: this.stats, atLogin: routeKind(location.pathname) === 'signedOut', quiet: status === 'done' && this.endedQuietly, doubt: this.doubt, report: !!this.report && (!!this.stats.unread || (!!reason && REPORTED.includes(reason))) },
         {
           restart: () => void this.restart(),
           logIn: () => this.logIn(),
@@ -699,12 +711,14 @@ class SyncRunner {
     }
     if (this.likes && (!this.onTimeline() || (location.pathname.startsWith(LIKES_PATH) && (await this.onOldSite())))) {
       if (this.stopped) return;
-      let handle = this.task.viewerHandle ?? null;
-      for (let i = 0; !handle && i < 20; i++) {
+      // Another account may have logged in since the one known from before: that name is only for a page that says none.
+      let handle: string | null = null;
+      for (let i = 0; !handle && i < 20 && !this.stopped; i++) {
         await sleep(500);
         handle = findViewerHandle();
       }
       if (this.stopped) return;
+      handle ??= this.task.viewerHandle ?? null;
       if (!handle) {
         if (!this.stopIfHeldUp()) this.stop('error', 'noProfile');
         return;
@@ -816,6 +830,8 @@ class SyncRunner {
     // The old site asks for one more page at the end of every list. Of one that fits in the window we cannot be sure.
     if ((siteVersion() === 'rebuilt' || this.pages.length === 1) && !this.waiting(true) && endedQuietly(this.pages)) {
       this.endedQuietly = true;
+      // The rebuilt site ends every list like this.
+      this.doubt = siteVersion() !== 'rebuilt';
       return this.stop('done');
     }
     if (this.pages.length) this.stop('stopped', 'loadFailed');

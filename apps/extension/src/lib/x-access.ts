@@ -24,7 +24,8 @@ export async function requestXAccess(wanted?: { source: Source; mode: SyncMode }
   try {
     // Asked before anything is waited for: Firefox forgets the click then.
     const asked = browser.permissions.request(X_SITE);
-    if (wanted) await wantedSyncItem.setValue({ ...wanted, at: Date.now() });
+    // Without one, a sync the popup wanted before (and was refused) is not wanted any more.
+    await (wanted ? wantedSyncItem.setValue({ ...wanted, at: Date.now() }) : wantedSyncItem.removeValue()).catch(() => undefined);
     await asked;
   } catch {
     /* not in a click, or no permissions API: the background looks again before it opens X */

@@ -588,6 +588,7 @@ export async function run({ base, suite }) {
       assert(await p.$('[role="progressbar"]'), 'the second click cancelled it');
       await p.waitForFunction(() => /disk may be full/.test(document.querySelector('[data-cite-authors] [role="status"]')?.textContent ?? ''), { timeout: 10_000 });
       assert(asked <= 3, `${asked} requests, though nothing could be stored`);
+      assert(!/can be looked up/.test(await p.$eval('[role="dialog"]', (d) => d.innerText)), 'says that they can be looked up right after that failed');
       const wide = await p.$eval('[role="dialog"]', (d) => [d.scrollWidth - d.clientWidth, d.getBoundingClientRect().right]);
       assert(wide[0] <= 0 && wide[1] <= 320, `wider than the screen: ${wide}`);
       assertEq((await axeViolations(p, '[role="dialog"]')).length, 0, 'axe');

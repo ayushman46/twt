@@ -171,7 +171,8 @@ function CiteBody({ links, onClose }: { links: readonly Resource[]; onClose: () 
                   <span className="block h-full rounded-full bg-accent" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
                 </span>
               </div>
-            ) : (
+            ) : failed ? null : (
+              // Not right after it did not work: that is said above, and the button is there to try again.
               <p>{t('shelf.citeOffer', { count: open })}</p>
             )}
             <p id="cite-sends">{t('shelf.citeSends', { count: asking ? progress.total : open })}</p>

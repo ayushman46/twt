@@ -1,4 +1,4 @@
-import { ChevronDown, Heart, Pause, RefreshCw, RotateCw, Square } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Heart, RefreshCw, RotateCw, Square } from 'lucide-react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
@@ -20,11 +20,11 @@ const SYNC_TOAST = 'twtdash-sync';
 /**
  * Ask the background to sync. Returns whether a sync is now running.
  * The background decides the real mode: until the first import has reached the
- * end, every sync is a full one.
+ * end, every sync is a full one. `asked`: the browser was asked for x.com already.
  */
-export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'quick'): Promise<boolean> {
+export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'quick', asked = false): Promise<boolean> {
   watchSyncResults();
-  await requestXAccess();
+  if (!asked) await requestXAccess();
   try {
     const res: MessageMap['sync/start']['res'] = (await consentGivenAt()) ? await send('sync/start', { source, mode }) : { ok: false, needsConsent: true };
     if (res.needsConsent) {
@@ -57,8 +57,10 @@ export async function focusSyncTab() {
 
 /** X's login page, in the tab where the sync is waiting for it. If that tab is gone, start over. */
 export async function logInToX(source: Source, mode: SyncMode) {
+  // Before anything else is waited for: Firefox forgets the click then.
+  await requestXAccess();
   const res = await send('sync/focus', {}).catch(() => null);
-  if (!res?.ok) await startSync(source, mode);
+  if (!res?.ok) await startSync(source, mode, true);
 }
 
 /** Do what a Sync button says (see primaryAction). */
@@ -241,7 +243,7 @@ export function SyncButton({
     return (
       <div className={cn('flex items-stretch', className)} data-sync={view.kind}>
         <Button size={size} variant="secondary" className={main} title={t('sync.goToXTab')} onClick={() => void focusSyncTab()}>
-          {paused ? <Pause /> : <RefreshCw className="animate-spin" />}
+          {paused ? <ArrowUpRight /> : <RefreshCw className="animate-spin" />}
           <span className="truncate">{paused ? t('sync.goToXTab') : view.found ? t('sync.syncingCount', { count: view.found }) : t('sync.syncing')}</span>
         </Button>
         <Button size={size} variant="secondary" className={cn(side, '-ml-px')} aria-label={t('sync.stop')} title={t('sync.stop')} onClick={() => void stopSync()}>

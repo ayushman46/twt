@@ -188,7 +188,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {পোস্টটি twtdash থেকে সরানো হয়েছে} other {#টি পোস্ট twtdash থেকে সরানো হয়েছে}}',
-  'menu.removedDesc': 'X-এ বুকমার্ক যেমন ছিল তেমনই আছে।',
   'menu.newCollection': 'নতুন কালেকশন…',
   'menu.openDetails': 'খুলে দেখুন',
   'menu.markAsRead': 'পড়া বলে মার্ক করুন',
@@ -893,7 +892,6 @@ const messages: Messages = {
   'welcome.demo': 'স্যাম্পল ডেটা দেখুন',
   'welcome.demoLoaded': '{count}টি স্যাম্পল পোস্ট লোড হয়েছে',
   'welcome.sampleCaption': 'স্যাম্পল পোস্ট, বিষয় অনুযায়ী সাজানো',
-  'welcome.imported': '{count}টি বুকমার্ক ইমপোর্ট হয়েছে',
   'welcome.restore': 'ব্যাকআপ ফিরিয়ে আনুন',
   'welcome.noPassword': 'twtdash কখনও আপনার X পাসওয়ার্ড চায় না।',
   'welcome.permissionsLink': 'সহজ ভাষায় পারমিশন',

@@ -6,6 +6,7 @@ import { consentEnvelope, readMainEnvelope, type MainMessage } from '../bridge-p
 import { db, ensureCategories } from '../db';
 import { backfillItem, IDLE_SYNC, lastSyncItem, syncStateItem, wantedSyncItem } from '../storage';
 import { readReport, syncReport } from '../sync-report';
+import { requestXAccess } from '../x-access';
 import { FakeX, idOf, item, range, runSync, startBackground } from './sync-sim';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -93,7 +94,8 @@ describe('a list that stops although there is more', () => {
 
   it('on the old site too, a list that fits on one page can end in silence: nothing is left to scroll', async () => {
     const r = await full(range(0, 7), (x) => (x.silentAfter = 1));
-    expect(r.state).toMatchObject({ status: 'done', ended: true, quiet: true, found: 7 });
+    // The old site always asks for one more page: that it did not is a sign.
+    expect(r.state).toMatchObject({ status: 'done', ended: true, quiet: true, doubt: true, found: 7 });
   });
 
   it('where shorter pages have come in between, a short one says nothing about the end', async () => {
@@ -106,7 +108,12 @@ describe('a list that stops although there is more', () => {
     const r = await full(range(0, 50), (x) => Object.assign(x, { site: 'rebuilt', endsQuietly: true }));
     expect(r.state).toMatchObject({ status: 'done', ended: true, found: 50, quiet: true });
     expect(r.card.title).toBe('overlay.syncedShown');
-    expect(await db.syncRuns.toArray()).toMatchObject([{ quiet: true }]);
+    // This is how that site ends every list: no reason to send anybody through a Full resync.
+    expect(r.card.hint).toBe('overlay.noMore');
+    expect(r.state.doubt).toBeUndefined();
+    const [run] = await db.syncRuns.toArray();
+    expect(run).toMatchObject({ quiet: true });
+    expect(run).not.toHaveProperty('doubt');
   });
 
   it('a first import cut at 80 does not become complete because X then ends its list at 20', async () => {
@@ -118,6 +125,16 @@ describe('a list that stops although there is more', () => {
     // The same again: then it is what is there (they were removed on X meanwhile).
     expect((await full(range(0, 20))).state).toMatchObject({ status: 'done', ended: true });
     expect(await db.bookmarks.count()).toBe(80);
+  });
+
+  it('the same short end twice is believed, but never as "X showed no more": posts are known to be missing', async () => {
+    const short = (x: Parameters<NonNullable<NonNullable<Parameters<typeof runSync>[2]>['setup']>>[0]) => void Object.assign(x, { site: 'rebuilt', endsQuietly: true });
+    await runSync(bg, range(0, 95), { mode: 'full', setup: short });
+    expect((await runSync(bg, range(-15, 0), { mode: 'full', setup: short })).state).toMatchObject({ status: 'stopped' });
+    const { state, card } = await runSync(bg, range(-15, 0), { mode: 'full', setup: short });
+    expect(state).toMatchObject({ status: 'done', ended: true, quiet: true, doubt: true });
+    expect(card.hint).toMatch(/^overlay\.quietEnd/);
+    expect((await db.syncRuns.toArray()).at(-1)).toMatchObject({ doubt: true });
   });
 
   it('nor because X shows an empty list', async () => {
@@ -263,6 +280,37 @@ it('a page X had sent before Stop still counts for that sync, in its history too
   expect(await db.syncRuns.get('r')).toMatchObject({ found: 45, added: 45 });
   await page(5, Date.now() + 1000);
   expect(await syncStateItem.getValue()).toMatchObject({ found: 45 });
+});
+
+it('likes X had sent before Stop count too, when saving likes is off', async () => {
+  const at = Date.now();
+  await syncStateItem.setValue({ ...(await syncStateItem.getValue()), source: 'like', mode: 'full', status: 'running', runId: 'r', tabId: 7, startedAt: at - 9000, found: 40, added: 40 });
+  await bg.callOwn({ type: 'sync/stop' });
+  const page = (from: number, asked: number, tab = 7) => bg.call({ type: 'capture/timeline', source: 'like', op: 'Likes', tweets: range(from, from + 5).map(item), entryCount: 5, at: asked }, tab);
+  await page(0, at - 500);
+  expect(await syncStateItem.getValue()).toMatchObject({ found: 45, added: 45 });
+  // Asked for after Stop, or in another tab: only looked at.
+  await page(5, Date.now() + 1000);
+  await page(10, at - 500, 8);
+  expect(await db.bookmarks.count()).toBe(5);
+});
+
+it('refused in the popup, then likes asked for and allowed in the dashboard: the likes are synced', async () => {
+  Object.assign(fakeBrowser.tabs, { create: async () => ({ id: 7 }), update: async () => ({ id: 7 }), get: async () => ({ id: 7 }), sendMessage: async () => undefined });
+  // The question closed the popup, and the answer was no.
+  await wantedSyncItem.setValue({ source: 'bookmark', mode: 'quick', at: Date.now() - 20_000 });
+  let wish: unknown = 'not asked';
+  (fakeBrowser as unknown as { permissions: Record<string, unknown> }).permissions.request = async () => {
+    // Asked before anything else is done: Firefox forgets the click then.
+    wish = (await wantedSyncItem.getValue())?.source;
+    await new Promise((r) => setTimeout(r, 20));
+    await bg.events.allowed!({ origins: ['https://x.com/*'] });
+    return true;
+  };
+  await requestXAccess();
+  expect(wish).toBe('bookmark');
+  await bg.callOwn({ type: 'sync/start', source: 'like', mode: 'full' });
+  expect(await syncStateItem.getValue()).toMatchObject({ status: 'starting', source: 'like' });
 });
 
 it('allowed on x.com after the popup asked and was closed by the question: the sync it wanted starts, once', async () => {

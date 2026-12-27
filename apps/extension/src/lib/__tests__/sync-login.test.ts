@@ -7,8 +7,8 @@ import { db, ensureCategories } from '../db';
 import { clearUntouchedDemo, loadDemoLibrary } from '../demo';
 import { buildIndiaDemoPosts } from './eval/demo-india';
 import { loggedOutOfX } from '../sync-status';
-import { IDLE_SYNC, LOGIN_WAIT_MS, syncStateItem, viewerItem, type SyncState } from '../storage';
-import { idOf, item, range, runSync, startBackground, tweet } from './sync-sim';
+import { IDLE_SYNC, LOGIN_WAIT_MS, MAX_RESUMES, syncStateItem, viewerItem, waitsForLogin, type SyncState } from '../storage';
+import { idOf, item, range, runSync, startBackground, tweet, type FakeX } from './sync-sim';
 
 vi.setConfig({ testTimeout: 30_000 });
 const TAB = 7;
@@ -35,16 +35,32 @@ describe('logged out of X', () => {
   }
   const logIn = (tab = TAB) => bg.call({ type: 'capture/viewer', handle: 'me', at: Date.now() }, tab);
 
-  it('goes on by itself after a login in its tab, once', async () => {
+  it('goes on by itself after a login in its tab, and after another one if X logged out again, but not for ever', async () => {
     expect(await loggedOut()).toMatchObject({ status: 'error', awaitingLogin: true });
     await logIn();
     const s = await syncStateItem.getValue();
     expect(s).toMatchObject({ status: 'starting', source: 'bookmark', mode: 'full', resumed: true });
     expect(s.runId).not.toBe('run_1');
-    // That login did not help: it does not go round in circles.
-    await bg.call({ type: 'sync/finish', runId: s.runId, status: 'error', reason: 'loggedOut' });
+    // The page of the run is told whether a login after this one would still start it.
+    const lastTry = async () => (await bg.call({ type: 'sync/claim' })).task.resumed;
+    const over = async () => bg.call({ type: 'sync/finish', runId: (await syncStateItem.getValue()).runId, status: 'error', reason: 'loggedOut' });
+    for (let i = 1; i < MAX_RESUMES; i++) {
+      expect(await lastTry()).toBe(false);
+      await over();
+      expect(waitsForLogin(await syncStateItem.getValue())).toBe(true);
+      await logIn();
+    }
+    // Those logins did not help: it does not go round in circles.
+    expect(await lastTry()).toBe(true);
+    await over();
+    const last = await syncStateItem.getValue();
+    expect(last.awaitingLogin).toBeUndefined();
     await logIn();
-    expect(await syncStateItem.getValue()).toMatchObject({ status: 'error', runId: s.runId });
+    expect(await syncStateItem.getValue()).toMatchObject({ status: 'error', runId: last.runId });
+    // A press starts the count again.
+    await bg.callOwn({ type: 'sync/start', source: 'bookmark', mode: 'quick' });
+    await over();
+    expect(waitsForLogin(await syncStateItem.getValue())).toBe(true);
   });
 
   it('does not start for a login in another tab, which is only noted', async () => {
@@ -112,20 +128,91 @@ describe('logged out of X', () => {
 
   it('goes on after a login on the rebuilt site, where no page says who that is; the login page itself is none', async () => {
     let first: string | undefined;
+    let x: FakeX | undefined;
     await runSync(bg, range(0, 60), {
       mode: 'full',
-      setup: (x) => Object.assign(x, { site: 'rebuilt', path: '/i/jf/onboarding/web' }),
+      setup: (page) => (x = Object.assign(page, { site: 'rebuilt' as const, path: '/i/jf/onboarding/web' })),
       after: async (page) => {
         first = (await syncStateItem.getValue()).runId;
         await page.goTo('/i/flow/login');
         expect(await syncStateItem.getValue()).toMatchObject({ status: 'error', reason: 'loggedOut', runId: first });
         expect(loggedOutOfX(await syncStateItem.getValue(), await viewerItem.getValue())).toBe(true);
+        x!.posts = true;
         await page.goTo('/home');
+        await page.wait();
       },
     });
     const s = await syncStateItem.getValue();
     expect(s).toMatchObject({ status: 'starting', resumed: true });
     expect(s.runId).not.toBe(first);
+  });
+
+  it.each([1000, 2500, 8000])('an old cookie, and X takes %d ms to send /home on to its login page: that is no login, and the real one still counts', async (ms) => {
+    let first: string | undefined;
+    let x: FakeX | undefined;
+    await runSync(bg, range(0, 60), {
+      mode: 'full',
+      setup: (page) => (x = Object.assign(page, { site: 'rebuilt' as const, path: '/i/flow/login' })),
+      after: async (page) => {
+        first = (await syncStateItem.getValue()).runId;
+        setTimeout(() => (x!.path = '/i/flow/login'), ms);
+        await page.goTo('/home');
+        for (let i = 0; i < 4; i++) await page.wait();
+        const s = await syncStateItem.getValue();
+        expect(s.runId).toBe(first);
+        expect(waitsForLogin(s)).toBe(true);
+        x!.posts = true;
+        await page.goTo('/home');
+        await page.wait();
+      },
+    });
+    const s = await syncStateItem.getValue();
+    expect(s).toMatchObject({ status: 'starting', resumed: true });
+    expect(s.runId).not.toBe(first);
+  });
+
+  it('on the rebuilt site a list that X has answered is a login at once; one asked for before X logged out is not', async () => {
+    let first: string | undefined;
+    let x: FakeX | undefined;
+    const page = (n: number) => ({ kind: 'timeline', source: 'bookmark', op: 'Bookmarks', tweets: [item(n)], entryCount: 3, bottom: `b${n}` });
+    await runSync(bg, range(0, 60), {
+      mode: 'full',
+      setup: (p) => (x = Object.assign(p, { site: 'rebuilt' as const, path: '/i/flow/login' })),
+      after: async ({ goTo, wait }) => {
+        first = (await syncStateItem.getValue()).runId;
+        const before = Date.now() - 60_000;
+        await goTo('/i/history');
+        x!.post(page(1), before, '900');
+        x!.post(page(2), Date.now());
+        await new Promise((r) => setImmediate(r));
+        expect((await syncStateItem.getValue()).runId).toBe(first);
+        x!.post(page(3), Date.now(), '900');
+        await new Promise((r) => setImmediate(r));
+        // Two seconds are not enough to be taken for logged in by the look of the page.
+        expect((await viewerItem.getValue())?.seenAt).toBe(Date.now());
+        await wait();
+      },
+    });
+    const s = await syncStateItem.getValue();
+    expect(s).toMatchObject({ status: 'starting', resumed: true });
+    expect(s.runId).not.toBe(first);
+    expect(await viewerItem.getValue()).toMatchObject({ account: '900' });
+  });
+
+  it('another account on the rebuilt site: the name of the one before is not taken for it', async () => {
+    const seen = (handle: string | null, account?: string) => bg.call({ type: 'capture/viewer', handle, account, at: Date.now() }, 8).then(() => viewerItem.getValue());
+    // Known from a version that kept no number: it is noted with the first one.
+    await viewerItem.setValue({ handle: 'first', seenAt: 1 });
+    expect(await seen(null, '800')).toMatchObject({ handle: 'first', account: '800' });
+    expect(await seen(null)).toMatchObject({ handle: 'first', account: '800' });
+    expect(await seen('first')).toMatchObject({ handle: 'first', account: '800' });
+    expect(await seen(null, '900')).toEqual({ account: '900', seenAt: expect.any(Number) });
+    expect(await seen('second')).toEqual({ handle: 'second', seenAt: expect.any(Number) });
+    expect(await seen('second', '900')).toMatchObject({ handle: 'second', account: '900' });
+    await seen('first', '800');
+    // The same from X's own page, whose cookie holds 900.
+    await runSync(bg, range(0, 20), { mode: 'full', setup: (x) => Object.assign(x, { site: 'rebuilt', posts: true }), minutes: 1, after: (page) => page.wait() });
+    expect(await viewerItem.getValue()).toEqual({ account: '900', seenAt: expect.any(Number) });
   });
 
   it('a login without a name keeps the name known before', async () => {

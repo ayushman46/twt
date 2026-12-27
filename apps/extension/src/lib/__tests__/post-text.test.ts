@@ -1,7 +1,9 @@
 import { parseHTML } from 'linkedom';
-import { act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NoteEditor } from '@/components/DetailPanel';
+import { TweetCard } from '@/components/TweetCard';
 import { TweetText, cutAtWord, highlightRegex, postSummary } from '@/components/TweetText';
 import { shareLabel, sharePost, shareWords, whatsappUrl } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
@@ -30,6 +32,42 @@ describe('what a search marks', () => {
   it('the longest of several words first, and nothing for single letters', () => {
     expect('design systems'.match(highlightRegex(['design', 'design systems'])!)).toEqual(['design systems']);
     expect(highlightRegex(['a', ' '])).toBeNull();
+  });
+});
+
+describe('a post that was found by its note', () => {
+  const b = { id: '1', url: 'https://x.com/a/status/1', text: 'Harbour at noon', note: 'Call the lighthouse keeper', author: { handle: 'a', name: 'Ann', avatar: '' }, media: [], links: [], hashtags: [], mentions: [], metrics: {}, tags: [], collections: [], facets: [], sources: [], savedAt: 1, createdAt: 1 } as unknown as Bookmark;
+  const drawn = async (el: ReactElement) => {
+    const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
+    const matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+    Object.assign(window, { matchMedia });
+    for (const [name, value] of Object.entries({ window, document, matchMedia, location: { hash: '' }, HTMLElement: window.HTMLElement, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })) vi.stubGlobal(name, value);
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(document.getElementById('root')!);
+      await act(async () => root.render(el));
+      const html = document.getElementById('root')!.innerHTML;
+      await act(async () => root.unmount());
+      return html;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+  it('has the words marked on its card', async () => {
+    const html = await drawn(createElement(TweetCard, { b, collections: new Map(), highlight: ['lighthouse'], onOpen: () => {}, onToggleSelect: () => {} } as unknown as Parameters<typeof TweetCard>[0]));
+    expect(html).toContain('Call the <mark>lighthouse</mark> keeper');
+  });
+  it('with the word in view, in a line of its own, when the note folds before it', async () => {
+    const note = 'First line of the note\nSecond line\nThird line about something\nAsk the lighthouse keeper';
+    const html = await drawn(createElement(TweetCard, { b: { ...b, note }, collections: new Map(), highlight: ['lighthouse'], onOpen: () => {}, onToggleSelect: () => {} } as unknown as Parameters<typeof TweetCard>[0]));
+    // About 45 characters fit on the line.
+    expect(html).toMatch(/… [^<]{0,20}<mark>lighthouse<\/mark> keeper/);
+  });
+  it('and in its panel, behind the field it is written in', async () => {
+    const editor = (highlight?: string[]) => drawn(createElement(NoteEditor, { b, highlight, textareaRef: { current: null } }));
+    expect(await editor(['lighthouse'])).toMatch(/aria-hidden[^>]*>Call the <mark[^>]*>lighthouse<\/mark> keeper/);
+    expect(await editor(['noon'])).not.toContain('<mark');
+    expect(await editor()).not.toContain('<mark');
   });
 });
 

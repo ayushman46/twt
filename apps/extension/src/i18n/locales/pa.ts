@@ -192,7 +192,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {ਪੋਸਟ twtdash ਤੋਂ ਹਟਾਈ ਗਈ} other {# ਪੋਸਟਾਂ twtdash ਤੋਂ ਹਟਾਈਆਂ ਗਈਆਂ}}',
-  'menu.removedDesc': 'X ’ਤੇ ਬੁੱਕਮਾਰਕ ਬਣਿਆ ਰਹੇਗਾ।',
   'menu.newCollection': 'ਨਵਾਂ ਕਲੈਕਸ਼ਨ…',
   'menu.openDetails': 'ਪੂਰੀ ਜਾਣਕਾਰੀ ਖੋਲ੍ਹੋ',
   'menu.markAsRead': 'ਪੜ੍ਹੀ ਹੋਈ ਮਾਰਕ ਕਰੋ',
@@ -896,7 +895,6 @@ const messages: Messages = {
   'welcome.demo': 'ਸੈਂਪਲ ਪੋਸਟਾਂ ਦੇਖੋ',
   'welcome.demoLoaded': '{count, plural, one {{count} ਸੈਂਪਲ ਪੋਸਟ ਲੋਡ ਹੋਈ} other {{count} ਸੈਂਪਲ ਪੋਸਟਾਂ ਲੋਡ ਹੋਈਆਂ}}',
   'welcome.sampleCaption': 'ਸੈਂਪਲ ਪੋਸਟਾਂ, ਵਿਸ਼ੇ ਦੇ ਹਿਸਾਬ ਨਾਲ',
-  'welcome.imported': '{count, plural, one {# ਬੁੱਕਮਾਰਕ ਇੰਪੋਰਟ ਹੋਇਆ} other {# ਬੁੱਕਮਾਰਕ ਇੰਪੋਰਟ ਹੋਏ}}',
   'welcome.restore': 'ਬੈਕਅੱਪ ਰੀਸਟੋਰ ਕਰੋ',
   'welcome.noPassword': 'twtdash ਤੁਹਾਡਾ X ਪਾਸਵਰਡ ਕਦੇ ਨਹੀਂ ਮੰਗਦਾ।',
   'welcome.permissionsLink': 'ਇਜਾਜ਼ਤਾਂ, ਸੌਖੇ ਸ਼ਬਦਾਂ ਵਿੱਚ',

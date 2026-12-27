@@ -6,8 +6,9 @@ import { DEMO_PREFIX } from '@/lib/demo';
 import { requestXAccess } from '@/lib/x-access';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
-import { useRoute } from '@/hooks/route';
+import { navigate, useRoute } from '@/hooks/route';
 import { useNeedsConsent, useSyncSnapshot } from '@/hooks/sync';
+import { TEXT_LINK } from './home/styles';
 import { startSync } from './SyncControl';
 import { Button } from './ui/primitives';
 
@@ -27,12 +28,13 @@ export async function agreeAndSync() {
   // Before anything else is waited for: Firefox forgets the click then.
   await requestXAccess();
   await giveConsent();
-  await startSync('bookmark', 'quick');
+  await startSync('bookmark', 'quick', true);
 }
 
 /**
  * For a library from before twtdash asked: nothing new is saved until its owner has read this once and agreed.
- * Not on the welcome screen, which says the same, and not for sample posts alone.
+ * Not on the welcome screen, which says the same, and not for sample posts alone. Home has the text and the button that
+ * agrees, side by side; the other pages one line that leads there.
  */
 export function ConsentNotice() {
   const t = useT();
@@ -43,6 +45,20 @@ export function ConsentNotice() {
   const { bookmarks } = useLibrary();
   const own = useMemo(() => bookmarks.some((b) => !b.id.startsWith(DEMO_PREFIX)), [bookmarks]);
   if (!needed || consentPutOff || !own || page === 'welcome') return null;
+  const notNow = () => void consentPutOffItem.setValue(true);
+  if (page !== 'home') {
+    return (
+      <p data-consent-notice className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 py-1 text-[13px] leading-5 text-muted">
+        <span className="text-fg-2">{t('consent.title')}</span>
+        <button type="button" className={TEXT_LINK} onClick={() => navigate('#/home')}>
+          {t('consent.read')}
+        </button>
+        <button type="button" className={TEXT_LINK} onClick={notNow}>
+          {t('consent.notNow')}
+        </button>
+      </p>
+    );
+  }
   return (
     <section data-consent-notice aria-labelledby="consent-title" className="my-2 rounded-xl bg-tile p-4">
       <h2 id="consent-title" className="text-[13px] leading-5 font-medium text-fg">
@@ -55,7 +71,7 @@ export function ConsentNotice() {
         <Button size="sm" variant="primary" aria-describedby="consent-text" onClick={() => void agreeAndSync()}>
           {t('welcome.sync')}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => void consentPutOffItem.setValue(true)}>
+        <Button size="sm" variant="ghost" onClick={notNow}>
           {t('consent.notNow')}
         </Button>
       </div>

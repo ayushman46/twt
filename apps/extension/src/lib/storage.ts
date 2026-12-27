@@ -158,6 +158,8 @@ export interface SyncState {
   ended?: boolean;
   /** That end was silence, not a word of X (see SyncRun). */
   quiet?: boolean;
+  /** … where X usually says more (see SyncRun). */
+  doubt?: boolean;
   /** Posts left out because the user had removed them from twtdash. */
   skipped?: number;
   /** Posts X showed that could not be read, and are not in the library. */
@@ -168,8 +170,10 @@ export interface SyncState {
   samplesGone?: boolean;
   /** The run ended because nobody is logged in to X: logging in in the same tab starts it again (see `waitsForLogin`). */
   awaitingLogin?: boolean;
-  /** Started by that login, not by a press: it does not wait for a second one. */
+  /** Started by that login, not by a press. */
   resumed?: boolean;
+  /** So many logins in a row have started it, and X was logged out again after each (see MAX_RESUMES). */
+  resumes?: number;
   /** Legacy English text from older versions (newer runs use `reason`). */
   message?: string;
 }
@@ -181,8 +185,8 @@ export const syncStateItem = storage.defineItem<SyncState>('local:syncState', { 
 /** The sync the popup was asked for while the browser asked about x.com: that question closes the popup, so the background goes on. */
 export const wantedSyncItem = storage.defineItem<{ source: Source; mode: SyncMode; at: number } | null>('local:wantedSync', { fallback: null });
 
-/** `handle`: missing while no page of X has said it. */
-export const viewerItem = storage.defineItem<{ handle?: string; seenAt: number } | null>('local:viewer', { fallback: null });
+/** `handle`: missing while no page of X has said it. `account`: X's number for it. */
+export const viewerItem = storage.defineItem<{ handle?: string; account?: string; seenAt: number } | null>('local:viewer', { fallback: null });
 
 export const lastSyncItem = storage.defineItem<Record<Source, number | null>>('local:lastSync', {
   fallback: { bookmark: null, like: null },
@@ -209,6 +213,8 @@ export const backfillItem = storage.defineItem<Backfill>('local:backfill', { fal
 
 /** How long a login may take and still start the sync it was for. */
 export const LOGIN_WAIT_MS = 15 * 60_000;
+/** So often a login starts the same sync again; then it takes a press. */
+export const MAX_RESUMES = 3;
 
 /** The sync starts by itself once the user has logged in to X in its tab. */
 export function waitsForLogin(s: SyncState, now = Date.now()): boolean {

@@ -183,7 +183,7 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
         retry: { label: t('sync.resumeImport'), mode: 'full' },
       };
     }
-    if (s.quiet) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }), description: t('sync.resultQuiet') };
+    if (s.quiet) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }), description: t(s.doubt ? 'sync.resultQuiet' : 'sync.resultNoMore') };
     if (s.added) return { kind: 'success', title: t(likes ? 'sync.resultAddedLikes' : 'sync.resultAdded', { count: s.added }) };
     return { kind: 'success', title: t(likes ? 'sync.resultNoneLikes' : 'sync.resultNone') };
   }
@@ -206,15 +206,15 @@ function outcome(s: SyncState, firstImportDone: boolean): SyncResult | null {
 }
 
 /** How a past run ended, for the sync history (nothing to add for a run that finished). */
-export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet' | 'skipped' | 'unread'>): string | undefined {
+export function syncRunText(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet' | 'doubt' | 'skipped' | 'unread'>): string | undefined {
   return [runEnd(r), skippedText(r.skipped), unreadText(r.unread)].filter(Boolean).join(' · ') || undefined;
 }
 
-function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet'>): string | undefined {
+function runEnd(r: Pick<SyncRun, 'status' | 'reason' | 'mode' | 'ended' | 'quiet' | 'doubt'>): string | undefined {
   if (r.status === 'error') return t('sync.runFailed', { reason: syncReasonText(r.reason) });
   if (r.reason === 'pageMissing') return t('sync.runPartly');
   if (r.status === 'stopped') return t('sync.runStopped', { reason: syncReasonText(r.reason) });
-  if (r.quiet) return t('sync.runQuiet');
+  if (r.quiet && r.doubt) return t('sync.runQuiet');
   // Runs recorded before `ended` existed say nothing either way.
   if (r.mode === 'full' && r.ended === false) return t('sync.runEarly');
   return undefined;

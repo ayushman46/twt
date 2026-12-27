@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { t, useT, type MessageKey } from '@/i18n';
 import { COLLECTION_COLORS, MAX_TAG, normalizeTag } from '@/lib/actions';
-import { editCollection, newCollection, removeCollection, removePosts, renameTagEverywhere } from '@/lib/library-ops';
+import { archivePosts, editCollection, newCollection, removeCollection, removePosts, renameTagEverywhere } from '@/lib/library-ops';
 import type { Bookmark } from '@/lib/types';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
@@ -243,14 +243,31 @@ export function RenameTagDialog() {
   );
 }
 
-/** Asked once before a large selection goes. The selection stays until the answer is yes. */
+/** Asked once before a large selection goes, or one with posts that are not in the list (also into the Archive). The selection stays until the answer is yes. */
 export function RemovePostsDialog() {
   useT();
   const removing = useUi((s) => s.removing);
   const unseen = useUi((s) => s.removingUnseen);
+  const archive = useUi((s) => s.removingTo === 'archive');
+  const { byId } = useLibrary();
   const setRemoving = useUi((s) => s.setRemoving);
   const clearSelection = useUi((s) => s.clearSelection);
   if (!removing) return null;
+  if (archive) {
+    return (
+      <ConfirmDialog
+        open
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={t('bulk.archiveTitle', { count: removing.length })}
+        body={`${t('bulk.removeUnseen', { count: unseen })} ${t('bulk.archiveBody')}`}
+        confirmLabel={t('common.archive')}
+        onConfirm={() =>
+          // Not archived (it says so): the posts stay selected.
+          archivePosts(removing.map((id) => byId.get(id)).filter((b): b is Bookmark => !!b), true).then(clearSelection, () => undefined)
+        }
+      />
+    );
+  }
   return (
     <ConfirmDialog
       open

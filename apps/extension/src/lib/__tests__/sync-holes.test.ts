@@ -67,7 +67,7 @@ describe('a wrong end of the list does not hide a hole for ever', () => {
       x.silentAfter = 2;
       x.onPage = (n) => n === 1 && x.send({ kind: 'timeline', source: 'bookmark', op: 'Bookmarks', tweets: [], entryCount: 0, empty: true, cursor: 'c40' });
     });
-    expect(r.state.quiet).toBe(true);
+    expect(r.state).toMatchObject({ quiet: true, doubt: true });
     await quick(range(0, 200));
     expect(await missing(range(0, 200))).toEqual([]);
   });

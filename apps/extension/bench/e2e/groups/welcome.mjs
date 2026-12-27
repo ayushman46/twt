@@ -234,8 +234,12 @@ export async function run({ base, suite }) {
       for (const hash of ['#/home', '#/library/all']) {
         await openApp(page, base, { query: `consent=none&at=${hash.length}`, hash });
         const text = await page.$eval('main [data-consent-notice]', (e) => e.innerText);
-        assert(/New bookmarks are not being saved until you agree/.test(text) && /reads the posts X loads/.test(text), text);
+        assert(/New bookmarks are not being saved until you agree/.test(text), text);
+        // The whole text stands beside the button that agrees, on Home. The Library has one line that leads there.
+        assertEq(/reads the posts X loads/.test(text) && /Sync bookmarks/.test(text), hash === '#/home', `the text on ${hash}`);
       }
+      await clickText(page, 'main [data-consent-notice] button', /^Read what is saved, and agree$/);
+      await page.waitForFunction(() => location.hash === '#/home' && /reads the posts X loads/.test(document.querySelector('main [data-consent-notice]')?.innerText ?? ''), { timeout: 5000 });
       assertEq((await idbAll(page, 'bookmarks')).length, samples.length + own.length, 'posts');
       // Posts from a file, before any sync: one question with one button, not a second line that leads to it.
       await page.click('main [data-demo-banner] [data-action="remove-demo"]');

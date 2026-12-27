@@ -19,6 +19,7 @@ import { canCheckForUpdates, checkForUpdate } from '@/lib/update-check';
 import { licenseNeedsCheck, validateLicense } from '@/lib/license';
 import { aiBroke, beginAiRun, licenseAnswer, watchAutoAi } from '@/lib/shell-jobs';
 import { getSettings, unseenItem, type ViewMode } from '@/lib/storage';
+import { dropHeld } from '@/hooks/key-hold';
 import { useContrast, useSettings, useThemeClass } from '@/hooks/data';
 import { LibraryProvider, useLibrary } from '@/hooks/library';
 import { usePhone, useTablet } from '@/hooks/media';
@@ -333,7 +334,7 @@ function Shell() {
       }
       // On Recall with no post open, z takes back the last answer (RecallView): it must not also undo something in the library. Ctrl+Z is the same stack everywhere.
       if (key === 'z' && !e.shiftKey && (route.page !== 'recall' || ui.activeId)) {
-        void undoLast();
+        if (!dropHeld()) void undoLast();
         return;
       }
       const view = VIEW_KEYS[e.key];

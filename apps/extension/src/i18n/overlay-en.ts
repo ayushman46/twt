@@ -65,6 +65,7 @@ export const OVERLAY_EN = {
   'overlay.covered': 'X is showing something over the list. Close it, and the sync goes on.',
   'overlay.coveredEnd': 'Something X shows lay over the list. Close it, then resume. What came in is saved.',
   'overlay.syncedShown': 'Synced what X showed',
+  'overlay.noMore': 'X showed no more.',
   'overlay.quietEnd': 'X stopped here without saying that this was all. If older ones are missing, run a Full resync.',
   'overlay.nothingNew': 'Nothing new.',
   'overlay.loadFailed': 'Couldn’t load your bookmarks. Make sure you’re logged in, then try again.',

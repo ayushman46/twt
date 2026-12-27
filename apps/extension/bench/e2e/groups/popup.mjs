@@ -193,7 +193,8 @@ export async function run({ base, suite, opts = {} }) {
             cut: chips.filter((c) => { const r = c.getBoundingClientRect(); return getComputedStyle(c).visibility === 'visible' && (r.bottom > box.bottom + 1 || r.right > box.right + 1); }).length,
           };
         });
-        assert(/2 hours ago/.test(p.status ?? ''), `status "${p.status}"`);
+        // Between midnight and two, those two hours reach into yesterday.
+        assert((new Date().getHours() < 2 ? /yesterday at 1\d:\d\d PM/ : /2 hours ago/).test(p.status ?? ''), `status "${p.status}"`);
         assertEq(p.filled, 0, 'filled buttons when everything is up to date');
         assert(p.chips >= 1 && p.cut === 0, `${p.chips} category chips, ${p.cut} cut off`);
         const h = await height();

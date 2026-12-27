@@ -19,6 +19,7 @@ import { shareWords } from '../share-post';
 import type { Bookmark, TweetData } from '../types';
 import { clearUndo, takeUndo } from '../undo';
 import { forAiPost } from './for-ai-reader';
+import { unzip } from './unzip';
 
 const AT = Date.UTC(2026, 9, 16, 12);
 const id = (n: number) => String((BigInt(AT + n * 1000 - 1288834974657) << 22n) + BigInt(n));
@@ -120,7 +121,8 @@ describe('a post known only by its link', () => {
   };
   it('has no "@" without a name in any file or copy', async () => {
     const posts = await load();
-    const vault = new TextDecoder().decode(await buildVault(posts));
+    // The names and texts: the bytes between them hold the time, which can be an "@".
+    const vault = unzip(await buildVault(posts)).map((f) => `${f.name}\n${f.text}`).join('\n');
     for (const [what, s] of Object.entries({ md: await buildMarkdown(posts), vault, csv: await buildCsv(posts), list: buildList(posts).text })) expect(s, what).not.toMatch(/@(?![\w])/);
   });
   it('is no source for an answer: there is nothing in it to answer from', async () => {

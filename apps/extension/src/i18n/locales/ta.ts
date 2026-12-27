@@ -188,7 +188,6 @@ const messages: Messages = {
 
   /* Post menu */
   'menu.removed': '{count, plural, one {twtdash-லிருந்து போஸ்ட் அகற்றப்பட்டது} other {twtdash-லிருந்து # போஸ்ட்கள் அகற்றப்பட்டன}}',
-  'menu.removedDesc': 'X-ல் புக்மார்க் அப்படியே இருக்கும்.',
   'menu.newCollection': 'புதிய தொகுப்பு…',
   'menu.openDetails': 'விவரங்களைத் திற',
   'menu.markAsRead': 'படித்ததாகக் குறி',
@@ -892,7 +891,6 @@ const messages: Messages = {
   'welcome.demo': 'சாம்பிள் டேட்டாவைப் பார்',
   'welcome.demoLoaded': '{count} சாம்பிள் போஸ்ட்கள் வந்துவிட்டன',
   'welcome.sampleCaption': 'சாம்பிள் போஸ்ட்கள், தலைப்பு வாரியாக',
-  'welcome.imported': '{count, plural, one {# புக்மார்க் வந்துவிட்டது} other {# புக்மார்க்குகள் வந்துவிட்டன}}',
   'welcome.restore': 'பேக்கப்பை ரீஸ்டோர் செய்',
   'welcome.noPassword': 'twtdash உங்கள் X பாஸ்வேர்டை ஒருபோதும் கேட்காது.',
   'welcome.permissionsLink': 'அனுமதிகள் பற்றி எளிய விளக்கம்',
