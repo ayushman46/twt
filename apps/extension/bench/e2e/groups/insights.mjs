@@ -168,6 +168,8 @@ export async function run({ base, suite }) {
       await page.waitForSelector('[data-insight=topics] h2', { timeout: 60_000 });
       await settle(page);
       assert(!(await page.$('[data-cell]')), 'week grid drawn for 5 posts');
+      assert(!(await page.$('[data-insight=time], [data-insight=popular], main [role=radio]')), 'a chart, a ranking or a choice of periods for 5 posts');
+      assert(/^5 posts so far/.test(await page.$eval('[data-insights-tiny]', (e) => e.innerText)), 'does not say how many there are');
       const all = (await page.$$eval('[data-insight] h2', (els) => els.map((e) => e.textContent))).join(' | ');
       assert(!/save most|saved most|more than anyone|come up most|most often/i.test(all), all);
     });

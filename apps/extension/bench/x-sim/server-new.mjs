@@ -168,5 +168,12 @@ const api = (name, variables) => fetch('https://api.x.com/graphql/SIMn1/' + name
 </script>`,
 );
 
-export const NEW_LOGIN = page('Log in to X', '<main><h1>Sign in to X</h1><input name="text"><input type="password"></main>');
+export const NEW_LOGIN = page('Log in to X', `<main><h1>Sign in to X</h1><input name="text"><input type="password"></main>
+<script>
+const wait = setInterval(async () => {
+  if ((await (await fetch('/__sim/state')).json()).loggedout) return;
+  clearInterval(wait);
+  location.assign(new URLSearchParams(location.search).get('redirect_after_login') || '/home');
+}, 300);
+</script>`);
 export const NEW_LOCKED = page('X', '<main><h1>Your account has been locked</h1><button type="button">Start</button></main>');

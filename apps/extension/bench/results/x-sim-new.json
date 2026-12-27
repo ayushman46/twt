@@ -1,9 +1,9 @@
 {
   "suite": "x-sim-new",
-  "at": "2026-12-27T09:43:39.993Z",
+  "at": "2026-12-27T15:00:23.580Z",
   "summary": {
-    "total": 18,
-    "pass": 18,
+    "total": 19,
+    "pass": 19,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -13,13 +13,13 @@
       "group": "x-sim-new",
       "name": "before the agreement the posts written into X’s page are not kept",
       "status": "pass",
-      "ms": 5883
+      "ms": 6045
     },
     {
       "group": "x-sim-new",
       "name": "1. a full sync of 90 from the button on Welcome, then a quick one that adds nothing",
       "status": "pass",
-      "ms": 24624,
+      "ms": 24541,
       "data": {
         "stored": 87,
         "pages": 5,
@@ -30,7 +30,7 @@
       "group": "x-sim-new",
       "name": "new posts on top: a quick sync reads just those, in the other form of the page",
       "status": "pass",
-      "ms": 1432,
+      "ms": 1430,
       "data": {
         "pages": 5,
         "seconds": 1
@@ -40,7 +40,7 @@
       "group": "x-sim-new",
       "name": "2. libraries of 1, 11, 20 and 21 posts",
       "status": "pass",
-      "ms": 77188,
+      "ms": 77175,
       "data": {
         "1": "23s",
         "11": "23s",
@@ -62,7 +62,7 @@
       "group": "x-sim-new",
       "name": "4. a first page that breaks off, or that nobody knows how to read: partly synced",
       "status": "pass",
-      "ms": 123062,
+      "ms": 123094,
       "data": {
         "cut": "stopped/pageMissing found 87 added 87 unread 0",
         "unknown": "stopped/pageMissing found 67 added 67 unread 0"
@@ -72,7 +72,7 @@
       "group": "x-sim-new",
       "name": "5. X changes its posts once more: said so, and not one stored post changes",
       "status": "pass",
-      "ms": 4052,
+      "ms": 4067,
       "data": {
         "text": "error/xChanged found 0 added 0 unread 87",
         "moved": "error/xChanged found 0 added 0 unread 90"
@@ -92,7 +92,7 @@
       "group": "x-sim-new",
       "name": "6. X gives its request a name nobody has seen",
       "status": "pass",
-      "ms": 23228,
+      "ms": 23245,
       "data": {
         "stored": 87
       }
@@ -101,13 +101,13 @@
       "group": "x-sim-new",
       "name": "7. an account that moves from the old site to the new one, and back, loses nothing",
       "status": "pass",
-      "ms": 37261
+      "ms": 37225
     },
     {
       "group": "x-sim-new",
       "name": "8. likes, a folder and the list of folders; a folder never counts as the bookmarks",
       "status": "pass",
-      "ms": 47057,
+      "ms": 47045,
       "data": {
         "likes": 30,
         "folder": 4
@@ -117,13 +117,13 @@
       "group": "x-sim-new",
       "name": "9. the bookmark button on X’s home page saves, and takes out",
       "status": "pass",
-      "ms": 1494
+      "ms": 1490
     },
     {
       "group": "x-sim-new",
       "name": "10. every way a list can end after a full page",
       "status": "pass",
-      "ms": 34268,
+      "ms": 34222,
       "data": {
         "cursors": "8s",
         "none": "2s",
@@ -135,7 +135,7 @@
       "group": "x-sim-new",
       "name": "11. X limits us, with a time to wait and without; and a first answer after 20 seconds",
       "status": "pass",
-      "ms": 160063,
+      "ms": 160328,
       "data": {
         "withTime": 33,
         "without": 84,
@@ -146,7 +146,7 @@
       "group": "x-sim-new",
       "name": "12. signed out, and a locked account: stops at once and leaves it to the user",
       "status": "pass",
-      "ms": 10563,
+      "ms": 10560,
       "data": {
         "signed out": "0s",
         "locked page": "0s",
@@ -155,12 +155,22 @@
     },
     {
       "group": "x-sim-new",
+      "name": "14. signed out, then logged in on the X tab: the import goes on by itself, and nothing says signed out any more",
+      "status": "pass",
+      "ms": 58721,
+      "data": {
+        "from X’s own login page, which goes on to Home": "25s",
+        "from “Log in to X” in twtdash": "25s"
+      }
+    },
+    {
+      "group": "x-sim-new",
       "name": "an update from 1.2.4 with 20,000 posts, no page of twtdash open: every date is put right",
       "status": "pass",
-      "ms": 65844,
+      "ms": 52003,
       "data": {
         "posts": 20000,
-        "seconds": 36.859,
+        "seconds": 22.886,
         "counted": 20000
       }
     },
@@ -168,10 +178,10 @@
       "group": "x-sim-new",
       "name": "an update from 1.2.4 with the dashboard open and the browser stopping halfway: the same",
       "status": "pass",
-      "ms": 72448,
+      "ms": 69110,
       "data": {
         "posts": 20000,
-        "seconds": 34.924,
+        "seconds": 34.873,
         "stoppedAfter": 499,
         "counted": 20000
       }

@@ -148,6 +148,7 @@ export function NoLibrary() {
 export function CaughtUp({
   now,
   filtered,
+  unread,
   streakSafe,
   onIncludeAll,
   onExtend,
@@ -155,6 +156,8 @@ export function CaughtUp({
 }: {
   now: number;
   filtered: boolean;
+  /** Every post came from a file: Recall brings up only posts read from X. */
+  unread: boolean;
   /** A streak is running and today cannot break it. */
   streakSafe: boolean;
   onIncludeAll: () => void;
@@ -163,6 +166,19 @@ export function CaughtUp({
   extending: boolean;
 }) {
   const t = useT();
+  if (unread)
+    return (
+      <EmptyState
+        title={t('recall.syncFirst')}
+        action={
+          <Button variant="outline" onClick={() => void startSync('bookmark', 'quick')}>
+            {t('popup.syncNew')}
+          </Button>
+        }
+      >
+        <p>{t('recall.syncFirstBody')}</p>
+      </EmptyState>
+    );
   return (
     <EmptyState
       icon={<Check />}

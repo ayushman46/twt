@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { Reveal } from "@/components/ui/reveal";
 import { Section, SectionHeading, h3Class } from "@/components/ui/section-heading";
 import type { Dictionary } from "@/lib/i18n/types";
@@ -13,8 +14,9 @@ export function Use({ t }: { t: Dictionary["use"] }) {
           <Reveal key={item.title} className="flex flex-col">
             <h3 className={h3Class}>{item.title}</h3>
             <p className="mb-6 mt-3 max-w-lg text-pretty text-[15.5px] leading-relaxed text-fg-2">{item.body}</p>
+            {/* Phones get the first picture only: the second would be a long scroll for one sentence. */}
             {/* Cropped from the top left, so the screen is shown at close to its real size. */}
-            <div className="sheet aspect-[430/440] overflow-hidden sm:aspect-[5/4] md:mt-auto">
+            <div className={clsx("sheet aspect-[430/440] overflow-hidden sm:aspect-[4/3] md:mt-auto", item.shot.startsWith("recall") && "max-sm:hidden")}>
               <ProductShot name={item.shot} alt={item.alt} sizes="(min-width: 1264px) 590px, (min-width: 768px) 48vw, calc(100vw - 3rem)" className="size-full object-cover object-left-top" />
             </div>
           </Reveal>

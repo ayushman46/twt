@@ -271,7 +271,8 @@ export function HomeView({ settings }: { settings: Settings }) {
             />
           ) : null}
 
-          {lib.counts.all || lib.loading ? <RecallLine first={recallFirst} words={recall?.words} /> : null}
+          {/* The only post there is leads the page already: Recall would open with the same one, and the Shelf with its link. */}
+          {recallFirst && recallFirst.id === featured?.id ? null : lib.counts.all || lib.loading ? <RecallLine first={recallFirst} words={recall?.words} /> : null}
 
           {listed ? (
             <section aria-labelledby="home-newest" className="fp-newest min-w-0">
@@ -319,7 +320,7 @@ export function HomeView({ settings }: { settings: Settings }) {
             </section>
           ) : null}
 
-          <NewLinks />
+          {settled && lib.counts.all === 1 && featured ? null : <NewLinks />}
         </div>
         <div ref={end} aria-hidden />
       </Page>

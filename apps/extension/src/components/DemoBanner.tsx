@@ -42,7 +42,8 @@ export function DemoBanner() {
   useT();
   const lib = useLibrary();
   // On a phone Home's own "Sync bookmarks" is right above.
-  const home = useRoute().page === 'home';
+  const { page } = useRoute();
+  const home = page === 'home';
   const demo = useMemo(() => lib.bookmarks.filter((b) => b.id.startsWith(DEMO_PREFIX)).length, [lib.bookmarks]);
   const own = lib.bookmarks.length - demo;
   const { state } = useSyncSnapshot();
@@ -84,8 +85,8 @@ export function DemoBanner() {
         <span className="max-sm:hidden">{mixed ? t('demo.mixedTitle') : t('demo.title')}</span>{' '}
         <span className="max-lg:hidden">{mixed ? t('demo.mixedBody', { count: demo }) : t('demo.body', { count: demo })}</span>
       </p>
-      {/* With real posts already in the library there is nothing to start: only the way out is offered. */}
-      {mixed || waiting ? null : (
+      {/* With real posts already in the library there is nothing to start: only the way out is offered. The first-run screen has the button itself. */}
+      {mixed || waiting || page === 'welcome' ? null : (
         <button type="button" data-action="demo-sync" className={cn(LINK, home && 'max-sm:hidden')} onClick={() => void startSync('bookmark', 'full')}>
           {t('demo.sync')}
         </button>

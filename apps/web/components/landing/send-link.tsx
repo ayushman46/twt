@@ -1,17 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Link2, Mail } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button-link";
-import type { Dictionary } from "@/lib/i18n/types";
-import { mailHref } from "@/lib/send";
+import { mailHref, type SendCopy } from "@/lib/send";
 
 /**
  * Phones can't run the extension, so the primary action there is to send the
  * install link to a computer: the phone's own share sheet, or an email when
- * there is none (or no JavaScript). Hidden on computers, where installing works.
+ * there is none (or no JavaScript). The sheet has email too, so that is not a button of its own. Hidden on computers, where installing works.
  */
-export function SendLink({ t, url, note = t.text }: { t: Dictionary["send"]; url: string; note?: string }) {
+export function SendLink({ t, url, note }: { t: SendCopy; url: string; note: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const mail = mailHref(t.subject, t.shareText, url);
 
@@ -23,37 +22,34 @@ export function SendLink({ t, url, note = t.text }: { t: Dictionary["send"]; url
 
   return (
     <div className="phone-only max-w-xl">
-      <a
-        href={mail}
-        onClick={(e) => {
-          if (typeof navigator.share !== "function") return;
-          e.preventDefault();
-          // Rejects when the visitor closes the sheet: nothing to do.
-          navigator.share({ title: t.subject, text: t.shareText, url }).catch(() => undefined);
-        }}
-        className={buttonClasses({ size: "lg", className: "w-full" })}
-      >
-        {t.cta}
-      </a>
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      {/* Side by side; on the narrowest phones one above the other. */}
+      <div className="flex flex-wrap gap-2">
+        <a
+          href={mail}
+          onClick={(e) => {
+            if (typeof navigator.share !== "function") return;
+            e.preventDefault();
+            // Rejects when the visitor closes the sheet: nothing to do.
+            navigator.share({ title: t.subject, text: t.shareText, url }).catch(() => undefined);
+          }}
+          className={buttonClasses({ size: "lg", className: "grow px-3" })}
+        >
+          {t.cta}
+        </a>
         <button
           type="button"
           onClick={() => {
-            // Clipboard access can be refused; the two links still work.
+            // Clipboard access can be refused; the other button still works.
             navigator.clipboard?.writeText(url).then(
               () => setCopied(true),
               () => undefined,
             );
           }}
-          className={buttonClasses({ variant: "secondary" })}
+          className={buttonClasses({ variant: "secondary", size: "lg", className: "grow px-3" })}
         >
-          {copied ? <Check aria-hidden="true" className="text-good" /> : <Link2 aria-hidden="true" className="text-muted" />}
+          {copied ? <Check aria-hidden="true" className="text-good" /> : null}
           {copied ? t.copied : t.copy}
         </button>
-        <a href={mail} className={buttonClasses({ variant: "secondary" })}>
-          <Mail aria-hidden="true" className="text-muted" />
-          {t.email}
-        </a>
       </div>
       <p className="mt-3 text-pretty text-[13.5px] leading-relaxed text-muted">{note}</p>
       <span className="sr-only" aria-live="polite">

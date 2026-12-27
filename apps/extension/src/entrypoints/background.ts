@@ -26,6 +26,7 @@ import {
   unseenItem,
   updateSettings,
   viewerItem,
+  wantedSyncItem,
   waitsForLogin,
   type BackfillInfo,
   type SyncMode,
@@ -36,6 +37,7 @@ import { browserName, readReport, syncReport } from '@/lib/sync-report';
 import type { Bookmark, Source, SyncReason, SyncRun } from '@/lib/types';
 import { currentVersion } from '@/lib/update-check';
 import { wipedAtItem } from '@/lib/wiped-at';
+import { hasXAccess } from '@/lib/x-access';
 import { listPath, loginPath, routeKind, X_ORIGIN } from '@/lib/x-route';
 
 const DASHBOARD_PATH = '/dashboard.html';
@@ -89,6 +91,14 @@ export default defineBackground(() => {
     const s = await syncStateItem.getValue();
     if (isSyncActive(s) && s.tabId === tabId) await finishSync(s.runId!, 'stopped', { reason: 'tabClosed' });
     else if (s.tabId === tabId) await stopWaitingForLogin();
+  });
+
+  // The question about x.com closes the popup that asked for a sync: go on from here once the answer is yes.
+  browser.permissions?.onAdded?.addListener(async ({ origins }) => {
+    if (!origins?.some((o) => /^(?:https|\*):\/\/(?:\*|(?:\*\.)?x\.com)\//.test(o))) return;
+    const wanted = await wantedSyncItem.getValue();
+    await wantedSyncItem.removeValue();
+    if (wanted && Date.now() - wanted.at < 2 * 60_000) await startSync(wanted.source, wanted.mode);
   });
 
   browser.tabs.onUpdated.addListener(async (tabId, change) => {
@@ -164,6 +174,9 @@ function foundSoFar(found: number, count: number, { before, repeated }: { before
   return typeof before === 'number' && typeof repeated === 'number' ? Math.max(found, before + count - repeated) : found + count;
 }
 
+/** Stopped by hand a moment ago: what X had already sent may still be on its way into the library. */
+const stoppedLately = (s: SyncState) => s.status === 'stopped' && s.reason === 'userStopped' && Date.now() - (s.finishedAt ?? 0) < 60_000;
+
 const handlers: Handlers = {
   async 'capture/timeline'(msg, sender) {
     const state = await syncStateItem.getValue();
@@ -179,10 +192,19 @@ const handlers: Handlers = {
     const makeRoom = () => clearUntouchedDemo().then((samples) => (samplesGone = samples.removed > 0 && !samples.kept));
     const res = await ingestTweets(readTimelineTweets(msg.tweets), { source: msg.source, account: msg.account, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved, beforeAdding: makeRoom });
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
-    if (inRun) {
+    // X had sent it before the run was stopped: read all the same, so the run says so.
+    const late = !inRun && !early && stoppedLately(state) && msg.at !== undefined && msg.at <= state.finishedAt! && sender.tab?.id === state.tabId && belongsToRun(state.source, msg);
+    if (inRun || late) {
       await withSyncState(async () => {
         const latest = await syncStateItem.getValue();
-        if (latest.runId !== state.runId || !isSyncActive(latest)) return;
+        if (latest.runId !== state.runId) return;
+        if (!isSyncActive(latest)) {
+          if (!stoppedLately(latest)) return;
+          const counts = { found: foundSoFar(latest.found, res.count, msg), added: latest.added + res.added };
+          await syncStateItem.setValue({ ...latest, ...counts, samplesGone: latest.samplesGone || samplesGone });
+          await db.syncRuns.update(latest.runId!, counts).catch(() => 0);
+          return;
+        }
         // A batch doesn't un-pause the run: only the page knows whether it's in front.
         const status = latest.status === 'starting' ? 'running' : latest.status;
         await syncStateItem.setValue({ ...latest, status, found: foundSoFar(latest.found, res.count, msg), added: latest.added + res.added, skipped: (latest.skipped ?? 0) + (res.skipped ?? 0), unread: (latest.unread ?? 0) + unreadIn(msg.unreadable), samplesGone: latest.samplesGone || samplesGone });
@@ -241,12 +263,12 @@ const handlers: Handlers = {
   },
 
   async 'capture/viewer'(msg, sender) {
-    if (typeof msg.handle !== 'string' || !/^\w{1,20}$/.test(msg.handle)) return { ok: true };
+    if (msg.handle !== null && (typeof msg.handle !== 'string' || !/^\w{1,20}$/.test(msg.handle))) return { ok: true };
     const s = await syncStateItem.getValue();
     // The login the last sync was waiting for, in its own tab: go on with it. Started before the login is recorded,
     // so that no screen offers to start it in between.
-    if (sender.tab?.id !== undefined && sender.tab.id === s.tabId && waitsForLogin(s)) await startSync(s.source, s.mode, sender, msg.handle);
-    await viewerItem.setValue({ handle: msg.handle, seenAt: Date.now() });
+    if (sender.tab?.id !== undefined && sender.tab.id === s.tabId && waitsForLogin(s)) await startSync(s.source, s.mode, sender, true);
+    await viewerItem.setValue({ handle: msg.handle ?? (await viewerItem.getValue())?.handle, seenAt: Date.now() });
     return { ok: true };
   },
 
@@ -557,18 +579,19 @@ async function pickSyncTab(previous: SyncState, sender?: Browser.runtime.Message
 
 /** One start at a time: two quick presses must not open two runs. */
 let starting: Promise<unknown> = Promise.resolve();
-function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender, loggedInAs?: string): Promise<MessageMap['sync/start']['res']> {
-  const run = starting.then(() => startSyncNow(source, requested, sender, loggedInAs));
+function startSync(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender, afterLogin = false): Promise<MessageMap['sync/start']['res']> {
+  const run = starting.then(() => startSyncNow(source, requested, sender, afterLogin));
   starting = run.catch(() => undefined);
   return run;
 }
 
-/** `loggedInAs`: started by the login it was waiting for, not by a press. */
-async function startSyncNow(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender, loggedInAs?: string): Promise<MessageMap['sync/start']['res']> {
+/** `afterLogin`: started by the login it was waiting for, not by a press. */
+async function startSyncNow(source: Source, requested: SyncMode, sender?: Browser.runtime.MessageSender, afterLogin = false): Promise<MessageMap['sync/start']['res']> {
   if (!(await consentGivenAt())) return { ok: false, needsConsent: true };
+  if (!(await hasXAccess())) return { ok: false, noAccess: true };
   const current = await syncStateItem.getValue();
   // Cancelled, or started by a press, while this one was waiting its turn.
-  if (loggedInAs && !waitsForLogin(current)) return { ok: false };
+  if (afterLogin && !waitsForLogin(current)) return { ok: false };
   if (isSyncActive(current)) {
     if ((await isRunAlive(current)) && (await focusTab(current.tabId!))) return { ok: true, mode: current.mode };
     if (current.runId) await finishSync(current.runId, 'stopped');
@@ -599,7 +622,7 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
     // Full resync, chosen from the menu: the way to get back posts removed from twtdash. An import that
     // is only being finished, or repeated for likes, leaves them out.
     restoreRemoved: complete && requested === 'full' && source === 'bookmark',
-    resumed: loggedInAs ? true : undefined,
+    resumed: afterLogin ? true : undefined,
   };
   await syncStateItem.setValue(state);
   if (state.restoreRemoved) await undismissFolders();

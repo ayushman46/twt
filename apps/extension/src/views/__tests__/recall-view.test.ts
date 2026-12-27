@@ -107,6 +107,16 @@ describe('the Recall screen', { timeout: 20_000 }, () => {
     await until(async () => pendingIds(await session()).length === 5 && document.querySelector('video'));
   });
 
+  it('with nothing but posts from a file, says that a sync comes first, not that all is done until tomorrow', async () => {
+    const posts = Array.from({ length: 3 }, (_, i) => ({ ...post(i), partial: true }));
+    await db.bookmarks.clear();
+    await db.bookmarks.bulkPut(posts);
+    library(posts);
+    await open();
+    await until(() => text().includes('Recall starts after a sync'));
+    expect(text()).not.toContain('Next session');
+  });
+
   it('never takes an arrow key for an answer; the numbers answer, from a video too', async () => {
     await open();
     await until(() => document.querySelector('video'));

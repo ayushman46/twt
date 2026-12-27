@@ -184,7 +184,9 @@ export class FakeX {
       },
       addEventListener() {},
       removeEventListener() {},
-      querySelector: (q: string) => (q.includes('primaryColumn') ? scope : q.includes('Profile_Link') ? { getAttribute: () => '/me' } : null),
+      // The rebuilt site says nowhere on the page who is logged in; X's cookie does, by number.
+      cookie: 'twid=u%3D900',
+      querySelector: (q: string) => (q.includes('primaryColumn') ? scope : q.includes('Profile_Link') && x.site !== 'rebuilt' ? { getAttribute: () => '/me' } : null),
       querySelectorAll: (q: string) => (q.includes('aria-modal') ? (x.covered ? [dialog] : []) : scope.querySelectorAll(q)),
     };
   }
@@ -205,6 +207,7 @@ export async function startBackground({ consent = true } = {}) {
   vi.spyOn(fakeBrowser.runtime.onInstalled, 'addListener').mockImplementation(((f: never) => void (events.installed = f)) as never);
   vi.spyOn(fakeBrowser.tabs.onUpdated, 'addListener').mockImplementation(((f: never) => void (events.updated = f)) as never);
   vi.spyOn(fakeBrowser.tabs.onRemoved, 'addListener').mockImplementation(((f: never) => void (events.removed = f)) as never);
+  Object.assign(b, { permissions: { contains: async () => true, onAdded: { addListener: (f: never) => void (events.allowed = f) } } });
   fakeBrowser.runtime.getManifest = (() => ({ version: '1.2.5' })) as never;
   fakeBrowser.runtime.getURL = ((p: string) => OWN + p) as never;
   const bg = (await import('@/entrypoints/background')).default as unknown as { main(): void };

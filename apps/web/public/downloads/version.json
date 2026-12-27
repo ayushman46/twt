@@ -1,14 +1,14 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "released": "2026-12-27",
-  "notes": "Import posts from a CSV or text file, or pasted links, with a preview and undo. Copy posts as a list. Save searches. Your notes stay out of copies and files unless you include them. Sync says so when it can tell that a list is unfinished, and stops when X refuses. Citation keys are readable; more papers get authors.",
-  "notesHi": "CSV या टेक्स्ट फ़ाइल से, या लिंक पेस्ट करके पोस्ट इंपोर्ट करें: पहले प्रीव्यू, बाद में वापस लेने का विकल्प। पोस्ट सूची के रूप में कॉपी करें। खोजें सेव करें। नोट्स कॉपी और फ़ाइलों में तभी जाते हैं जब आप चाहें। लिस्ट अधूरी होने का पता चले, तो सिंक बता देता है, और X मना करे तो रुक जाता है। साइटेशन key पढ़ने लायक हैं, और ज़्यादा पेपर के लेखक मिलते हैं।",
+  "notes": "Sync asks for access to x.com when your browser withholds it, instead of failing, and goes on by itself after you log in to X, also on X’s rebuilt site. The first screen, the popup and small libraries are clearer. The install guide is shorter and avoids a mix-up with OneDrive.",
+  "notesHi": "ब्राउज़र ने x.com की अनुमति रोक रखी हो, तो सिंक रुकने के बजाय अनुमति मांगता है, और X में लॉग इन करने के बाद अपने-आप आगे बढ़ता है, X की नई साइट पर भी। पहली स्क्रीन, पॉपअप और छोटी लाइब्रेरी अब ज़्यादा साफ़ हैं। इंस्टॉल गाइड छोटी है और OneDrive की गड़बड़ी से बचाती है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "e4603b0fb6635db72cb94df93632448c835aecfe69935e7006323ddac04ffddd",
-    "firefox": "4ccbf1d0bc289d14e86168d2644f685384c0198ba757bd8c6083d62effe9c252"
+    "chrome": "0537e58c5b667ec6537a2424806827fb16e899720774b4fab2a0a9b6ab7d7cd0",
+    "firefox": "c6c3c6c01b8ccd808da4dc9a25e2bd1ec64a3384618855cc5b9dceefd75465f4"
   }
 }

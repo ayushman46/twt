@@ -2,7 +2,7 @@
 
 ## Chrome · Edge · Brave · Arc · Opera
 
-1. Put the folder **`twtdash-extension`** (next to this file) where you will keep it, such as Documents. Your browser runs twtdash from there: if you move, rename or delete it later, twtdash stops working.
+1. Put the folder **`twtdash-extension`** (next to this file) where you will keep it, such as your user folder. Your browser runs twtdash from there: if you move, rename or delete it later, twtdash stops working.
 2. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`, Opera: `opera://extensions`) and turn on **Developer mode** (top-right corner; in Edge, the left sidebar).
 3. Press **Load unpacked** and select that folder. It worked if twtdash opens in a new tab.
 4. Press **Explore sample data** to look around. It needs no X account.

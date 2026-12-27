@@ -44,7 +44,10 @@ describe("install guide", () => {
   it("says where to unzip, and to use the same folder for an update", async () => {
     const [en, hi] = [text(await guide("en")), text(await guide("hi"))];
     for (const page of [en, hi]) {
-      expect(page).toContain("Documents\\twtdash");
+      // Not in Documents on Windows: where OneDrive has moved it, the folder picker opens another one.
+      expect(page).toMatch(/C:\\Users\\(<|&lt;)you(>|&gt;)\\twtdash/);
+      expect(page).not.toContain("Documents\\twtdash");
+      expect(page).toContain("OneDrive");
       expect(page).not.toContain("\\\\");
       expect(page).toContain("Replace the files in the destination");
       expect(page).toMatch(/Mac:/);
@@ -52,6 +55,19 @@ describe("install guide", () => {
     expect(en).toMatch(/the folder you loaded twtdash from before/);
     expect(en).toMatch(/Library looks empty\?.*Don’t remove the old twtdash card/);
     expect(hi).toMatch(/लाइब्रेरी ख़ाली दिख रही है\?/);
+  });
+
+  it("says that Chrome may warn about twtdash and what to check, and what to do when x.com is off limits", async () => {
+    for (const locale of LOCALES) {
+      const page = await guide(locale);
+      expect(text(page)).toContain("Review 1 extension that may be unsafe");
+      expect(text(page)).toMatch(locale === "hi" ? /गंभीरता से लें.*आपका फ़ैसला है/ : /Take that seriously\..*is your choice\./);
+      const sync = text(page.slice(page.indexOf('id="first-sync"'), page.indexOf('id="update"')));
+      expect(sync).toMatch(/Site access/);
+      expect(sync).toMatch(locale === "hi" ? /टूलबार में पहले से न हो/ : /not already in your toolbar/);
+      const firefox = text(page.slice(page.indexOf('id="firefox"'), page.indexOf('id="permissions"')));
+      expect(firefox).toContain(locale === "hi" ? "पूरा बैकअप" : "Full backup");
+    }
   });
 
   it("asks for a backup before the update steps, not after them", async () => {
@@ -130,8 +146,8 @@ describe("install guide", () => {
 
   it("says before the steps that Firefox forgets twtdash, and promises no .xpi", async () => {
     for (const [locale, limit] of [
-      ["en", /Firefox removes twtdash each time it restarts/],
-      ["hi", /Firefox हर रीस्टार्ट पर twtdash को हटा देता है/],
+      ["en", /Firefox removes twtdash and its library each time it restarts/],
+      ["hi", /Firefox हर रीस्टार्ट पर twtdash और उसकी लाइब्रेरी को हटा देता है/],
     ]) {
       const page = await guide(locale);
       expect(text(page.slice(0, page.indexOf('id="chrome"')))).toMatch(limit);
@@ -214,14 +230,23 @@ describe("what the pages promise", () => {
     }
   });
 
-  it("six questions: the obvious one first, then the X account, promising nothing about X", async () => {
+  it("five questions: the obvious one first, then the X account, promising nothing about X", async () => {
     for (const locale of LOCALES) {
       const { items } = (await dictionary(locale)).faq;
-      expect(items.map((i) => i.id)).toEqual(["why", "x-account", "coverage", "manual-install", "switching", "leaving"]);
+      expect(items.map((i) => i.id)).toEqual(["why", "x-account", "coverage", "switching", "leaving"]);
       for (const item of items) expect(answer(item).replace(/\s+/g, "")).toBe(item.text.replace(/\s+/g, ""));
       expect(items[1].text).toMatch(/can’t promise how X will treat|वादा हम नहीं कर सकते/);
       expect(items[2].text).toMatch(/If X stops loading older ones, twtdash can’t reach them|उन तक नहीं पहुंच सकता/);
-      expect(items[3].text).toMatch(/^(You install it by hand, from a zip\.|इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है।)/);
+      expect(items[0].text).toMatch(/^(If X’s own search is enough for you, you don’t need twtdash\.|अगर X की अपनी सर्च से आपका काम चल जाता है, तो twtdash की ज़रूरत नहीं।)/);
+    }
+  });
+
+  it("the first doubt is answered under the live search, with a link to the open question", async () => {
+    const { Hero } = await import("@/components/landing/hero");
+    for (const [locale, said] of [["en", /X has bookmark search too\./], ["hi", /X में भी बुकमार्क सर्च है।/]]) {
+      const page = html(Hero, { dict: await dictionary(locale) });
+      expect(text(page)).toMatch(said);
+      expect(page).toContain('href="#why"');
     }
   });
 
@@ -263,7 +288,8 @@ describe("what the pages promise", () => {
       const speed = { en: /unlimited (bookmarks|posts)|synced in|one click(?! away)|usually a few|few minutes|searches? instantly|right away|in seconds/i, hi: /जितने चाहें|एक क्लिक में|कुछ मिनट|कुछ ही|तुरंत|पल भर/ };
       const elsewhere = text(await guide(locale)) + page + JSON.stringify([dict.meta, dict.footer, dict.demo]) + readFileSync("scripts/share-cards.mjs", "utf8") + readFileSync("lib/og.tsx", "utf8");
       expect(elsewhere.match(speed[locale])?.[0], locale).toBeUndefined();
-      const install = text(await guide(locale)).replace(/Nothing is sent/g, "");
+      // The store is named once, to say that twtdash is not in it.
+      const install = text(await guide(locale)).replace(/Nothing is sent/g, "").replace(/because it is not in the Chrome Web Store\.|क्योंकि यह Chrome Web Store में नहीं है।/, "");
       expect(install.match(/two minutes|about \d+ minutes|usually a few|takes a minute|दो मिनट|एक मिनट|कुछ मिनट|WhatsApp|Web Store|isn’t available yet/i)?.[0], locale).toBeUndefined();
     }
   });
@@ -327,8 +353,8 @@ describe("a public tracker is the only contact", () => {
 describe("the download check", () => {
   it("tells both languages to trust the source, not the sender, and to compare the checksum", async () => {
     const [en, hi] = [text(await guide("en")), text(await guide("hi"))];
-    expect(en).toMatch(/Only load extensions you trust\. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256/);
-    expect(hi).toMatch(/सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें.*SHA-256/);
+    expect(en).toMatch(/Only load extensions you trust, and download twtdash from this site only, not from a file or link someone sent you\..*compare the checksum in step 1/);
+    expect(hi).toMatch(/सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो, और twtdash सिर्फ़ इसी साइट से डाउनलोड करें.*स्टेप 1 का चेकसम/);
     expect(hi).not.toMatch(/कम सुरक्षित नहीं/);
   });
   it("links a copy of the checksum outside this site, and says what a match can't prove", async () => {
@@ -395,8 +421,8 @@ describe("the live search on the home page", () => {
 
 describe("the price", () => {
   const FREE = {
-    en: "twtdash is free.Sync, sorting, search, Recall, Shelf and export cost nothing. Optional AI works with your own NVIDIA key.",
-    hi: "twtdash मुफ़्त है।",
+    en: "Free, with limits.Sync, sorting, search, Recall, Shelf and export cost nothing. Optional AI works with your own NVIDIA key.",
+    hi: "मुफ़्त, कुछ सीमाओं के साथ।",
   };
   it("is nothing: the public pages advertise no paid plan, amount or checkout", async () => {
     const { Pricing } = await import("@/components/landing/pricing");
@@ -409,6 +435,16 @@ describe("the price", () => {
       expect(home.match(/"@type":"Offer"[^}]*/g)).toEqual(['"@type":"Offer","name":"Free","price":"0","priceCurrency":"USD"']);
       expect(await guide(locale)).not.toMatch(/\bPro\b|[$₹]\d|checkout/);
       expect(JSON.stringify([dict.header, dict.footer])).not.toMatch(/pricing/i);
+    }
+  });
+  it("comes with the limits: no phone, one browser, updates by hand, words and not meaning", async () => {
+    const { Pricing } = await import("@/components/landing/pricing");
+    for (const [locale, said] of [
+      ["en", [/desktop browser/, /one browser/, /new version; you replace the files/, /doesn’t search by meaning/]],
+      ["hi", [/कंप्यूटर के ब्राउज़र/, /एक ही ब्राउज़र/, /फ़ाइलें आप बदलते हैं/, /मतलब से नहीं खोजता/]],
+    ]) {
+      const page = text(html(Pricing, { t: (await dictionary(locale)).pricing }));
+      for (const limit of said) expect(page).toMatch(limit);
     }
   });
   it("old pricing addresses lead to the price on the home page", async () => {
@@ -497,7 +533,13 @@ describe("the source code", () => {
       const footer = html(SiteFooter, { locale, t: dict.footer, homeAria: "home" });
       expect(footer).toContain(`href="${BRAND.repoUrl}"`);
       expect(footer).toContain(`href="${locale === "hi" ? "/hi" : ""}/install#update"`);
-      expect(dict.faq.items.find((i) => i.id === "manual-install").text).toContain("SHA-256");
+      // What a sceptic can check: the code, the permissions, the test results and this release's checksum.
+      expect(page).toContain(`href="${BRAND.repoUrl}#what-has-been-tested"`);
+      expect(page).toContain(`href="${locale === "hi" ? "/hi" : ""}/install#verify"`);
+      expect(text(page)).toContain(JSON.parse(readFileSync(join(web, "public/downloads/version.json"), "utf8")).version);
+      expect(text(page)).toMatch(/SHA-256/);
+      expect(text(page)).toMatch(/not on a live X account|किसी असली X अकाउंट पर नहीं/);
+      expect(text(page)).not.toMatch(/\{\w+\}/);
     }
   });
 });

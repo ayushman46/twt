@@ -7,7 +7,8 @@
  * every state on screen is a screenshot taken after a real click or key, at three times the size. A second page
  * then draws the frames one by one with a camera, a pointer and a caption, so timing never depends on the machine.
  * Nothing here reaches the network: requests that leave the local server are refused, and "Look up authors" is
- * answered by a stand-in for DataCite that holds the paper's real title, year and eight authors.
+ * answered by a stand-in for DataCite that holds the paper's real title, year and eight authors. The email window is drawn here and belongs to no program;
+ * the text in it is what "Copy as list" put on the clipboard.
  *
  *   docs/media/twtdash-demo.mp4    (H.264, no sound, faststart)
  *   docs/media/demo-poster.webp    (one frame with a play button)
@@ -43,7 +44,7 @@ const files = await serveStatic(stills, 5360);
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: join(work, 'profile'), args: ['--no-first-run', '--hide-scrollbars', '--lang=en-US'] });
 
 /* ---------- 1. Operate the app and write down what happens when ---------- */
-const film = { shots: [], cams: [], hands: [], presses: [], typing: [], captions: [], sheet: null, dark: Infinity, end: 0, poster: 0 };
+const film = { shots: [], cams: [], hands: [], presses: [], typing: [], captions: [], sheet: null, mail: null, dark: Infinity, end: 0, poster: 0 };
 const WHOLE = { x: APP.w / 2, y: APP.h / 2, zoom: 1 };
 let t = 0;
 
@@ -67,6 +68,7 @@ async function operate() {
     };
     window.__copied = '';
     navigator.clipboard.writeText = async (x) => void (window.__copied = x);
+    navigator.clipboard.write = async ([item]) => void (window.__rich = await (await item.getType('text/html')).text());
   }, NOW);
   await page.goto(`${app.url}?demo&theme=light&sync=synced#/home`, { waitUntil: 'networkidle2', timeout: 120_000 });
   await page.waitForSelector('main input[type="search"]');
@@ -146,7 +148,7 @@ async function operate() {
   cam(on(card, 2.15, 40, 0), 1.1);
   hold(1.4);
   film.poster = t;
-  hold(1.5);
+  hold(1.2);
 
   // Notes and tags
   caption('Add a note and tags');
@@ -184,7 +186,7 @@ async function operate() {
   cam(on(paper, 2.1, -65, 0), 1.0);
   hold(0.3);
   await point(await box('main [data-link] button', /Shared by 2 people/), 0.9, 0.6, 0.9);
-  hold(1.6);
+  hold(1.3);
 
   // Cite with authors
   caption('Cite a paper, with its authors');
@@ -210,8 +212,8 @@ async function operate() {
   const bib = await page.evaluate(() => window.__copied);
   if (AUTHORS.some(([, family]) => !bib.includes(family))) throw new Error(`demo: the citation lacks an author\n${bib}`);
   hold(0.35);
-  film.sheet = { from: t, to: t + 3.2, text: bib };
-  hold(3.0);
+  film.sheet = { from: t, to: t + 2.6, text: bib };
+  hold(2.4);
   await page.keyboard.press('Escape');
   await page.evaluate(() => (location.hash = '#/recall'));
   film.cams.push({ t: t - 0.2, dur: 0, ...WHOLE });
@@ -223,24 +225,53 @@ async function operate() {
   // Recall
   caption('Recall: a few saved posts a day');
   cam({ x: 620, y: APP.h, zoom: 1.3 }, 1.1);
-  hold(0.9);
+  hold(0.6);
   await point(await box('main button', /^\s*Got it/), 0.8, 0.6);
-  hold(0.4);
+  hold(0.3);
   await press(0.25, 900);
-  hold(1.2);
+  hold(0.8);
+
+  // Copy as list: two posts, pasted into an email. The window is drawn below; what is in it is what the app copied.
+  caption('Copy as list, and paste it in an email');
+  await page.evaluate(() => (location.hash = '#/library/all'));
+  film.cams.push({ t, dur: 0, x: 600, y: 200, zoom: 1.12 });
+  film.hands.push({ t, dur: 0, x: 980, y: 210 });
+  await page.mouse.move(980, 210);
+  await shot(0, 1500);
+  hold(0.2);
+  await point(await box('main button', /^\s*Select\b/), 0.6);
+  await press(0.12);
+  const two = await page.evaluate(() => [...document.querySelectorAll('main [data-id]')].slice(0, 2).map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; }));
+  for (const post of two) { await point(post, 0.5, 0.45, 0.35); await press(0.1); }
+  const out = await box('[data-bulk] button[aria-label]', /^\s*Export/);
+  cam({ x: out.x - 20, y: APP.h, zoom: 1.75 }, 0.7);
+  await point(out, 0.7);
+  await press(0.15);
+  await point(await box('[role="menuitem"]', /^\s*Copy as list/), 0.5, 0.4);
+  await press(0.12);
+  hold(0.15);
+  // Each paragraph as { quote, runs: [text, 'b' | 'a' | ''] }
+  const mail = await page.evaluate(() => [...new DOMParser().parseFromString(window.__rich ?? '', 'text/html').querySelectorAll('p')].map((p) => ({ quote: Boolean(p.closest('blockquote')), runs: [...p.childNodes].map((n) => [n.textContent, n.nodeName === 'STRONG' ? 'b' : n.nodeName === 'A' ? 'a' : '']) })));
+  if (mail.filter((p) => p.quote).length < 2) throw new Error('demo: nothing was copied as a list');
+  film.mail = { from: t, to: t + 2.8, body: mail };
+  hold(2.6);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  film.cams.push({ t: t - 0.2, dur: 0, ...WHOLE });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.mouse.move(700, 660);
+  film.hands.push({ t: t - 0.2, dur: 0, x: 420, y: 470 });
+  await shot(0, 5000);
 
   // Dark
   caption('Light or dark');
-  cam(WHOLE, 0.9);
-  await point(await box('button[aria-label="Toggle theme"]'), 0.9);
+  hold(0.3);
+  await point(await box('button[aria-label="Toggle theme"]'), 0.8);
   await press(0.35, 700);
   film.dark = film.shots.at(-1).t;
-  hold(0.6);
-  await point(await box('button, a', /^\s*Library\s*$/), 0.7);
-  await press(0.25, 1200);
-  hold(1.8);
+  hold(1.4);
   film.end = t;
-  t += 2.8;
+  t += 2.6;
   await page.close();
 }
 
@@ -294,6 +325,29 @@ function painter({ film, W, H, STRIP, APP, base }) {
     lines.forEach((l, i) => { g.fillStyle = /^ {2}author|^ {12}/.test(l) && (/author/.test(l) || lines.slice(0, i).reverse().find((q) => !/^ {12}/.test(q))?.includes('author')) ? '#2F49B8' : '#0E0F12'; g.fillText(l, 90, 190 + i * 52); });
     g.globalAlpha = 1;
   };
+  /** An email that somebody writes, in no particular program: the list as rich text, the way it was copied. */
+  const letter = (now) => {
+    const m = film.mail, a = clamp(Math.min((now - m.from) / 0.25, (m.to - now) / 0.2));
+    if (now < m.from || now >= m.to) return;
+    g.globalAlpha = a; g.fillStyle = '#E4E6EA'; g.fillRect(0, 0, W, AH); g.textBaseline = 'alphabetic';
+    const X = 90, Y = 36, WW = W - 180, L = X + 44, R = X + WW - 44;
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(X, Y, WW, AH + 40, 18); g.fill();
+    g.fillStyle = '#F4F5F7'; g.beginPath(); g.roundRect(X, Y, WW, 64, [18, 18, 0, 0]); g.fill();
+    g.fillStyle = '#0E0F12'; g.font = font(28, 600); g.fillText('New email', L, Y + 42);
+    [['To', 'Zoe'], ['Subject', 'The two posts I meant']].forEach(([k, v], i) => { const y = Y + 112 + i * 60; g.font = font(28); g.fillStyle = '#6B6F78'; g.fillText(k, L, y); g.fillStyle = '#0E0F12'; g.fillText(v, L + 130, y); g.fillStyle = '#DEE0E5'; g.fillRect(L, y + 22, R - L, 2); });
+    let y = Y + 246; const px = 30, lh = 42, p = clamp((now - m.from - 0.45) / 0.15);
+    g.globalAlpha = a * p;
+    for (const { quote, runs } of m.body) {
+      const x0 = L + (quote ? 28 : 0), top = y - 32; let x = x0;
+      for (const [text, kind] of runs) {
+        g.font = font(px, kind === 'b' ? 600 : 500); g.fillStyle = kind === 'a' ? '#2F49B8' : quote ? '#3B3E46' : '#0E0F12';
+        for (const w of text.split(/(?<=\s)/)) { const ww = g.measureText(w).width; if (x + ww > R && x > x0) { x = x0; y += lh; } g.fillText(w, x, y); if (kind === 'a') g.fillRect(x, y + 5, ww, 2); x += ww; }
+      }
+      if (quote) { g.fillStyle = '#C9CCD3'; g.fillRect(L, top, 5, y - top + 12); }
+      y += lh + (runs.some(([, k]) => k === 'a') && !quote ? 26 : 12);
+    }
+    g.globalAlpha = 1;
+  };
   window.draw = async (now) => {
     g.globalAlpha = 1;
     const i = film.shots.findLastIndex((s) => s.t <= now + 1e-6), s = film.shots[i], c = follow(film.cams, now, ['x', 'y', 'zoom']);
@@ -308,6 +362,7 @@ function painter({ film, W, H, STRIP, APP, base }) {
     g.globalAlpha = 1 - away; g.save(); g.translate((h.x - x0) * K * c.zoom, (h.y - y0) * K * c.zoom); const z = 2.1 * (1 - 0.14 * down); g.scale(z, z);
     g.lineJoin = 'round'; g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.stroke(arrow); g.fillStyle = '#0E0F12'; g.fill(arrow); g.restore(); g.globalAlpha = 1;
     sheet(now);
+    letter(now);
     // Caption strip
     const d = clamp((now - film.dark) / 0.35), tone = (a, b) => `rgb(${a.map((v, j) => Math.round(mix(v, b[j], d))).join()})`;
     g.fillStyle = tone([255, 255, 255], [10, 10, 11]); g.fillRect(0, AH, W, STRIP);
@@ -345,7 +400,7 @@ try {
   await page.evaluate(painter, { film, W, H, STRIP, APP, base: files.url });
 
   const mp4 = join(media, 'twtdash-demo.mp4');
-  const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-r', String(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', '-an', mp4], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-r', String(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', '-an', mp4], { stdio: ['pipe', 'inherit', 'inherit'] });
   const done = new Promise((ok, no) => enc.on('close', (code) => (code ? no(new Error(`ffmpeg ${code}`)) : ok())));
   for (let f = 0; f < Math.round(t * FPS); f++) {
     const png = Buffer.from(await page.evaluate((s) => window.draw(s), f / FPS), 'base64');

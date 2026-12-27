@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { version } from '../../../package.json';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { checkLibraryAfterUpdate, clearUpdated, libraryMark, libraryMarkItem, rememberUpdate, updatedItem, whatsNew } from '../after-update';
 import { EMPTY_UPDATE_STATE, markUpdateNoticed, markUpdateShown, unseenUpdate, updateStateItem } from '../update-check';
@@ -53,17 +54,18 @@ describe('the line after an update', () => {
 
   it('has what is new only for the version it was written for, in its own languages', () => {
     expect(whatsNew('0.0.1', 'en')).toBeUndefined();
-    expect(whatsNew('1.5.0', 'en')).toBeTruthy();
-    expect(whatsNew('1.5.0', 'hi')).toMatch(/[ऀ-ॿ]/);
-    expect(whatsNew('1.5.0', 'ta')).toBeUndefined();
+    // Fails when a release goes out without its news.
+    expect(whatsNew(version, 'en')).toBeTruthy();
+    expect(whatsNew(version, 'hi')).toMatch(/[ऀ-ॿ]/);
+    expect(whatsNew(version, 'ta')).toBeUndefined();
   });
 
-  it('names what people asked for, in two short sentences', () => {
-    const [en, hi] = [whatsNew('1.5.0', 'en')!, whatsNew('1.5.0', 'hi')!];
-    for (const word of [/import/i, /file/, /list/, /save a search/i, /notes/]) expect(en).toMatch(word);
-    for (const word of [/इंपोर्ट/, /फ़ाइल/, /सूची/, /सर्च|खोज/, /नोट/]) expect(hi).toMatch(word);
+  it('says it in two short sentences', () => {
+    const [en, hi] = [whatsNew(version, 'en')!, whatsNew(version, 'hi')!];
     expect(en.match(/[.!?](?= |$)/g)).toHaveLength(2);
     expect(hi.match(/।/g)).toHaveLength(2);
+    expect(en.length).toBeLessThan(220);
+    for (const word of [/access to x\.com/, /log in/, /import/, /list/]) expect(en).toMatch(word);
   });
 });
 

@@ -135,6 +135,16 @@ export async function run({ base, suite }) {
           assertEq([...ctx.log.external].join(), '', 'other hosts asked');
         });
 
+        await suite.check('the first-run screen over sample posts has one "Sync bookmarks": the one under the text', async () => {
+          await setHash(page, '#/welcome');
+          await page.waitForSelector('main [data-consent-text]', { timeout: 5000 });
+          const sync = await page.$$eval('main button', (l) => l.filter((b) => b.offsetParent && b.innerText.trim() === 'Sync bookmarks').map((b) => b.getAttribute('aria-describedby')));
+          assertEq(sync.join(), 'consent-text', 'Sync bookmarks');
+          assert(await page.$('main [data-demo-banner] [data-action="remove-demo"]'), 'no way to remove the samples');
+          await setHash(page, '#/home');
+          await page.waitForSelector('main [data-demo-banner] [data-action="demo-sync"]', { timeout: 5000 });
+        });
+
         await suite.check('"Remove sample data" (banner) empties the library', async () => {
           const ok = await page.evaluate(() => {
             const btn = document.querySelector('main [data-demo-banner] [data-action="remove-demo"]');
@@ -227,6 +237,13 @@ export async function run({ base, suite }) {
         assert(/New bookmarks are not being saved until you agree/.test(text) && /reads the posts X loads/.test(text), text);
       }
       assertEq((await idbAll(page, 'bookmarks')).length, samples.length + own.length, 'posts');
+      // Posts from a file, before any sync: one question with one button, not a second line that leads to it.
+      await page.click('main [data-demo-banner] [data-action="remove-demo"]');
+      await waitIdb(page, 'bookmarks', (r) => r.length === own.length, { timeout: 8000 });
+      await openApp(page, base, { query: 'consent=none&sync=never', hash: '#/home' });
+      await page.waitForSelector('main [data-consent-notice]', { timeout: 5000 });
+      assertEq(await page.$$eval('main button', (l) => l.filter((b) => b.offsetParent && b.innerText.trim() === 'Sync bookmarks').length), 1, 'Sync buttons beside the question');
+      await openApp(page, base, { query: 'consent=none&at=0', hash: '#/home' });
       await clickText(page, 'main [data-consent-notice] button', /^Not now$/);
       await page.waitForFunction(() => !document.querySelector('[data-consent-notice]'), { timeout: 5000 });
       await openApp(page, base, { query: 'again', hash: '#/home' });

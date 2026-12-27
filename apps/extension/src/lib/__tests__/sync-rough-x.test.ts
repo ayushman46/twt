@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { consentEnvelope, readMainEnvelope, type MainMessage } from '../bridge-protocol';
 import { db, ensureCategories } from '../db';
-import { backfillItem, lastSyncItem, syncStateItem } from '../storage';
+import { backfillItem, IDLE_SYNC, lastSyncItem, syncStateItem, wantedSyncItem } from '../storage';
 import { readReport, syncReport } from '../sync-report';
 import { FakeX, idOf, item, range, runSync, startBackground } from './sync-sim';
 
@@ -235,6 +235,55 @@ describe('X never opens', () => {
     await bg.events.updated!(7, { status: 'complete' });
     expect((await syncStateItem.getValue()).status).toBe('starting');
   });
+});
+
+it('with x.com withheld by the browser no tab is opened, and the answer says why', async () => {
+  const create = vi.fn(async () => ({ id: 7 }));
+  Object.assign(fakeBrowser.tabs, { create, update: async () => ({ id: 7 }), get: async () => ({ id: 7 }) });
+  const contains = vi.fn(async () => false);
+  Object.assign(fakeBrowser, { permissions: { contains } });
+  try {
+    expect(await bg.callOwn({ type: 'sync/start', source: 'bookmark', mode: 'full' })).toEqual({ ok: false, noAccess: true });
+    expect(contains).toHaveBeenCalledWith({ origins: ['https://x.com/*'] });
+    expect(create).not.toHaveBeenCalled();
+    contains.mockResolvedValue(true);
+    expect(await bg.callOwn({ type: 'sync/start', source: 'bookmark', mode: 'full' })).toMatchObject({ ok: true });
+  } finally {
+    Object.assign(fakeBrowser, { permissions: undefined });
+  }
+});
+
+it('a page X had sent before Stop still counts for that sync, in its history too; one asked for later does not', async () => {
+  const at = Date.now();
+  await syncStateItem.setValue({ ...(await syncStateItem.getValue()), source: 'bookmark', mode: 'full', status: 'running', runId: 'r', tabId: 7, startedAt: at - 9000, found: 40, added: 40 });
+  await bg.callOwn({ type: 'sync/stop' });
+  const page = (from: number, asked: number) => bg.call({ type: 'capture/timeline', source: 'bookmark', op: 'Bookmarks', tweets: range(from, from + 5).map(item), entryCount: 5, at: asked }, 7);
+  await page(0, at - 500);
+  expect(await syncStateItem.getValue()).toMatchObject({ status: 'stopped', reason: 'userStopped', found: 45, added: 45 });
+  expect(await db.syncRuns.get('r')).toMatchObject({ found: 45, added: 45 });
+  await page(5, Date.now() + 1000);
+  expect(await syncStateItem.getValue()).toMatchObject({ found: 45 });
+});
+
+it('allowed on x.com after the popup asked and was closed by the question: the sync it wanted starts, once', async () => {
+  const create = vi.fn(async () => ({ id: 7 }));
+  Object.assign(fakeBrowser.tabs, { create, update: async () => ({ id: 7 }), get: async () => ({ id: 7 }) });
+  const allow = () => bg.events.allowed!({ origins: ['https://x.com/*'] });
+  await allow();
+  expect(create).not.toHaveBeenCalled();
+  await wantedSyncItem.setValue({ source: 'bookmark', mode: 'full', at: Date.now() });
+  await bg.events.allowed!({ origins: ['https://api.openai.com/*'] });
+  expect(create).not.toHaveBeenCalled();
+  await allow();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(await syncStateItem.getValue()).toMatchObject({ status: 'starting', source: 'bookmark' });
+  await allow();
+  expect(create).toHaveBeenCalledTimes(1);
+  // Asked long ago, and allowed now for another reason.
+  await syncStateItem.setValue(IDLE_SYNC);
+  await wantedSyncItem.setValue({ source: 'bookmark', mode: 'full', at: Date.now() - 10 * 60_000 });
+  await allow();
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 it('an update of twtdash during a sync is named as the reason', async () => {

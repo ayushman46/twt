@@ -23,9 +23,9 @@ export const libraryMarkItem = storage.defineItem<LibraryMark | null>('local:lib
 
 /** What this version brought, in two short sentences. It is for the version it names: at the next release it is written anew. */
 const NEWS: VersionInfo = {
-  version: '1.5.0',
-  notes: 'New: import posts from a file, copy posts as a list, and save a search to the sidebar. Your notes stay out of copies unless you include them.',
-  notesHi: 'नया: फ़ाइल से पोस्ट इंपोर्ट करें, पोस्ट सूची के रूप में कॉपी करें और खोज को साइडबार में सेव करें। आपके नोट्स कॉपी में तभी जाते हैं, जब आप उन्हें शामिल करें।',
+  version: '1.5.1',
+  notes: 'Fixed: sync asks for access to x.com when your browser withholds it, and goes on by itself after you log in to X. You can now also import posts from a file and copy posts as a list.',
+  notesHi: 'ठीक किया: ब्राउज़र ने x.com की अनुमति रोक रखी हो, तो सिंक अनुमति मांगता है, और X में लॉग इन करने के बाद अपने-आप आगे बढ़ता है। अब फ़ाइल से पोस्ट इंपोर्ट और पोस्ट सूची के रूप में कॉपी भी कर सकते हैं।',
 };
 
 export const whatsNew = (version: string, locale: string): string | undefined => (version === NEWS.version ? notesIn(NEWS, locale) : undefined);

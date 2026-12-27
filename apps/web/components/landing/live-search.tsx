@@ -74,7 +74,7 @@ export function LiveSearch({
   total,
   first,
 }: {
-  t: DemoCopy;
+  t: Omit<DemoCopy, "caption">;
   /** With the number of sample posts in each. */
   categories: Array<{ id: string; name: string; count: number }>;
   total: number;

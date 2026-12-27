@@ -38,7 +38,7 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
           <>
             Browsers word it much like this when you install. On x.com, twtdash reads the posts X loads for you in memory; only
             the ones you bookmark (or like, if you turn that on) are saved, on your device. It also reads which X account is
-            signed in, to save only your own likes and keep your accounts apart, and stores your X handle and account
+            signed in, to save only your own likes, keep your accounts apart and go on with a sync after you log in, and stores your X handle and account
             number in this browser. “Change” covers the sync panel it shows on the page, opening and scrolling your
             bookmarks or likes page during a sync, opening X’s login page if you’re logged out, and pressing X’s own “Retry” button if X asks it to slow down. twtdash never posts,
             likes, follows or deletes anything on X.
@@ -81,7 +81,7 @@ const COPY: Record<"en" | "hi", { items: Item[]; notAsked: { title: string; body
             इंस्टॉल करते समय ब्राउज़र इसे लगभग इन्हीं शब्दों में दिखाते हैं। x.com पर twtdash उन पोस्ट को मेमोरी में पढ़ता है जो X आपके
             लिए लोड करता है; सेव सिर्फ़ वही होती हैं जिन्हें आप बुकमार्क करते हैं (या लाइक करते हैं, अगर आपने यह चालू किया हो),
             और वे भी आपके डिवाइस पर। यह यह भी पढ़ता है कि कौन-सा X अकाउंट साइन इन है, ताकि सिर्फ़ आपके अपने लाइक सेव
-            हों और आपके अलग-अलग अकाउंट की पोस्ट अलग रहें। आपका X हैंडल और अकाउंट नंबर इसी ब्राउज़र में सेव होते हैं।
+            हों, आपके अलग-अलग अकाउंट की पोस्ट अलग रहें और लॉग इन करने के बाद सिंक आगे बढ़ सके। आपका X हैंडल और अकाउंट नंबर इसी ब्राउज़र में सेव होते हैं।
             “बदलना” का मतलब: पेज पर सिंक का पैनल दिखाना, सिंक के दौरान आपका बुकमार्क या लाइक पेज खोलना और स्क्रॉल करना, लॉग इन न होने पर X का लॉगिन पेज खोलना, और X के धीमा करने को कहने पर
             X का अपना “Retry” बटन दबाना। twtdash X पर कभी कुछ पोस्ट, लाइक, फ़ॉलो या डिलीट नहीं करता।
           </>

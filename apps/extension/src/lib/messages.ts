@@ -18,8 +18,9 @@ export interface MessageMap {
   /** Undo a save from the on-X toast: removes it from twtdash only, never from X. */
   'capture/undo': { req: { source: Source; tweetId: string }; res: { ok: boolean } };
   'capture/folders': { req: { folders: XFolder[] }; res: { ok: boolean } };
-  'capture/viewer': { req: { handle: string }; res: { ok: boolean } };
-  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode; /** Nothing was started: the user has not agreed to it yet (see ./consent). */ needsConsent?: boolean } };
+  /** Somebody is logged in to X. null: the page does not say who. */
+  'capture/viewer': { req: { handle: string | null }; res: { ok: boolean } };
+  'sync/start': { req: { source: Source; mode: SyncMode }; res: { ok: boolean; reason?: SyncReason; mode?: SyncMode; /** Nothing was started: the user has not agreed to it yet (see ./consent). */ needsConsent?: boolean; /** Nothing was started: the browser keeps twtdash off x.com (see ./x-access). */ noAccess?: boolean } };
   'sync/claim': { req: Record<string, never>; res: { task: SyncTask | null } };
   /** The sync page is going away: if no page of the tab takes the run over, it has stopped. */
   'sync/leaving': { req: { runId: string }; res: { ok: boolean } };

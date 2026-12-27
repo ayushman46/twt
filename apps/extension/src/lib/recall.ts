@@ -690,6 +690,8 @@ export function sessionMatches(session: RecallSession | null | undefined, prefs:
   if (!session || session.day !== today || session.limit !== prefs.cardsPerDay || session.filter !== filterKey(prefs)) return false;
   // An empty plan (nothing to review) is worth retrying when new posts arrive.
   if (!session.ids.length && libSize !== undefined && libSize !== session.libSize) return false;
+  // Planned over the first posts of an import: a short plan grows with the library, until the first answer.
+  if (!session.reviewed.length && session.ids.length < session.limit && libSize !== undefined && libSize > session.libSize) return false;
   return true;
 }
 

@@ -382,6 +382,31 @@ try {
     return { data };
   }, { timeout: 160_000 });
 
+  await check('14. signed out, then logged in on the X tab: the import goes on by itself, and nothing says signed out any more', async () => {
+    const data = {};
+    for (const [name, press] of [['from X’s own login page, which goes on to Home', false], ['from “Log in to X” in twtdash', true]]) {
+      await fresh();
+      x({ loggedout: true });
+      const s = await sync();
+      assert(s.reason === 'loggedOut' && s.awaitingLogin, told(s));
+      if (press) assert((await dash.evaluate((m) => chrome.runtime.sendMessage(m), { type: 'sync/focus' }))?.ok, 'the login page did not open');
+      await sleep(4000);
+      assert((await storageGet('syncState')).runId === s.runId, `${name}: went on before anyone had logged in`);
+      const since = Date.now();
+      sim.state.loggedout = false;
+      const next = await until(async () => {
+        const st = await storageGet('syncState');
+        return st.runId !== s.runId && ['done', 'stopped', 'error'].includes(st.status) ? st : null;
+      }, `${name}: the import to go on`, 60_000);
+      isDone(next);
+      assert(next.resumed, 'not started by the login');
+      assert(((await storageGet('viewer'))?.seenAt ?? 0) > s.finishedAt, 'the login was not noted');
+      await hasAll();
+      data[name] = `${Math.round((Date.now() - since) / 1000)}s`;
+    }
+    return { data };
+  }, { timeout: 240_000 });
+
   if (args.includes('--large')) {
     /** With no page of twtdash open, and with the dashboard open and the background stopped after the first stretch. */
     const update = async (open) => {

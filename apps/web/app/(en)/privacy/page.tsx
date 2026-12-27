@@ -106,8 +106,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Which X account is yours</strong> — your X handle, read from the page, and your X account number, read from
-          a cookie X sets (<code>twid</code>). twtdash uses them to open your own likes page and to keep apart the posts of
-          different accounts. The handle and the number are stored in this browser, the number with each post you saved. The
+          a cookie X sets (<code>twid</code>). twtdash uses them to open your own likes page, to keep apart the posts of
+          different accounts, and to notice that you have logged in, so that a sync you started can go on. The handle and the number are stored in this browser, the number with each post you saved. The
           cookie itself is not kept or sent anywhere.
         </li>
         <li>
@@ -158,7 +158,8 @@ export default function PrivacyPage() {
       <p>
         The extension&apos;s content scripts run only on <code>x.com</code> and <code>twitter.com</code>. Once you have agreed,
         twtdash reads the answers X&apos;s own pages receive and picks out the posts in them, so it has the full post the moment
-        you bookmark one. Up to 2,000 of these posts stay in the memory of the X tab and are gone when it closes.
+        you bookmark one. Up to 2,000 of these posts stay in the memory of the X tab and are gone when it closes. When a page of X loads, its answers, and the account number they belong to, wait unread in that tab for a
+        moment (10 seconds at most) until twtdash knows whether you have agreed. If you have not, they are dropped.
       </p>
       <p>
         Only the posts you bookmark (or like, if you turn that on) are saved: when you press &ldquo;Sync bookmarks&rdquo; and

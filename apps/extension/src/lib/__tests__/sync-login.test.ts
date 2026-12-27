@@ -6,6 +6,7 @@ import { deleteBookmarks } from '../actions';
 import { db, ensureCategories } from '../db';
 import { clearUntouchedDemo, loadDemoLibrary } from '../demo';
 import { buildIndiaDemoPosts } from './eval/demo-india';
+import { loggedOutOfX } from '../sync-status';
 import { IDLE_SYNC, LOGIN_WAIT_MS, syncStateItem, viewerItem, type SyncState } from '../storage';
 import { idOf, item, range, runSync, startBackground, tweet } from './sync-sim';
 
@@ -107,6 +108,34 @@ describe('logged out of X', () => {
     const s = await syncStateItem.getValue();
     expect(s).toMatchObject({ status: 'starting', resumed: true });
     expect(s.runId).not.toBe(first);
+  });
+
+  it('goes on after a login on the rebuilt site, where no page says who that is; the login page itself is none', async () => {
+    let first: string | undefined;
+    await runSync(bg, range(0, 60), {
+      mode: 'full',
+      setup: (x) => Object.assign(x, { site: 'rebuilt', path: '/i/jf/onboarding/web' }),
+      after: async (page) => {
+        first = (await syncStateItem.getValue()).runId;
+        await page.goTo('/i/flow/login');
+        expect(await syncStateItem.getValue()).toMatchObject({ status: 'error', reason: 'loggedOut', runId: first });
+        expect(loggedOutOfX(await syncStateItem.getValue(), await viewerItem.getValue())).toBe(true);
+        await page.goTo('/home');
+      },
+    });
+    const s = await syncStateItem.getValue();
+    expect(s).toMatchObject({ status: 'starting', resumed: true });
+    expect(s.runId).not.toBe(first);
+  });
+
+  it('a login without a name keeps the name known before', async () => {
+    await viewerItem.setValue({ handle: 'me', seenAt: 1 });
+    const s = await loggedOut();
+    await bg.call({ type: 'capture/viewer', handle: null, at: Date.now() }, 8);
+    const viewer = await viewerItem.getValue();
+    expect(viewer?.handle).toBe('me');
+    expect(viewer!.seenAt).toBeGreaterThan(1);
+    expect(s.runId).toBe('run_1');
   });
 
   it('cancelled in the dashboard: the card on X goes away, and does not come back', async () => {

@@ -207,7 +207,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
   function rebuilt(req, res, url) {
     const own = (kind) => (kind === 'like' ? (state.empty ? [] : likes()) : kind === 'folder' ? folder() : library().map((p) => ({ ...p, gone: isTomb(p) })));
     const page = (body) => {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'twid=u%3D900; Path=/; Domain=x.com; Secure' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': `twid=u%3D900; Path=/; Domain=x.com; Secure${state.loggedout ? '; Max-Age=0' : ''}` });
       const parts = [body].flat();
       const next = () => (parts.length > 1 ? (res.write(parts.shift()), setTimeout(next, 150)) : res.end(parts[0]));
       next();
@@ -246,7 +246,7 @@ export function createSim({ posts = 90, tombstoneEvery = 23 } = {}) {
     if (kind && state.lockedPage) return go('/account/access'), true;
     if (url.pathname === '/i/bookmarks' && !state.softRedirect) return go('/i/history'), true;
     if (kind) return page(newListPage(kind, newList(kind, own(kind), '', state), state)), true;
-    if (url.pathname === '/home') return page(NEW_HOME), true;
+    if (url.pathname === '/home') return state.loggedout ? go('/i/jf/onboarding/web?mode=login') : page(NEW_HOME), true;
     if (url.pathname === '/account/access') return page(NEW_LOCKED), true;
     if (/^\/i\/(jf\/onboarding|flow\/login)/.test(url.pathname)) return page(NEW_LOGIN), true;
     return false;

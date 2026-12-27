@@ -24,7 +24,7 @@ export function SectionHeading({ id, title, description, className }: { id?: str
 export function Section({ id, labelledBy, children, className }: { id?: string; labelledBy: string; children: ReactNode; className?: string }) {
   return (
     <section id={id} aria-labelledby={labelledBy} className={className}>
-      <div className="container-page py-14 sm:py-20 lg:py-24">{children}</div>
+      <div className="container-page py-12 sm:py-18 lg:py-20">{children}</div>
     </section>
   );
 }

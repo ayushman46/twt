@@ -700,6 +700,7 @@ export function RecallView() {
         <CaughtUp
           now={now}
           filtered={filtered}
+          unread={libReady && lib.bookmarks.length > 0 && lib.bookmarks.every((b) => b.partial)}
           streakSafe={streak.current > 0 && !streak.atRisk}
           onIncludeAll={() => void updateRecallPrefs({ categories: [], everything: true })}
           // Put off or archived, the posts are gone but the library may hold others. On a rest day it was just asked.

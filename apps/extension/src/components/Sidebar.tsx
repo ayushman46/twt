@@ -748,7 +748,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
 
   const settingsActive = route.page === 'settings';
   const update = useUnseenUpdate();
-  const settingsTip = [t('nav.settings'), update ? t('update.title', { version: update.version }) : '', viewer ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
+  const settingsTip = [t('nav.settings'), update ? t('update.title', { version: update.version }) : '', viewer?.handle ? `@${viewer.handle}` : '', loggedOut ? t('sidebar.loggedOut') : ''].filter(Boolean).join(' · ');
 
   if (rail) {
     return (

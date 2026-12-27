@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
 import { catName, t, tMaybe, useLocale, useT, type MessageKey } from '@/i18n';
 import { fmtCompact, fmtDate, fmtMonthDay, fmtNumber } from '@/lib/format';
+import { RANK_MIN } from '@/lib/habits';
 import { usePaintMark } from '@/lib/perf';
 import type { Scope } from '@/lib/query';
 import { withLibraryAddress } from '@/lib/url-state';
@@ -149,7 +150,9 @@ export function InsightsView() {
     }
   };
   const usual = useMemo(() => defaultRange(lib.bookmarks), [lib.bookmarks]);
-  const range = chosen ?? usual;
+  /** Too few posts for a pattern: no periods to choose from, no chart, no best of three. */
+  const tiny = !lib.loading && !lib.partial && lib.bookmarks.length < RANK_MIN;
+  const range = tiny ? 'all' : (chosen ?? usual);
 
   const { posts, timed, undated, line, when, mix, savedIn, shift } = useMemo(() => {
     const now = Date.now();
@@ -171,8 +174,8 @@ export function InsightsView() {
   // Nothing to filter in an empty library: the bar is the title alone.
   const header = (
     <>
-      <PageHeader title={t('nav.insights')} actions={empty ? undefined : picker('max-sm:hidden')} />
-      {empty ? null : <div className="py-1 sm:hidden">{picker('')}</div>}
+      <PageHeader title={t('nav.insights')} actions={empty || tiny ? undefined : picker('max-sm:hidden')} />
+      {empty || tiny ? null : <div className="py-1 sm:hidden">{picker('')}</div>}
     </>
   );
 
@@ -228,7 +231,13 @@ export function InsightsView() {
     <>
       <Page className="@container">
         {header}
-        {undated ? <p className="pt-2 text-[13px] leading-5 text-muted">{t(range !== 'all' ? 'insights.undated' : timed.length ? 'insights.undatedAll' : 'insights.undatedOnly', { count: undated })}</p> : null}
+        {tiny ? (
+          <div data-insights-tiny className="pt-6">
+            <h2 className="text-[24px] leading-8 font-semibold tracking-[-0.015em] text-fg">{t('insights.tiny', { count: total })}</h2>
+            <p className="mt-1.5 text-body text-fg-2">{t('insights.tinyNote', { min: RANK_MIN })}</p>
+          </div>
+        ) : null}
+        {undated && !tiny ? <p className="pt-2 text-[13px] leading-5 text-muted">{t(range !== 'all' ? 'insights.undated' : timed.length ? 'insights.undatedAll' : 'insights.undatedOnly', { count: undated })}</p> : null}
 
         {!total ? (
           <EmptyState
@@ -255,7 +264,7 @@ export function InsightsView() {
                 </p>
               </section>
             ) : null}
-            {line.buckets.length > 2 ? <OverTime line={line} /> : null}
+            {line.buckets.length > 2 && !tiny ? <OverTime line={line} /> : null}
 
             <div className="grid grid-cols-1 gap-x-16 gap-y-16 @4xl:grid-cols-2">
               <Section
@@ -333,7 +342,7 @@ export function InsightsView() {
                 </Section>
               </div>
 
-              {mix.popular.length ? (
+              {mix.popular.length && !tiny ? (
                 <Section id="popular" className="@4xl:col-span-2" title={t('insights.popularTitle', { likes: fmtCompact(mix.popular[0]!.metrics.likes) })} note={t('insights.popularSub')}>
                   <ol className="-mx-3 gap-x-10 @4xl:columns-2">
                     {mix.popular.map((b) => (

@@ -16,7 +16,7 @@ describe('status line', () => {
     expect(syncStatusText({ kind: 'interrupted', source: 'bookmark' })).toBe('Import was interrupted');
     expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full', reason: 'loggedOut' })).toBe('Last sync failed — you’re logged out of X');
     expect(syncStatusText({ kind: 'failed', source: 'bookmark', mode: 'full' })).toBe('Last sync failed — it didn’t finish');
-    expect(syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'quick', reason: 'userStopped', found: 1 })).toBe('Stopped at 1 post — you stopped it');
+    expect(syncStatusText({ kind: 'stopped', source: 'bookmark', mode: 'quick', reason: 'userStopped', found: 1 })).toBe('Stopped after reading 1 post — you stopped it');
     expect(syncStatusText({ kind: 'synced', at: Date.now() - 2 * 3_600_000 })).toMatch(/^Synced /);
   });
 
@@ -109,7 +109,7 @@ describe('result of a run', () => {
   it('stopped and failed runs carry the reason and a way forward', () => {
     expect(syncResult(run({ status: 'stopped', reason: 'tabClosed', found: 58 }))).toEqual({
       kind: 'info',
-      title: 'Stopped at 58 posts — the X tab was closed',
+      title: 'Stopped after reading 58 posts — the X tab was closed',
       retry: { label: 'Resume', mode: 'full' },
     });
     expect(syncResult(run({ status: 'error', reason: 'loggedOut' }))).toEqual({

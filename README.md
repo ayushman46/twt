@@ -25,7 +25,7 @@ twtdash is a free browser extension that turns your X bookmarks into a library: 
 
 You can [try the search on the website](https://twtdash.vercel.app/#try) before you install anything.
 
-1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep, such as `Documents\twtdash`. The browser runs twtdash from there, so don't move, rename or delete it.
+1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep, such as `C:\Users\<you>\twtdash`. The browser runs twtdash from there, so don't move, rename or delete it.
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`, `opera://extensions`) and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the folder that contains `manifest.json`. It worked if twtdash opens in a new tab.
 4. To look around first, choose **Explore sample data**. It needs no X account.
@@ -59,7 +59,7 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 ## Features
 
 <a href="docs/media/twtdash-demo.mp4"><img src="docs/media/demo-poster.webp" alt="Play the video. The picture shows a saved post, found by typing a sentence." width="100%" /></a>
-<p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the video</a> (39 seconds, no sound). It uses the sample posts. The posts and people are made up; the paper and its authors are real, looked up in a stand-in for DataCite.</sub></p>
+<p align="center"><sub><a href="docs/media/twtdash-demo.mp4">Play the video</a> (42 seconds, no sound). It uses the sample posts. The posts and people are made up; the paper and its authors are real, looked up in a stand-in for DataCite. The email window is drawn for the video; the text in it is what twtdash copied.</sub></p>
 
 - **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type, on Home or in the Library. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. A whole sentence works too: small words are set aside. It finds other forms of a word, and if nothing matches it tries nearby spellings and a short list of related words, such as annual for yearly. Save a search under a name, and it stays in the sidebar under Smart views. In Chrome, type `tw` and a space in the address bar to search from any tab.
 - **Sorting by topic.** Each post goes into one of 18 categories, on your device. Move a post that landed in the wrong place, or add categories and keywords of your own.

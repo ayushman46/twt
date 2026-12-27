@@ -3,11 +3,12 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
 import { consentGivenAt } from '@/lib/consent';
-import { send } from '@/lib/messages';
+import { send, type MessageMap } from '@/lib/messages';
 import { backfillItem, isSyncActive, syncStateItem, waitsForLogin, type SyncMode } from '@/lib/storage';
 import { backfillComplete, foundNone, primaryAction, type SyncAction } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncActionShort, syncNeedsAttention, syncResult, syncStatusShort, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
+import { requestXAccess } from '@/lib/x-access';
 import { navigate } from '@/hooks/route';
 import { useSyncView } from '@/hooks/sync';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from './ui/overlays';
@@ -23,8 +24,9 @@ const SYNC_TOAST = 'twtdash-sync';
  */
 export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'quick'): Promise<boolean> {
   watchSyncResults();
+  await requestXAccess();
   try {
-    const res = (await consentGivenAt()) ? await send('sync/start', { source, mode }) : { ok: false, needsConsent: true };
+    const res: MessageMap['sync/start']['res'] = (await consentGivenAt()) ? await send('sync/start', { source, mode }) : { ok: false, needsConsent: true };
     if (res.needsConsent) {
       // The text to agree to, and the one button that does, are on the welcome screen.
       navigate('#/welcome');
@@ -32,7 +34,7 @@ export async function startSync(source: Source = 'bookmark', mode: SyncMode = 'q
       return false;
     }
     if (!res.ok) {
-      toast.error(t('sync.couldNotStart'), { id: SYNC_TOAST, description: t('sync.couldNotStartDesc') });
+      toast.error(t('sync.couldNotStart'), { id: SYNC_TOAST, description: t(res.noAccess ? 'sync.noAccess' : 'sync.couldNotStartDesc') });
       return false;
     }
     // X can be open, or the run over, before this answer is here: then "Opening X…" would cover what came of it.
@@ -88,7 +90,11 @@ export function watchSyncResults() {
   if (watching) return;
   watching = true;
   syncStateItem.watch(async (s, prev) => {
-    if (!prev || !isSyncActive(prev)) return;
+    if (!prev) return;
+    // A page X had sent before Stop came in after it: the message on the screen counts it too.
+    const more = s.runId === prev.runId && s.status === 'stopped' && prev.status === 'stopped' && s.found > prev.found;
+    if (more && !toast.getToasts().some((x) => x.id === SYNC_TOAST)) return;
+    if (!more && !isSyncActive(prev)) return;
     if (isSyncActive(s)) {
       // X is open and the run has started: "Opening X…" has done its job.
       if (prev.status === 'starting' && s.status !== 'starting') toast.dismiss(SYNC_TOAST);

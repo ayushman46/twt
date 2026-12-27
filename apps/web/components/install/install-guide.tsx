@@ -23,7 +23,7 @@ import { ButtonLink, buttonClasses } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
 import { DownloadLabel } from "@/lib/install-cta";
-import { mailHref } from "@/lib/send";
+import { mailHref, sendCopy } from "@/lib/send";
 import { BRAND } from "@twtdash/shared";
 import { formatReleaseDate, RELEASE, releaseNotes } from "@/lib/release";
 import { CHROME_STORE_URL, CONTACT, DOWNLOADS, FIREFOX_ADDON_URL, ISSUES_ARE_PUBLIC, SITE_URL, SUPPORT_EMAIL, SUPPORT_LABEL, SUPPORT_URL } from "@/lib/site";
@@ -82,7 +82,7 @@ interface Copy {
   /** Said before the steps while there is no signed add-on. "Firefox" leads to its steps. */
   firefoxLimit: ReactNode;
   copyLabels: CopyLabels;
-  chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
+  chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: ReactNode; updateNote: ReactNode };
   firefox: { title: string; lead: ReactNode; steps: StepCopy[]; note: ReactNode };
   firstSync: { title: string; lead: string; rules: string; beta: ReactNode; steps: StepCopy[] };
   update: { title: string; lead: string; latest: (version: string, date: string) => string; steps: StepCopy[]; empty: ReactNode; firefox: ReactNode; backup: ReactNode };
@@ -108,7 +108,7 @@ const EN: Copy = {
       <a href="#firefox" className="link-inline">
         Firefox
       </a>{" "}
-      removes twtdash each time it restarts, so use it there only to try it.
+      removes twtdash and its library each time it restarts, so use it there only to try it.
     </>
   ),
   sha: {
@@ -121,8 +121,7 @@ const EN: Copy = {
         <a href={CHECKSUMS_ON_GITHUB} className="link-inline">
           copy on GitHub
         </a>
-        . A match means the download wasn’t damaged or swapped on its way to you. It can’t prove that this site itself wasn’t
-        tampered with.
+        . A match can’t prove that this site itself wasn’t tampered with.
       </>
     ),
   },
@@ -130,7 +129,26 @@ const EN: Copy = {
   chrome: {
     title: "Chrome, Edge, Brave, Arc and Opera",
     lead: "Download it, unzip it, and show your browser the folder.",
-    devModeSafe: "Developer mode only lets your browser load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256 checksum in step 1.",
+    devModeSafe: (
+      <>
+        Developer mode only lets your browser load an extension from a folder. Only load extensions you trust, and download twtdash
+        from this site only, not from a file or link someone sent you.
+        {CHROME_STORE_URL ? null : (
+          <span className="mt-2 block">
+            Chrome may later show “Review 1 extension that may be unsafe” and suggest removing twtdash, because it is not in the Chrome
+            Web Store. Take that seriously. You can{" "}
+            <a href={BRAND.repoUrl} className="link-inline">
+              read the code
+            </a>
+            , compare the checksum in step 1 and see{" "}
+            <a href="#permissions" className="link-inline">
+              what it can access
+            </a>
+            . Keeping or removing it is your choice.
+          </span>
+        )}
+      </>
+    ),
     steps: [
       { title: "Download the zip", body: null },
       {
@@ -139,15 +157,15 @@ const EN: Copy = {
           <>
             <p className="off-mac">
               <Kbd>Windows:</Kbd> open Downloads, right-click <code className={code}>twtdash-chrome</code> and choose{" "}
-              <Kbd>Extract All</Kbd>. In the box, change the end of the path from{" "}
-              <code className={code}>Downloads\twtdash-chrome</code> to <code className={code}>Documents\twtdash</code>, then
-              press <Kbd>Extract</Kbd>.
+              <Kbd>Extract All</Kbd>. Change <code className={code}>Downloads\twtdash-chrome</code> to{" "}
+              <code className={code}>twtdash</code>, so the path reads <code className={code}>C:\Users\{"<you>"}\twtdash</code>. Copy it for step 4, then press{" "}
+              <Kbd>Extract</Kbd>.
             </p>
             <p className="off-windows">
               <Kbd>Mac:</Kbd> open Downloads and double-click the zip. Rename the new folder to{" "}
               <code className={code}>twtdash</code> and move it to Documents.
             </p>
-            <p>Your browser runs twtdash from this folder. If you delete, rename or move it, twtdash stops working.</p>
+            <p>If you delete, rename or move this folder, twtdash stops working.</p>
           </>
         ),
         figure: <UnzipFigure />,
@@ -186,11 +204,16 @@ const EN: Copy = {
       {
         title: "Press “Load unpacked” and choose the folder",
         body: (
-          <p>
-            Press <Kbd>Load unpacked</Kbd>, open Documents, click the <code className={code}>twtdash</code> folder once, and press{" "}
-            <Kbd>Select Folder</Kbd>
-            <span className="off-windows"> (on a Mac, <Kbd>Select</Kbd>)</span>.
-          </p>
+          <>
+            <p className="off-mac">
+              <Kbd>Windows:</Kbd> press <Kbd>Load unpacked</Kbd>, paste the path from step 2 into the <Kbd>Folder</Kbd> box and press{" "}
+              <Kbd>Select Folder</Kbd>.
+            </p>
+            <p className="off-windows">
+              <Kbd>Mac:</Kbd> press <Kbd>Load unpacked</Kbd>, open Documents, click the <code className={code}>twtdash</code> folder once and
+              press <Kbd>Select</Kbd>.
+            </p>
+          </>
         ),
         figure: (
           <div className="space-y-3">
@@ -202,14 +225,15 @@ const EN: Copy = {
           title: "Something not right?",
           items: [
             <>
-              <Kbd>There is no twtdash folder in Documents</Kbd>: the zip isn’t unzipped yet, or went somewhere else. Go back to step 2.
+              <Kbd>You can’t find the twtdash folder</Kbd>: OneDrive may have moved your Documents, so the picker shows a different one. On Windows,
+              paste the whole path: <code className={code}>C:\Users\{"<you>"}\twtdash</code>. If it isn’t there either, unzip again as in step 2.
             </>,
             <>
               <Kbd>“Manifest file is missing or unreadable”</Kbd>: you picked the folder above or below. Choose the one named{" "}
               <code className={code}>twtdash</code> that has <code className={code}>manifest.json</code> directly inside.
             </>,
             <>
-              <Kbd>The folder looks empty in the picker</Kbd>: that’s normal, files are hidden. Press <Kbd>Select Folder</Kbd>.
+              <Kbd>The folder looks empty in the picker</Kbd>: that’s normal. The picker hides files.
             </>,
           ],
         },
@@ -249,7 +273,7 @@ const EN: Copy = {
           . To try a build by hand, load it as a temporary add-on.
         </>
       ) : (
-        "Here twtdash can only be loaded as a temporary add-on. Firefox removes it each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge."
+        "Firefox can load twtdash only as a temporary add-on, and removes it each time it restarts. For daily use, choose Chrome or Edge."
       ),
     steps: [
       { title: "Download the Firefox build", body: <p>Unzip it into a folder you’ll keep.</p> },
@@ -274,13 +298,16 @@ const EN: Copy = {
         ),
       },
     ],
-    note: FIREFOX_ADDON_URL
-      ? "Firefox removes temporary add-ons when it restarts. The one from Firefox Add-ons stays."
-      : "Firefox keeps a temporary add-on only until it restarts. Your browser’s other add-ons are not affected.",
+    note: (
+      <>
+        A temporary add-on’s library goes when Firefox restarts. To keep it, first save a <Kbd>Full backup</Kbd> under{" "}
+        <Kbd>Settings → Data &amp; export</Kbd>, then restore it once you have loaded twtdash again.
+      </>
+    ),
   },
   firstSync: {
     title: "Your first sync",
-    lead: "twtdash reads X’s own page data, so there’s no API key or paid X plan involved.",
+    lead: "You need no API key and no paid X plan.",
     rules: "twtdash scrolls your X bookmarks page to read it; X’s rules restrict automation, and those rules apply to your account.",
     beta: (
       <>
@@ -288,19 +315,23 @@ const EN: Copy = {
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>
-        . The report under <Kbd>Settings → Sync &amp; capture</Kbd> helps us: you can read all of it before you copy it, and it
-        is made without posts or names.
+        . The report under <Kbd>Settings → Sync &amp; capture</Kbd> helps us. It is made without posts or names, and you can read it first.
       </>
     ),
     steps: [
       {
         title: "Click “Sync bookmarks”",
         body: (
-          <p>
-            First log in to x.com in this same browser; twtdash never asks for your password. Then press{" "}
-            <Kbd>Sync bookmarks</Kbd> in the tab twtdash opened, or behind its icon in the toolbar. It opens your X bookmarks in a
-            new tab and scrolls through them for you.
-          </p>
+          <>
+            <p>
+              First log in to x.com in this same browser; twtdash never asks for your password. Then press <Kbd>Sync bookmarks</Kbd> in the
+              tab twtdash opened. It opens your X bookmarks in a new tab and scrolls through them.
+            </p>
+            <p>
+              If the browser asks about x.com, choose <Kbd>Allow</Kbd>. Sync won’t start? Open <ExtensionsAddress />, press <Kbd>Details</Kbd> on the twtdash card and allow x.com under{" "}
+              <Kbd>Site access</Kbd>.
+            </p>
+          </>
         ),
         figure: <WelcomeFigure tab="twtdash" title="Your X bookmarks, sorted and searchable" sync="Sync bookmarks" samples="Explore sample data" focus="sync" />,
       },
@@ -308,7 +339,7 @@ const EN: Copy = {
         title: "Keep the X tab open and in front until it finishes",
         body: (
           <p>
-            Browsers slow down tabs you aren’t looking at, so stay on the X tab while it scrolls (other windows are fine). You can stop any time and keep what came in. The twtdash panel on the page tells you when it’s done.
+            Browsers slow down tabs you aren’t looking at. Other windows are fine. You can stop any time and keep what came in. The twtdash panel on the page tells you when it’s done.
           </p>
         ),
         figure: (
@@ -324,7 +355,7 @@ const EN: Copy = {
         title: "Pin twtdash",
         body: (
           <p>
-            Click the puzzle-piece icon in your toolbar and pin <Kbd>twtdash</Kbd> so it’s always one click away.
+            If twtdash is not already in your toolbar, click the puzzle-piece icon and pin it.
           </p>
         ),
         figure: <PinFigure />,
@@ -333,9 +364,7 @@ const EN: Copy = {
         title: "Explore your library",
         body: (
           <p>
-            Search, filter by category, tag and star. From now on, posts you bookmark on X in this browser show up in twtdash
-            as you save them. For ones you bookmark on your phone, click the twtdash icon and choose <Kbd>Sync</Kbd>: it only fetches
-            what’s new. It can import your Likes too.
+            From now on, posts you bookmark on X in this browser show up in twtdash as you save them. For ones you bookmark on your phone, click the twtdash icon and choose <Kbd>Sync</Kbd>. It can import your Likes too.
           </p>
         ),
       },
@@ -343,7 +372,7 @@ const EN: Copy = {
   },
   update: {
     title: "Updating twtdash",
-    lead: "twtdash doesn’t update by itself. Once a day, while it is open, it checks this site for a new version. From 1.5.0 on, a line on Home tells you once, and a dot stays on Settings until you have looked.",
+    lead: "twtdash doesn’t update by itself. Once a day, while it is open, it checks this site for a new version. A line on Home then tells you.",
     latest: (version, date) => `Latest version: ${version}, released ${date}.`,
     steps: [
       { title: "Download the new zip", body: null },
@@ -367,9 +396,7 @@ const EN: Copy = {
         title: "Reload twtdash",
         body: (
           <p>
-            Open <ExtensionsAddress /> and click the reload icon on the twtdash card. Your library
-            and settings stay as they were. Home then shows the new version number. When you update from 1.5.0 or later, twtdash
-            also compares your library and tells you if it is unchanged.
+            Open <ExtensionsAddress /> and click the reload icon on the twtdash card. Your library and settings stay as they were. Home then shows the new version number.
           </p>
         ),
       },
@@ -404,7 +431,7 @@ const EN: Copy = {
         q: "How do I turn on AI with my own NVIDIA key?",
         a: (
           <>
-            twtdash works without AI. If you want AI sorting, summaries and Ask, sign in at{" "}
+            For AI sorting, summaries and Ask, sign in at{" "}
             <a href="https://build.nvidia.com" className="link-inline" rel="noopener">
               build.nvidia.com
             </a>
@@ -420,9 +447,7 @@ const EN: Copy = {
         a: (
           <>
             Open <Kbd>Settings → Data &amp; export</Kbd> and start <Kbd>Import from another tool</Kbd>. Choose a .csv, .tsv or .txt
-            file with links to posts on X, or paste the links. Save an Excel file as CSV first. Check what twtdash found, correct a
-            column if it is wrong, then import. You can undo the import, and posts you already have are only added to: nothing
-            is replaced.
+            file with links to posts on X, or paste the links. Save an Excel file as CSV first. Check what twtdash found, then import. You can undo it, and nothing you already have is replaced.
           </>
         ),
       },
@@ -434,7 +459,7 @@ const EN: Copy = {
       {
         id: "x-changes",
         q: "What happens if X changes its website?",
-        a: "Syncing may stop working until there is a new version. The extension tells you when there is one, and what you have already synced stays in your browser.",
+        a: "Syncing may stop working until there is a new version. What you have already synced stays in your browser.",
       },
     ],
   },
@@ -483,7 +508,7 @@ const HI: Copy = {
       <a href="#firefox" className="link-inline">
         Firefox
       </a>{" "}
-      हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए वहां इसे सिर्फ़ आज़माने के लिए लोड करें।
+      हर रीस्टार्ट पर twtdash और उसकी लाइब्रेरी को हटा देता है, इसलिए वहां इसे सिर्फ़ आज़माने के लिए लोड करें।
     </>
   ),
   sha: {
@@ -496,7 +521,7 @@ const HI: Copy = {
         <a href={CHECKSUMS_ON_GITHUB} className="link-inline">
           GitHub पर रखी कॉपी
         </a>{" "}
-        से मेल खाना चाहिए। मेल खाने का मतलब है कि फ़ाइल आप तक पहुंचते हुए न ख़राब हुई, न बदली गई। इससे यह साबित नहीं होता कि ख़ुद इस साइट
+        से मेल खाना चाहिए। पर इससे यह साबित नहीं होता कि ख़ुद इस साइट
         से छेड़छाड़ नहीं हुई।
       </>
     ),
@@ -505,7 +530,26 @@ const HI: Copy = {
   chrome: {
     title: "Chrome, Edge, Brave, Arc और Opera",
     lead: "ज़िप डाउनलोड करें, खोलें, और ब्राउज़र को वह फ़ोल्डर दिखाएं।",
-    devModeSafe: "Developer mode बस ब्राउज़र को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; आपके कंप्यूटर में और कुछ नहीं बदलता। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं, और स्टेप 1 में दिए SHA-256 चेकसम से उसे जांच लें।",
+    devModeSafe: (
+      <>
+        Developer mode बस ब्राउज़र को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो, और twtdash
+        सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं।
+        {CHROME_STORE_URL ? null : (
+          <span className="mt-2 block">
+            Chrome बाद में “<span lang="en">Review 1 extension that may be unsafe</span>” दिखा सकता है और twtdash को हटाने की सलाह दे सकता
+            है, क्योंकि यह Chrome Web Store में नहीं है। इसे गंभीरता से लें। आप{" "}
+            <a href={BRAND.repoUrl} className="link-inline">
+              कोड पढ़
+            </a>{" "}
+            सकते हैं, स्टेप 1 का चेकसम मिला सकते हैं और देख सकते हैं कि{" "}
+            <a href="#permissions" className="link-inline">
+              यह किन चीज़ों तक पहुंचता है
+            </a>
+            । रखना या हटाना आपका फ़ैसला है।
+          </span>
+        )}
+      </>
+    ),
     steps: [
       { title: "ज़िप डाउनलोड करें", body: null },
       {
@@ -514,15 +558,15 @@ const HI: Copy = {
           <>
             <p className="off-mac">
               <Kbd>Windows:</Kbd> Downloads खोलें, <code className={code}>twtdash-chrome</code> पर राइट-क्लिक करके{" "}
-              <Kbd lang="en">Extract All</Kbd> चुनें। खुलने वाले बॉक्स में पाथ के आख़िर में{" "}
-              <code className={code}>Downloads\twtdash-chrome</code> की जगह <code className={code}>Documents\twtdash</code> लिखें, फिर{" "}
+              <Kbd lang="en">Extract All</Kbd> चुनें। <code className={code}>Downloads\twtdash-chrome</code> की जगह{" "}
+              <code className={code}>twtdash</code> लिखें, ताकि पाथ <code className={code}>C:\Users\{"<you>"}\twtdash</code> हो जाए। स्टेप 4 के लिए इसे कॉपी करें, फिर{" "}
               <Kbd lang="en">Extract</Kbd> दबाएं।
             </p>
             <p className="off-windows">
               <Kbd>Mac:</Kbd> Downloads खोलें और ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर का नाम <code className={code}>twtdash</code> रखें और उसे
               Documents में ले जाएं।
             </p>
-            <p>ब्राउज़र twtdash को इसी फ़ोल्डर से चलाता है। इसे डिलीट करने, नाम बदलने या कहीं और ले जाने पर twtdash चलना बंद हो जाता है।</p>
+            <p>इस फ़ोल्डर को डिलीट करने, नाम बदलने या कहीं और ले जाने पर twtdash चलना बंद हो जाता है।</p>
           </>
         ),
         figure: <UnzipFigure />,
@@ -559,11 +603,16 @@ const HI: Copy = {
       {
         title: "“Load unpacked” दबाएं और फ़ोल्डर चुनें",
         body: (
-          <p>
-            <Kbd lang="en">Load unpacked</Kbd> दबाएं, Documents खोलें, <code className={code}>twtdash</code> फ़ोल्डर पर एक बार क्लिक करें और{" "}
-            <Kbd lang="en">Select Folder</Kbd>
-            <span className="off-windows"> (Mac पर <Kbd lang="en">Select</Kbd>)</span> दबाएं।
-          </p>
+          <>
+            <p className="off-mac">
+              <Kbd>Windows:</Kbd> <Kbd lang="en">Load unpacked</Kbd> दबाएं, स्टेप 2 वाला पाथ <Kbd lang="en">Folder</Kbd> बॉक्स में पेस्ट करें और{" "}
+              <Kbd lang="en">Select Folder</Kbd> दबाएं।
+            </p>
+            <p className="off-windows">
+              <Kbd>Mac:</Kbd> <Kbd lang="en">Load unpacked</Kbd> दबाएं, Documents खोलें, <code className={code}>twtdash</code> फ़ोल्डर पर एक बार
+              क्लिक करें और <Kbd lang="en">Select</Kbd> दबाएं।
+            </p>
+          </>
         ),
         figure: (
           <div className="space-y-3">
@@ -575,14 +624,15 @@ const HI: Copy = {
           title: "कुछ ठीक नहीं लग रहा?",
           items: [
             <>
-              <Kbd>Documents में twtdash फ़ोल्डर नहीं है</Kbd>: ज़िप अभी खुली नहीं है, या कहीं और खुली है। स्टेप 2 पर वापस जाएं।
+              <Kbd>twtdash फ़ोल्डर नहीं मिल रहा</Kbd>: हो सकता है OneDrive ने आपका Documents कहीं और रख दिया हो, इसलिए यहां दूसरा Documents दिखता है। Windows में
+              पूरा पाथ पेस्ट करें: <code className={code}>C:\Users\{"<you>"}\twtdash</code>। वहां भी न हो, तो स्टेप 2 की तरह ज़िप फिर से खोलें।
             </>,
             <>
               <Kbd lang="en">“Manifest file is missing or unreadable”</Kbd>: आपने ऊपर या अंदर का कोई और फ़ोल्डर चुना है।{" "}
               <code className={code}>twtdash</code> नाम का वह फ़ोल्डर चुनें जिसमें <code className={code}>manifest.json</code> सीधे दिखे।
             </>,
             <>
-              <Kbd>फ़ोल्डर ख़ाली दिख रहा है</Kbd>: यह सामान्य है, फ़ाइलें छिपी रहती हैं। <Kbd lang="en">Select Folder</Kbd> दबाएं।
+              <Kbd>फ़ोल्डर ख़ाली दिख रहा है</Kbd>: यह सामान्य है, यहां फ़ाइलें छिपी रहती हैं।
             </>,
           ],
         },
@@ -622,7 +672,7 @@ const HI: Copy = {
           । ख़ुद आज़माना हो तो इसे टेम्पररी ऐड-ऑन की तरह लोड करें।
         </>
       ) : (
-        "यहां twtdash सिर्फ़ टेम्पररी ऐड-ऑन की तरह चलता है। Firefox हर रीस्टार्ट पर इसे हटा देता है, इसलिए दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।"
+        "Firefox में twtdash सिर्फ़ टेम्पररी ऐड-ऑन की तरह चलता है, और हर रीस्टार्ट पर हट जाता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।"
       ),
     steps: [
       { title: "Firefox वाला बिल्ड डाउनलोड करें", body: <p>इसे किसी ऐसे फ़ोल्डर में खोलें जो आप रखेंगे।</p> },
@@ -650,13 +700,16 @@ const HI: Copy = {
         ),
       },
     ],
-    note: FIREFOX_ADDON_URL
-      ? "Firefox रीस्टार्ट होने पर टेम्पररी ऐड-ऑन हट जाते हैं। Firefox Add-ons वाला बना रहता है।"
-      : "Firefox टेम्पररी ऐड-ऑन को रीस्टार्ट होने तक ही रखता है। आपके बाकी ऐड-ऑन पर कोई असर नहीं पड़ता।",
+    note: (
+      <>
+        Firefox रीस्टार्ट होने पर टेम्पररी ऐड-ऑन की लाइब्रेरी भी हट जाती है। उसे रखना हो, तो पहले <Kbd>सेटिंग्स → डेटा और एक्सपोर्ट</Kbd> में{" "}
+        <Kbd>पूरा बैकअप</Kbd> लें, और twtdash दोबारा लोड करने के बाद उसे रीस्टोर करें।
+      </>
+    ),
   },
   firstSync: {
     title: "आपका पहला सिंक",
-    lead: "twtdash X का अपना पेज डेटा पढ़ता है — न API key चाहिए, न पेड X प्लान।",
+    lead: "न API key चाहिए, न पेड X प्लान।",
     rules: "twtdash आपका X बुकमार्क पेज पढ़ने के लिए उसे स्क्रॉल करता है; X के नियम ऑटोमेशन पर रोक-टोक लगाते हैं, और वे नियम आपके अकाउंट पर लागू हैं।",
     beta: (
       <>
@@ -664,19 +717,23 @@ const HI: Copy = {
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>{" "}
-        पर बताएं। <Kbd>सेटिंग्स → सिंक और कैप्चर</Kbd> में मिलने वाली रिपोर्ट से हमें मदद मिलती है: कॉपी करने से पहले आप उसे पूरा पढ़ सकते
-        हैं, और उसे पोस्ट और नाम छोड़कर बनाया जाता है।
+        पर बताएं। <Kbd>सेटिंग्स → सिंक और कैप्चर</Kbd> में मिलने वाली रिपोर्ट से हमें मदद मिलती है। उसमें पोस्ट और नाम नहीं होते, और आप उसे पहले पढ़ सकते हैं।
       </>
     ),
     steps: [
       {
         title: "“बुकमार्क सिंक करें” दबाएं",
         body: (
-          <p>
-            पहले इसी ब्राउज़र में x.com पर लॉग इन करें; twtdash कभी आपका पासवर्ड नहीं मांगता। फिर twtdash के खोले हुए टैब में, या
-            टूलबार में उसके आइकन पर क्लिक करके, <Kbd>बुकमार्क सिंक करें</Kbd> दबाएं। twtdash आपके X बुकमार्क एक नए टैब में खोलकर आपके लिए
-            स्क्रॉल करता है।
-          </p>
+          <>
+            <p>
+              पहले इसी ब्राउज़र में x.com पर लॉग इन करें; twtdash कभी आपका पासवर्ड नहीं मांगता। फिर twtdash के खोले हुए टैब में{" "}
+              <Kbd>बुकमार्क सिंक करें</Kbd> दबाएं। यह आपके X बुकमार्क एक नए टैब में खोलकर स्क्रॉल करता है।
+            </p>
+            <p>
+              ब्राउज़र x.com के बारे में पूछे, तो <Kbd lang="en">Allow</Kbd> चुनें। सिंक शुरू नहीं हो रहा? <ExtensionsAddress /> खोलें, twtdash कार्ड पर <Kbd lang="en">Details</Kbd> दबाएं और{" "}
+              <Kbd lang="en">Site access</Kbd> में x.com की अनुमति दें।
+            </p>
+          </>
         ),
         figure: <WelcomeFigure tab="twtdash" title="आपके X बुकमार्क, छंटे हुए और खोजने में आसान" sync="बुकमार्क सिंक करें" samples="सैंपल डेटा देखें" focus="sync" />,
       },
@@ -684,8 +741,7 @@ const HI: Copy = {
         title: "सिंक पूरा होने तक X वाला टैब खुला और सामने रखें",
         body: (
           <p>
-            जो टैब आप नहीं देख रहे, ब्राउज़र उसे धीमा कर देता है, इसलिए स्क्रॉल होते समय X वाले टैब पर ही रहें (दूसरी विंडो
-            इस्तेमाल कर सकते हैं)। कभी भी रोक सकते हैं, जो आ चुका वह रहेगा। पेज पर twtdash का पैनल बता
+            जो टैब आप नहीं देख रहे, ब्राउज़र उसे धीमा कर देता है। दूसरी विंडो इस्तेमाल कर सकते हैं। कभी भी रोक सकते हैं, जो आ चुका वह रहेगा। पेज पर twtdash का पैनल बता
             देता है कि सिंक पूरा हो गया।
           </p>
         ),
@@ -702,7 +758,7 @@ const HI: Copy = {
         title: "twtdash को पिन करें",
         body: (
           <p>
-            टूलबार में पज़ल वाले आइकन पर क्लिक करें और <Kbd>twtdash</Kbd> को पिन कर दें, ताकि यह हमेशा एक क्लिक दूर रहे।
+            twtdash टूलबार में पहले से न हो, तो पज़ल वाले आइकन पर क्लिक करके उसे पिन कर दें।
           </p>
         ),
         figure: <PinFigure />,
@@ -711,12 +767,7 @@ const HI: Copy = {
         title: "अपनी लाइब्रेरी देखें, हिन्दी में भी",
         body: (
           <p>
-            खोजें, कैटेगरी से फ़िल्टर करें, टैग और स्टार करें। twtdash आपके ब्राउज़र की भाषा अपने-आप पकड़ लेता है; चाहें तो
-            सेटिंग्स में जाकर हिन्दी चुनें। AI के लिए{" "}
-            <a href="#nvidia-key" className="link-inline">
-              मुफ़्त NVIDIA key
-            </a>{" "}
-            लगाएं। इसके बाद इस ब्राउज़र में X पर बुकमार्क की गई हर पोस्ट सेव करते ही twtdash में आ जाती है। फ़ोन पर किए बुकमार्क के लिए
+            twtdash आपके ब्राउज़र की भाषा अपने-आप पकड़ लेता है; चाहें तो सेटिंग्स में जाकर हिन्दी चुनें। अब से इस ब्राउज़र में X पर बुकमार्क की गई हर पोस्ट सेव करते ही twtdash में आ जाती है। फ़ोन पर किए बुकमार्क के लिए
             twtdash आइकन पर क्लिक करके <Kbd>सिंक करें</Kbd> दबाएं।
           </p>
         ),
@@ -725,7 +776,7 @@ const HI: Copy = {
   },
   update: {
     title: "twtdash अपडेट करना",
-    lead: "twtdash अपने-आप अपडेट नहीं होता। खुला हो, तो दिन में एक बार इस साइट पर नया वर्ज़न देखता है। 1.5.0 से होम पर एक लाइन इसे एक बार बताती है, और सेटिंग्स पर एक बिंदी तब तक रहती है जब तक आप देख न लें।",
+    lead: "twtdash अपने-आप अपडेट नहीं होता। खुला हो, तो दिन में एक बार इस साइट पर नया वर्ज़न देखता है। मिलने पर होम की एक लाइन बता देती है।",
     latest: (version, date) => `सबसे नया वर्ज़न: ${version}, ${date} को जारी।`,
     steps: [
       { title: "नई ज़िप डाउनलोड करें", body: null },
@@ -751,8 +802,7 @@ const HI: Copy = {
         body: (
           <p>
             <ExtensionsAddress /> खोलें और twtdash कार्ड पर रीलोड वाला आइकन दबाएं। आपकी लाइब्रेरी और
-            सेटिंग्स जैसी थीं वैसी ही रहती हैं। इसके बाद होम पर नए वर्ज़न का नंबर दिखता है। 1.5.0 या उसके बाद के वर्ज़न से अपडेट करने पर twtdash
-            आपकी लाइब्रेरी की तुलना भी करता है, और वह वैसी ही हो तो बता देता है।
+            सेटिंग्स जैसी थीं वैसी ही रहती हैं। इसके बाद होम पर नए वर्ज़न का नंबर दिखता है।
           </p>
         ),
       },
@@ -787,7 +837,7 @@ const HI: Copy = {
         q: "अपनी NVIDIA key से AI कैसे चालू करें?",
         a: (
           <>
-            twtdash बिना AI के भी चलता है। AI से छंटाई, समरी और “पूछें” चाहिए, तो{" "}
+            AI से छंटाई, समरी और “पूछें” के लिए{" "}
             <a href="https://build.nvidia.com" className="link-inline" rel="noopener">
               build.nvidia.com
             </a>{" "}
@@ -803,9 +853,7 @@ const HI: Copy = {
         a: (
           <>
             <Kbd>सेटिंग्स → डेटा और एक्सपोर्ट</Kbd> खोलें और <Kbd>दूसरे टूल से इंपोर्ट करें</Kbd> शुरू करें। ऐसी .csv, .tsv या .txt फ़ाइल चुनें
-            जिसमें X की पोस्ट के लिंक हों, या लिंक पेस्ट करें। Excel फ़ाइल को पहले CSV में सेव कर लें। देखें कि twtdash को क्या मिला, कोई कॉलम
-            ग़लत हो तो ठीक करें, फिर इंपोर्ट करें। इंपोर्ट को वापस लिया जा सकता है, और जो पोस्ट पहले से हैं उनमें सिर्फ़ जोड़ा जाता है, कुछ बदला नहीं
-            जाता।
+            जिसमें X की पोस्ट के लिंक हों, या लिंक पेस्ट करें। Excel फ़ाइल को पहले CSV में सेव कर लें। देखें कि twtdash को क्या मिला, फिर इंपोर्ट करें। इसे वापस लिया जा सकता है, और जो पोस्ट पहले से हैं वे बदली नहीं जातीं।
           </>
         ),
       },
@@ -817,7 +865,7 @@ const HI: Copy = {
       {
         id: "x-changes",
         q: "अगर X अपनी वेबसाइट बदल दे तो?",
-        a: "नया वर्ज़न आने तक सिंक रुक सकता है। नया वर्ज़न आने पर एक्सटेंशन आपको बता देता है, और जो सिंक हो चुका है वह आपके ब्राउज़र में रहता है।",
+        a: "नया वर्ज़न आने तक सिंक रुक सकता है। जो सिंक हो चुका है वह आपके ब्राउज़र में रहता है।",
       },
     ],
   },
@@ -930,7 +978,7 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           {/* Installing on a phone is impossible: there, the useful thing is to get this page onto a computer. */}
           <BrowserNotice t={dict.browser} className="mt-6" />
           <div className="phone-only mt-8" data-primary-cta="">
-            <SendLink t={dict.send} url={url} />
+            <SendLink t={sendCopy(dict.send)} url={url} note={dict.send.text} />
           </div>
           {/* With a store listing its button is here. Without one the download is step 1 alone, a few lines down: one button, one way on. */}
           {storesLive ? (

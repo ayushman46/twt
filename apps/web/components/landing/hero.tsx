@@ -14,15 +14,17 @@ import { LiveSearch } from "./live-search";
 export function Hero({ dict }: { dict: Dictionary }) {
   const t = dict.hero;
   const hindi = dict.locale === "hi";
+  // Said here, on the server: the search itself gets only the words it shows.
+  const { caption, ...demo } = dict.demo;
   const names = categoryNames(dict.locale);
   const categories = DEFAULT_CATEGORIES.map((c) => ({ id: c.id, name: names[c.id] ?? c.name, count: DEMO_POSTS.filter((p) => p.category === c.id).length })).filter((c) => c.count);
   const labels = Object.fromEntries(categories.map((c) => [c.id, c.name]));
-  const { posts, terms } = search(DEMO_POSTS, indexPosts(DEMO_POSTS, labels), dict.demo.initial);
+  const { posts, terms } = search(DEMO_POSTS, indexPosts(DEMO_POSTS, labels), demo.initial);
   // The searched-but-not-shown part of a post stays on the server.
   const first = { posts: posts.map((post) => ({ ...post, more: undefined })), terms };
 
   return (
-    <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-12 lg:pt-10">
+    <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-10 lg:pt-8">
       <div className="hero-head grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,23.75rem)] lg:items-end xl:gap-x-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <h1
           id="hero-title"
@@ -46,9 +48,15 @@ export function Hero({ dict }: { dict: Dictionary }) {
       </div>
 
       {/* The install guide links here: a way to try twtdash before installing it. */}
-      <div id="try" className="mt-8 sm:mt-12">
-        <LiveSearch t={dict.demo} categories={categories} total={DEMO_POSTS.length} first={first} />
-        <p className="mt-3 max-w-3xl text-pretty text-[13.5px] leading-relaxed text-muted lg:ml-[208px] lg:max-w-none">{dict.demo.caption}</p>
+      <div id="try" className="mt-7 sm:mt-10 lg:mt-7">
+        <p className="mb-3 text-pretty text-[14.5px] leading-relaxed text-fg-2 lg:ml-[208px]">{caption.replace("{total}", String(DEMO_POSTS.length))}</p>
+        <LiveSearch t={demo} categories={categories} total={DEMO_POSTS.length} first={first} />
+        <p className="mt-3 text-pretty text-[14.5px] leading-relaxed text-fg-2 lg:ml-[208px]">
+          {t.enough.text}{" "}
+          <a href="#why" className="link-inline whitespace-nowrap">
+            {t.enough.link}
+          </a>
+        </p>
       </div>
     </section>
   );

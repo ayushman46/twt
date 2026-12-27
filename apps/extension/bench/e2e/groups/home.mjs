@@ -589,6 +589,9 @@ export async function run({ base, suite }) {
       await page.waitForSelector(OPEN);
       assertEq(await page.$eval(OPEN, (e) => e.dataset.id), only.id, 'the lead');
       assert(!(await page.$('#home-newest')), 'an empty "Newest saves"');
+      const start = only.text.replace(/\s+/g, ' ').slice(0, 24);
+      assertEq((await page.$eval('main', (m) => m.innerText.replace(/\s+/g, ' '))).split(start).length - 1, 1, 'times the post is on the page');
+      assert(!(await page.$('[data-home-recall], [data-home-links]')), 'the same post again beside the lead');
     });
 
     await suite.check('axe finds nothing on Home, wide and on a phone, light and dark', async () => {

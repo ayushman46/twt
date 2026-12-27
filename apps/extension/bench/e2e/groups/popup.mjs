@@ -115,6 +115,16 @@ export async function run({ base, suite, opts = {} }) {
         assertEq(await page.$$eval('#root .btn-brand', (l) => l.length), 1, 'filled buttons');
       });
 
+      await suite.check(`before the agreement the popup offers one sync, not a second that leads to the same question (${theme})`, async () => {
+        await page.goto(`${base}?popup&sync=never&consent=none`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => /You first see what twtdash saves/.test(document.querySelector('#root')?.innerText ?? ''), { timeout: 10_000 });
+        await sleep(600);
+        const names = await page.$$eval('#root main button', (l) => l.map((b) => b.innerText.trim()));
+        assertEq(names.join(), 'Sync bookmarks', 'buttons');
+        await page.goto(`${base}?popup&sync=never`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => /Import likes/.test(document.querySelector('#root')?.innerText ?? ''), { timeout: 10_000 });
+      });
+
       await suite.check(`popup content fits its frame (${theme})`, async () => {
         const fit = await page.evaluate(() => {
           const card = document.querySelector('#root .w-fit, #root > div > div');

@@ -10,6 +10,7 @@ import type { SyncMode } from '@/lib/storage';
 import { primaryAction, staleSince } from '@/lib/sync-status';
 import { sendErrorText, syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import type { Source } from '@/lib/types';
+import { requestXAccess } from '@/lib/x-access';
 import { useContrast, useSettings, useThemeClass } from '@/hooks/data';
 import { useNeedsConsent, useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { Logo, Wordmark } from '@/components/Brand';
@@ -138,11 +139,12 @@ export function PopupApp() {
     setStartError('');
     // What there is to agree to first is on the welcome screen.
     if (needsConsent) return openDashboard('#/welcome');
+    await requestXAccess({ source, mode });
     try {
       const res = await send('sync/start', { source, mode });
       if (res.ok) window.close();
       else if (res.needsConsent) await openDashboard('#/welcome');
-      else setStartError(t('sync.couldNotStartDesc'));
+      else setStartError(t(res.noAccess ? 'sync.noAccess' : 'sync.couldNotStartDesc'));
     } catch (err) {
       setStartError(sendErrorText(err));
     }
@@ -315,7 +317,8 @@ export function PopupApp() {
               </p>
               {syncButton}
               <p className="mt-2 text-[12px] leading-5 text-pretty text-muted">{t('welcome.noPassword')}</p>
-              <div className="mt-1 flex min-h-5 flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>
+              {/* Before the agreement both would lead to the same screen, whose button brings in the bookmarks. */}
+              {needsConsent ? null : <div className="mt-1 flex min-h-5 flex-wrap gap-x-4 gap-y-1">{otherSyncs}</div>}
             </>
           ) : synced ? (
             <>

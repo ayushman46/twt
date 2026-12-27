@@ -180,11 +180,11 @@ export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
 const FORMULA_START = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/;
 /**
  * In many countries a spreadsheet opens a file with ";" as the separator. Text after a ";", a tab or a line break is
- * then a cell of its own. An apostrophe goes before what would run there: anything after "=", and a call or a command
- * after the other signs. ";-)" and "- a list (like this)" stay as they are.
+ * then a cell of its own, also behind a quote. An apostrophe goes before what would run there: anything after "=", and a
+ * call or a command after the other signs. ";-)" and "- a list (like this)" stay as they are.
  */
-const FORMULA_INSIDE = /([;\t\r\n][^\S\t\r\n]{0,40})(?=[=＝]|[+\-@＋－＠][\s\d.+\-*/@]{0,40}[^\s;(]{0,40}\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/g;
-const GUARD_INSIDE = /([;\t\r\n][^\S\t\r\n]{0,40})'(?=[=＝]|[+\-@＋－＠][\s\d.+\-*/@]{0,40}[^\s;(]{0,40}\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/g;
+const FORMULA_INSIDE = /([;\t\r\n](?:[^\S\t\r\n]|"){0,40})(?=[=＝]|[+\-@＋－＠][^;\r\n]{0,80}[\p{L}\p{N}_.]\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/gu;
+const GUARD_INSIDE = /([;\t\r\n](?:[^\S\t\r\n]|"){0,40})'(?=[=＝]|[+\-@＋－＠][^;\r\n]{0,80}[\p{L}\p{N}_.]\(|[+\-@＋－＠][^;\r\n]{0,80}\|[^;\r\n]{0,80}!)/gu;
 
 /** The text of a cell without the apostrophes `csvCell` put in. */
 export const unguarded = (s: string) => (s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s).replace(GUARD_INSIDE, '$1');

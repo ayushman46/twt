@@ -81,6 +81,9 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
     else if (wasActive.current && view.kind === 'synced' && !embedded && total > 0) navigate('#/home');
   }, [active, view.kind, embedded, total]);
 
+  /** Sample posts are for an empty library only: never mixed into real bookmarks. Beside the first Sync they are the other way in; where the screen asks for something else, a link. */
+  const samples = !total && !active;
+  const samplesBeside = samples && !none && !waiting;
   const exploreSamples = async () => {
     setLoadingDemo(true);
     try {
@@ -159,9 +162,12 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
                 </p>
               ) : null}
               {asks ? (
-                <p id="consent-text" data-consent-text className="mt-5 max-w-[62ch] text-[13px] leading-5 text-pretty text-fg-2">
-                  {consentText}
-                </p>
+                <div id="consent-text" data-consent-text className="mt-5 max-w-[62ch] space-y-1.5 text-[13px] leading-5 text-pretty text-fg-2">
+                  {/* What it reads and keeps; what pressing the button does. */}
+                  {consentText.split('\n').map((part) => (
+                    <p key={part}>{part}</p>
+                  ))}
+                </div>
               ) : null}
             </>
           )}
@@ -199,6 +205,11 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
                   {again ? <RotateCw /> : null}
                   {asks || next.action === 'sync' ? t('welcome.sync') : syncActionLabel(next.action, view)}
                 </Button>
+                {samplesBeside ? (
+                  <Button size="lg" variant="outline" className="max-sm:w-full sm:px-6" disabled={restoring} aria-busy={loadingDemo} onClick={() => (loadingDemo ? undefined : void exploreSamples())}>
+                    {t('welcome.demo')}
+                  </Button>
+                ) : null}
                 {partial && !embedded ? (
                   <Button size="lg" variant="outline" className="max-sm:w-full sm:px-6" onClick={() => navigate('#/home')}>
                     {t('welcome.goToLibrary', { count: fmtNumber(total) })}
@@ -214,14 +225,13 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
           </div>
           {!run && !none && !partial ? <p className="mt-3 text-[13px] leading-5 text-muted">{t('welcome.noPassword')}</p> : null}
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2.5">
             {none === 'bookmark' ? (
               <button type="button" className={LINK} onClick={openX}>
                 {t('sync.openX')}
               </button>
             ) : null}
-            {/* Sample posts are for an empty library only: never mixed into real bookmarks. */}
-            {!total && !active ? (
+            {samples && !samplesBeside ? (
               <button type="button" className={LINK} disabled={loadingDemo || restoring} aria-busy={loadingDemo} onClick={() => void exploreSamples()}>
                 {t('welcome.demo')}
               </button>

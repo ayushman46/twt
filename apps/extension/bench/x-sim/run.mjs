@@ -381,11 +381,13 @@ try {
     if (card?.state !== 'done' || !/All bookmarks synced/.test(card.text) || !/Search your bookmarks/.test(card.text)) throw new Error(`the card on X should say "All bookmarks synced" and offer "Search your bookmarks": ${JSON.stringify(card)}`);
     if (/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(card.text)) throw new Error(`emoji in the on-page card: ${card.text}`);
     // Home, where that button leads, helps with a first search.
-    await dash.waitForSelector('[data-first-find]', { timeout: 10_000 }).catch(() => {
-      throw new Error('Home does not help with a first search after the first import');
-    });
+    // It comes once: with two dashboards open (this one and the one of the install), in whichever drew Home first.
+    const helped = await until(async () => {
+      for (const p of (await browser.pages()).filter((x) => x.url().includes('/dashboard.html'))) if (await p.$('[data-first-find]')) return p === dash ? 'this tab' : 'the tab of the install';
+      return null;
+    }, { what: 'Home to help with a first search after the first import', timeout: 10_000 });
     const pages = sim.state.requests.slice(before).filter((r) => r.includes('/Bookmarks')).length;
-    return { data: { stored: rows.length, pages, found: firstSync.found, added: firstSync.added, resumedFrom: imported, seconds: Math.round((Date.now() - since) / 1000) } };
+    return { data: { stored: rows.length, helped, pages, found: firstSync.found, added: firstSync.added, resumedFrom: imported, seconds: Math.round((Date.now() - since) / 1000) } };
   }, { timeout: 260_000 });
 
   await suite.check('"See N new bookmarks" opens the whole library with the search cleared', async () => {

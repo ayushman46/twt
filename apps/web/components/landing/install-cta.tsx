@@ -3,6 +3,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { localePath } from "@/lib/i18n/config";
 import type { Dictionary } from "@/lib/i18n/types";
 import { installLabels } from "@/lib/install-cta";
+import { sendCopy } from "@/lib/send";
 import { installHref, SITE_URL } from "@/lib/site";
 import { BrowserNotice } from "@/components/site/browser-notice";
 import { SyncStatus } from "@/components/site/sync-status";
@@ -21,12 +22,18 @@ export function InstallCta({ dict, sendNote, full = false }: { dict: Dictionary;
   const small = "text-[13.5px] leading-relaxed text-muted";
   return (
     <div data-primary-cta="">
-      <SendLink t={dict.send} url={`${SITE_URL}${guide}`} note={sendNote} />
-      <p className="phone-only mt-1">
-        <Link href={guide} className="link-inline inline-flex min-h-11 items-center text-[14px]">
-          {dict.send.onComputer}
-        </Link>
-      </p>
+      <SendLink
+        t={sendCopy(dict.send)}
+        url={`${SITE_URL}${guide}`}
+        note={
+          <>
+            {sendNote ?? dict.send.text}{" "}
+            <Link href={guide} className="link-inline whitespace-nowrap">
+              {dict.send.onComputer}
+            </Link>
+          </>
+        }
+      />
       <div className="desk-only">
         <BrowserNotice t={dict.browser} className="mb-4" />
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">

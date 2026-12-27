@@ -3,6 +3,7 @@ import { useT } from '@/i18n';
 import { HAS_AI } from '@/lib/build';
 import { consentPutOffItem, giveConsent } from '@/lib/consent';
 import { DEMO_PREFIX } from '@/lib/demo';
+import { requestXAccess } from '@/lib/x-access';
 import { useSettings } from '@/hooks/data';
 import { useLibrary } from '@/hooks/library';
 import { useRoute } from '@/hooks/route';
@@ -23,6 +24,8 @@ export function useConsentText(): string {
 
 /** The button under that text: agree, and start. */
 export async function agreeAndSync() {
+  // Before anything else is waited for: Firefox forgets the click then.
+  await requestXAccess();
   await giveConsent();
   await startSync('bookmark', 'quick');
 }
@@ -45,7 +48,7 @@ export function ConsentNotice() {
       <h2 id="consent-title" className="text-[13px] leading-5 font-medium text-fg">
         {t('consent.title')}
       </h2>
-      <p id="consent-text" className="mt-1 max-w-[78ch] text-[13px] leading-5 text-pretty text-fg-2">
+      <p id="consent-text" className="mt-1 max-w-[78ch] whitespace-pre-line text-[13px] leading-5 text-pretty text-fg-2">
         {text}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">

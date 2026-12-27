@@ -5,7 +5,7 @@ import { dayKey, useClock } from '@/lib/recall';
 import { primaryAction, staleSince, stoppedByHand } from '@/lib/sync-status';
 import { syncActionLabel, syncFixText, syncStatusText } from '@/lib/sync-text';
 import { useLibrary } from '@/hooks/library';
-import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
+import { useNeedsConsent, useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { runSyncAction, startSync } from '@/components/SyncControl';
 import { cn } from '@/components/ui/primitives';
 import { NoticeLine } from './NoticeLine';
@@ -52,13 +52,16 @@ export function SyncNotice() {
   useT();
   const lib = useLibrary();
   const view = useSyncView();
-  const { last } = useSyncSnapshot();
+  const { last, consentPutOff } = useSyncSnapshot();
+  const needsConsent = useNeedsConsent();
   const now = useClock();
   if (!view.loaded || view.kind === 'syncing') return null;
   /** Nothing is wrong: a sync that finished, or that you stopped yourself. */
   const settled = view.kind === 'synced' || stoppedByHand(view);
   // Only likes were read: the bookmarks are still to come. (No likes on X says nothing about them either way.)
   const missing = view.kind === 'never' || (settled && view.firstImport && !(view.kind === 'synced' && view.none));
+  // The question right above (ConsentNotice) has the same button.
+  if ((settled || missing) && needsConsent && !consentPutOff) return null;
   if (settled && !missing) {
     const days = staleSince(last.bookmark, now);
     // Nothing but sample posts: their banner has the Sync link.

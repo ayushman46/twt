@@ -70,7 +70,7 @@ function ExtractFigure() {
       <div lang="en" className="p-3.5">
         <div>Files will be extracted to this folder:</div>
         <div className="mt-2 truncate rounded border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-[12px] text-muted">
-          …\<span className="rounded-sm bg-(--mark) text-fg">Documents\twtdash</span>
+          C:\Users\…\<span className="rounded-sm bg-(--mark) text-fg">twtdash</span>
         </div>
         <DialogButtons labels={["Extract", "Cancel"]} />
       </div>
@@ -92,8 +92,31 @@ export function UnzipFigure() {
   );
 }
 
-/** Step 4: the folder picker that "Load unpacked" opens. */
+/** Step 4: the folder picker that "Load unpacked" opens. Windows takes the path from step 2, which holds wherever OneDrive keeps Documents. */
 export function PickerFigure() {
+  return (
+    <>
+      <div className="off-mac">
+        <Frame>
+          <div lang="en" className="p-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="text-fg-2">Folder:</span>
+              <span className={clsx("min-w-0 flex-1 truncate rounded border border-line-strong bg-panel px-2.5 py-1 font-mono text-[12px] text-fg", ring)}>
+                C:\Users\…\twtdash
+              </span>
+            </div>
+            <DialogButtons labels={["Select Folder", "Cancel"]} />
+          </div>
+        </Frame>
+      </div>
+      <div className="on-mac">
+        <MacPickerFigure />
+      </div>
+    </>
+  );
+}
+
+function MacPickerFigure() {
   return (
     <Frame>
       <div lang="en" className="flex items-center gap-1.5 border-b border-line bg-panel-2 px-3 py-2 text-muted">
@@ -105,12 +128,7 @@ export function PickerFigure() {
           <Folder className="size-3.5 shrink-0 text-muted" />
           twtdash
         </div>
-        <div className="off-mac">
-          <DialogButtons labels={["Select Folder", "Cancel"]} />
-        </div>
-        <div className="on-mac">
-          <DialogButtons labels={["Select", "Cancel"]} />
-        </div>
+        <DialogButtons labels={["Select", "Cancel"]} />
       </div>
     </Frame>
   );
@@ -236,7 +254,7 @@ export function WelcomeFigure({ tab, title, sync, samples, focus }: { tab: strin
         <div className="mt-1.5 h-2 w-3/5 rounded-full bg-panel-3" />
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
           <span className={clsx("inline-flex h-8 items-center rounded-md bg-ink px-3 text-[12.5px] font-medium text-ink-fg", focus === "sync" && ring)}>{sync}</span>
-          <span className={clsx("rounded px-1.5 py-0.5 text-fg underline decoration-line-strong underline-offset-4", focus === "samples" && ring)}>{samples}</span>
+          <span className={clsx("inline-flex h-8 items-center rounded-md border border-line-strong bg-panel px-3 text-[12.5px] font-medium text-fg", focus === "samples" && ring)}>{samples}</span>
         </div>
       </div>
     </Frame>

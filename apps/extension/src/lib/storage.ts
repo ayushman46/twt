@@ -178,7 +178,11 @@ export const IDLE_SYNC: SyncState = { status: 'idle', source: 'bookmark', mode: 
 
 export const syncStateItem = storage.defineItem<SyncState>('local:syncState', { fallback: IDLE_SYNC });
 
-export const viewerItem = storage.defineItem<{ handle: string; seenAt: number } | null>('local:viewer', { fallback: null });
+/** The sync the popup was asked for while the browser asked about x.com: that question closes the popup, so the background goes on. */
+export const wantedSyncItem = storage.defineItem<{ source: Source; mode: SyncMode; at: number } | null>('local:wantedSync', { fallback: null });
+
+/** `handle`: missing while no page of X has said it. */
+export const viewerItem = storage.defineItem<{ handle?: string; seenAt: number } | null>('local:viewer', { fallback: null });
 
 export const lastSyncItem = storage.defineItem<Record<Source, number | null>>('local:lastSync', {
   fallback: { bookmark: null, like: null },

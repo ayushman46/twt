@@ -14,7 +14,7 @@ import { browserName, syncReport } from '@/lib/sync-report';
 import type { Source, SyncReason } from '@/lib/types';
 import { LIKES_PATH, listPath, loginPath, profileLikesPath, routeKind, routePattern } from '@/lib/x-route';
 import { forgetHeard, heard, type LoadedPage } from './heard';
-import { findRetryButton, findViewerHandle, isCovered, isHeldUp, isLoggedOut, scrapeTweet, siteVersion } from './scrape';
+import { findRetryButton, findViewerHandle, isCovered, isHeldUp, isLoggedIn, isLoggedOut, scrapeTweet, siteVersion } from './scrape';
 import { categoryLabel, ot, Overlay, type ToastHandle } from './overlay';
 import { isFirstFind, progressCard, resultCard } from './views';
 
@@ -311,10 +311,12 @@ async function reportViewer() {
   if (viewerFound) return;
   const search = ++viewerSearch;
   const stamp: CaptureStamp = { at: Date.now() };
+  let nameless = 0;
   for (let i = 0; i < 20 && consent && search === viewerSearch && contextAlive(); i++) {
     // On its way to the login page, X can still show the navigation bar of the account that was logged out.
     const handle = isLoggedOut() ? null : findViewerHandle();
-    if (handle) {
+    nameless = isLoggedIn() ? nameless + 1 : 0;
+    if (handle || nameless > 2) {
       viewerFound = true;
       await send('capture/viewer', { handle, ...stamp }).catch(() => (viewerFound = false));
       return;

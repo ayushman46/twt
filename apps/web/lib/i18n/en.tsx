@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { BRAND } from "@twtdash/shared";
 import { CONTACT, OG_IMAGE_ALT, PUBLISHER_NAME, SUPPORT_EMAIL, SUPPORT_URL } from "@/lib/site";
 import type { Dictionary } from "./types";
@@ -120,10 +119,11 @@ export const en: Dictionary = {
   hero: {
     titleLine1: "Find the post",
     titleLine2: "you saved on X.",
-    description: "twtdash is a free browser extension that turns your X bookmarks into a library: sorted by topic, searchable, and kept in your own browser.",
+    description: "twtdash is a free browser extension that keeps your X bookmarks in your own browser, sorted by topic. It finds a post by its words, its author or the title of the page it links to.",
     firefox: "Firefox: temporary add-on",
     otherBrowsers: "Also for Edge, Brave, Arc and Opera.",
     otherBrowsersEdge: "Also for Chrome, Brave, Arc and Opera.",
+    enough: { text: "X has bookmark search too.", link: "What twtdash adds" },
   },
   syncStatus: {
     text: "Sync has been tested against a simulated x.com, not on a live X account. Start with the sample library; if sync stops, what came in is kept.",
@@ -150,7 +150,7 @@ export const en: Dictionary = {
     none: "No sample post mentions “{query}”.",
     noneHint: "These are only {total} made-up posts. In twtdash you search your own. Here, try:",
     failed: "The sample posts didn’t load. Check your connection, then reload this page.",
-    caption: "This is twtdash’s own search, on made-up sample posts.",
+    caption: "Try twtdash’s search, on {total} made-up posts.",
   },
   send: {
     text: "twtdash runs in a desktop browser, so open this page on your laptop or PC.",
@@ -172,7 +172,7 @@ export const en: Dictionary = {
   },
   sorted: {
     title: "It sorts itself.",
-    body: "Each post goes into a topic, such as AI, design or finance, on your device. Move a post, add topics of your own, or save a search to the sidebar.",
+    body: "Each post goes into a topic, such as AI, design or finance, on your device. Some will land in the wrong one: move them, add topics of your own, or save a search to the sidebar.",
     alt: "The twtdash library: a sidebar with Home, Unread, Starred, Recall, Shelf and a list of categories, a search bar, and a wall of saved posts, each labelled with its category.",
   },
   use: {
@@ -194,11 +194,11 @@ export const en: Dictionary = {
     ],
   },
   how: {
-    title: "Three steps, once.",
+    title: "Three steps to start.",
     steps: [
       {
         title: "Download and load it",
-        body: "You unzip a folder and choose it on your browser’s extensions page, with Developer mode on. Your browser will say twtdash can read and change data on x.com. It needs that to read your bookmarks page and scroll it for you.",
+        body: "Unzip it, turn on Developer mode on your browser’s extensions page, and choose the folder. The browser will say twtdash can read and change data on x.com: it needs that to read your bookmarks page and scroll it for you.",
       },
       {
         title: "Sync your bookmarks",
@@ -250,11 +250,36 @@ export const en: Dictionary = {
         { when: "If you use voice search", what: "Your voice, while you speak", where: "Your browser’s own speech service" },
       ],
     },
-    links: { permissions: "Every permission in plain words", source: "Read the source on GitHub", privacy: "Privacy policy" },
+    check: {
+      title: "Check it yourself",
+      source: {
+        link: "Read the source on GitHub",
+        body: "It is public to read, not to reuse. It names the only servers twtdash’s own pages may contact; your browser blocks the rest.",
+      },
+      permissions: {
+        link: "Every permission in plain words",
+        body: "Storage on your device, and x.com and twitter.com. Your browser asks about NVIDIA only if you turn AI on.",
+      },
+      tests: {
+        link: "What was tested, with the results",
+        body: "Search, updates, accessibility and sync, which ran against a simulated x.com, not on a live X account.",
+      },
+      download: {
+        link: "Check the download",
+        body: "Version {version}, {date}. Compare its SHA-256 checksum with the copy on GitHub.",
+      },
+      privacy: "Privacy policy",
+    },
   },
   pricing: {
-    title: "twtdash is free.",
+    title: "Free, with limits.",
     description: "Sync, sorting, search, Recall, Shelf and export cost nothing. Optional AI works with your own NVIDIA key.",
+    limits: [
+      "It runs only in a desktop browser: not on a phone, and not in Safari. A work computer may block it.",
+      "It doesn’t sync between computers. The library lives in one browser, and a backup file moves it.",
+      "It doesn’t update itself. It tells you about a new version; you replace the files.",
+      "It doesn’t search by meaning. It forgives a typing slip and knows some related words, but can miss a post that says the same thing in others.",
+    ],
   },
   faq: {
     title: "Questions and answers",
@@ -263,7 +288,7 @@ export const en: Dictionary = {
       {
         id: "why",
         q: "X already has bookmark search. Why use this?",
-        text: "twtdash sorts your bookmarks by topic, searches linked pages’ titles too, makes a reading list of the links, keeps your notes and tags, and exports your library. If X’s own search is enough for you, you don’t need twtdash.",
+        text: "If X’s own search is enough for you, you don’t need twtdash. With a few hundred bookmarks it may well be. twtdash also sorts them by topic, searches the titles of linked pages, makes a reading list of the links, keeps your notes and tags, and exports all of it.",
       },
       {
         id: "x-account",
@@ -274,21 +299,6 @@ export const en: Dictionary = {
         id: "coverage",
         q: "Does it get all my bookmarks?",
         text: "It is built to save every bookmark X loads while it scrolls, and has been tested against a simulated x.com, not on a live X account. If X stops loading older ones, twtdash can’t reach them. When it can tell that the list is unfinished, it says so.",
-      },
-      {
-        id: "manual-install",
-        q: "How do I install and update it, and where does it run?",
-        text: "You install it by hand, from a zip. It runs on a computer, not on a phone, and a work computer may block extensions. It doesn’t update by itself; it tells you when there is a new version. Each download has a SHA-256 checksum you can compare.",
-        a: (
-          <>
-            You install it by hand, from a zip. It runs on a computer, not on a phone, and a work computer may block
-            extensions. It doesn’t update by itself; it tells you when there is a new version. Each download has a{" "}
-            <Link href="/install#verify" className={link}>
-              SHA-256 checksum
-            </Link>{" "}
-            you can compare.
-          </>
-        ),
       },
       {
         id: "switching",
@@ -304,6 +314,6 @@ export const en: Dictionary = {
   },
   cta: {
     title: "Think of a post you saved.",
-    body: "Install twtdash and look around the sample library. Then sync your own posts, and search for it.",
+    body: "Look for it on X. If you can’t find it, install twtdash, sync your bookmarks and search again.",
   },
 };

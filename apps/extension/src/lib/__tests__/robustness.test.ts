@@ -7,7 +7,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { classifyTweet, compileCategories } from '../classify';
 import { db, defaultCategories, ensureCategories } from '../db';
-import { exportCsv, exportJson, importJson } from '../export';
+import { buildCsv, exportCsv, exportJson, importJson, unguarded } from '../export';
 import { computeFacets } from '../facets';
 import { ingestTweets, invalidateCategories, resetOrderCursor } from '../ingest';
 import { domainOf, parseTimeline } from '../parse';
@@ -970,6 +970,22 @@ describe('export / import', () => {
     }
     // Numbers stay numbers.
     expect(byId.get('c0')![col('Likes')]).toBe('1');
+  });
+
+  it('a name cannot smuggle a formula into a spreadsheet that splits at ";"', async () => {
+    const names = ['a;+A1 &WEBSERVICE(CHAR(104)&B1);', 'a;"=WEBSERVICE(CHAR(104)&B1);', 'a; " "=1+1;', 'a;=WEBSERVICE(CHAR(104));', 'a;-1+SUM(A1);'];
+    const harmless = ['wink ;-)', 'a;- a list (like this)', 'one; two "three"'];
+    for (const name of [...names, ...harmless]) {
+      const post = bookmark('s1', { text: 'words', note: name, author: { id: '1', name, handle: 'h', avatar: '', verified: false }, createdAt: NOW, savedAt: NOW });
+      const row = (await buildCsv([post])).split('\r\n')[1]!;
+      // However the quotes are read: no piece between two ";" may start with a sign that runs.
+      const live = row.replaceAll('""', '"').split(';').slice(1).filter((cell) => /^[\s"]*(?:[=＝]|[+\-@＋－＠].*[\p{L}\p{N}_.]\()/u.test(cell));
+      expect(live, name).toEqual([]);
+      // The apostrophe is ours, and an import takes it out again.
+      const author = parseCsv(row)[0]![1]!;
+      expect(unguarded(author)).toBe(name);
+      if (harmless.includes(name)) expect(author).toBe(name);
+    }
   });
 });
 

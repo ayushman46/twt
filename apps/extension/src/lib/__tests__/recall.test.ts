@@ -860,6 +860,21 @@ describe('sessions (IndexedDB + storage)', () => {
     expect(computeStreak(stats, today)).toMatchObject({ current: 2, atRisk: true });
   });
 
+  it('a day planned over the first posts of an import grows with the library, until the first answer', async () => {
+    const few = source.bookmarks.slice(0, 3);
+    const early = await ensureTodaySession({ bookmarks: few }, { now: NOW, tz: IST });
+    expect(early.ids.length).toBeLessThanOrEqual(3);
+    const s = await ensureTodaySession(source, { now: NOW + 60_000, tz: IST });
+    expect(s.ids).toHaveLength(10);
+    // Posts removed again, or no new ones: the plan stands.
+    expect((await ensureTodaySession({ bookmarks: source.bookmarks.slice(1) }, { now: NOW + 90_000, tz: IST })).ids).toEqual(s.ids);
+
+    await recallSessionItem.removeValue();
+    const again = await ensureTodaySession({ bookmarks: few }, { now: NOW, tz: IST });
+    await review(again.ids[0]!, 'good', { now: NOW, tz: IST });
+    expect((await ensureTodaySession(source, { now: NOW + 60_000, tz: IST })).ids).toEqual(again.ids);
+  });
+
   it('credits the day when leftover cards vanished, and reset wipes history', async () => {
     await updateRecallPrefs({ cardsPerDay: 5 });
     const s = await ensureTodaySession(source, { now: NOW, tz: IST });

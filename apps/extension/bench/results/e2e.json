@@ -1,7 +1,7 @@
 {
   "suite": "e2e",
-  "startedAt": "2026-12-27T08:55:27.519Z",
-  "durationMs": 1875804,
+  "startedAt": "2026-12-27T14:11:39.176Z",
+  "durationMs": 1867813,
   "groups": [
     "welcome",
     "routes",
@@ -29,8 +29,8 @@
     "stress"
   ],
   "summary": {
-    "total": 842,
-    "pass": 842,
+    "total": 845,
+    "pass": 845,
     "fail": 0,
     "warn": 0,
     "skip": 0
@@ -41,115 +41,115 @@
       "group": "welcome",
       "name": "dark: empty library shows the welcome screen on #/home",
       "status": "pass",
-      "ms": 2687
+      "ms": 2339
     },
     {
       "group": "welcome",
       "name": "dark: #/welcome is full-bleed (no sidebar, no mobile bar)",
       "status": "pass",
-      "ms": 684
+      "ms": 452
     },
     {
       "group": "welcome",
       "name": "empty library renders #/library/all",
       "status": "pass",
-      "ms": 817
+      "ms": 669
     },
     {
       "group": "welcome",
       "name": "empty library renders #/library/unread",
       "status": "pass",
-      "ms": 978
+      "ms": 473
     },
     {
       "group": "welcome",
       "name": "empty library renders #/library/starred",
       "status": "pass",
-      "ms": 753
+      "ms": 438
     },
     {
       "group": "welcome",
       "name": "empty library renders #/library/archived",
       "status": "pass",
-      "ms": 750
+      "ms": 442
     },
     {
       "group": "welcome",
       "name": "empty library renders #/library/likes",
       "status": "pass",
-      "ms": 801
+      "ms": 443
     },
     {
       "group": "welcome",
       "name": "empty library renders #/insights",
       "status": "pass",
-      "ms": 751
+      "ms": 418
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/general",
       "status": "pass",
-      "ms": 788
+      "ms": 547
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/categories",
       "status": "pass",
-      "ms": 722
+      "ms": 499
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/ai",
       "status": "pass",
-      "ms": 543
+      "ms": 434
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/sync",
       "status": "pass",
-      "ms": 562
+      "ms": 384
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/data",
       "status": "pass",
-      "ms": 633
+      "ms": 400
     },
     {
       "group": "welcome",
       "name": "empty library renders #/settings/about",
       "status": "pass",
-      "ms": 551
+      "ms": 415
     },
     {
       "group": "welcome",
       "name": "empty library renders #/recall",
       "status": "pass",
-      "ms": 504
+      "ms": 418
     },
     {
       "group": "welcome",
       "name": "empty library renders #/shelf",
       "status": "pass",
-      "ms": 579
+      "ms": 400
     },
     {
       "group": "welcome",
       "name": "empty library renders #/ask",
       "status": "pass",
-      "ms": 470
+      "ms": 414
     },
     {
       "group": "welcome",
       "name": "empty library renders #/wrapped",
       "status": "pass",
-      "ms": 589
+      "ms": 439
     },
     {
       "group": "welcome",
       "name": "\"Explore with sample data\" loads the demo library",
       "status": "pass",
-      "ms": 2104,
+      "ms": 1918,
       "data": {
         "demoPosts": 64
       }
@@ -158,109 +158,115 @@
       "group": "welcome",
       "name": "library shows the demo posts with correct count",
       "status": "pass",
-      "ms": 927
+      "ms": 903
     },
     {
       "group": "welcome",
       "name": "sample data asks no other site for anything, and its pictures load (skeptic-5)",
       "status": "pass",
-      "ms": 1986
+      "ms": 2046
+    },
+    {
+      "group": "welcome",
+      "name": "the first-run screen over sample posts has one \"Sync bookmarks\": the one under the text",
+      "status": "pass",
+      "ms": 839
     },
     {
       "group": "welcome",
       "name": "\"Remove sample data\" (banner) empties the library",
       "status": "pass",
-      "ms": 235
+      "ms": 290
     },
     {
       "group": "welcome",
       "name": "light: empty library shows the welcome screen on #/home",
       "status": "pass",
-      "ms": 1794
+      "ms": 1818
     },
     {
       "group": "welcome",
       "name": "light: #/welcome is full-bleed (no sidebar, no mobile bar)",
       "status": "pass",
-      "ms": 376
+      "ms": 389
     },
     {
       "group": "welcome",
       "name": "one filled button, and what it does in words",
       "status": "pass",
-      "ms": 1197
+      "ms": 1216
     },
     {
       "group": "welcome",
       "name": "says what is saved beside the button, in English and Hindi; other Sync buttons lead there; pressing it agrees",
       "status": "pass",
-      "ms": 5944
+      "ms": 5474
     },
     {
       "group": "welcome",
       "name": "a library from before the question: nothing is lost, the text is shown once, \"Not now\" keeps it away",
       "status": "pass",
-      "ms": 6248
+      "ms": 7603
     },
     {
       "group": "welcome",
       "name": "a picture of a sorted library from 1024px up: still, unread by screen readers, captioned",
       "status": "pass",
-      "ms": 384
+      "ms": 332
     },
     {
       "group": "welcome",
       "name": "at 1280x720 the three steps and the privacy promise are on the first screen, in English and Hindi (newcomer-3)",
       "status": "pass",
-      "ms": 2596,
+      "ms": 2181,
       "data": {
-        "hi#/home": 693,
-        "hi#/welcome": 685,
-        "en#/home": 697,
-        "en#/welcome": 689
+        "hi#/home": 691,
+        "hi#/welcome": 683,
+        "en#/home": 695,
+        "en#/welcome": 687
       }
     },
     {
       "group": "welcome",
       "name": "during an import: progress, then the newest posts as they arrive",
       "status": "pass",
-      "ms": 23913
+      "ms": 22219
     },
     {
       "group": "welcome",
       "name": "logged out of X: asks for the login, says the import starts by itself, and offers to cancel",
       "status": "pass",
-      "ms": 2293
+      "ms": 1676
     },
     {
       "group": "welcome",
       "name": "no bookmarks on X: says so and offers the likes, a new check and the samples; no steps",
       "status": "pass",
-      "ms": 1725
+      "ms": 1148
     },
     {
       "group": "welcome",
       "name": "no likes on X, bookmarks never read: the first import stays the button to press",
       "status": "pass",
-      "ms": 916
+      "ms": 616
     },
     {
       "group": "welcome",
       "name": "Home says when the last sync is days old, until it is hidden for the day",
       "status": "pass",
-      "ms": 8912
+      "ms": 6338
     },
     {
       "group": "welcome",
       "name": "?demo seeds only an empty library; ?reset clears posts",
       "status": "pass",
-      "ms": 3586
+      "ms": 2932
     },
     {
       "group": "routes",
       "name": "seed demo library with collection, archive and likes",
       "status": "pass",
-      "ms": 3653,
+      "ms": 3001,
       "data": {
         "category": "dev",
         "tag": "research",
@@ -273,61 +279,61 @@
       "group": "routes",
       "name": "sidebar: More is in reach and no row is sliced at the edge (D5)",
       "status": "pass",
-      "ms": 1924
+      "ms": 1692
     },
     {
       "group": "routes",
       "name": "sidebar: More is a row, its screens are rows under it, and it stays as it was left",
       "status": "pass",
-      "ms": 2170
+      "ms": 1968
     },
     {
       "group": "routes",
       "name": "sidebar: archiving the first post moves no row, and the current row changes at once",
       "status": "pass",
-      "ms": 3759
+      "ms": 3397
     },
     {
       "group": "routes",
       "name": "page bar: a hairline only while something scrolls under it, one per screen",
       "status": "pass",
-      "ms": 4912
+      "ms": 4513
     },
     {
       "group": "routes",
       "name": "focus scrolls clear of the page bar, and a control in the bar does not move the page",
       "status": "pass",
-      "ms": 2196
+      "ms": 1854
     },
     {
       "group": "routes",
       "name": "page bar: the same title line and search field on every screen (D8)",
       "status": "pass",
-      "ms": 3114
+      "ms": 2339
     },
     {
       "group": "routes",
       "name": "page bar: title and sample-data line at one x on every screen, whatever its column (1920, 1440, 1024, 768)",
       "status": "pass",
-      "ms": 11579
+      "ms": 9659
     },
     {
       "group": "routes",
       "name": "a screen visited for the first time: its title at once and focused, no grey blocks once it was fetched ahead",
       "status": "pass",
-      "ms": 6608
+      "ms": 5842
     },
     {
       "group": "routes",
       "name": "a screen that cannot be fetched says so, and Try again brings it",
       "status": "pass",
-      "ms": 1808
+      "ms": 990
     },
     {
       "group": "routes",
       "name": "nothing moves while the library is read (CLS under 0.01), after the first visit",
       "status": "pass",
-      "ms": 18352,
+      "ms": 16581,
       "data": {
         "1440 #/home": 0,
         "1440 #/library/all": 0.0002,
@@ -341,67 +347,67 @@
       "group": "routes",
       "name": "one icon, one meaning: sliders for filters only, no \"translate\" icon for the language",
       "status": "pass",
-      "ms": 440
+      "ms": 457
     },
     {
       "group": "routes",
       "name": "one name per place: Library and Ask in the title, the palette and the shortcuts",
       "status": "pass",
-      "ms": 707
+      "ms": 770
     },
     {
       "group": "routes",
       "name": "Hindi: the sidebar says how long ago the sync was, in full (H5, H10)",
       "status": "pass",
-      "ms": 2690
+      "ms": 2479
     },
     {
       "group": "routes",
       "name": "dark/desktop #/home",
       "status": "pass",
-      "ms": 313
+      "ms": 308
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/all",
       "status": "pass",
-      "ms": 602
+      "ms": 484
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/unread",
       "status": "pass",
-      "ms": 469
+      "ms": 399
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/starred",
       "status": "pass",
-      "ms": 432
+      "ms": 381
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/archived",
       "status": "pass",
-      "ms": 373
+      "ms": 347
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/likes",
       "status": "pass",
-      "ms": 377
+      "ms": 362
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/category/dev",
       "status": "pass",
-      "ms": 399
+      "ms": 387
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 384
+      "ms": 373
     },
     {
       "group": "routes",
@@ -413,85 +419,85 @@
       "group": "routes",
       "name": "dark/desktop #/library/author/devdan_codes",
       "status": "pass",
-      "ms": 418
+      "ms": 433
     },
     {
       "group": "routes",
       "name": "dark/desktop #/library/facet/link",
       "status": "pass",
-      "ms": 450
+      "ms": 453
     },
     {
       "group": "routes",
       "name": "dark/desktop #/insights",
       "status": "pass",
-      "ms": 421
+      "ms": 420
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/general",
       "status": "pass",
-      "ms": 414
+      "ms": 400
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/categories",
       "status": "pass",
-      "ms": 385
+      "ms": 382
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/ai",
       "status": "pass",
-      "ms": 365
+      "ms": 366
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/sync",
       "status": "pass",
-      "ms": 335
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/data",
       "status": "pass",
-      "ms": 365
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/plan",
       "status": "pass",
-      "ms": 368
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "dark/desktop #/settings/about",
       "status": "pass",
-      "ms": 349
+      "ms": 365
     },
     {
       "group": "routes",
       "name": "dark/desktop #/recall",
       "status": "pass",
-      "ms": 450
+      "ms": 451
     },
     {
       "group": "routes",
       "name": "dark/desktop #/shelf",
       "status": "pass",
-      "ms": 559
+      "ms": 558
     },
     {
       "group": "routes",
       "name": "dark/desktop #/ask",
       "status": "pass",
-      "ms": 421
+      "ms": 422
     },
     {
       "group": "routes",
       "name": "dark/desktop #/wrapped",
       "status": "pass",
-      "ms": 423
+      "ms": 438
     },
     {
       "group": "routes",
@@ -515,79 +521,79 @@
       "group": "routes",
       "name": "dark/tablet #/library/all",
       "status": "pass",
-      "ms": 577
+      "ms": 578
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/unread",
       "status": "pass",
-      "ms": 425
+      "ms": 442
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/starred",
       "status": "pass",
-      "ms": 400
+      "ms": 433
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/archived",
       "status": "pass",
-      "ms": 365
+      "ms": 370
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/likes",
       "status": "pass",
-      "ms": 365
+      "ms": 379
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/category/dev",
       "status": "pass",
-      "ms": 366
+      "ms": 396
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 366
+      "ms": 383
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/tag/research",
       "status": "pass",
-      "ms": 366
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/author/devdan_codes",
       "status": "pass",
-      "ms": 387
+      "ms": 417
     },
     {
       "group": "routes",
       "name": "dark/tablet #/library/facet/link",
       "status": "pass",
-      "ms": 381
+      "ms": 427
     },
     {
       "group": "routes",
       "name": "dark/tablet #/insights",
       "status": "pass",
-      "ms": 366
+      "ms": 369
     },
     {
       "group": "routes",
       "name": "dark/tablet #/settings/general",
       "status": "pass",
-      "ms": 371
+      "ms": 376
     },
     {
       "group": "routes",
       "name": "dark/tablet #/settings/categories",
       "status": "pass",
-      "ms": 366
+      "ms": 337
     },
     {
       "group": "routes",
@@ -599,163 +605,163 @@
       "group": "routes",
       "name": "dark/tablet #/settings/sync",
       "status": "pass",
-      "ms": 332
+      "ms": 346
     },
     {
       "group": "routes",
       "name": "dark/tablet #/settings/data",
       "status": "pass",
-      "ms": 350
+      "ms": 352
     },
     {
       "group": "routes",
       "name": "dark/tablet #/settings/plan",
       "status": "pass",
-      "ms": 348
+      "ms": 349
     },
     {
       "group": "routes",
       "name": "dark/tablet #/settings/about",
       "status": "pass",
-      "ms": 351
+      "ms": 318
     },
     {
       "group": "routes",
       "name": "dark/tablet #/recall",
       "status": "pass",
-      "ms": 383
+      "ms": 366
     },
     {
       "group": "routes",
       "name": "dark/tablet #/shelf",
       "status": "pass",
-      "ms": 412
+      "ms": 411
     },
     {
       "group": "routes",
       "name": "dark/tablet #/ask",
       "status": "pass",
-      "ms": 369
+      "ms": 372
     },
     {
       "group": "routes",
       "name": "dark/tablet #/wrapped",
       "status": "pass",
-      "ms": 388
+      "ms": 386
     },
     {
       "group": "routes",
       "name": "dark/tablet #/welcome",
       "status": "pass",
-      "ms": 355
+      "ms": 359
     },
     {
       "group": "routes",
       "name": "dark/tablet #/does-not-exist",
       "status": "pass",
-      "ms": 354
+      "ms": 352
     },
     {
       "group": "routes",
       "name": "dark/mobile #/home",
       "status": "pass",
-      "ms": 312
+      "ms": 315
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/all",
       "status": "pass",
-      "ms": 452
+      "ms": 450
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/unread",
       "status": "pass",
-      "ms": 365
+      "ms": 351
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/starred",
       "status": "pass",
-      "ms": 387
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/archived",
       "status": "pass",
-      "ms": 334
+      "ms": 368
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/likes",
       "status": "pass",
-      "ms": 363
+      "ms": 365
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/category/dev",
       "status": "pass",
-      "ms": 366
+      "ms": 364
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 366
+      "ms": 369
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/tag/research",
       "status": "pass",
-      "ms": 366
+      "ms": 363
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/author/devdan_codes",
       "status": "pass",
-      "ms": 384
+      "ms": 371
     },
     {
       "group": "routes",
       "name": "dark/mobile #/library/facet/link",
       "status": "pass",
-      "ms": 365
+      "ms": 364
     },
     {
       "group": "routes",
       "name": "dark/mobile #/insights",
       "status": "pass",
-      "ms": 375
+      "ms": 373
     },
     {
       "group": "routes",
       "name": "dark/mobile #/settings/general",
       "status": "pass",
-      "ms": 396
+      "ms": 381
     },
     {
       "group": "routes",
       "name": "dark/mobile #/settings/categories",
       "status": "pass",
-      "ms": 350
+      "ms": 334
     },
     {
       "group": "routes",
       "name": "dark/mobile #/settings/ai",
       "status": "pass",
-      "ms": 350
+      "ms": 349
     },
     {
       "group": "routes",
       "name": "dark/mobile #/settings/sync",
       "status": "pass",
-      "ms": 350
+      "ms": 349
     },
     {
       "group": "routes",
       "name": "dark/mobile #/settings/data",
       "status": "pass",
-      "ms": 349
+      "ms": 350
     },
     {
       "group": "routes",
@@ -767,7 +773,7 @@
       "group": "routes",
       "name": "dark/mobile #/settings/about",
       "status": "pass",
-      "ms": 318
+      "ms": 317
     },
     {
       "group": "routes",
@@ -779,13 +785,13 @@
       "group": "routes",
       "name": "dark/mobile #/shelf",
       "status": "pass",
-      "ms": 396
+      "ms": 383
     },
     {
       "group": "routes",
       "name": "dark/mobile #/ask",
       "status": "pass",
-      "ms": 349
+      "ms": 346
     },
     {
       "group": "routes",
@@ -797,145 +803,145 @@
       "group": "routes",
       "name": "dark/mobile #/welcome",
       "status": "pass",
-      "ms": 342
+      "ms": 358
     },
     {
       "group": "routes",
       "name": "dark/mobile #/does-not-exist",
       "status": "pass",
-      "ms": 351
+      "ms": 353
     },
     {
       "group": "routes",
       "name": "light/desktop #/home",
       "status": "pass",
-      "ms": 300
+      "ms": 307
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/all",
       "status": "pass",
-      "ms": 488
+      "ms": 486
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/unread",
       "status": "pass",
-      "ms": 415
+      "ms": 386
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/starred",
       "status": "pass",
-      "ms": 400
+      "ms": 364
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/archived",
       "status": "pass",
-      "ms": 356
+      "ms": 365
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/likes",
       "status": "pass",
-      "ms": 362
+      "ms": 357
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/category/dev",
       "status": "pass",
-      "ms": 379
+      "ms": 368
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 364
+      "ms": 333
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/tag/research",
       "status": "pass",
-      "ms": 368
+      "ms": 369
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/author/devdan_codes",
       "status": "pass",
-      "ms": 368
+      "ms": 389
     },
     {
       "group": "routes",
       "name": "light/desktop #/library/facet/link",
       "status": "pass",
-      "ms": 398
+      "ms": 385
     },
     {
       "group": "routes",
       "name": "light/desktop #/insights",
       "status": "pass",
-      "ms": 373
+      "ms": 350
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/general",
       "status": "pass",
-      "ms": 363
+      "ms": 378
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/categories",
       "status": "pass",
-      "ms": 368
+      "ms": 353
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/ai",
       "status": "pass",
-      "ms": 350
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/sync",
       "status": "pass",
-      "ms": 331
+      "ms": 333
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/data",
       "status": "pass",
-      "ms": 337
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/plan",
       "status": "pass",
-      "ms": 333
+      "ms": 319
     },
     {
       "group": "routes",
       "name": "light/desktop #/settings/about",
       "status": "pass",
-      "ms": 350
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/desktop #/recall",
       "status": "pass",
-      "ms": 399
+      "ms": 380
     },
     {
       "group": "routes",
       "name": "light/desktop #/shelf",
       "status": "pass",
-      "ms": 414
+      "ms": 427
     },
     {
       "group": "routes",
       "name": "light/desktop #/ask",
       "status": "pass",
-      "ms": 384
+      "ms": 389
     },
     {
       "group": "routes",
@@ -947,7 +953,7 @@
       "group": "routes",
       "name": "light/desktop #/welcome",
       "status": "pass",
-      "ms": 359
+      "ms": 358
     },
     {
       "group": "routes",
@@ -959,19 +965,19 @@
       "group": "routes",
       "name": "light/tablet #/home",
       "status": "pass",
-      "ms": 300
+      "ms": 314
     },
     {
       "group": "routes",
       "name": "light/tablet #/library/all",
       "status": "pass",
-      "ms": 465
+      "ms": 468
     },
     {
       "group": "routes",
       "name": "light/tablet #/library/unread",
       "status": "pass",
-      "ms": 387
+      "ms": 400
     },
     {
       "group": "routes",
@@ -989,25 +995,25 @@
       "group": "routes",
       "name": "light/tablet #/library/likes",
       "status": "pass",
-      "ms": 356
+      "ms": 357
     },
     {
       "group": "routes",
       "name": "light/tablet #/library/category/dev",
       "status": "pass",
-      "ms": 377
+      "ms": 376
     },
     {
       "group": "routes",
       "name": "light/tablet #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 367
+      "ms": 363
     },
     {
       "group": "routes",
       "name": "light/tablet #/library/tag/research",
       "status": "pass",
-      "ms": 366
+      "ms": 369
     },
     {
       "group": "routes",
@@ -1019,79 +1025,79 @@
       "group": "routes",
       "name": "light/tablet #/library/facet/link",
       "status": "pass",
-      "ms": 380
+      "ms": 372
     },
     {
       "group": "routes",
       "name": "light/tablet #/insights",
       "status": "pass",
-      "ms": 370
+      "ms": 362
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/general",
       "status": "pass",
-      "ms": 368
+      "ms": 383
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/categories",
       "status": "pass",
-      "ms": 366
+      "ms": 351
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/ai",
       "status": "pass",
-      "ms": 333
+      "ms": 350
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/sync",
       "status": "pass",
-      "ms": 350
+      "ms": 317
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/data",
       "status": "pass",
-      "ms": 349
+      "ms": 351
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/plan",
       "status": "pass",
-      "ms": 334
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/tablet #/settings/about",
       "status": "pass",
-      "ms": 330
+      "ms": 335
     },
     {
       "group": "routes",
       "name": "light/tablet #/recall",
       "status": "pass",
-      "ms": 382
+      "ms": 367
     },
     {
       "group": "routes",
       "name": "light/tablet #/shelf",
       "status": "pass",
-      "ms": 394
+      "ms": 413
     },
     {
       "group": "routes",
       "name": "light/tablet #/ask",
       "status": "pass",
-      "ms": 371
+      "ms": 369
     },
     {
       "group": "routes",
       "name": "light/tablet #/wrapped",
       "status": "pass",
-      "ms": 404
+      "ms": 394
     },
     {
       "group": "routes",
@@ -1103,67 +1109,67 @@
       "group": "routes",
       "name": "light/tablet #/does-not-exist",
       "status": "pass",
-      "ms": 352
+      "ms": 366
     },
     {
       "group": "routes",
       "name": "light/mobile #/home",
       "status": "pass",
-      "ms": 312
+      "ms": 303
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/all",
       "status": "pass",
-      "ms": 451
+      "ms": 458
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/unread",
       "status": "pass",
-      "ms": 364
+      "ms": 370
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/starred",
       "status": "pass",
-      "ms": 353
+      "ms": 365
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/archived",
       "status": "pass",
-      "ms": 366
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/likes",
       "status": "pass",
-      "ms": 366
+      "ms": 350
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/category/dev",
       "status": "pass",
-      "ms": 346
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/collection/col_qa_reading",
       "status": "pass",
-      "ms": 353
+      "ms": 365
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/tag/research",
       "status": "pass",
-      "ms": 362
+      "ms": 332
     },
     {
       "group": "routes",
       "name": "light/mobile #/library/author/devdan_codes",
       "status": "pass",
-      "ms": 373
+      "ms": 369
     },
     {
       "group": "routes",
@@ -1181,25 +1187,25 @@
       "group": "routes",
       "name": "light/mobile #/settings/general",
       "status": "pass",
-      "ms": 380
+      "ms": 364
     },
     {
       "group": "routes",
       "name": "light/mobile #/settings/categories",
       "status": "pass",
-      "ms": 382
+      "ms": 335
     },
     {
       "group": "routes",
       "name": "light/mobile #/settings/ai",
       "status": "pass",
-      "ms": 368
+      "ms": 334
     },
     {
       "group": "routes",
       "name": "light/mobile #/settings/sync",
       "status": "pass",
-      "ms": 350
+      "ms": 348
     },
     {
       "group": "routes",
@@ -1211,187 +1217,187 @@
       "group": "routes",
       "name": "light/mobile #/settings/plan",
       "status": "pass",
-      "ms": 349
+      "ms": 318
     },
     {
       "group": "routes",
       "name": "light/mobile #/settings/about",
       "status": "pass",
-      "ms": 318
+      "ms": 348
     },
     {
       "group": "routes",
       "name": "light/mobile #/recall",
       "status": "pass",
-      "ms": 364
+      "ms": 399
     },
     {
       "group": "routes",
       "name": "light/mobile #/shelf",
       "status": "pass",
-      "ms": 410
+      "ms": 402
     },
     {
       "group": "routes",
       "name": "light/mobile #/ask",
       "status": "pass",
-      "ms": 350
+      "ms": 346
     },
     {
       "group": "routes",
       "name": "light/mobile #/wrapped",
       "status": "pass",
-      "ms": 409
+      "ms": 396
     },
     {
       "group": "routes",
       "name": "light/mobile #/welcome",
       "status": "pass",
-      "ms": 342
+      "ms": 339
     },
     {
       "group": "routes",
       "name": "light/mobile #/does-not-exist",
       "status": "pass",
-      "ms": 351
+      "ms": 352
     },
     {
       "group": "home",
       "name": "one featured post, not repeated in the newest list",
       "status": "pass",
-      "ms": 175
+      "ms": 205
     },
     {
       "group": "home",
       "name": "Home and Recall do not show the same posts: none of today’s session is offered",
       "status": "pass",
-      "ms": 4148
+      "ms": 5715
     },
     {
       "group": "home",
       "name": "featured post and list rows open from the keyboard; Esc gives focus back",
       "status": "pass",
-      "ms": 1065
+      "ms": 1082
     },
     {
       "group": "home",
       "name": "the two posts under it are on the page once, open like the rest, and count in the pane",
       "status": "pass",
-      "ms": 1016
+      "ms": 1067
     },
     {
       "group": "home",
       "name": "the page keeps its posts while one is open",
       "status": "pass",
-      "ms": 1326
+      "ms": 1402
     },
     {
       "group": "home",
       "name": "1440 px: the newest saves fill three columns of about the same height",
       "status": "pass",
-      "ms": 161
+      "ms": 158
     },
     {
       "group": "home",
       "name": "the post you open stays at the height it was clicked at, and closing puts the page back",
       "status": "pass",
-      "ms": 2996
+      "ms": 3172
     },
     {
       "group": "home",
       "name": "show another moves on and stays put after a reload",
       "status": "pass",
-      "ms": 974
+      "ms": 1004
     },
     {
       "group": "home",
       "name": "390 px: the featured post’s buttons fit one line and Sync shows its menu arrow",
       "status": "pass",
-      "ms": 1411
+      "ms": 1461
     },
     {
       "group": "home",
       "name": "show another stays under the pointer, post after post, and nothing below it moves",
       "status": "pass",
-      "ms": 430
+      "ms": 483
     },
     {
       "group": "home",
       "name": "a phone’s Home has one way to sync, not two one above the other",
       "status": "pass",
-      "ms": 1936
+      "ms": 2136
     },
     {
       "group": "home",
       "name": "360 px, Tamil: Sync gives way before its menu arrow does",
       "status": "pass",
-      "ms": 3020
+      "ms": 3015
     },
     {
       "group": "home",
       "name": "bylines cut sideways only, so no stroke above a letter is lost",
       "status": "pass",
-      "ms": 350
+      "ms": 365
     },
     {
       "group": "home",
       "name": "390 px: show another stays under the thumb",
       "status": "pass",
-      "ms": 1926
+      "ms": 2048
     },
     {
       "group": "home",
       "name": "show another: the tile stays, only what stands on it fades",
       "status": "pass",
-      "ms": 267
+      "ms": 283
     },
     {
       "group": "home",
       "name": "dismiss hides the post, undo brings it back, and a dismissal outlives a reload",
       "status": "pass",
-      "ms": 3650
+      "ms": 3657
     },
     {
       "group": "home",
       "name": "each number leads to exactly that many posts",
       "status": "pass",
-      "ms": 2197
+      "ms": 2440
     },
     {
       "group": "home",
       "name": "one search field, on every visit, also after a search; / goes to it",
       "status": "pass",
-      "ms": 2998
+      "ms": 3014
     },
     {
       "group": "home",
       "name": "Home search shows posts as you type: arrows and Enter open one, Esc closes the list, Enter alone goes to the Library",
       "status": "pass",
-      "ms": 1267
+      "ms": 1243
     },
     {
       "group": "home",
       "name": "\"Show all\" opens as many posts as it says: without those in the Archive, and in the Archive when they are all there",
       "status": "pass",
-      "ms": 6950
+      "ms": 7437
     },
     {
       "group": "home",
       "name": "a newer version: one line on Home once, a dot on Settings until About was opened, nothing with the check off",
       "status": "pass",
-      "ms": 3561
+      "ms": 3516
     },
     {
       "group": "home",
       "name": "after an update: one line, once; that the library is unchanged only when it was compared",
       "status": "pass",
-      "ms": 3037
+      "ms": 3038
     },
     {
       "group": "home",
       "name": "right after the first import: help with one search, once, with words that find something",
       "status": "pass",
-      "ms": 13857,
+      "ms": 14085,
       "data": {
         "words": [
           "SaaS",
@@ -1404,127 +1410,127 @@
       "group": "home",
       "name": "five recent posts still make a page",
       "status": "pass",
-      "ms": 868
+      "ms": 902
     },
     {
       "group": "home",
       "name": "with every post hidden from Home there is no lead, and the rest stays",
       "status": "pass",
-      "ms": 599
+      "ms": 651
     },
     {
       "group": "home",
       "name": "an archive-only library says so",
       "status": "pass",
-      "ms": 600
+      "ms": 605
     },
     {
       "group": "home",
       "name": "a single post leads the page, with no empty list under it",
       "status": "pass",
-      "ms": 634
+      "ms": 614
     },
     {
       "group": "home",
       "name": "axe finds nothing on Home, wide and on a phone, light and dark",
       "status": "pass",
-      "ms": 7545
+      "ms": 6681
     },
     {
       "group": "home",
       "name": "no sideways scroll at 390px",
       "status": "pass",
-      "ms": 128
+      "ms": 127
     },
     {
       "group": "home",
       "name": "no sideways scroll at 1024px",
       "status": "pass",
-      "ms": 129
+      "ms": 127
     },
     {
       "group": "insights",
       "name": "all time: topics and read share match the library",
       "status": "pass",
-      "ms": 432
+      "ms": 463
     },
     {
       "group": "insights",
       "name": "the table adds up to the same posts as the chart",
       "status": "pass",
-      "ms": 280
+      "ms": 309
     },
     {
       "group": "insights",
       "name": "the column chart is one Tab stop walked with the arrow keys",
       "status": "pass",
-      "ms": 176
+      "ms": 201
     },
     {
       "group": "insights",
       "name": "up to 14 columns say their own numbers and draw no scale",
       "status": "pass",
-      "ms": 847
+      "ms": 853
     },
     {
       "group": "insights",
       "name": "a row opens the posts of the chosen period, and Back finds that period again",
       "status": "pass",
-      "ms": 983
+      "ms": 1061
     },
     {
       "group": "insights",
       "name": "few saves: the week is 56 blocks of three hours with their counts, one Tab stop, every block readable",
       "status": "pass",
-      "ms": 1139
+      "ms": 1135
     },
     {
       "group": "insights",
       "name": "a popular post opens here and Esc gives focus back",
       "status": "pass",
-      "ms": 564
+      "ms": 550
     },
     {
       "group": "insights",
       "name": "an hour with five saves: the week keeps its 168 hours",
       "status": "pass",
-      "ms": 1069
+      "ms": 1031
     },
     {
       "group": "insights",
       "name": "no day or hour stands out: the week is left out, and nothing says that nothing was found",
       "status": "pass",
-      "ms": 919
+      "ms": 925
     },
     {
       "group": "insights",
       "name": "five posts: no pattern is claimed and no week grid is drawn",
       "status": "pass",
-      "ms": 865
+      "ms": 850
     },
     {
       "group": "insights",
       "name": "no posts: an empty state, no charts",
       "status": "pass",
-      "ms": 1156
+      "ms": 1106
     },
     {
       "group": "insights",
       "name": "bn/360: the names of the days keep clear of the first column",
       "status": "pass",
-      "ms": 1103
+      "ms": 1070
     },
     {
       "group": "insights",
       "name": "ta/360: the names of the days keep clear of the first column",
       "status": "pass",
-      "ms": 1189
+      "ms": 1153
     },
     {
       "group": "insights",
       "name": "hi/360: the names of the days keep clear of the first column",
       "status": "pass",
-      "ms": 1155
+      "ms": 1139
     },
     {
       "group": "insights",
@@ -1536,55 +1542,55 @@
       "group": "insights",
       "name": "no sideways scroll at 1024px",
       "status": "pass",
-      "ms": 128
+      "ms": 129
     },
     {
       "group": "library",
       "name": "key 1 switches to grid layout",
       "status": "pass",
-      "ms": 273
+      "ms": 266
     },
     {
       "group": "library",
       "name": "key 2 switches to list layout",
       "status": "pass",
-      "ms": 365
+      "ms": 357
     },
     {
       "group": "library",
       "name": "key 3 switches to table layout",
       "status": "pass",
-      "ms": 465
+      "ms": 463
     },
     {
       "group": "library",
       "name": "key 4 switches to gallery layout",
       "status": "pass",
-      "ms": 402
+      "ms": 270
     },
     {
       "group": "library",
       "name": "layout toggle buttons switch layouts (click)",
       "status": "pass",
-      "ms": 1416
+      "ms": 1317
     },
     {
       "group": "library",
       "name": "gallery shows only posts with media",
       "status": "pass",
-      "ms": 399
+      "ms": 381
     },
     {
       "group": "library",
       "name": "count pill matches the library",
       "status": "pass",
-      "ms": 130
+      "ms": 132
     },
     {
       "group": "library",
       "name": "search \"rust\" → count matches data",
       "status": "pass",
-      "ms": 766,
+      "ms": 707,
       "data": {
         "expected": 1,
         "shown": 1
@@ -1594,7 +1600,7 @@
       "group": "library",
       "name": "search \"from:mayabuilds\" → count matches data",
       "status": "pass",
-      "ms": 1110,
+      "ms": 1181,
       "data": {
         "expected": 6,
         "shown": 6
@@ -1604,7 +1610,7 @@
       "group": "library",
       "name": "search \"from:@priyadesigns\" → count matches data",
       "status": "pass",
-      "ms": 1263,
+      "ms": 1305,
       "data": {
         "expected": 5,
         "shown": 5
@@ -1614,7 +1620,7 @@
       "group": "library",
       "name": "search \"-from:mayabuilds\" → count matches data",
       "status": "pass",
-      "ms": 1182,
+      "ms": 1230,
       "data": {
         "expected": 58,
         "shown": 58
@@ -1624,7 +1630,7 @@
       "group": "library",
       "name": "search \"cat:ai\" → count matches data",
       "status": "pass",
-      "ms": 921,
+      "ms": 834,
       "data": {
         "expected": 8,
         "shown": 8
@@ -1634,7 +1640,7 @@
       "group": "library",
       "name": "search \"cat:design\" → count matches data",
       "status": "pass",
-      "ms": 996,
+      "ms": 1017,
       "data": {
         "expected": 6,
         "shown": 6
@@ -1644,7 +1650,7 @@
       "group": "library",
       "name": "search \"has:image\" → count matches data",
       "status": "pass",
-      "ms": 886,
+      "ms": 982,
       "data": {
         "expected": 8,
         "shown": 8
@@ -1654,7 +1660,7 @@
       "group": "library",
       "name": "search \"has:video\" → count matches data",
       "status": "pass",
-      "ms": 935,
+      "ms": 918,
       "data": {
         "expected": 1,
         "shown": 1
@@ -1664,7 +1670,7 @@
       "group": "library",
       "name": "search \"has:link\" → count matches data",
       "status": "pass",
-      "ms": 831,
+      "ms": 871,
       "data": {
         "expected": 28,
         "shown": 28
@@ -1674,7 +1680,7 @@
       "group": "library",
       "name": "search \"has:note\" → count matches data",
       "status": "pass",
-      "ms": 881,
+      "ms": 827,
       "data": {
         "expected": 1,
         "shown": 1
@@ -1684,7 +1690,7 @@
       "group": "library",
       "name": "search \"has:tags\" → count matches data",
       "status": "pass",
-      "ms": 801,
+      "ms": 831,
       "data": {
         "expected": 53,
         "shown": 53
@@ -1694,7 +1700,7 @@
       "group": "library",
       "name": "search \"-has:link\" → count matches data",
       "status": "pass",
-      "ms": 833,
+      "ms": 815,
       "data": {
         "expected": 36,
         "shown": 36
@@ -1704,7 +1710,7 @@
       "group": "library",
       "name": "search \"is:starred\" → count matches data",
       "status": "pass",
-      "ms": 929,
+      "ms": 1001,
       "data": {
         "expected": 11,
         "shown": 11
@@ -1714,7 +1720,7 @@
       "group": "library",
       "name": "search \"is:unread\" → count matches data",
       "status": "pass",
-      "ms": 838,
+      "ms": 879,
       "data": {
         "expected": 22,
         "shown": 22
@@ -1724,7 +1730,7 @@
       "group": "library",
       "name": "search \"is:read\" → count matches data",
       "status": "pass",
-      "ms": 800,
+      "ms": 789,
       "data": {
         "expected": 42,
         "shown": 42
@@ -1734,7 +1740,7 @@
       "group": "library",
       "name": "search \"is:thread\" → count matches data",
       "status": "pass",
-      "ms": 866,
+      "ms": 837,
       "data": {
         "expected": 4,
         "shown": 4
@@ -1744,7 +1750,7 @@
       "group": "library",
       "name": "search \"is:quote\" → count matches data",
       "status": "pass",
-      "ms": 832,
+      "ms": 810,
       "data": {
         "expected": 1,
         "shown": 1
@@ -1754,7 +1760,7 @@
       "group": "library",
       "name": "search \"is:long\" → count matches data",
       "status": "pass",
-      "ms": 783,
+      "ms": 790,
       "data": {
         "expected": 0,
         "shown": 0
@@ -1764,7 +1770,7 @@
       "group": "library",
       "name": "search \"after:90d\" → count matches data",
       "status": "pass",
-      "ms": 781,
+      "ms": 792,
       "data": {
         "expected": 29,
         "shown": 29
@@ -1774,7 +1780,7 @@
       "group": "library",
       "name": "search \"before:90d\" → count matches data",
       "status": "pass",
-      "ms": 900,
+      "ms": 899,
       "data": {
         "expected": 35,
         "shown": 35
@@ -1784,7 +1790,7 @@
       "group": "library",
       "name": "search \"min_likes:1k\" → count matches data",
       "status": "pass",
-      "ms": 897,
+      "ms": 901,
       "data": {
         "expected": 47,
         "shown": 47
@@ -1794,7 +1800,7 @@
       "group": "library",
       "name": "search \"lang:en\" → count matches data",
       "status": "pass",
-      "ms": 805,
+      "ms": 816,
       "data": {
         "expected": 64,
         "shown": 64
@@ -1804,7 +1810,7 @@
       "group": "library",
       "name": "search \"domain:example.com\" → count matches data",
       "status": "pass",
-      "ms": 1126,
+      "ms": 1084,
       "data": {
         "expected": 14,
         "shown": 14
@@ -1814,7 +1820,7 @@
       "group": "library",
       "name": "search \"\\\"small habit\\\"\" → count matches data",
       "status": "pass",
-      "ms": 953,
+      "ms": 933,
       "data": {
         "expected": 0,
         "shown": 0
@@ -1824,7 +1830,7 @@
       "group": "library",
       "name": "search \"-the\" → count matches data",
       "status": "pass",
-      "ms": 711,
+      "ms": 715,
       "data": {
         "expected": 18,
         "shown": 18
@@ -1834,7 +1840,7 @@
       "group": "library",
       "name": "search \"has:link from:mayabuilds\" → count matches data",
       "status": "pass",
-      "ms": 1250,
+      "ms": 1251,
       "data": {
         "expected": 4,
         "shown": 4
@@ -1844,7 +1850,7 @@
       "group": "library",
       "name": "search \"cat:ai -has:image\" → count matches data",
       "status": "pass",
-      "ms": 1044,
+      "ms": 1098,
       "data": {
         "expected": 8,
         "shown": 8
@@ -1854,7 +1860,7 @@
       "group": "library",
       "name": "search \"tag:fine-tuning\" → count matches data",
       "status": "pass",
-      "ms": 994,
+      "ms": 915,
       "data": {
         "expected": 1,
         "shown": 1
@@ -1864,127 +1870,127 @@
       "group": "library",
       "name": "free-text results contain the term (rendered cards)",
       "status": "pass",
-      "ms": 697
+      "ms": 699
     },
     {
       "group": "library",
       "name": "\"ki\" and \"in\" change nothing next to other words, and are not highlighted",
       "status": "pass",
-      "ms": 4265
+      "ms": 4215
     },
     {
       "group": "library",
       "name": "exclusion \"-word\" hides every post containing that word (not words it is part of)",
       "status": "pass",
-      "ms": 651
+      "ms": 632
     },
     {
       "group": "library",
       "name": "unknown operator is treated as text (no crash)",
       "status": "pass",
-      "ms": 2049
+      "ms": 2102
     },
     {
       "group": "library",
       "name": "no-match search shows the empty state with a clear action",
       "status": "pass",
-      "ms": 830
+      "ms": 914
     },
     {
       "group": "library",
       "name": "a mistyped filter says so quietly, and its suggestion fixes the search with one click",
       "status": "pass",
-      "ms": 1456
+      "ms": 1503
     },
     {
       "group": "library",
       "name": "the first post starts near the top: title, search, filters and layouts share one row at 1440",
       "status": "pass",
-      "ms": 124
+      "ms": 137
     },
     {
       "group": "library",
       "name": "saved: filters by the date a post was saved (7d, 30d, 1y, a date), not the date it was posted",
       "status": "pass",
-      "ms": 5293
+      "ms": 5245
     },
     {
       "group": "library",
       "name": "the Filters \"Saved\" picker writes the saved: operator into the search box and removes it again",
       "status": "pass",
-      "ms": 2733
+      "ms": 2682
     },
     {
       "group": "library",
       "name": "Escape clears the search and restores the full list",
       "status": "pass",
-      "ms": 1098
+      "ms": 1131
     },
     {
       "group": "library",
       "name": "deep link #/library/all?q=… applies the query",
       "status": "pass",
-      "ms": 1440
+      "ms": 1425
     },
     {
       "group": "library",
       "name": "quick filter chip toggles has:image",
       "status": "pass",
-      "ms": 1394
+      "ms": 1393
     },
     {
       "group": "library",
       "name": "OR between operators is the union of both sides; the joiner is never searched for or highlighted",
       "status": "pass",
-      "ms": 7316
+      "ms": 7230
     },
     {
       "group": "library",
       "name": "from: finds an author by the start of their name or handle; the quoted form is exact; a miss explains itself",
       "status": "pass",
-      "ms": 5680
+      "ms": 5614
     },
     {
       "group": "library",
       "name": "search and sort live in the address; typing adds no history; Back restores the search and the scroll position",
       "status": "pass",
-      "ms": 2876
+      "ms": 2827
     },
     {
       "group": "library",
       "name": "table: the header stays under the toolbar while scrolling, and Author / Likes / Views / Saved sort on click (aria-sort)",
       "status": "pass",
-      "ms": 3179
+      "ms": 3130
     },
     {
       "group": "library",
       "name": "the sort control keeps its place when its label changes while typing",
       "status": "pass",
-      "ms": 1469
+      "ms": 1485
     },
     {
       "group": "library",
       "name": "sort \"Most liked\" orders by likes (list layout)",
       "status": "pass",
-      "ms": 648
+      "ms": 646
     },
     {
       "group": "library",
       "name": "sort \"Oldest saved\" puts the oldest save first",
       "status": "pass",
-      "ms": 800
+      "ms": 817
     },
     {
       "group": "library",
       "name": "a search can be saved: it opens from Smart views with its words, place and order, and can be renamed, moved and removed with Undo",
       "status": "pass",
-      "ms": 4574
+      "ms": 4592
     },
     {
       "group": "library",
       "name": "a new search keeps the selection, says how many are not shown, shows them, lets go of them; D asks first",
       "status": "pass",
-      "ms": 5653
+      "ms": 5603
     },
     {
       "group": "library",
@@ -1996,247 +2002,247 @@
       "group": "library",
       "name": "a search just saved is in view in the sidebar, also when Smart views is folded and the window is low; a second one of its name gets a number",
       "status": "pass",
-      "ms": 7033
+      "ms": 7132
     },
     {
       "group": "library",
       "name": "starring inside Unread does not shrink a selection in use",
       "status": "pass",
-      "ms": 1931
+      "ms": 1898
     },
     {
       "group": "library",
       "name": "with no current post, J starts at the post on screen: after Back and after scrolling, in every layout",
       "status": "pass",
-      "ms": 5665
+      "ms": 5648
     },
     {
       "group": "library",
       "name": "one date per post: tiles, list and table agree, and dates follow the order shown",
       "status": "pass",
-      "ms": 2594
+      "ms": 2645
     },
     {
       "group": "library",
       "name": "list: date headings over runs of posts in orders by date, none by likes or in compact rows, silent for screen readers",
       "status": "pass",
-      "ms": 2108
+      "ms": 2107
     },
     {
       "group": "library",
       "name": "the bar in three widths: one row from 560px, two of 96px in all below; seen order is Tab order; layouts are always in exactly one place",
       "status": "pass",
-      "ms": 3546
+      "ms": 3597
     },
     {
       "group": "library",
       "name": "table: the star and the checkbox share the first cell, one at a time; the unread dot has a place of its own",
       "status": "pass",
-      "ms": 1485
+      "ms": 1501
     },
     {
       "group": "library",
       "name": "list: far down, the row that is clicked stays at its height when the post opens and when it closes",
       "status": "pass",
-      "ms": 6184
+      "ms": 6183
     },
     {
       "group": "library",
       "name": "arrow keys follow the eye on the wall and in the gallery; j and k follow the order",
       "status": "pass",
-      "ms": 3183
+      "ms": 3198
     },
     {
       "group": "library",
       "name": "gallery: every picture of the open post is outlined, and j keeps the first one in view",
       "status": "pass",
-      "ms": 5132
+      "ms": 5117
     },
     {
       "group": "library",
       "name": "gallery: a tile keeps its picture’s shape between 0.7 and 2, and its caption stays at two lines",
       "status": "pass",
-      "ms": 515
+      "ms": 532
     },
     {
       "group": "library",
       "name": "Clear filters keeps the words typed, also the hidden ones",
       "status": "pass",
-      "ms": 1661
+      "ms": 1694
     },
     {
       "group": "library",
       "name": "gallery: the title counts the posts it shows, and a line leads to the rest",
       "status": "pass",
-      "ms": 305
+      "ms": 289
     },
     {
       "group": "library",
       "name": "opening a post from the top of the list keeps its tile in place, and closing brings it back",
       "status": "pass",
-      "ms": 6034
+      "ms": 6066
     },
     {
       "group": "library",
       "name": "category names are whole at 1440; in the narrower tiles of 1920 one is cut only where the row is full, and the author keeps room",
       "status": "pass",
-      "ms": 1355
+      "ms": 1391
     },
     {
       "group": "library",
       "name": "the filter row fades where it goes on, a mouse wheel moves it, and the tiles keep a 16px distance",
       "status": "pass",
-      "ms": 324
+      "ms": 271
     },
     {
       "group": "library",
       "name": "a long list of categories shows the ones used most, all of them on request, and remembers it",
       "status": "pass",
-      "ms": 1331
+      "ms": 1285
     },
     {
       "group": "library",
       "name": "an empty Archive says how posts get there, with its own icon and no filters",
       "status": "pass",
-      "ms": 1948
+      "ms": 1945
     },
     {
       "group": "library",
       "name": "a reload shows the same search, sort order and scroll position",
       "status": "pass",
-      "ms": 1385
+      "ms": 1454
     },
     {
       "group": "library",
       "name": "a search, a filter and another order start at the top; clearing the search goes back to the same post",
       "status": "pass",
-      "ms": 3586
+      "ms": 3617
     },
     {
       "group": "library",
       "name": "an edit in a filtered list does not move it",
       "status": "pass",
-      "ms": 2194
+      "ms": 2181
     },
     {
       "group": "library",
       "name": "grid → list → table → gallery → grid: the post you were at stays where it was",
       "status": "pass",
-      "ms": 6940
+      "ms": 7006
     },
     {
       "group": "library",
       "name": "a post opened right after a layout change or a cleared search stays where it was clicked, and when it is closed",
       "status": "pass",
-      "ms": 7662
+      "ms": 7646
     },
     {
       "group": "library",
       "name": "ticking the first post with the mouse does not move the page: at the table’s header, under the bulk bar, on a cut tile",
       "status": "pass",
-      "ms": 5535
+      "ms": 5552
     },
     {
       "group": "library",
       "name": "a post read in Unread keeps its place in the list, its position and Next, until you leave",
       "status": "pass",
-      "ms": 2396
+      "ms": 2412
     },
     {
       "group": "library",
       "name": "R in Unread takes the post out at once, and the keys go on from there",
       "status": "pass",
-      "ms": 914
+      "ms": 879
     },
     {
       "group": "library",
       "name": "is:unread keeps a post you open as well, and its count is still out of the whole library",
       "status": "pass",
-      "ms": 2051
+      "ms": 2035
     },
     {
       "group": "library",
       "name": "the post the keyboard is on is never under a bar (320×256, 390×844, 1440×900, also with the bulk bar)",
       "status": "pass",
-      "ms": 36043
+      "ms": 36114
     },
     {
       "group": "library",
       "name": "every heading of the table has one weight",
       "status": "pass",
-      "ms": 367
+      "ms": 366
     },
     {
       "group": "library",
       "name": "phone: following a person shows a chip with their name, not a filter in the search field, and no keyboard",
       "status": "pass",
-      "ms": 2900
+      "ms": 2885
     },
     {
       "group": "library",
       "name": "category pills: one is chosen and the others stay, with their counts and places; two mean either",
       "status": "pass",
-      "ms": 1415
+      "ms": 1390
     },
     {
       "group": "library",
       "name": "a filter that is still being typed hides nothing",
       "status": "pass",
-      "ms": 4225
+      "ms": 4240
     },
     {
       "group": "library",
       "name": "list, compact list and table: a match late in a post is on screen, and list rows are described",
       "status": "pass",
-      "ms": 5597
+      "ms": 5633
     },
     {
       "group": "library",
       "name": "list: found by its tag, a row says so in one line, and the rows do not overlap",
       "status": "pass",
-      "ms": 3942
+      "ms": 4538
     },
     {
       "group": "library",
       "name": "the field suggests people by name; the arrows choose, Enter takes, Escape closes the list, then clears; nothing is chosen for you",
       "status": "pass",
-      "ms": 3025
+      "ms": 3579
     },
     {
       "group": "library",
       "name": "an empty field offers the last searches; one that found nothing is not kept; Clear empties the list",
       "status": "pass",
-      "ms": 3049
+      "ms": 3332
     },
     {
       "group": "library",
       "name": "Filters: add a tag, then another; chips go one at a time; Escape closes the list first; what the rows cannot say is a chip too",
       "status": "pass",
-      "ms": 5353
+      "ms": 5434
     },
     {
       "group": "library",
       "name": "an operator picked in the help closes the filters and goes on in the field, also from the sheet on a phone",
       "status": "pass",
-      "ms": 2816
+      "ms": 2530
     },
     {
       "group": "library",
       "name": "scrolled away from the current post, J shows it again first, then goes on",
       "status": "pass",
-      "ms": 1498
+      "ms": 1451
     },
     {
       "group": "library",
       "name": "table: Tags and Collections where there is room, folded away beside an open post; whole dates on one line, in English and Hindi",
       "status": "pass",
-      "ms": 11042
+      "ms": 8830
     },
     {
       "group": "library",
       "name": "list at 1920: rows end where reading ends",
       "status": "pass",
-      "ms": 754
+      "ms": 771
     },
     {
       "group": "library",
@@ -2248,97 +2254,97 @@
       "group": "library",
       "name": "phone: a saved Table is a compact list there and a table again on a wide window; the gallery has two columns; no suggestions",
       "status": "pass",
-      "ms": 3049
+      "ms": 3628
     },
     {
       "group": "library",
       "name": "10,000 posts: a search from far down starts at the top and clearing goes back; layouts keep the post",
       "status": "pass",
-      "ms": 20657
+      "ms": 21302
     },
     {
       "group": "actions",
       "name": "card star button toggles starred (and back)",
       "status": "pass",
-      "ms": 400
+      "ms": 321
     },
     {
       "group": "actions",
       "name": "keyboard: j focuses, s stars, r toggles read (and back)",
       "status": "pass",
-      "ms": 597
+      "ms": 612
     },
     {
       "group": "actions",
       "name": "keyboard: e archives the focused post; archived scope can restore it",
       "status": "pass",
-      "ms": 1750
+      "ms": 1768
     },
     {
       "group": "actions",
       "name": "archive and undo move one column: no post changes column, the ones below slide",
       "status": "pass",
-      "ms": 1332
+      "ms": 1350
     },
     {
       "group": "actions",
       "name": "the star pops when it fills, by S as by click, and not when it empties",
       "status": "pass",
-      "ms": 403
+      "ms": 385
     },
     {
       "group": "actions",
       "name": "card menu: Star / Mark as read / Archive items work",
       "status": "pass",
-      "ms": 1750
+      "ms": 1819
     },
     {
       "group": "actions",
       "name": "remove from twtdash → toast Undo restores the exact post",
       "status": "pass",
-      "ms": 1216
+      "ms": 1215
     },
     {
       "group": "actions",
       "name": "bulk archive → toast Undo unarchives every post",
       "status": "pass",
-      "ms": 1497
+      "ms": 1496
     },
     {
       "group": "actions",
       "name": "a search shows why a tile is here: a tag as a line of its own, a late word inside the clamped text",
       "status": "pass",
-      "ms": 2629
+      "ms": 2635
     },
     {
       "group": "actions",
       "name": "opening a post marks it read after a moment",
       "status": "pass",
-      "ms": 2331
+      "ms": 2314
     },
     {
       "group": "bulk",
       "name": "select mode + clicking cards selects them; bulk bar appears",
       "status": "pass",
-      "ms": 496
+      "ms": 513
     },
     {
       "group": "bulk",
       "name": "the Undo toast sits above the bulk bar and covers none of its buttons (desktop, laptop, phone)",
       "status": "pass",
-      "ms": 3069
+      "ms": 3072
     },
     {
       "group": "bulk",
       "name": "phone: the bar is docked paper in two rows, five full-size actions with their names in place of the tab bar; desktop floats on ink",
       "status": "pass",
-      "ms": 2599
+      "ms": 2215
     },
     {
       "group": "bulk",
       "name": "bulk star / unstar",
       "status": "pass",
-      "ms": 254
+      "ms": 267
     },
     {
       "group": "bulk",
@@ -2350,7 +2356,7 @@
       "group": "bulk",
       "name": "bulk tag adds comma-separated tags (normalized)",
       "status": "pass",
-      "ms": 782
+      "ms": 767
     },
     {
       "group": "bulk",
@@ -2362,61 +2368,61 @@
       "group": "bulk",
       "name": "Ctrl+Z after a bulk category change puts every category back, not the action before it",
       "status": "pass",
-      "ms": 679
+      "ms": 681
     },
     {
       "group": "bulk",
       "name": "bulk collection → \"New collection…\" creates it with the posts",
       "status": "pass",
-      "ms": 754
+      "ms": 759
     },
     {
       "group": "bulk",
       "name": "JSON export: notes in the selection go along only when ticked, the row says so, and the file holds to it",
       "status": "pass",
-      "ms": 3115
+      "ms": 3193
     },
     {
       "group": "bulk",
       "name": "Copy as list: rich and plain text at once, in the order of the list, without the note",
       "status": "pass",
-      "ms": 3251
+      "ms": 4070
     },
     {
       "group": "bulk",
       "name": "select all selects every post in view",
       "status": "pass",
-      "ms": 199
+      "ms": 193
     },
     {
       "group": "bulk",
       "name": "Escape clears the selection and hides the bar",
       "status": "pass",
-      "ms": 284
+      "ms": 383
     },
     {
       "group": "bulk",
       "name": "phone: Back ends the selection first and leaves the library after that; ending it by hand leaves no dead step",
       "status": "pass",
-      "ms": 8382
+      "ms": 8285
     },
     {
       "group": "bulk",
       "name": "an empty checkbox is at least 3:1 against its tile, light and dark",
       "status": "pass",
-      "ms": 1110
+      "ms": 1109
     },
     {
       "group": "bulk",
       "name": "x toggles selection of the focused post; ctrl-click toggles a card",
       "status": "pass",
-      "ms": 708
+      "ms": 725
     },
     {
       "group": "bulk",
       "name": "bulk delete → Undo restores all posts",
       "status": "pass",
-      "ms": 1594
+      "ms": 1647
     },
     {
       "group": "bulk",
@@ -2428,235 +2434,235 @@
       "group": "bulk",
       "name": "in Archive the bar moves posts back to the library",
       "status": "pass",
-      "ms": 1271
+      "ms": 1270
     },
     {
       "group": "bulk",
       "name": "table header checkbox selects all rows",
       "status": "pass",
-      "ms": 1016
+      "ms": 1033
     },
     {
       "group": "bulk",
       "name": "collections of several posts: a dash and \"1 of 3\", then all, then none; the menu stays open; each press is one Undo",
       "status": "pass",
-      "ms": 2154
+      "ms": 2170
     },
     {
       "group": "bulk",
       "name": "tags of several posts: their own come first with how many have them; one that all have comes off; the list is clear of the field",
       "status": "pass",
-      "ms": 982
+      "ms": 883
     },
     {
       "group": "bulk",
       "name": "C opens the categories; Shift+C files the next post under the same one",
       "status": "pass",
-      "ms": 1250
+      "ms": 1248
     },
     {
       "group": "bulk",
       "name": "archiving every post shows at once: two frames later the bar and the posts are gone; Undo brings them back",
       "status": "pass",
-      "ms": 1200
+      "ms": 1184
     },
     {
       "group": "bulk",
       "name": "360px, English and Hindi: no name on the phone’s bar is cut; all starred and all archived are said",
       "status": "pass",
-      "ms": 2544
+      "ms": 2471
     },
     {
       "group": "detail",
       "name": "clicking a card opens the detail panel at position 1",
       "status": "pass",
-      "ms": 239
+      "ms": 336
     },
     {
       "group": "detail",
       "name": "j / k move through posts; Esc closes",
       "status": "pass",
-      "ms": 651
+      "ms": 670
     },
     {
       "group": "detail",
       "name": "Enter opens the focused post; ArrowDown/ArrowUp navigate",
       "status": "pass",
-      "ms": 715
+      "ms": 731
     },
     {
       "group": "detail",
       "name": "previous/next header buttons and the last-post boundary",
       "status": "pass",
-      "ms": 430
+      "ms": 449
     },
     {
       "group": "detail",
       "name": "star / archive / read buttons in the panel update the post",
       "status": "pass",
-      "ms": 889
+      "ms": 868
     },
     {
       "group": "detail",
       "name": "archived from the pane with E, which moves on: Undo brings the post back in front, also twice",
       "status": "pass",
-      "ms": 2079
+      "ms": 2132
     },
     {
       "group": "detail",
       "name": "a post opened from \"Related\" that is not in the list: J, K, Next, Previous and D go on from the post before it",
       "status": "pass",
-      "ms": 4850
+      "ms": 4761
     },
     {
       "group": "detail",
       "name": "archived with the button, the post stays open: E brings it back and leaves it open, as the button does",
       "status": "pass",
-      "ms": 1153
+      "ms": 1158
     },
     {
       "group": "detail",
       "name": "Home: a post opened from \"Related\" takes the letter keys, and J and K go where Next and Previous go",
       "status": "pass",
-      "ms": 3681
+      "ms": 3857
     },
     {
       "group": "detail",
       "name": "the spoken position (\"Post 2 of 64\") leaves the page again, also when the reader closes at once",
       "status": "pass",
-      "ms": 3777
+      "ms": 3798
     },
     {
       "group": "detail",
       "name": "a screen reader hears the post: its name, then its words; and its words again when j moves on",
       "status": "pass",
-      "ms": 975
+      "ms": 1059
     },
     {
       "group": "detail",
       "name": "the reader’s More menu: Escape closes the menu, the next Escape the reader",
       "status": "pass",
-      "ms": 649
+      "ms": 632
     },
     {
       "group": "detail",
       "name": "private note autosaves (debounced) and shows on the card",
       "status": "pass",
-      "ms": 1500
+      "ms": 1400
     },
     {
       "group": "detail",
       "name": "tag editor adds (Enter / comma) and removes tags",
       "status": "pass",
-      "ms": 1748
+      "ms": 1766
     },
     {
       "group": "detail",
       "name": "wide window: the pane is docked, the page beside it stays live, focus returns on Escape",
       "status": "pass",
-      "ms": 354
+      "ms": 379
     },
     {
       "group": "detail",
       "name": "below 1280px the panel is modal: it traps focus and its backdrop closes it",
       "status": "pass",
-      "ms": 862
+      "ms": 869
     },
     {
       "group": "detail",
       "name": "panel navigation follows the filtered list (search)",
       "status": "pass",
-      "ms": 1530
+      "ms": 1579
     },
     {
       "group": "detail",
       "name": "Home: detail panel opens from a resurfaced post and Esc closes it",
       "status": "pass",
-      "ms": 569
+      "ms": 552
     },
     {
       "group": "detail",
       "name": "detail panel does not stay open when navigating to another screen",
       "status": "pass",
-      "ms": 1060
+      "ms": 1083
     },
     {
       "group": "detail",
       "name": "a kept post that was un-bookmarked on X shows \"Removed from X\" on its card, in the list and in the panel",
       "status": "pass",
-      "ms": 1899
+      "ms": 1856
     },
     {
       "group": "detail",
       "name": "1440px: Cite under a post that links to a paper; Escape closes the window and not the post; no Cite under others",
       "status": "pass",
-      "ms": 4080
+      "ms": 4745
     },
     {
       "group": "detail",
       "name": "900px: Cite under a post that links to a paper; Escape closes the window and not the post; no Cite under others",
       "status": "pass",
-      "ms": 5121
+      "ms": 5086
     },
     {
       "group": "detail",
       "name": "390px: Cite under a post that links to a paper; Escape closes the window and not the post; no Cite under others",
       "status": "pass",
-      "ms": 4778
+      "ms": 4731
     },
     {
       "group": "detail",
       "name": "320px: Cite under a post that links to a paper; Escape closes the window and not the post; no Cite under others",
       "status": "pass",
-      "ms": 4719
+      "ms": 4766
     },
     {
       "group": "detail",
       "name": "leaving the tag field: a tag you have is added, half a word waits in the field of its own post, and nothing opens before you type",
       "status": "pass",
-      "ms": 2014
+      "ms": 1997
     },
     {
       "group": "detail",
       "name": "a waiting tag is not added by opening and leaving its post, also when another post has that tag by now",
       "status": "pass",
-      "ms": 2642
+      "ms": 2025
     },
     {
       "group": "detail",
       "name": "Escape cancels a half-typed tag: it is not saved, not in the pane, not over the page, not from the bulk bar",
       "status": "pass",
-      "ms": 3374
+      "ms": 2441
     },
     {
       "group": "detail",
       "name": "a note or a half-typed tag survives a reload, leaving the page and closing the tab right after the last key",
       "status": "pass",
-      "ms": 7599
+      "ms": 4683
     },
     {
       "group": "detail",
       "name": "the same post open in two tabs: the note follows the other tab, and typing never erases what was written there",
       "status": "pass",
-      "ms": 4484
+      "ms": 3634
     },
     {
       "group": "detail",
       "name": "following an author from a post is a step: Back finds the search, the scroll position and the post again",
       "status": "pass",
-      "ms": 3559
+      "ms": 3536
     },
     {
       "group": "detail",
       "name": "a link to one post (the popup) opens it, from another page and in the library; the address and a reload do not lose it",
       "status": "pass",
-      "ms": 1066
+      "ms": 1021
     },
     {
       "group": "detail",
       "name": "1366px, 900 down, a post open: leaving for Shelf and coming Back, twice, and a reload land on the same place",
       "status": "pass",
-      "ms": 7338,
+      "ms": 7491,
       "data": {
         "before": {
           "y": 3044,
@@ -2674,7 +2680,7 @@
       "group": "detail",
       "name": "1600px, 900 down, a post open: leaving for Shelf and coming Back, twice, and a reload land on the same place",
       "status": "pass",
-      "ms": 7579,
+      "ms": 7530,
       "data": {
         "before": {
           "y": 2112,
@@ -2692,7 +2698,7 @@
       "group": "detail",
       "name": "1366px, 6000 down, a post open: leaving for Shelf and coming Back, twice, and a reload land on the same place",
       "status": "pass",
-      "ms": 8368,
+      "ms": 7450,
       "data": {
         "before": {
           "y": 14992,
@@ -2710,7 +2716,7 @@
       "group": "detail",
       "name": "1366px, 900 down, no post open: leaving for Shelf and coming Back, twice, and a reload land on the same place",
       "status": "pass",
-      "ms": 7066,
+      "ms": 6350,
       "data": {
         "before": {
           "y": 900,
@@ -2728,7 +2734,7 @@
       "group": "detail",
       "name": "390px, 900 down, no post open: leaving for Shelf and coming Back, twice, and a reload land on the same place",
       "status": "pass",
-      "ms": 6048,
+      "ms": 6099,
       "data": {
         "before": {
           "y": 900,
@@ -2746,254 +2752,254 @@
       "group": "detail",
       "name": "390px: the actions are at the bottom, 44px each; Previous and Next stop at the ends; Back closes",
       "status": "pass",
-      "ms": 3000
+      "ms": 3100
     },
     {
       "group": "detail",
       "name": "390px: Archive and Remove move on first, Undo brings the post back, the last goes to the one before, an only one closes",
       "status": "pass",
-      "ms": 3766
+      "ms": 4617
     },
     {
       "group": "detail",
       "name": "a long name on a tile gives way before the date and the category do: nothing in its last line overlaps",
       "status": "pass",
-      "ms": 9429
+      "ms": 9511
     },
     {
       "group": "detail",
       "name": "390px: Share hands over the words, the author and the link, never a note; the name on a tile opens the post",
       "status": "pass",
-      "ms": 3233
+      "ms": 3232
     },
     {
       "group": "detail",
       "name": "390px: More from @author in the menu of a tile far down starts its list at the top",
       "status": "pass",
-      "ms": 2682
+      "ms": 2683
     },
     {
       "group": "detail",
       "name": "800px: the post is the page: nothing of the list shows beside it, and its margin does not close it",
       "status": "pass",
-      "ms": 2668
+      "ms": 2651
     },
     {
       "group": "detail",
       "name": "390px: closing keeps the words until the panel is gone, focus is back at once, and a post opened meanwhile shows",
       "status": "pass",
-      "ms": 3082
+      "ms": 3066
     },
     {
       "group": "detail",
       "name": "800px: closing keeps the words until the panel is gone, focus is back at once, and a post opened meanwhile shows",
       "status": "pass",
-      "ms": 3269
+      "ms": 3398
     },
     {
       "group": "detail",
       "name": "1100px: closing keeps the words until the panel is gone, focus is back at once, and a post opened meanwhile shows",
       "status": "pass",
-      "ms": 3295
+      "ms": 3337
     },
     {
       "group": "detail",
       "name": "1200px: Back closes the open post and leaves the library as it was; closing it leaves no dead step",
       "status": "pass",
-      "ms": 3447
+      "ms": 3642
     },
     {
       "group": "detail",
       "name": "390px: Back closes the open post and leaves the library as it was; closing it leaves no dead step",
       "status": "pass",
-      "ms": 2981
+      "ms": 2996
     },
     {
       "group": "detail",
       "name": "pictures: the small one fills the box while the large one loads, and nothing moves when it comes",
       "status": "pass",
-      "ms": 3388
+      "ms": 3322
     },
     {
       "group": "detail",
       "name": "a picture that fails says so and comes with \"Try again\"",
       "status": "pass",
-      "ms": 1733
+      "ms": 1750
     },
     {
       "group": "detail",
       "name": "390px: Back closes the picture and nothing else",
       "status": "pass",
-      "ms": 2265
+      "ms": 2232
     },
     {
       "group": "detail",
       "name": "the reader sets a short post large and a long one at reading size; nothing is wider than a phone",
       "status": "pass",
-      "ms": 4597,
+      "ms": 5030,
       "note": "26 / 21 / 18"
     },
     {
       "group": "detail",
       "name": "the picture on screen is saved under a name that says whose it is; when it cannot be had, that is said",
       "status": "pass",
-      "ms": 3816
+      "ms": 3749
     },
     {
       "group": "detail",
       "name": "a video without its file says so and leads to the post on X; one of a sample post says it is a sample",
       "status": "pass",
-      "ms": 5720
+      "ms": 5803
     },
     {
       "group": "detail",
       "name": "the docked reader shows a mark on its edge while the keyboard is in it, and none after a click",
       "status": "pass",
-      "ms": 2811
+      "ms": 2879
     },
     {
       "group": "focus",
       "name": "1440px: Tab and Shift+Tab pass through every control of an opened post, the tag field too",
       "status": "pass",
-      "ms": 2282
+      "ms": 2283
     },
     {
       "group": "focus",
       "name": "1440px: Tab goes round \"keyboard shortcuts\"",
       "status": "pass",
-      "ms": 2364
+      "ms": 2594
     },
     {
       "group": "focus",
       "name": "1440px: Tab goes round \"new collection\"",
       "status": "pass",
-      "ms": 2400
+      "ms": 2535
     },
     {
       "group": "focus",
       "name": "1440px: Tab goes round \"a file for an AI app\"",
       "status": "pass",
-      "ms": 2066
+      "ms": 2015
     },
     {
       "group": "focus",
       "name": "1440px: Tab passes the tag field of the selection bar and comes round",
       "status": "pass",
-      "ms": 953
+      "ms": 1001
     },
     {
       "group": "focus",
       "name": "1440px: Tab goes round \"delete everything\"",
       "status": "pass",
-      "ms": 1531
+      "ms": 1530
     },
     {
       "group": "focus",
       "name": "1024px: Tab and Shift+Tab pass through every control of an opened post, the tag field too",
       "status": "pass",
-      "ms": 3605
+      "ms": 3589
     },
     {
       "group": "focus",
       "name": "1024px: Tab goes round \"keyboard shortcuts\"",
       "status": "pass",
-      "ms": 1768
+      "ms": 1750
     },
     {
       "group": "focus",
       "name": "1024px: Tab goes round \"new collection\"",
       "status": "pass",
-      "ms": 2033
+      "ms": 2000
     },
     {
       "group": "focus",
       "name": "1024px: Tab goes round \"a file for an AI app\"",
       "status": "pass",
-      "ms": 2082
+      "ms": 1983
     },
     {
       "group": "focus",
       "name": "1024px: Tab passes the tag field of the selection bar and comes round",
       "status": "pass",
-      "ms": 1203
+      "ms": 1184
     },
     {
       "group": "focus",
       "name": "1024px: Tab goes round \"delete everything\"",
       "status": "pass",
-      "ms": 1511
+      "ms": 1514
     },
     {
       "group": "focus",
       "name": "720px: Tab and Shift+Tab pass through every control of an opened post, the tag field too",
       "status": "pass",
-      "ms": 3557
+      "ms": 3632
     },
     {
       "group": "focus",
       "name": "720px: Tab goes round \"keyboard shortcuts\"",
       "status": "pass",
-      "ms": 1718
+      "ms": 1717
     },
     {
       "group": "focus",
       "name": "720px: Tab goes round \"new collection\"",
       "status": "pass",
-      "ms": 2031
+      "ms": 2032
     },
     {
       "group": "focus",
       "name": "720px: Tab goes round \"a file for an AI app\"",
       "status": "pass",
-      "ms": 1902
+      "ms": 1917
     },
     {
       "group": "focus",
       "name": "720px: Tab passes the tag field of the selection bar and comes round",
       "status": "pass",
-      "ms": 1416
+      "ms": 1415
     },
     {
       "group": "focus",
       "name": "720px: Tab goes round \"delete everything\"",
       "status": "pass",
-      "ms": 1499
+      "ms": 1518
     },
     {
       "group": "focus",
       "name": "390px: Tab and Shift+Tab pass through every control of an opened post, the tag field too",
       "status": "pass",
-      "ms": 3726
+      "ms": 3791
     },
     {
       "group": "focus",
       "name": "390px: Tab goes round \"keyboard shortcuts\"",
       "status": "pass",
-      "ms": 1700
+      "ms": 1668
     },
     {
       "group": "focus",
       "name": "390px: Tab goes round \"new collection\"",
       "status": "pass",
-      "ms": 2000
+      "ms": 1934
     },
     {
       "group": "focus",
       "name": "390px: Tab goes round \"a file for an AI app\"",
       "status": "pass",
-      "ms": 1947
+      "ms": 1899
     },
     {
       "group": "focus",
       "name": "390px: Tab passes the tag field of the selection bar and comes round",
       "status": "pass",
-      "ms": 1150
+      "ms": 1133
     },
     {
       "group": "focus",
       "name": "390px: Tab goes round \"delete everything\"",
       "status": "pass",
-      "ms": 1467
+      "ms": 1501
     },
     {
       "group": "focus",
@@ -3005,7 +3011,7 @@
       "group": "palette",
       "name": "Ctrl+K opens, Esc closes, Ctrl+K toggles",
       "status": "pass",
-      "ms": 447
+      "ms": 412
     },
     {
       "group": "palette",
@@ -3017,229 +3023,229 @@
       "group": "palette",
       "name": "palette \"all bookmarks library\" → #/library/all",
       "status": "pass",
-      "ms": 538
+      "ms": 536
     },
     {
       "group": "palette",
       "name": "palette \"unread inbox\" → #/library/unread",
       "status": "pass",
-      "ms": 532
+      "ms": 534
     },
     {
       "group": "palette",
       "name": "palette \"starred favorites\" → #/library/starred",
       "status": "pass",
-      "ms": 483
+      "ms": 500
     },
     {
       "group": "palette",
       "name": "palette \"archive\" → #/library/archived",
       "status": "pass",
-      "ms": 432
+      "ms": 418
     },
     {
       "group": "palette",
       "name": "palette \"edit categories\" → #/settings/categories",
       "status": "pass",
-      "ms": 402
+      "ms": 401
     },
     {
       "group": "palette",
       "name": "palette \"settings preferences\" → #/settings/general",
       "status": "pass",
-      "ms": 416
+      "ms": 414
     },
     {
       "group": "palette",
       "name": "palette \"ai categorize settings\" → #/settings/ai",
       "status": "pass",
-      "ms": 416
+      "ms": 583
     },
     {
       "group": "palette",
       "name": "palette \"home\" → #/home",
       "status": "pass",
-      "ms": 383
+      "ms": 517
     },
     {
       "group": "palette",
       "name": "palette keyboard: Enter on the first item, ArrowDown + Enter on the next",
       "status": "pass",
-      "ms": 701
+      "ms": 1067
     },
     {
       "group": "palette",
       "name": "a command said as a sentence runs with Enter: go to shelf, open settings, export my library",
       "status": "pass",
-      "ms": 2232
+      "ms": 3482
     },
     {
       "group": "palette",
       "name": "palette filters items as you type",
       "status": "pass",
-      "ms": 583
+      "ms": 699
     },
     {
       "group": "palette",
       "name": "the window keeps its height and the groups their order while typing; the best match is on top",
       "status": "pass",
-      "ms": 2648
+      "ms": 3215
     },
     {
       "group": "palette",
       "name": "a word that is only a hidden word of a page: Enter searches for it",
       "status": "pass",
-      "ms": 950
+      "ms": 1084
     },
     {
       "group": "palette",
       "name": "layout rows show their number key only in the Library, where it works",
       "status": "pass",
-      "ms": 1051
+      "ms": 1474
     },
     {
       "group": "palette",
       "name": "typing text + Enter searches all bookmarks",
       "status": "pass",
-      "ms": 1283
+      "ms": 1541
     },
     {
       "group": "palette",
       "name": "people and tags are jump targets (\"dan\" → Dan Ortiz, \"agents\" → #agents)",
       "status": "pass",
-      "ms": 1646
+      "ms": 1930
     },
     {
       "group": "palette",
       "name": "\"star\" puts Starred first; \"export\" lists every format Settings offers",
       "status": "pass",
-      "ms": 1087
+      "ms": 1085
     },
     {
       "group": "palette",
       "name": "\"import\" offers posts from a file, before the likes; Enter opens its dialog",
       "status": "pass",
-      "ms": 665
+      "ms": 682
     },
     {
       "group": "palette",
       "name": "the row said to be selected exists, after every letter typed (hi and en)",
       "status": "pass",
-      "ms": 3578
+      "ms": 3613
     },
     {
       "group": "palette",
       "name": "post results show who, when and the words around the match, marked",
       "status": "pass",
-      "ms": 471
+      "ms": 488
     },
     {
       "group": "palette",
       "name": "post results open the detail panel",
       "status": "pass",
-      "ms": 469
+      "ms": 454
     },
     {
       "group": "palette",
       "name": "a post found from Settings opens there",
       "status": "pass",
-      "ms": 846
+      "ms": 925
     },
     {
       "group": "palette",
       "name": "a post found from #/home opens there, in one panel",
       "status": "pass",
-      "ms": 883
+      "ms": 902
     },
     {
       "group": "palette",
       "name": "a post found from #/library/all opens there, in one panel",
       "status": "pass",
-      "ms": 1301
+      "ms": 1283
     },
     {
       "group": "palette",
       "name": "a post found from #/insights opens there, in one panel",
       "status": "pass",
-      "ms": 933
+      "ms": 902
     },
     {
       "group": "palette",
       "name": "a post found from #/recall opens there, in one panel",
       "status": "pass",
-      "ms": 1031
+      "ms": 997
     },
     {
       "group": "palette",
       "name": "a post found from #/shelf opens there, in one panel",
       "status": "pass",
-      "ms": 1084
+      "ms": 1134
     },
     {
       "group": "palette",
       "name": "a post found from #/ask opens there, in one panel",
       "status": "pass",
-      "ms": 1000
+      "ms": 951
     },
     {
       "group": "palette",
       "name": "a post found from #/wrapped opens there, in one panel",
       "status": "pass",
-      "ms": 997
+      "ms": 981
     },
     {
       "group": "palette",
       "name": "a post found from #/welcome opens there, in one panel",
       "status": "pass",
-      "ms": 883
+      "ms": 882
     },
     {
       "group": "palette",
       "name": "category entries navigate to the category scope",
       "status": "pass",
-      "ms": 301
+      "ms": 334
     },
     {
       "group": "palette",
       "name": "\"Keyboard shortcuts\" command opens the help dialog",
       "status": "pass",
-      "ms": 378
+      "ms": 382
     },
     {
       "group": "palette",
       "name": "\"Toggle dark mode\" flips the theme",
       "status": "pass",
-      "ms": 539
+      "ms": 549
     },
     {
       "group": "palette",
       "name": "\"New collection\" command opens the collection dialog",
       "status": "pass",
-      "ms": 416
+      "ms": 358
     },
     {
       "group": "palette",
       "name": "palette does not trigger global shortcuts while typing",
       "status": "pass",
-      "ms": 867
+      "ms": 844
     },
     {
       "group": "shortcuts",
       "name": "? opens the shortcuts dialog; Esc closes it",
       "status": "pass",
-      "ms": 388
+      "ms": 401
     },
     {
       "group": "shortcuts",
       "name": "g h → #/home",
       "status": "pass",
-      "ms": 918
+      "ms": 966
     },
     {
       "group": "shortcuts",
       "name": "g a → #/library/all",
       "status": "pass",
-      "ms": 598
+      "ms": 617
     },
     {
       "group": "shortcuts",
@@ -3251,49 +3257,49 @@
       "group": "shortcuts",
       "name": "g s → #/library/starred",
       "status": "pass",
-      "ms": 664
+      "ms": 714
     },
     {
       "group": "shortcuts",
       "name": "g i → #/insights",
       "status": "pass",
-      "ms": 730
+      "ms": 681
     },
     {
       "group": "shortcuts",
       "name": "g c → #/settings/categories",
       "status": "pass",
-      "ms": 689
+      "ms": 672
     },
     {
       "group": "shortcuts",
       "name": "g r → #/recall",
       "status": "pass",
-      "ms": 701
+      "ms": 700
     },
     {
       "group": "shortcuts",
       "name": "g l → #/shelf",
       "status": "pass",
-      "ms": 765
+      "ms": 732
     },
     {
       "group": "shortcuts",
       "name": "g q → #/ask",
       "status": "pass",
-      "ms": 602
+      "ms": 595
     },
     {
       "group": "shortcuts",
       "name": "g w → #/wrapped",
       "status": "pass",
-      "ms": 620
+      "ms": 623
     },
     {
       "group": "shortcuts",
       "name": "g-chord expires (g, pause, h does nothing)",
       "status": "pass",
-      "ms": 1813
+      "ms": 1847
     },
     {
       "group": "shortcuts",
@@ -3305,151 +3311,151 @@
       "group": "shortcuts",
       "name": "/ opens the palette where a page has no search field",
       "status": "pass",
-      "ms": 981
+      "ms": 1198
     },
     {
       "group": "shortcuts",
       "name": "shortcuts are ignored while typing in the search box",
       "status": "pass",
-      "ms": 835
+      "ms": 868
     },
     {
       "group": "shortcuts",
       "name": "Home: J, K, S, R and E act on the post that has focus, and Z takes it back",
       "status": "pass",
-      "ms": 1348
+      "ms": 1306
     },
     {
       "group": "shortcuts",
       "name": "Home: beside an open post J, K and the arrows step, E archives and moves on, N goes to the note",
       "status": "pass",
-      "ms": 1398
+      "ms": 1176
     },
     {
       "group": "shortcuts",
       "name": "Home: letters do nothing when no post is open or has focus",
       "status": "pass",
-      "ms": 620
+      "ms": 618
     },
     {
       "group": "shortcuts",
       "name": "number keys do not switch layouts outside the library",
       "status": "pass",
-      "ms": 627
+      "ms": 628
     },
     {
       "group": "organize",
       "name": "create a collection from the sidebar → navigates to it",
       "status": "pass",
-      "ms": 1052
+      "ms": 1179
     },
     {
       "group": "organize",
       "name": "collection dialog: empty name cannot be submitted",
       "status": "pass",
-      "ms": 330
+      "ms": 340
     },
     {
       "group": "organize",
       "name": "add posts to the collection from the card menu",
       "status": "pass",
-      "ms": 2585
+      "ms": 2459
     },
     {
       "group": "organize",
       "name": "rename the collection (Edit dialog)",
       "status": "pass",
-      "ms": 533
+      "ms": 534
     },
     {
       "group": "organize",
       "name": "Edit dialog: a collection made in another tab does not wipe what is being typed",
       "status": "pass",
-      "ms": 3562
+      "ms": 4413
     },
     {
       "group": "organize",
       "name": "delete the collection keeps its posts",
       "status": "pass",
-      "ms": 902
+      "ms": 584
     },
     {
       "group": "organize",
       "name": "Undo brings the deleted collection back with its posts; so does Ctrl+Z",
       "status": "pass",
-      "ms": 2200
+      "ms": 2249
     },
     {
       "group": "organize",
       "name": "renaming a tag to an existing one says it merges, and Undo separates them",
       "status": "pass",
-      "ms": 1099
+      "ms": 1116
     },
     {
       "group": "organize",
       "name": "visiting a deleted collection URL shows an empty, non-crashing view",
       "status": "pass",
-      "ms": 666
+      "ms": 717
     },
     {
       "group": "organize",
       "name": "create a custom category in Settings → Categories",
       "status": "pass",
-      "ms": 1268
+      "ms": 1282
     },
     {
       "group": "organize",
       "name": "rename the category and move it up (inline editing)",
       "status": "pass",
-      "ms": 764
+      "ms": 749
     },
     {
       "group": "organize",
       "name": "disable / enable the category with its switch",
       "status": "pass",
-      "ms": 252
+      "ms": 304
     },
     {
       "group": "organize",
       "name": "rename, Tab, type keywords: every letter is kept, whatever else on the row is saved meanwhile",
       "status": "pass",
-      "ms": 2002
+      "ms": 2030
     },
     {
       "group": "organize",
       "name": "Ctrl+Z reverses the switch, a move and an added category, not the action before them",
       "status": "pass",
-      "ms": 929
+      "ms": 930
     },
     {
       "group": "organize",
       "name": "built-in categories cannot be deleted",
       "status": "pass",
-      "ms": 202
+      "ms": 211
     },
     {
       "group": "organize",
       "name": "move a post into the category, then deleting it moves posts to Other",
       "status": "pass",
-      "ms": 2563
+      "ms": 2606
     },
     {
       "group": "organize",
       "name": "dismissing the delete confirmation keeps the category",
       "status": "pass",
-      "ms": 1091
+      "ms": 1071
     },
     {
       "group": "organize",
       "name": "category scope for a deleted category id renders safely",
       "status": "pass",
-      "ms": 592
+      "ms": 585
     },
     {
       "group": "data",
       "name": "demo library loads for export",
       "status": "pass",
-      "ms": 1914,
+      "ms": 2367,
       "data": {
         "posts": 64
       }
@@ -3458,13 +3464,13 @@
       "group": "data",
       "name": "the library holds work of the user before it is backed up",
       "status": "pass",
-      "ms": 175
+      "ms": 196
     },
     {
       "group": "data",
       "name": "JSON backup contains every post",
       "status": "pass",
-      "ms": 929,
+      "ms": 1589,
       "data": {
         "bytes": 97416
       }
@@ -3473,7 +3479,7 @@
       "group": "data",
       "name": "CSV export has a header and one row per post",
       "status": "pass",
-      "ms": 1056,
+      "ms": 867,
       "data": {
         "rows": 64
       }
@@ -3482,7 +3488,7 @@
       "group": "data",
       "name": "Markdown export is grouped and links to the posts",
       "status": "pass",
-      "ms": 455,
+      "ms": 449,
       "data": {
         "links": 64
       }
@@ -3491,22 +3497,22 @@
       "group": "data",
       "name": "Obsidian vault is a zip with one note per post and an index",
       "status": "pass",
-      "ms": 478,
+      "ms": 449,
       "data": {
-        "bytes": 55232
+        "bytes": 55231
       }
     },
     {
       "group": "data",
       "name": "exports say what happened",
       "status": "pass",
-      "ms": 149
+      "ms": 150
     },
     {
       "group": "data",
       "name": "a file for an AI app: notes only when asked for, and nothing is sent",
       "status": "pass",
-      "ms": 3135,
+      "ms": 3163,
       "data": {
         "bytes": 20326
       }
@@ -3515,102 +3521,102 @@
       "group": "data",
       "name": "re-importing the JSON backup merges without duplicates",
       "status": "pass",
-      "ms": 614
+      "ms": 602
     },
     {
       "group": "data",
       "name": "a damaged backup is refused and changes nothing",
       "status": "pass",
-      "ms": 349
+      "ms": 350
     },
     {
       "group": "data",
       "name": "a damaged backup can be restored without the bad post, and says which one was skipped",
       "status": "pass",
-      "ms": 448
+      "ms": 433
     },
     {
       "group": "data",
       "name": "a backup whose end is missing says so and offers its whole posts",
       "status": "pass",
-      "ms": 386
+      "ms": 382
     },
     {
       "group": "data",
       "name": "import: links pasted from anywhere; honest until a sync finds them; Undo",
       "status": "pass",
-      "ms": 2267
+      "ms": 2319
     },
     {
       "group": "data",
       "name": "import: a wrong guess is corrected before anything is written; a post that is here keeps what it has",
       "status": "pass",
-      "ms": 1087
+      "ms": 1115
     },
     {
       "group": "data",
       "name": "import: 20,000 rows, through \"Restore\" too; the page stays usable",
       "status": "pass",
-      "ms": 39322,
+      "ms": 40858,
       "data": {
-        "previewMs": 1244,
-        "importMs": 15854,
-        "undoMs": 19948
+        "previewMs": 1266,
+        "importMs": 18311,
+        "undoMs": 20292
       }
     },
     {
       "group": "data",
       "name": "import: files that hold no posts are answered with a sentence, and change nothing",
       "status": "pass",
-      "ms": 1621
+      "ms": 720
     },
     {
       "group": "data",
       "name": "both open tabs hold an Ask conversation before the library is deleted",
       "status": "pass",
-      "ms": 4016
+      "ms": 3025
     },
     {
       "group": "data",
       "name": "delete everything, then restore the backup from the welcome screen",
       "status": "pass",
-      "ms": 11043
+      "ms": 8734
     },
     {
       "group": "data",
       "name": "the Ask conversations did not survive, in either tab (skeptic-8, wipe-keeps-ask)",
       "status": "pass",
-      "ms": 689
+      "ms": 726
     },
     {
       "group": "theme",
       "name": "empty library: a failed sync has one ink button, and it is the page’s",
       "status": "pass",
-      "ms": 4747
+      "ms": 1854
     },
     {
       "group": "theme",
       "name": "follows the system preference (dark)",
       "status": "pass",
-      "ms": 2083
+      "ms": 1773
     },
     {
       "group": "theme",
       "name": "switching the theme: everything has its colours in the first frame (dark)",
       "status": "pass",
-      "ms": 1053
+      "ms": 1076
     },
     {
       "group": "theme",
       "name": "the focus ring has its colour in the first frame (dark)",
       "status": "pass",
-      "ms": 2339
+      "ms": 2299
     },
     {
       "group": "theme",
       "name": "text contrast meets WCAG AA (dark)",
       "status": "pass",
-      "ms": 128,
+      "ms": 131,
       "data": {
         "body": 16.6,
         "nav": 17.7,
@@ -3621,49 +3627,49 @@
       "group": "theme",
       "name": "a switch that is off stands out 3:1 from its row, and its knob from it (dark)",
       "status": "pass",
-      "ms": 463
+      "ms": 478
     },
     {
       "group": "theme",
       "name": "higher contrast: Library and Settings pass axe and AA (dark)",
       "status": "pass",
-      "ms": 3247
+      "ms": 3752
     },
     {
       "group": "theme",
       "name": "toasts are ink: words, icon and button are readable (dark)",
       "status": "pass",
-      "ms": 1117
+      "ms": 1187
     },
     {
       "group": "theme",
       "name": "phone: tab bar and menu sheet pass axe and AA contrast (dark)",
       "status": "pass",
-      "ms": 2423
+      "ms": 2460
     },
     {
       "group": "theme",
       "name": "follows the system preference (light)",
       "status": "pass",
-      "ms": 1550
+      "ms": 1454
     },
     {
       "group": "theme",
       "name": "switching the theme: everything has its colours in the first frame (light)",
       "status": "pass",
-      "ms": 1048
+      "ms": 1087
     },
     {
       "group": "theme",
       "name": "the focus ring has its colour in the first frame (light)",
       "status": "pass",
-      "ms": 2141
+      "ms": 2246
     },
     {
       "group": "theme",
       "name": "text contrast meets WCAG AA (light)",
       "status": "pass",
-      "ms": 129,
+      "ms": 132,
       "data": {
         "body": 18.42,
         "nav": 16.63,
@@ -3674,37 +3680,37 @@
       "group": "theme",
       "name": "a switch that is off stands out 3:1 from its row, and its knob from it (light)",
       "status": "pass",
-      "ms": 454
+      "ms": 445
     },
     {
       "group": "theme",
       "name": "higher contrast: Library and Settings pass axe and AA (light)",
       "status": "pass",
-      "ms": 2557
+      "ms": 3004
     },
     {
       "group": "theme",
       "name": "toasts are ink: words, icon and button are readable (light)",
       "status": "pass",
-      "ms": 814
+      "ms": 941
     },
     {
       "group": "theme",
       "name": "phone: tab bar and menu sheet pass axe and AA contrast (light)",
       "status": "pass",
-      "ms": 1411
+      "ms": 1426
     },
     {
       "group": "theme",
       "name": "sidebar toggle switches the theme and it persists after reload",
       "status": "pass",
-      "ms": 1411
+      "ms": 1432
     },
     {
       "group": "theme",
       "name": "Hindi labels are as light as the English ones: 500 is Regular, 600 is Bold",
       "status": "pass",
-      "ms": 146,
+      "ms": 161,
       "data": {
         "faces": 2,
         "loaded": true,
@@ -3720,25 +3726,25 @@
       "group": "theme",
       "name": "the sample-data banner follows the theme (light on light, dark on dark)",
       "status": "pass",
-      "ms": 594
+      "ms": 622
     },
     {
       "group": "popup",
       "name": "nothing found on X: bookmarks can still be synced, or checked again, from the popup",
       "status": "pass",
-      "ms": 4377
+      "ms": 4764
     },
     {
       "group": "popup",
       "name": "before the agreement, Sync in the popup opens the welcome screen and starts nothing",
       "status": "pass",
-      "ms": 1476
+      "ms": 1504
     },
     {
       "group": "popup",
       "name": "popup renders counts, search and actions (dark)",
       "status": "pass",
-      "ms": 1351,
+      "ms": 1396,
       "data": {
         "buttons": 15
       }
@@ -3747,13 +3753,19 @@
       "group": "popup",
       "name": "popup says the posts are samples and offers the first sync (dark)",
       "status": "pass",
-      "ms": 1070
+      "ms": 1090
+    },
+    {
+      "group": "popup",
+      "name": "before the agreement the popup offers one sync, not a second that leads to the same question (dark)",
+      "status": "pass",
+      "ms": 1300
     },
     {
       "group": "popup",
       "name": "popup content fits its frame (dark)",
       "status": "pass",
-      "ms": 130,
+      "ms": 134,
       "data": {
         "width": 362,
         "overflowing": 0
@@ -3763,13 +3775,13 @@
       "group": "popup",
       "name": "popup shows the last numbers before it has counted (dark)",
       "status": "pass",
-      "ms": 456
+      "ms": 466
     },
     {
       "group": "popup",
       "name": "synced: the posts saved last, today's Recall, one row of categories, Sync steps back (dark)",
       "status": "pass",
-      "ms": 1461,
+      "ms": 1482,
       "data": {
         "height": 518,
         "chips": 3
@@ -3779,7 +3791,7 @@
       "group": "popup",
       "name": "a cache written before there were recent posts still renders (dark)",
       "status": "pass",
-      "ms": 892
+      "ms": 906
     },
     {
       "group": "popup",
@@ -3794,7 +3806,7 @@
       "group": "popup",
       "name": "five days after the last sync, Sync is the button to press (dark)",
       "status": "pass",
-      "ms": 885,
+      "ms": 917,
       "data": {
         "height": 554,
         "status": "5 दिन पहले सिंक हुआ",
@@ -3808,7 +3820,7 @@
       "group": "popup",
       "name": "popup renders counts, search and actions (light)",
       "status": "pass",
-      "ms": 1340,
+      "ms": 1367,
       "data": {
         "buttons": 15
       }
@@ -3817,13 +3829,19 @@
       "group": "popup",
       "name": "popup says the posts are samples and offers the first sync (light)",
       "status": "pass",
-      "ms": 1084
+      "ms": 1090
+    },
+    {
+      "group": "popup",
+      "name": "before the agreement the popup offers one sync, not a second that leads to the same question (light)",
+      "status": "pass",
+      "ms": 1316
     },
     {
       "group": "popup",
       "name": "popup content fits its frame (light)",
       "status": "pass",
-      "ms": 129,
+      "ms": 130,
       "data": {
         "width": 362,
         "overflowing": 0
@@ -3833,13 +3851,13 @@
       "group": "popup",
       "name": "popup shows the last numbers before it has counted (light)",
       "status": "pass",
-      "ms": 464
+      "ms": 453
     },
     {
       "group": "popup",
       "name": "synced: the posts saved last, today's Recall, one row of categories, Sync steps back (light)",
       "status": "pass",
-      "ms": 1435,
+      "ms": 1450,
       "data": {
         "height": 518,
         "chips": 3
@@ -3849,13 +3867,13 @@
       "group": "popup",
       "name": "a cache written before there were recent posts still renders (light)",
       "status": "pass",
-      "ms": 891
+      "ms": 941
     },
     {
       "group": "popup",
       "name": "synced popup in Hindi is no higher than 600px and cuts no letters (light)",
       "status": "pass",
-      "ms": 1850,
+      "ms": 1930,
       "data": {
         "height": 518
       }
@@ -3864,7 +3882,7 @@
       "group": "popup",
       "name": "five days after the last sync, Sync is the button to press (light)",
       "status": "pass",
-      "ms": 900,
+      "ms": 951,
       "data": {
         "height": 554,
         "status": "5 दिन पहले सिंक हुआ",
@@ -3878,31 +3896,31 @@
       "group": "settings",
       "name": "before the first import, Sync & capture offers one sync and an honest time (newcomer-4)",
       "status": "pass",
-      "ms": 1701
+      "ms": 1745
     },
     {
       "group": "settings",
       "name": "every row that search can find is on its section",
       "status": "pass",
-      "ms": 1702
+      "ms": 1736
     },
     {
       "group": "settings",
       "name": "theme: three pictures, one Tab stop, arrow keys choose and wrap",
       "status": "pass",
-      "ms": 855
+      "ms": 825
     },
     {
       "group": "settings",
       "name": "higher contrast: the switch changes the page, and a device that asks for it turns it on",
       "status": "pass",
-      "ms": 646
+      "ms": 659
     },
     {
       "group": "settings",
       "name": "search: type, Enter opens the row and focuses its control",
       "status": "pass",
-      "ms": 601
+      "ms": 570
     },
     {
       "group": "settings",
@@ -3914,31 +3932,31 @@
       "group": "settings",
       "name": "at 1280x720 the section menu stays in view, a new section opens at its top, Back returns to the place (newcomer-1, newcomer-2)",
       "status": "pass",
-      "ms": 3447
+      "ms": 3446
     },
     {
       "group": "settings",
       "name": "\"Delete everything\" is the last row, in a group of its own",
       "status": "pass",
-      "ms": 327
+      "ms": 330
     },
     {
       "group": "settings",
       "name": "a changed category keeps its reminder to sort again, also after leaving the section and reloading",
       "status": "pass",
-      "ms": 1174
+      "ms": 1240
     },
     {
       "group": "settings",
       "name": "a free build shows no plan and no licence, whatever was stored",
       "status": "pass",
-      "ms": 2215
+      "ms": 2431
     },
     {
       "group": "settings",
       "name": "AI tab: counts from memory and is right",
       "status": "pass",
-      "ms": 483,
+      "ms": 469,
       "data": {
         "waiting": 64
       }
@@ -3947,7 +3965,7 @@
       "group": "settings",
       "name": "all three theme pictures fit their tile at 360px, rings included",
       "status": "pass",
-      "ms": 144,
+      "ms": 148,
       "data": {
         "n": 3,
         "left": 20,
@@ -3960,468 +3978,468 @@
       "group": "settings",
       "name": "on a phone a row's button stands under its text, which has the whole tile (hindi-4)",
       "status": "pass",
-      "ms": 603
+      "ms": 568
     },
     {
       "group": "settings",
       "name": "general fits a phone, its tab in view",
       "status": "pass",
-      "ms": 350
+      "ms": 349
     },
     {
       "group": "settings",
       "name": "categories fits a phone, its tab in view",
       "status": "pass",
-      "ms": 367
+      "ms": 366
     },
     {
       "group": "settings",
       "name": "ai fits a phone, its tab in view",
       "status": "pass",
-      "ms": 334
+      "ms": 351
     },
     {
       "group": "settings",
       "name": "sync fits a phone, its tab in view",
       "status": "pass",
-      "ms": 348
+      "ms": 346
     },
     {
       "group": "settings",
       "name": "data fits a phone, its tab in view",
       "status": "pass",
-      "ms": 316
+      "ms": 353
     },
     {
       "group": "settings",
       "name": "about fits a phone, its tab in view",
       "status": "pass",
-      "ms": 351
+      "ms": 334
     },
     {
       "group": "wrapped",
       "name": "on 2026-12-25 it opens on 2026, with 2026 and 2025 in the picker",
       "status": "pass",
-      "ms": 1368
+      "ms": 1470
     },
     {
       "group": "wrapped",
       "name": "on 2027-01-01 it opens on 2026, with 2026 and 2025 in the picker",
       "status": "pass",
-      "ms": 1636
+      "ms": 1587
     },
     {
       "group": "wrapped",
       "name": "on 2027-01-31 it opens on 2026, with 2026 and 2025 in the picker",
       "status": "pass",
-      "ms": 1366
+      "ms": 1348
     },
     {
       "group": "wrapped",
       "name": "on 2027-02-01 it opens on 12m, with 2026 and 2025 in the picker",
       "status": "pass",
-      "ms": 1283
+      "ms": 1268
     },
     {
       "group": "wrapped",
       "name": "picking 2026 shows that whole year",
       "status": "pass",
-      "ms": 297
+      "ms": 283
     },
     {
       "group": "wrapped",
       "name": "arrow keys reach the share slide; every slide fits its stage",
       "status": "pass",
-      "ms": 1923
+      "ms": 1919
     },
     {
       "group": "wrapped",
       "name": "the share image is 1080×1350, then 1080×1920, and carries no note or tag",
       "status": "pass",
-      "ms": 363
+      "ms": 401
     },
     {
       "group": "wrapped",
       "name": "1440×900: the cover shows its last line, the year grid only where it fits",
       "status": "pass",
-      "ms": 7520,
+      "ms": 7434,
       "note": "with grid"
     },
     {
       "group": "wrapped",
       "name": "1280×720: the cover shows its last line, the year grid only where it fits",
       "status": "pass",
-      "ms": 7391,
+      "ms": 6949,
       "note": "no grid"
     },
     {
       "group": "wrapped",
       "name": "1024×600: the cover shows its last line, the year grid only where it fits",
       "status": "pass",
-      "ms": 6948,
+      "ms": 6931,
       "note": "no grid"
     },
     {
       "group": "wrapped",
       "name": "390×844: the cover shows its last line, the year grid only where it fits",
       "status": "pass",
-      "ms": 6867,
+      "ms": 6864,
       "note": "no grid"
     },
     {
       "group": "wrapped",
       "name": "the story waits while the mouse is on a chart column, and goes on after",
       "status": "pass",
-      "ms": 966
+      "ms": 965
     },
     {
       "group": "wrapped",
       "name": "640×360 (a zoomed window): the slide buttons stay above the tab bar, the slide scrolls",
       "status": "pass",
-      "ms": 2084
+      "ms": 2100
     },
     {
       "group": "wrapped",
       "name": "720×450 (a zoomed window): the slide buttons stay above the tab bar, the slide scrolls",
       "status": "pass",
-      "ms": 2114
+      "ms": 2118
     },
     {
       "group": "wrapped",
       "name": "320×256 (a zoomed window): the slide buttons stay above the tab bar, the slide scrolls",
       "status": "pass",
-      "ms": 2099
+      "ms": 2068
     },
     {
       "group": "wrapped",
       "name": "hi: day labels under their bars, one fact is a sentence, the image keeps the left edge, archived posts are named",
       "status": "pass",
-      "ms": 3915
+      "ms": 4430
     },
     {
       "group": "wrapped",
       "name": "en: day labels under their bars, one fact is a sentence, the image keeps the left edge, archived posts are named",
       "status": "pass",
-      "ms": 3701
+      "ms": 4867
     },
     {
       "group": "wrapped",
       "name": "forced colours: the headline has no plate behind it, and days with saves stand out in the year",
       "status": "pass",
-      "ms": 1132
+      "ms": 1632
     },
     {
       "group": "wrapped",
       "name": "saves spread over the day: Insights names no time, Wrapped says that none stands out, and the image names no hour",
       "status": "pass",
-      "ms": 4884
+      "ms": 5982
     },
     {
       "group": "wrapped",
       "name": "posts without a save time: no year, hour, streak or biggest day is made up",
       "status": "pass",
-      "ms": 4382
+      "ms": 4278
     },
     {
       "group": "wrapped",
       "name": "12 months: Wrapped counts the saves Insights counts; one number of interests, and shares of dated saves only",
       "status": "pass",
-      "ms": 16597,
+      "ms": 12319,
       "note": "night 100%, 14,14 interests"
     },
     {
       "group": "recall",
       "name": "opens on one post, with four answers and one suggested",
       "status": "pass",
-      "ms": 165
+      "ms": 191
     },
     {
       "group": "recall",
       "name": "answers are on screen without scrolling (1440 and 1024)",
       "status": "pass",
-      "ms": 586
+      "ms": 644
     },
     {
       "group": "recall",
       "name": "each post is read out with its place, author and words; R says it again; the answers are described by it",
       "status": "pass",
-      "ms": 335
+      "ms": 384
     },
     {
       "group": "recall",
       "name": "the options button is \"Recall options\" with an ellipsis, and says how a day is made up",
       "status": "pass",
-      "ms": 198
+      "ms": 299
     },
     {
       "group": "recall",
       "name": "2 answers the post and moves on; Z brings it back",
       "status": "pass",
-      "ms": 300
+      "ms": 501
     },
     {
       "group": "recall",
       "name": "Z and Ctrl+Z right after an answer, while it is still being saved, take that answer back",
       "status": "pass",
-      "ms": 3176
+      "ms": 3170
     },
     {
       "group": "recall",
       "name": "the answer given keeps an ink ring while its post leaves; a focused answer keeps the accent ring",
       "status": "pass",
-      "ms": 1070
+      "ms": 1109
     },
     {
       "group": "recall",
       "name": "Ctrl+Z reverses the newest thing done: the answer first, then the star before it",
       "status": "pass",
-      "ms": 404
+      "ms": 453
     },
     {
       "group": "recall",
       "name": "S skips without counting it",
       "status": "pass",
-      "ms": 267
+      "ms": 250
     },
     {
       "group": "recall",
       "name": "N opens a note, which is saved and does not answer the post",
       "status": "pass",
-      "ms": 481
+      "ms": 529
     },
     {
       "group": "recall",
       "name": "a note survives a reload right after the last key",
       "status": "pass",
-      "ms": 718
+      "ms": 1025
     },
     {
       "group": "recall",
       "name": "finishing shows the end screen with what was read, and a post opens from it",
       "status": "pass",
-      "ms": 3616
+      "ms": 3562
     },
     {
       "group": "recall",
       "name": "on the first day, the six days before it are \"before you started\", not missed",
       "status": "pass",
-      "ms": 148
+      "ms": 147
     },
     {
       "group": "recall",
       "name": "the last answer can be undone from the end screen, by mouse",
       "status": "pass",
-      "ms": 518
+      "ms": 500
     },
     {
       "group": "recall",
       "name": "the end screen survives a reload",
       "status": "pass",
-      "ms": 383
+      "ms": 384
     },
     {
       "group": "recall",
       "name": "1366x768: \"Not useful\" twice in a row by mouse, and the bar’s Undo stays clear of the message",
       "status": "pass",
-      "ms": 2219
+      "ms": 2285
     },
     {
       "group": "recall",
       "name": "Z after \"Not useful\" also takes away its message, so no used-up Undo stays on screen",
       "status": "pass",
-      "ms": 2596
+      "ms": 2183
     },
     {
       "group": "recall",
       "name": "one-key shortcuts off: digits do nothing, keycaps are gone, buttons still answer",
       "status": "pass",
-      "ms": 3252
+      "ms": 2780
     },
     {
       "group": "recall",
       "name": "a plan whose posts are all gone is made again, not called finished",
       "status": "pass",
-      "ms": 3936
+      "ms": 4187
     },
     {
       "group": "recall",
       "name": "dark/390: nothing overflows and all four answers are reachable",
       "status": "pass",
-      "ms": 2483
+      "ms": 2550
     },
     {
       "group": "recall",
       "name": "light/390: nothing overflows and all four answers are reachable",
       "status": "pass",
-      "ms": 2633
+      "ms": 2582
     },
     {
       "group": "recall",
       "name": "390: Skip is beside the answers and works, Undo appears, and the answers never move over three posts",
       "status": "pass",
-      "ms": 4348
+      "ms": 4349
     },
     {
       "group": "recall",
       "name": "ml/360: Skip and Undo share their line without widening the page",
       "status": "pass",
-      "ms": 3183
+      "ms": 3150
     },
     {
       "group": "recall",
       "name": "ta/360: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2933
+      "ms": 2884
     },
     {
       "group": "recall",
       "name": "hi/360: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2967
+      "ms": 2965
     },
     {
       "group": "recall",
       "name": "bn/360: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2882
+      "ms": 3017
     },
     {
       "group": "recall",
       "name": "en/360: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2875
+      "ms": 2848
     },
     {
       "group": "recall",
       "name": "hi/320: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2873
+      "ms": 2816
     },
     {
       "group": "recall",
       "name": "en/320: no answer overflows its button, and nothing overflows the page",
       "status": "pass",
-      "ms": 2867
+      "ms": 2882
     },
     {
       "group": "recall",
       "name": "1280x800: a single picture is shown whole, in a frame of its own shape at the left edge, above the answers",
       "status": "pass",
-      "ms": 3809
+      "ms": 3799
     },
     {
       "group": "recall",
       "name": "pictures of any shape, known or not, keep their place: nothing moves as posts come and go",
       "status": "pass",
-      "ms": 12887
+      "ms": 13027
     },
     {
       "group": "recall",
       "name": "axe finds nothing on Recall, wide and on a phone, light and dark",
       "status": "pass",
-      "ms": 10327
+      "ms": 9386
     },
     {
       "group": "recall",
       "name": "720x450 (200% zoom): the post can be read, nothing sticks over it, and the answers follow it",
       "status": "pass",
-      "ms": 2933
+      "ms": 2947
     },
     {
       "group": "recall",
       "name": "640x360 (200% zoom): the post can be read, nothing sticks over it, and the answers follow it",
       "status": "pass",
-      "ms": 2891
+      "ms": 2885
     },
     {
       "group": "recall",
       "name": "1024x768: \"Add a note\" is beside Skip, clear of the answers, on every post",
       "status": "pass",
-      "ms": 4254
+      "ms": 4300
     },
     {
       "group": "recall",
       "name": "390, touch: the note says nothing of Esc and closes with Done; what was typed is kept",
       "status": "pass",
-      "ms": 3235
+      "ms": 3249
     },
     {
       "group": "recall",
       "name": "\"Done with: 1\" in Recall options opens the list; Bring back takes the post out of it, Undo puts it back (390)",
       "status": "pass",
-      "ms": 4860
+      "ms": 4898
     },
     {
       "group": "recall",
       "name": "\"Read tomorrow\" puts a post off until tomorrow without an answer, and Z brings it back; L opens the link",
       "status": "pass",
-      "ms": 7555
+      "ms": 8082
     },
     {
       "group": "recall",
       "name": "390, touch: a short flick answers, a slow short drag does not, and Undo returns the post from the side it left",
       "status": "pass",
-      "ms": 2882
+      "ms": 3813
     },
     {
       "group": "recall",
       "name": "ml/360 and hi/360: \"Add a note\" and \"Read tomorrow\" stay inside the page",
       "status": "pass",
-      "ms": 3583
+      "ms": 3569
     },
     {
       "group": "recall",
       "name": "a post seen before shows its opening; nothing on the page or read out gives the rest away; Space shows it",
       "status": "pass",
-      "ms": 6397
+      "ms": 5465
     },
     {
       "group": "recall",
       "name": "skipped from \"Show the post\" to a post that is not hidden, the focus is on the answers, not lost",
       "status": "pass",
-      "ms": 4102
+      "ms": 4117
     },
     {
       "group": "recall",
       "name": "390: \"Show the post\" stands where the answers will; a swipe does nothing before it",
       "status": "pass",
-      "ms": 5612
+      "ms": 5781
     },
     {
       "group": "recall",
       "name": "with \"Hide the post until I ask\" off, a post seen before is simply shown",
       "status": "pass",
-      "ms": 4201
+      "ms": 4182
     },
     {
       "group": "recall",
       "name": "no posts: the title stands where the other screens have theirs",
       "status": "pass",
-      "ms": 5298
+      "ms": 5234
     },
     {
       "group": "recall",
       "name": "no stray page errors outside checks",
       "status": "pass",
-      "ms": 130
+      "ms": 129
     },
     {
       "group": "shelf",
       "name": "groups links by kind, each under its own title",
       "status": "pass",
-      "ms": 191
+      "ms": 193
     },
     {
       "group": "shelf",
       "name": "a section’s name is the app’s (18/600); saved titles are lighter",
       "status": "pass",
-      "ms": 127
+      "ms": 128
     },
     {
       "group": "shelf",
       "name": "every link has a heading that opens it in a new tab",
       "status": "pass",
-      "ms": 160
+      "ms": 159
     },
     {
       "group": "shelf",
@@ -4433,25 +4451,25 @@
       "group": "shelf",
       "name": "no matches says so and offers a way back",
       "status": "pass",
-      "ms": 535
+      "ms": 513
     },
     {
       "group": "shelf",
       "name": "the search is in the address: Back and a reload keep it, other kinds keep it, and an empty kind offers the rest",
       "status": "pass",
-      "ms": 2078
+      "ms": 2148
     },
     {
       "group": "shelf",
       "name": "a link is found by its post’s words; a dead end hands the search to the library",
       "status": "pass",
-      "ms": 1381
+      "ms": 1264
     },
     {
       "group": "shelf",
       "name": "joining words, OR and minus work as in the library",
       "status": "pass",
-      "ms": 4087
+      "ms": 4122
     },
     {
       "group": "shelf",
@@ -4463,147 +4481,147 @@
       "group": "shelf",
       "name": "the strip of kinds filters, is in the address, and Back restores it",
       "status": "pass",
-      "ms": 385
+      "ms": 367
     },
     {
       "group": "shelf",
       "name": "the strip’s counts follow the search; it stays right under the bar while the page scrolls",
       "status": "pass",
-      "ms": 669
+      "ms": 653
     },
     {
       "group": "shelf",
       "name": "kinds with one link share \"One of each\", last; not when one kind is shown",
       "status": "pass",
-      "ms": 348
+      "ms": 332
     },
     {
       "group": "shelf",
       "name": "books stand on one line, all of one size and one cover, and are called what their posts call them",
       "status": "pass",
-      "ms": 617
+      "ms": 616
     },
     {
       "group": "shelf",
       "name": "compact list and sort are remembered",
       "status": "pass",
-      "ms": 1417
+      "ms": 1449
     },
     {
       "group": "shelf",
       "name": "\"in 1 post\" opens the post, Esc closes it",
       "status": "pass",
-      "ms": 532
+      "ms": 481
     },
     {
       "group": "shelf",
       "name": "an article’s author is not cut while its site or free space is there to give",
       "status": "pass",
-      "ms": 494,
+      "ms": 493,
       "note": "22 rows"
     },
     {
       "group": "shelf",
       "name": "1440: nothing overflows or is cut off",
       "status": "pass",
-      "ms": 454
+      "ms": 429
     },
     {
       "group": "shelf",
       "name": "1024: nothing overflows or is cut off",
       "status": "pass",
-      "ms": 451
+      "ms": 444
     },
     {
       "group": "shelf",
       "name": "390: one search field, nothing overflows",
       "status": "pass",
-      "ms": 2165
+      "ms": 1500
     },
     {
       "group": "shelf",
       "name": "320: what is typed in the search can be read, with the filter still there",
       "status": "pass",
-      "ms": 1583,
+      "ms": 1029,
       "note": "210px"
     },
     {
       "group": "shelf",
       "name": "going back with Shift+Tab, a link never hides under the bar and the strip; the room is given back on leaving",
       "status": "pass",
-      "ms": 2250,
+      "ms": 1455,
       "note": "12px at the closest"
     },
     {
       "group": "shelf",
       "name": "several people come first, said as a count; one person is not dressed up",
       "status": "pass",
-      "ms": 3616,
+      "ms": 2917,
       "note": "2 people"
     },
     {
       "group": "shelf",
       "name": "read: R marks the link in focus, the filter follows, the focus goes on, Undo brings it back",
       "status": "pass",
-      "ms": 3067
+      "ms": 2631
     },
     {
       "group": "shelf",
       "name": "J and K go from link to link; G then R still goes to Recall",
       "status": "pass",
-      "ms": 1632
+      "ms": 1617
     },
     {
       "group": "shelf",
       "name": "select, copy as BibTeX, save as RIS: only what is known, no author",
       "status": "pass",
-      "ms": 3482,
+      "ms": 3578,
       "note": "2 papers, twtdash-citations-2026-12-27.ris"
     },
     {
       "group": "shelf",
       "name": "look up authors: only when pressed, only DOIs, with Cancel; remembered; in the file",
       "status": "pass",
-      "ms": 5083,
+      "ms": 5463,
       "note": "All 2 links have authors. 3 requests"
     },
     {
       "group": "shelf",
       "name": "look up authors: a double click does not cancel it, the focus is not taken away, and a full disk is named, at 320 px",
       "status": "pass",
-      "ms": 3151
+      "ms": 4189
     },
     {
       "group": "shelf",
       "name": "Cite on a paper: looking up comes first, Enter copies and sends nothing; ACL and SSRN are asked for, and who has no authors is named",
       "status": "pass",
-      "ms": 3017,
+      "ms": 4266,
       "note": "4 requests"
     },
     {
       "group": "shelf",
       "name": "Cite from the command palette: the links are ready to be picked, then the picked ones are cited",
       "status": "pass",
-      "ms": 2182
+      "ms": 4132
     },
     {
       "group": "shelf",
       "name": "while selecting, the boxes scroll away under the bar, not over it",
       "status": "pass",
-      "ms": 4234
+      "ms": 4848
     },
     {
       "group": "shelf",
       "name": "360: a long date does not squeeze who shared an article",
       "status": "pass",
-      "ms": 2266,
+      "ms": 1447,
       "note": "12 rows"
     },
     {
       "group": "shelf",
       "name": "10,000 posts: a whole kind is windowed and scrolls to its end",
       "status": "pass",
-      "ms": 7245,
+      "ms": 4100,
       "note": "2452 links in #/shelf/articles"
     },
     {
@@ -4616,27 +4634,27 @@
       "group": "ask",
       "name": "without AI, before a question: promises matching posts, not answers; only suggests what search can do",
       "status": "pass",
-      "ms": 174,
+      "ms": 178,
       "note": "What did I save about startups? | What did I save this week? | Posts from @devdan_codes | What did I save about programming? | What did I save about AI?"
     },
     {
       "group": "ask",
       "name": "without AI: the cursor is in the question field on opening; the posts are those the Library lists, in its order",
       "status": "pass",
-      "ms": 2575,
+      "ms": 2739,
       "note": "2 posts compared"
     },
     {
       "group": "ask",
       "name": "without AI: a summary request shows the posts and says why; the offer comes once; no disclaimer",
       "status": "pass",
-      "ms": 2870
+      "ms": 2901
     },
     {
       "group": "ask",
       "name": "without AI: a named person’s posts only; nothing on the topic, or nothing saved, is said",
       "status": "pass",
-      "ms": 5164
+      "ms": 4998
     },
     {
       "group": "ask",
@@ -4649,141 +4667,141 @@
       "group": "ask",
       "name": "reduced motion: a new question is under the bar at once",
       "status": "pass",
-      "ms": 2682
+      "ms": 2696
     },
     {
       "group": "ask",
       "name": "a search ends in words for a screen reader: how many posts, or none; archived posts are named",
       "status": "pass",
-      "ms": 3533,
+      "ms": 3618,
       "note": "2 found"
     },
     {
       "group": "ask",
       "name": "without AI: matching posts, one opens in the reading pane, New chat starts over",
       "status": "pass",
-      "ms": 914
+      "ms": 913
     },
     {
       "group": "ask",
       "name": "without AI: matched words are marked; unread only can be taken off",
       "status": "pass",
-      "ms": 2004
+      "ms": 2018
     },
     {
       "group": "ask",
       "name": "1440x700: a line over the question field only while the conversation goes on under it",
       "status": "pass",
-      "ms": 2066
+      "ms": 1998
     },
     {
       "group": "ask",
       "name": "without AI: \"Show all\" opens the rest of the matches in place, as many as it says",
       "status": "pass",
-      "ms": 620
+      "ms": 600
     },
     {
       "group": "ask",
       "name": "without AI: a question about nothing asks for a topic; \"gym diet tips\" finds health posts",
       "status": "pass",
-      "ms": 1077
+      "ms": 1082
     },
     {
       "group": "ask",
       "name": "without AI: \"IT\" after another topic does not list that topic; yesterday and last week work as typed",
       "status": "pass",
-      "ms": 1385,
+      "ms": 1450,
       "note": "5 posts last week, IT: 0"
     },
     {
       "group": "ask",
       "name": "the first question: the cursor moves to the field below, and Esc stops it from there or anywhere on the page",
       "status": "pass",
-      "ms": 2188
+      "ms": 2267
     },
     {
       "group": "ask",
       "name": "with AI, before a question: what is never sent",
       "status": "pass",
-      "ms": 137
+      "ms": 133
     },
     {
       "group": "ask",
       "name": "an answer streams in, with citations that open the post; the field moves to the bottom",
       "status": "pass",
-      "ms": 834
+      "ms": 833
     },
     {
       "group": "ask",
       "name": "notes, tags and collection names are not in the request",
       "status": "pass",
-      "ms": 148
+      "ms": 149
     },
     {
       "group": "ask",
       "name": "\"translate that to Hindi\" is sent, with the same posts",
       "status": "pass",
-      "ms": 723
+      "ms": 737
     },
     {
       "group": "ask",
       "name": "Retry while NVIDIA is busy keeps the answer and says why; a good retry takes its place",
       "status": "pass",
-      "ms": 1464
+      "ms": 1231
     },
     {
       "group": "ask",
       "name": "Stop on a Retry brings the answer back without calling it a failure",
       "status": "pass",
-      "ms": 543
+      "ms": 558
     },
     {
       "group": "ask",
       "name": "Esc stops an answer and keeps what arrived",
       "status": "pass",
-      "ms": 306
+      "ms": 308
     },
     {
       "group": "ask",
       "name": "a dropped connection keeps the text, is not saved, and Try again finishes it",
       "status": "pass",
-      "ms": 866
+      "ms": 865
     },
     {
       "group": "ask",
       "name": "a busy service gives a plain sentence and Try again, never server text",
       "status": "pass",
-      "ms": 1450
+      "ms": 1183
     },
     {
       "group": "ask",
       "name": "someone nothing was saved from: said at once, nothing is sent; someone who was: only their posts are",
       "status": "pass",
-      "ms": 917
+      "ms": 948
     },
     {
       "group": "ask",
       "name": "the conversation is still there after visiting another page",
       "status": "pass",
-      "ms": 614
+      "ms": 616
     },
     {
       "group": "ask",
       "name": "10,000 posts: a question asked before warm-up is answered",
       "status": "pass",
-      "ms": 6429
+      "ms": 6424
     },
     {
       "group": "ask",
       "name": "390: conversation and field fit",
       "status": "pass",
-      "ms": 4166
+      "ms": 3838
     },
     {
       "group": "ask",
       "name": "390: matches show a picture and the link’s domain; a picture that fails goes away; a new question starts under the bar",
       "status": "pass",
-      "ms": 5650
+      "ms": 5648
     },
     {
       "group": "ask",
@@ -4795,97 +4813,97 @@
       "group": "mobile",
       "name": "Welcome before the first import has the screen to itself: no tab bar",
       "status": "pass",
-      "ms": 1527
+      "ms": 1379
     },
     {
       "group": "mobile",
       "name": "#/home fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 620
+      "ms": 613
     },
     {
       "group": "mobile",
       "name": "#/library/all fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 849
+      "ms": 841
     },
     {
       "group": "mobile",
       "name": "#/insights fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 1036
+      "ms": 1040
     },
     {
       "group": "mobile",
       "name": "#/settings/general fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 967
+      "ms": 974
     },
     {
       "group": "mobile",
       "name": "#/settings/ai fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 669
+      "ms": 658
     },
     {
       "group": "mobile",
       "name": "#/recall fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 755
+      "ms": 752
     },
     {
       "group": "mobile",
       "name": "#/shelf fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 810
+      "ms": 795
     },
     {
       "group": "mobile",
       "name": "#/ask fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 663
+      "ms": 664
     },
     {
       "group": "mobile",
       "name": "#/wrapped fits 360px without horizontal scroll (dark)",
       "status": "pass",
-      "ms": 702
+      "ms": 716
     },
     {
       "group": "mobile",
       "name": "tab bar: five tabs, the current one marked, one menu button (dark)",
       "status": "pass",
-      "ms": 1645
+      "ms": 1663
     },
     {
       "group": "mobile",
       "name": "nothing is hidden behind the tab bar at the end of a page (dark)",
       "status": "pass",
-      "ms": 7011
+      "ms": 7083
     },
     {
       "group": "mobile",
       "name": "the tab bar gives way to the bulk bar, and the page does not jump (dark)",
       "status": "pass",
-      "ms": 491
+      "ms": 487
     },
     {
       "group": "mobile",
       "name": "menu sheet: opens from the tab bar, navigates and closes (dark)",
       "status": "pass",
-      "ms": 1498
+      "ms": 1500
     },
     {
       "group": "mobile",
       "name": "Back closes the menu sheet and nothing else; a link in it is one step (dark)",
       "status": "pass",
-      "ms": 3931
+      "ms": 3966
     },
     {
       "group": "mobile",
       "name": "Back closes what is open, the topmost only, and never leaves a dead step behind (dark)",
       "status": "pass",
-      "ms": 20617
+      "ms": 20457
     },
     {
       "group": "mobile",
@@ -4897,55 +4915,55 @@
       "group": "mobile",
       "name": "Undo never covers Recall’s answers or Ask’s field (dark)",
       "status": "pass",
-      "ms": 3605
+      "ms": 3606
     },
     {
       "group": "mobile",
       "name": "every menu of the library’s bar: 44px rows, no shortcut letters (dark)",
       "status": "pass",
-      "ms": 1182
+      "ms": 1203
     },
     {
       "group": "mobile",
       "name": "768px: a rail with every screen, and its last button opens the drawer (dark)",
       "status": "pass",
-      "ms": 1519
+      "ms": 1583
     },
     {
       "group": "mobile",
       "name": "a short rail keeps Settings and the menu in view, the rest is under More (dark)",
       "status": "pass",
-      "ms": 1001
+      "ms": 985
     },
     {
       "group": "mobile",
       "name": "Filters are a sheet: named, trapped, closed by Back, the scrim or a pull (dark)",
       "status": "pass",
-      "ms": 4984
+      "ms": 5014
     },
     {
       "group": "mobile",
       "name": "short windows: the bars leave the room to the page (dark)",
       "status": "pass",
-      "ms": 10249
+      "ms": 10216
     },
     {
       "group": "mobile",
       "name": "primary controls are at least 32px tall (dark)",
       "status": "pass",
-      "ms": 309
+      "ms": 308
     },
     {
       "group": "mobile",
       "name": "#/home fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 620
+      "ms": 623
     },
     {
       "group": "mobile",
       "name": "#/library/all fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 717
+      "ms": 716
     },
     {
       "group": "mobile",
@@ -4957,37 +4975,37 @@
       "group": "mobile",
       "name": "#/settings/general fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 651
+      "ms": 671
     },
     {
       "group": "mobile",
       "name": "#/settings/ai fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 650
+      "ms": 667
     },
     {
       "group": "mobile",
       "name": "#/recall fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 684
+      "ms": 698
     },
     {
       "group": "mobile",
       "name": "#/shelf fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 709
+      "ms": 710
     },
     {
       "group": "mobile",
       "name": "#/ask fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 669
+      "ms": 670
     },
     {
       "group": "mobile",
       "name": "#/wrapped fits 360px without horizontal scroll (light)",
       "status": "pass",
-      "ms": 700
+      "ms": 698
     },
     {
       "group": "mobile",
@@ -4999,259 +5017,259 @@
       "group": "mobile",
       "name": "nothing is hidden behind the tab bar at the end of a page (light)",
       "status": "pass",
-      "ms": 7065
+      "ms": 7064
     },
     {
       "group": "mobile",
       "name": "the tab bar gives way to the bulk bar, and the page does not jump (light)",
       "status": "pass",
-      "ms": 453
+      "ms": 469
     },
     {
       "group": "mobile",
       "name": "menu sheet: opens from the tab bar, navigates and closes (light)",
       "status": "pass",
-      "ms": 1480
+      "ms": 1516
     },
     {
       "group": "mobile",
       "name": "Back closes the menu sheet and nothing else; a link in it is one step (light)",
       "status": "pass",
-      "ms": 3882
+      "ms": 3884
     },
     {
       "group": "mobile",
       "name": "Back closes what is open, the topmost only, and never leaves a dead step behind (light)",
       "status": "pass",
-      "ms": 20493
+      "ms": 20473
     },
     {
       "group": "mobile",
       "name": "each tab keeps its place; its own tab goes to the top (light)",
       "status": "pass",
-      "ms": 8579
+      "ms": 8595
     },
     {
       "group": "mobile",
       "name": "Undo never covers Recall’s answers or Ask’s field (light)",
       "status": "pass",
-      "ms": 3572
+      "ms": 3608
     },
     {
       "group": "mobile",
       "name": "every menu of the library’s bar: 44px rows, no shortcut letters (light)",
       "status": "pass",
-      "ms": 1164
+      "ms": 1182
     },
     {
       "group": "mobile",
       "name": "768px: a rail with every screen, and its last button opens the drawer (light)",
       "status": "pass",
-      "ms": 1489
+      "ms": 1515
     },
     {
       "group": "mobile",
       "name": "a short rail keeps Settings and the menu in view, the rest is under More (light)",
       "status": "pass",
-      "ms": 999
+      "ms": 1005
     },
     {
       "group": "mobile",
       "name": "Filters are a sheet: named, trapped, closed by Back, the scrim or a pull (light)",
       "status": "pass",
-      "ms": 5083
+      "ms": 5000
     },
     {
       "group": "mobile",
       "name": "short windows: the bars leave the room to the page (light)",
       "status": "pass",
-      "ms": 10265
+      "ms": 10280
     },
     {
       "group": "mobile",
       "name": "primary controls are at least 32px tall (light)",
       "status": "pass",
-      "ms": 311
+      "ms": 308
     },
     {
       "group": "mobile",
       "name": "hi: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2930
+      "ms": 2892
     },
     {
       "group": "mobile",
       "name": "hi: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1058
+      "ms": 1083
     },
     {
       "group": "mobile",
       "name": "hi: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 732
+      "ms": 712
     },
     {
       "group": "mobile",
       "name": "mr: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2377
+      "ms": 2420
     },
     {
       "group": "mobile",
       "name": "mr: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 985
+      "ms": 1016
     },
     {
       "group": "mobile",
       "name": "mr: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 693
+      "ms": 757
     },
     {
       "group": "mobile",
       "name": "bn: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2572
+      "ms": 3009
     },
     {
       "group": "mobile",
       "name": "bn: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1682
+      "ms": 1675
     },
     {
       "group": "mobile",
       "name": "bn: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1122
+      "ms": 1146
     },
     {
       "group": "mobile",
       "name": "gu: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2957
+      "ms": 2996
     },
     {
       "group": "mobile",
       "name": "gu: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1708
+      "ms": 1705
     },
     {
       "group": "mobile",
       "name": "gu: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1116
+      "ms": 1134
     },
     {
       "group": "mobile",
       "name": "pa: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2909
+      "ms": 2976
     },
     {
       "group": "mobile",
       "name": "pa: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1689
+      "ms": 997
     },
     {
       "group": "mobile",
       "name": "pa: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1102
+      "ms": 758
     },
     {
       "group": "mobile",
       "name": "ta: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2509
+      "ms": 2441
     },
     {
       "group": "mobile",
       "name": "ta: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1016
+      "ms": 1066
     },
     {
       "group": "mobile",
       "name": "ta: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 690
+      "ms": 709
     },
     {
       "group": "mobile",
       "name": "te: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 2509
+      "ms": 2658
     },
     {
       "group": "mobile",
       "name": "te: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1032
+      "ms": 1838
     },
     {
       "group": "mobile",
       "name": "te: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1040
+      "ms": 1151
     },
     {
       "group": "mobile",
       "name": "kn: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 3058
+      "ms": 2977
     },
     {
       "group": "mobile",
       "name": "kn: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1785
+      "ms": 1799
     },
     {
       "group": "mobile",
       "name": "kn: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1170
+      "ms": 1155
     },
     {
       "group": "mobile",
       "name": "ml: no name is cut in the tab bar or the menu’s grid at 360px",
       "status": "pass",
-      "ms": 3027
+      "ms": 3045
     },
     {
       "group": "mobile",
       "name": "ml: the sync button, its arrow, its status and the search box’s hint are whole",
       "status": "pass",
-      "ms": 1752
+      "ms": 1755
     },
     {
       "group": "mobile",
       "name": "ml: Insights and the sample-data line fit 360px",
       "status": "pass",
-      "ms": 1138
+      "ms": 1134
     },
     {
       "group": "mobile",
       "name": "the More menu of an open post: 44px rows, no \"Open details\", no tooltip left after Escape",
       "status": "pass",
-      "ms": 1718
+      "ms": 1716
     },
     {
       "group": "mobile",
       "name": "a finger held on a post selects it and opens nothing; then a tap adds the next; a finger that moves selects nothing",
       "status": "pass",
-      "ms": 3658
+      "ms": 3625
     },
     {
       "group": "mobile",
       "name": "while selecting, a tap on a picture adds its post; otherwise it opens the picture",
       "status": "pass",
-      "ms": 3716
+      "ms": 3731
     },
     {
       "group": "mobile",
@@ -5263,174 +5281,174 @@
       "group": "ai",
       "name": "Turn off during a run: nothing more is sent",
       "status": "pass",
-      "ms": 6222
+      "ms": 6002
     },
     {
       "group": "ai",
       "name": "Remove key during a run: nothing more is sent",
       "status": "pass",
-      "ms": 5366
+      "ms": 5349
     },
     {
       "group": "ai",
       "name": "Stop: ends the run, says what was done, and the cursor moves to Sort now",
       "status": "pass",
-      "ms": 6645
+      "ms": 6666
     },
     {
       "group": "ai",
       "name": "the Stop button beside the progress in the sidebar",
       "status": "pass",
-      "ms": 5231
+      "ms": 5266
     },
     {
       "group": "ai",
       "name": "the icon sidebar (light en): progress and Stop while sorting, gone afterwards",
       "status": "pass",
-      "ms": 6603
+      "ms": 6562
     },
     {
       "group": "ai",
       "name": "the icon sidebar (dark hi): progress and Stop while sorting, gone afterwards",
       "status": "pass",
-      "ms": 6599
+      "ms": 6613
     },
     {
       "group": "ai",
       "name": "automatic sorting asks before it sends the library (light en)",
       "status": "pass",
-      "ms": 18830
+      "ms": 18849
     },
     {
       "group": "ai",
       "name": "automatic sorting asks before it sends the library (dark hi)",
       "status": "pass",
-      "ms": 18770
+      "ms": 18849
     },
     {
       "group": "ai",
       "name": "390 light en: what AI is sent, and Stop, fit",
       "status": "pass",
-      "ms": 1500
+      "ms": 1463
     },
     {
       "group": "ai",
       "name": "390 dark hi: what AI is sent, and Stop, fit",
       "status": "pass",
-      "ms": 1530
+      "ms": 1518
     },
     {
       "group": "ai",
       "name": "no stray page errors outside checks",
       "status": "pass",
-      "ms": 135
+      "ms": 133
     },
     {
       "group": "store",
       "name": "store: Welcome and every screen of a library leave out what the build does not have",
       "status": "pass",
-      "ms": 10052
+      "ms": 10576
     },
     {
       "group": "store",
       "name": "store: the settings that are left, and none that are not",
       "status": "pass",
-      "ms": 6293
+      "ms": 6288
     },
     {
       "group": "store",
       "name": "store: Ask finds posts without AI, search and local sorting work, the popup is clean",
       "status": "pass",
-      "ms": 4493
+      "ms": 4583
     },
     {
       "group": "store",
       "name": "store with AI: Welcome and every screen of a library leave out what the build does not have",
       "status": "pass",
-      "ms": 9788
+      "ms": 7223
     },
     {
       "group": "store",
       "name": "store with AI: the settings that are left, and none that are not",
       "status": "pass",
-      "ms": 7210
+      "ms": 7108
     },
     {
       "group": "store",
       "name": "store with AI: Ask finds posts without AI, search and local sorting work, the popup is clean",
       "status": "pass",
-      "ms": 3312
+      "ms": 4647
     },
     {
       "group": "stress",
       "name": "10,000 posts: seed the library",
       "status": "pass",
-      "ms": 6207
+      "ms": 6120
     },
     {
       "group": "stress",
       "name": "10,000 posts: library paints and the full library loads",
       "status": "pass",
-      "ms": 2268,
+      "ms": 2179,
       "data": {
-        "paintedMs": 1292,
-        "completeMs": 1760,
-        "longTaskMs": 864
+        "paintedMs": 1219,
+        "completeMs": 1674,
+        "longTaskMs": 843
       }
     },
     {
       "group": "stress",
       "name": "10,000 posts: search answers each keystroke",
       "status": "pass",
-      "ms": 1236,
+      "ms": 1253,
       "data": {
-        "keyMedianMs": 45,
-        "keyMaxMs": 63
+        "keyMedianMs": 51,
+        "keyMaxMs": 62
       }
     },
     {
       "group": "stress",
       "name": "10,000 posts: the oldest post is reachable",
       "status": "pass",
-      "ms": 714,
+      "ms": 747,
       "data": {
-        "oldestMs": 71
+        "oldestMs": 93
       }
     },
     {
       "group": "stress",
       "name": "50,000 posts: seed the library",
       "status": "pass",
-      "ms": 38354
+      "ms": 43264
     },
     {
       "group": "stress",
       "name": "50,000 posts: library paints and the full library loads",
       "status": "pass",
-      "ms": 5353,
+      "ms": 5675,
       "data": {
-        "paintedMs": 2014,
-        "completeMs": 4620,
-        "longTaskMs": 1129
+        "paintedMs": 2228,
+        "completeMs": 5031,
+        "longTaskMs": 964
       }
     },
     {
       "group": "stress",
       "name": "50,000 posts: search answers each keystroke",
       "status": "pass",
-      "ms": 1873,
+      "ms": 1889,
       "data": {
-        "keyMedianMs": 153,
-        "keyMaxMs": 175
+        "keyMedianMs": 152,
+        "keyMaxMs": 176
       }
     },
     {
       "group": "stress",
       "name": "50,000 posts: the oldest post is reachable",
       "status": "pass",
-      "ms": 752,
+      "ms": 735,
       "data": {
-        "oldestMs": 103
+        "oldestMs": 105
       }
     }
   ]

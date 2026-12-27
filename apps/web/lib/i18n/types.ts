@@ -52,6 +52,7 @@ export interface DemoCopy {
   noneHint: string;
   /** The posts could not be fetched. */
   failed: string;
+  /** Above the box: an invitation, and what the visitor is looking at. */
   caption: string;
 }
 
@@ -102,6 +103,8 @@ export interface Dictionary {
     otherBrowsers: string;
     /** The same, for someone in Edge. */
     otherBrowsersEdge: string;
+    /** Under the search: the first doubt most people have, answered before they scroll. The link opens at the FAQ. */
+    enough: { text: string; link: string };
   };
   /**
    * What has and has not been shown about sync, and what to do about it. Next to the first install button and on the
@@ -131,11 +134,14 @@ export interface Dictionary {
       /** Phones: the line that opens the rows about things one has to use first. */
       more: (n: number) => string;
     };
-    links: { permissions: string; source: string; privacy: string };
+    /** What a sceptic can check without us. {version} and {date} come from the release. */
+    check: { title: string; privacy: string } & Record<"source" | "permissions" | "tests" | "download", { link: string; body: string }>;
   };
   pricing: {
     title: ReactNode;
     description: string;
+    /** The limits, said before the questions: what someone would otherwise find out after installing. */
+    limits: string[];
   };
   faq: {
     title: ReactNode;

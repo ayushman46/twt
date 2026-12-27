@@ -595,7 +595,7 @@ async function checkPricing(browser) {
         kept: Object.keys(localStorage).length + Object.keys(sessionStorage).length + document.cookie.length,
       }));
       seen.push(got.text);
-      check(group, "pricing: free, no rupees and nothing to switch", /twtdash is free/.test(got.text) && !got.rupees && got.buttons === 0 && got.currency === null, got, ctx);
+      check(group, "pricing: free, no rupees and nothing to switch", /^Free, with limits\..*cost nothing/.test(got.text) && !got.rupees && got.buttons === 0 && got.currency === null, got, ctx);
       check(group, "pricing: no paid plan, amount or checkout link on the page", got.paid.length === 0 && got.links === 0, got, ctx);
       check(group, "the home page keeps nothing in the browser", got.kept === 0, got.kept, ctx);
     } catch (err) {
@@ -902,7 +902,7 @@ async function checkBrowsers(browser) {
           };
         });
       const closed = await state();
-      check(group, "phone: the steps are folded, no download is offered, an email with the link is there at both ends", closed.folds === 4 && closed.open === 0 && closed.zips === 0 && closed.mails === 3 && closed.others === 0, closed, ctx);
+      check(group, "phone: the steps are folded, no download is offered, an email with the link is there at both ends", closed.folds === 4 && closed.open === 0 && closed.zips === 0 && closed.mails === 2 && closed.others === 0, closed, ctx);
       await page.click("#chrome details.fold > summary");
       const open = await state();
       const steps = await page.$eval("#chrome", (s) => s.innerText);
@@ -1019,7 +1019,6 @@ async function checkDownloads(browser) {
           .then(() => true, () => false);
       await page.goto(`${BASE}${home}`, { waitUntil: "networkidle0" });
       await page.evaluate(() => (window.__sameDocument = true));
-      await page.click("#manual-install > summary");
       await page.waitForFunction((href) => document.querySelector(`main a[href="${href}"]`)?.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true }), { timeout: 5_000 }, target);
       await new Promise((r) => setTimeout(r, 400));
       await page.click(`main a[href="${target}"]`);
@@ -1375,7 +1374,7 @@ async function checkLanding(browser) {
           check(group, "nothing from the video is fetched before the page has loaded", early.length === 0, early, ctx);
           // The library picture is just below the first screen, and is fetched once the page has loaded (components/ui/after-load.tsx). Nothing further down may be.
           const shots = requests.filter((u) => /\/media\/product\//.test(u) && !/\/library-/.test(u));
-          const eager = await page.$$eval('main img[src^="/media/product/"]', (imgs) => imgs.filter((img) => img.loading !== "lazy" || img.getBoundingClientRect().top < window.innerHeight).map((img) => img.getAttribute("src")));
+          const eager = await page.$$eval('main img[src^="/media/product/"]', (imgs) => imgs.filter((img) => img.loading !== "lazy" || (img.getClientRects().length > 0 && img.getBoundingClientRect().top < window.innerHeight)).map((img) => img.getAttribute("src")));
           check(group, "captures are lazy and below the first screen; only the next one down may load early", shots.length === 0 && eager.length === 0, { shots, eager }, ctx);
 
           // Scroll through so lazy images load, watching for layout shift.
@@ -1393,7 +1392,7 @@ async function checkLanding(browser) {
           await page.waitForFunction(() => [...document.images].every((img) => !img.getClientRects().length || (img.complete && img.currentSrc)), { timeout: 15_000 }).catch(() => undefined);
           const after = await page.evaluate((order) => {
             const ids = order.map((id) => ({ id, top: document.getElementById(id)?.getBoundingClientRect().top ?? null }));
-            const shots = [...document.querySelectorAll('main img[src^="/media/product/"]')].map((img) => ({
+            const shots = [...document.querySelectorAll('main img[src^="/media/product/"]')].filter((img) => img.getClientRects().length).map((img) => ({
               src: new URL(img.currentSrc).pathname,
               ok: img.complete && img.naturalWidth > 0,
               alt: img.alt.length,
@@ -1416,7 +1415,7 @@ async function checkLanding(browser) {
           const sorted = after.ids.every((s, i) => i === 0 || s.top === null || after.ids[i - 1].top === null || s.top > after.ids[i - 1].top);
           check(group, "sections: promise → sorting → use → privacy → steps → price → FAQ → install", missing.length === 0 && sorted, after.ids, ctx);
           const wrong = after.shots.filter((s) => !s.ok || !s.src.includes(variant) || s.alt < 40);
-          check(group, "three real captures, right theme and size, all described", after.shots.length === 3 && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
+          check(group, "three real captures (two on a phone), right theme and size, all described", after.shots.length === (viewport === "phone" ? 2 : 3) && wrong.length === 0, { count: after.shots.length, wrong }, ctx);
           check(group, "design: no corner larger than 12px", after.bigRadius.length === 0, after.bigRadius, ctx);
           check(group, "design: no gradients, shadows or blur", after.decor === 0, `${after.decor} elements`, ctx);
           check(group, "no layout shift while images load", after.cls < 0.02, `CLS ${after.cls.toFixed(4)}`, ctx);
