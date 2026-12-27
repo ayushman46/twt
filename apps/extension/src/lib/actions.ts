@@ -10,17 +10,19 @@ import type { EntityTable } from 'dexie';
 import { db, uid } from './db';
 import { dismiss, dismissFolder, folderMark, undismiss } from './dismissed';
 import { changeTime, invalidateCategories } from './ingest';
+import { changeInTurn, settled } from './journal';
 import type { Change } from './library-store';
 import type { Bookmark, Category, CategorySource, Collection } from './types';
 
 /**
  * Change stored posts in one transaction: for changes that are part of a larger one, and for code without a screen.
- * What a person does to posts on screen goes through startChange (lib/bulk-write) with the same functions.
+ * What a person does to posts on screen goes through startChange (lib/bulk-write), as a ChangeSpec.
  * Returns what `fn` returned for the posts that changed.
  */
-async function modify<U>(ids: string[], fn: Change<U>): Promise<U[]> {
+async function modify<U>(ids: string[], fn: Change<U>, wait = true): Promise<U[]> {
   const done: U[] = [];
   if (!ids.length) return done;
+  if (wait) await settled();
   return db.transaction('rw', db.bookmarks, async () => {
     // Taken while the table is locked, so times never run behind an earlier write (see library-store).
     const updatedAt = await changeTime();
@@ -37,6 +39,69 @@ async function modify<U>(ids: string[], fn: Change<U>): Promise<U[]> {
   });
 }
 
+/**
+ * A change to posts as data, so that a large one can be written down and gone on with later (lib/journal).
+ * A page of an older version may find one: a kind keeps its meaning for good.
+ */
+export type ChangeSpec =
+  | { kind: 'flag'; field: Flag; on: boolean; undo?: boolean }
+  | { kind: 'category'; category: string }
+  | { kind: 'categoriesBack'; changes: CategoryChange[] }
+  | { kind: 'tagsAdded'; tags: string[] }
+  | { kind: 'tagRemoved'; tag: string }
+  | { kind: 'tagsBack'; list: TagUndo[] }
+  | { kind: 'collection'; id: string; on: boolean }
+  | { kind: 'opened' }
+  | { kind: 'imported' };
+
+/** What each kind says about a post it changed: what Undo needs. */
+interface UndoOf {
+  flag: string;
+  category: CategoryChange;
+  categoriesBack: string;
+  tagsAdded: TagUndo;
+  tagRemoved: TagUndo;
+  tagsBack: string;
+  collection: string;
+  opened: string;
+  imported: string;
+}
+export type Undoes<S extends ChangeSpec> = UndoOf[S['kind']];
+
+export function changeOf(spec: ChangeSpec): Change {
+  switch (spec.kind) {
+    case 'flag':
+      return flagChange(spec.field, spec.on, spec.undo);
+    case 'category':
+      return categoryChange(spec.category);
+    case 'categoriesBack':
+      return categoriesBack(spec.changes);
+    case 'tagsAdded':
+      return tagsAdded(spec.tags);
+    case 'tagRemoved':
+      return tagRemoved(spec.tag);
+    case 'tagsBack':
+      return tagsBack(spec.list);
+    case 'collection':
+      return collectionChange(spec.id, spec.on);
+    case 'opened':
+      return opened;
+    case 'imported':
+      return importedAgain;
+    default:
+      // Written down by a newer version.
+      return () => false;
+  }
+}
+
+/** The part of a change that is about these posts. */
+export function partOf(spec: ChangeSpec, ids: string[]): ChangeSpec {
+  const mine = new Set(ids);
+  if (spec.kind === 'categoriesBack') return { ...spec, changes: spec.changes.filter((c) => mine.has(c.id)) };
+  if (spec.kind === 'tagsBack') return { ...spec, list: spec.list.filter((u) => mine.has(u.id)) };
+  return spec;
+}
+
 export type Flag = 'starred' | 'archived' | 'read';
 export const flagChange =
   (field: Flag, on: boolean, undo = false): Change<string> =>
@@ -48,26 +113,24 @@ export const flagChange =
     return b.id;
   };
 
-export const setStarred = (ids: string[], on: boolean) => modify(ids, flagChange('starred', on));
-export const setRead = (ids: string[], on: boolean) => modify(ids, flagChange('read', on));
+export const setStarred = (ids: string[], on: boolean) => changeInTurn(ids, { kind: 'flag', field: 'starred', on });
+export const setRead = (ids: string[], on: boolean) => changeInTurn(ids, { kind: 'flag', field: 'read', on });
+const opened: Change<string> = (b) => {
+  if (b.read && !b.imported) return false;
+  b.read = 1;
+  delete b.imported;
+  return b.id;
+};
 /** The post was really opened. An old bookmark that came in as read counts as opened only from now on. */
-export const markOpened = (ids: string[]) =>
-  modify(ids, (b) => {
-    if (b.read && !b.imported) return false;
-    b.read = 1;
-    delete b.imported;
-  });
+export const markOpened = (ids: string[]) => changeInTurn(ids, { kind: 'opened' });
+const importedAgain: Change<string> = (b) => {
+  if (!b.read || b.imported) return false;
+  b.imported = 1;
+  return b.id;
+};
 /** Undo of a Recall answer on an old import: read as it came, and not opened after all. */
-export const setImported = (ids: string[]) =>
-  modify(ids, (b) => {
-    if (!b.read || b.imported) return false;
-    b.imported = 1;
-  });
-export async function setArchived(ids: string[], on: boolean): Promise<string[]> {
-  const changed = await modify(ids, flagChange('archived', on));
-  if (!on) await unarchived(changed);
-  return changed;
-}
+export const setImported = (ids: string[]) => changeInTurn(ids, { kind: 'imported' });
+export const setArchived = (ids: string[], on: boolean) => changeInTurn(ids, { kind: 'flag', field: 'archived', on });
 /** A post taken out of the archive is new to Recall again if "Not useful" there is what archived it. "Done with it" stays. */
 export async function unarchived(ids: string[]): Promise<void> {
   if (ids.length) await db.recall.where('id').anyOf(ids).filter((c) => c.state === 'done' && c.lastRating === 'notUseful').delete();
@@ -80,7 +143,7 @@ export interface CategoryChange {
   to: { category: string; categorySource: CategorySource };
 }
 
-export const categoryChange =
+const categoryChange =
   (category: string): Change<CategoryChange> =>
   (b) => {
     if (b.category === category && b.categorySource === 'user') return false;
@@ -92,16 +155,19 @@ export const categoryChange =
 export const setCategory = (ids: string[], category: string) => modify(ids, categoryChange(category));
 
 /** Put categories back, with how they were chosen: a post sorted automatically must not stay locked as the user's choice. */
-export async function categoriesBack(changes: CategoryChange[]): Promise<Change<string>> {
+function categoriesBack(changes: CategoryChange[]): Change<string> {
   const byId = new Map(changes.map((c) => [c.id, c]));
-  const known = new Set(await db.categories.toCollection().primaryKeys());
   return (b) => {
     const { from, to } = byId.get(b.id)!;
     if (b.category !== to.category || b.categorySource !== to.categorySource) return false;
-    // Its old category may have been deleted since.
-    Object.assign(b, known.has(from.category) ? from : { category: FALLBACK_CATEGORY_ID, categorySource: 'rule' });
+    Object.assign(b, from);
     return b.id;
   };
+}
+/** Their old categories, or Other for one that has been deleted since. */
+export async function knownCategories(changes: CategoryChange[]): Promise<ChangeSpec & { kind: 'categoriesBack' }> {
+  const known = new Set(await db.categories.toCollection().primaryKeys());
+  return { kind: 'categoriesBack', changes: changes.map((c) => (known.has(c.from.category) ? c : { ...c, from: { category: FALLBACK_CATEGORY_ID, categorySource: 'rule' } })) };
 }
 
 export const MAX_TAG = 40;
@@ -123,7 +189,7 @@ export interface TagUndo {
 }
 
 /** Add tags; gives how to take them off again. */
-export function tagsAdded(tags: string[]): Change<TagUndo> {
+function tagsAdded(tags: string[]): Change<TagUndo> {
   const clean = [...new Set(tags.map(normalizeTag).filter(Boolean))];
   return (b) => {
     const drop = clean.filter((t) => !b.tags.includes(t));
@@ -160,7 +226,7 @@ export function replaceAiTags(b: Bookmark, tags: string[]) {
 }
 
 /** Take a tag off; gives how to put it back. */
-export const tagRemoved =
+const tagRemoved =
   (tag: string): Change<TagUndo> =>
   (b) => {
     const at = b.tags.indexOf(tag);
@@ -172,7 +238,7 @@ export const tagRemoved =
   };
 export const removeTag = (ids: string[], tag: string) => modify(ids, tagRemoved(tag));
 
-export function tagsBack(list: TagUndo[]): Change<string> {
+function tagsBack(list: TagUndo[]): Change<string> {
   const byId = new Map(list.map((u) => [u.id, u]));
   return (b) => {
     const { only, drop, put, ai } = byId.get(b.id)!;
@@ -187,7 +253,7 @@ export function tagsBack(list: TagUndo[]): Change<string> {
   };
 }
 
-export const collectionChange =
+const collectionChange =
   (collectionId: string, on: boolean): Change<string> =>
   (b) => {
     if (b.collections.includes(collectionId) === on) return false;
@@ -204,12 +270,14 @@ export async function setNote(id: string, note: string, expected?: string): Prom
     const was = b.note;
     b.note = note;
     return was;
-  });
+    // No large change is about notes, so this one need not wait for them.
+  }, false);
   return before;
 }
 
 /** Remove posts from twtdash. They stay saved on X, so it is remembered: syncing doesn't add them again. */
-export function deleteBookmarks(ids: string[]): Promise<Bookmark[]> {
+export async function deleteBookmarks(ids: string[]): Promise<Bookmark[]> {
+  await settled();
   return db.transaction('rw', db.bookmarks, db.dismissed, async () => {
     const removed = (await db.bookmarks.bulkGet(ids)).filter((b): b is Bookmark => !!b);
     await db.bookmarks.bulkDelete(ids);
@@ -241,7 +309,8 @@ function addOldWork(now: Bookmark, old: Bookmark): Bookmark {
 }
 
 /** Undo of `deleteBookmarks`. */
-export function restoreBookmarks(posts: Bookmark[]): Promise<void> {
+export async function restoreBookmarks(posts: Bookmark[]): Promise<void> {
+  await settled();
   return db.transaction('rw', db.bookmarks, db.dismissed, db.collections, db.categories, async () => {
     // A category or collection deleted in the meantime no longer exists to go back to.
     const categories = new Set(await db.categories.toCollection().primaryKeys());
@@ -267,6 +336,7 @@ export function restoreBookmarks(posts: Bookmark[]): Promise<void> {
 export async function renameTag(from: string, to: string): Promise<TagUndo[]> {
   const target = normalizeTag(to);
   if (!target || target === from) return [];
+  await settled();
   return modify(await db.bookmarks.where('tags').equals(from).primaryKeys(), (b) => {
     const at = b.tags.indexOf(from);
     if (at < 0) return false;
@@ -279,6 +349,7 @@ export async function renameTag(from: string, to: string): Promise<TagUndo[]> {
 }
 
 export async function deleteTag(tag: string): Promise<TagUndo[]> {
+  await settled();
   return removeTag(await db.bookmarks.where('tags').equals(tag).primaryKeys(), tag);
 }
 
@@ -286,7 +357,7 @@ export async function deleteTag(tag: string): Promise<TagUndo[]> {
 
 export const COLLECTION_COLORS = ['#7C5CFF', '#3B82F6', '#06B6D4', '#10B981', '#84CC16', '#EAB308', '#F97316', '#EF4444', '#EC4899', '#A855F7', '#64748B'];
 
-export async function createCollection(input: Pick<Collection, 'name' | 'emoji' | 'color' | 'icon'> & { description?: string }): Promise<Collection> {
+export async function createCollection(input: Pick<Collection, 'name' | 'emoji' | 'color' | 'icon'> & { description?: string; id?: string }): Promise<Collection> {
   const order = await db.collections.count();
   const col: Collection = { id: uid('col_'), createdAt: Date.now(), order, ...input, name: input.name.trim() || 'Untitled' };
   await db.collections.add(col);
@@ -318,7 +389,8 @@ export const updateCollection = (id: string, patch: Partial<Collection>) => edit
 export const restoreCollectionFields = (id: string, before: Partial<Collection>, wrote: Partial<Collection>) => restoreRow(db.collections, id, before, wrote);
 
 /** Delete a collection. Its posts stay; returns the row and the posts it held, for Undo. */
-export function deleteCollection(id: string): Promise<{ collection: Collection; ids: string[] } | undefined> {
+export async function deleteCollection(id: string): Promise<{ collection: Collection; ids: string[] } | undefined> {
+  await settled();
   return db.transaction('rw', db.collections, db.bookmarks, db.dismissed, async () => {
     const collection = await db.collections.get(id);
     if (collection?.xFolderId) await dismissFolder(collection.xFolderId);
@@ -329,7 +401,8 @@ export function deleteCollection(id: string): Promise<{ collection: Collection; 
 }
 
 /** Undo of `deleteCollection`: the same collection (id, place, X folder), with the posts that still exist. */
-export function restoreCollection({ collection, ids }: { collection: Collection; ids: string[] }): Promise<number> {
+export async function restoreCollection({ collection, ids }: { collection: Collection; ids: string[] }): Promise<number> {
+  await settled();
   return db.transaction('rw', db.collections, db.bookmarks, db.dismissed, async () => {
     if (await db.collections.get(collection.id)) return 0;
     await db.collections.add(collection);
@@ -340,7 +413,8 @@ export function restoreCollection({ collection, ids }: { collection: Collection;
 }
 
 /** Undo of making a collection with these posts. Not once other posts were added to it. */
-export function uncreateCollection(id: string, ids: string[]): Promise<number> {
+export async function uncreateCollection(id: string, ids: string[]): Promise<number> {
+  await settled();
   return db.transaction('rw', db.collections, db.bookmarks, db.dismissed, async () => {
     const own = new Set(ids);
     const members = await db.bookmarks.where('collections').equals(id).primaryKeys();
@@ -387,6 +461,7 @@ export async function createCategory(input: Pick<Category, 'name' | 'emoji' | 'c
 /** Delete a category; its posts move to Other. Returns the row and those posts, for Undo. */
 export async function deleteCategory(id: string): Promise<{ category: Category; posts: CategoryChange[] } | undefined> {
   if (id === FALLBACK_CATEGORY_ID) return undefined;
+  await settled();
   const gone = await db.transaction('rw', db.categories, db.bookmarks, async () => {
     const category = await db.categories.get(id);
     await db.categories.delete(id);
@@ -404,10 +479,11 @@ export async function deleteCategory(id: string): Promise<{ category: Category; 
 
 /** Undo of `deleteCategory`. Posts the user sorted elsewhere in the meantime stay there. */
 export async function restoreCategory({ category, posts }: { category: Category; posts: CategoryChange[] }): Promise<number> {
+  await settled();
   const n = await db.transaction('rw', db.categories, db.bookmarks, async () => {
     if (await db.categories.get(category.id)) return 0;
     await db.categories.add(category);
-    await modify(posts.map((p) => p.id), await categoriesBack(posts));
+    await modify(posts.map((p) => p.id), categoriesBack((await knownCategories(posts)).changes));
     return 1;
   });
   invalidateCategories();

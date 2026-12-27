@@ -198,6 +198,17 @@ export async function run({ base, suite }) {
         assert([...seen].every((s) => s === '32px/600' || s === '26px/600'), `headline type: ${[...seen]}`);
       }));
 
+    await suite.check('a phone’s Home has one way to sync, not two one above the other', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home', viewport: 'mobile', label: 'home:one-sync' });
+      const shown = () => c.page.$eval('[data-action="demo-sync"]', (b) => b.getClientRects().length > 0);
+      assertEq(await shown(), false, 'the sample line’s "Sync bookmarks" on Home');
+      await setHash(c.page, '#/library/all');
+      await settle(c.page);
+      assertEq(await shown(), true, 'in the Library, whose bar has no Sync');
+      await c.page.close();
+      suite.untrack(c);
+    });
+
     await suite.check('360 px, Tamil: Sync gives way before its menu arrow does', async () => {
       const db = await browser.createBrowserContext();
       try {
@@ -295,7 +306,7 @@ export async function run({ base, suite }) {
       }
     });
 
-    await suite.check('first visits: one field, gone after the first search or the third visit', async () => {
+    await suite.check('one search field, on every visit, also after a search; / goes to it', async () => {
       const memory = (m) => page.evaluate((x) => (localStorage.setItem('twtdash:home', JSON.stringify({ ...JSON.parse(localStorage.getItem('twtdash:home') ?? '{}'), ...x })), localStorage.removeItem('twtdash:recent-searches')), m);
       const offered = async () => !!(await page.$('[data-first-search]'));
       await setHash(page, '#/home');
@@ -309,14 +320,14 @@ export async function run({ base, suite }) {
       assert((await stableCount(page)) > 0, 'the search found nothing');
       await setHash(page, '#/home');
       await page.waitForSelector(OPEN);
-      assert(!(await offered()), 'still offered after a search');
-      // Three visits without a search are enough too.
-      await memory({ visits: 2, searched: false });
-      await reload(page);
-      await page.waitForSelector('[data-first-search]');
+      assert(await offered(), 'gone after a search');
+      await memory({ visits: 3, searched: true });
       await reload(page);
       await page.waitForSelector(OPEN);
-      assert(!(await offered()), 'offered on a fourth visit');
+      assert(await offered(), 'gone on a fourth visit');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('/');
+      assert(await page.evaluate(() => !!document.activeElement?.closest('[data-first-search]') && !document.activeElement.value), '/ did not go to the field');
     });
 
     await suite.check('right after the first import: help with one search, once, with words that find something', async () => {
@@ -355,19 +366,19 @@ export async function run({ base, suite }) {
       if (words.length) {
         await setHash(page, '#/home');
         await page.waitForSelector(OPEN);
-        assert(!(await page.$('[data-first-search]')), 'still there after a search');
+        assert(!(await helped()), 'still there after a search');
       }
 
-      // Put away: all of it, for good, and the focus goes somewhere.
+      // Put away: the help goes for good, the field stays, and the focus goes somewhere.
       await fresh(Date.now() - HOUR);
       await page.waitForSelector('[data-first-find]');
       await page.focus('[data-first-find] button');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => !document.querySelector('[data-first-search]'), { timeout: 5000 });
+      await page.waitForFunction(() => !document.querySelector('[data-first-find]') && document.querySelector('[data-first-search]'), { timeout: 5000 });
       assertEq(await page.evaluate(() => document.activeElement?.tagName), 'H1', 'focus after it was put away');
       await reload(page);
       await page.waitForSelector(OPEN);
-      assert(!(await page.$('[data-first-search]')), 'back after it was put away');
+      assert(!(await helped()), 'back after it was put away');
 
       // The import ends while someone types: the help comes, and the letters still arrive.
       await setHash(page, '#/home');

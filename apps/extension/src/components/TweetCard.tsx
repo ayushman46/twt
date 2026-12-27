@@ -436,7 +436,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
       </span>
       <PostNumbers b={b} />
       {b.media.length ? (
-        <MediaGrid media={b.media} className={TILE_MEDIA} />
+        <MediaGrid media={b.media} post={b} className={TILE_MEDIA} />
       ) : linkImage ? (
         // The picture of the link below it: the link itself is the block with its title, so this one is for the mouse only.
         <a href={b.card!.url} target="_blank" rel="noreferrer noopener" tabIndex={-1} aria-hidden onClick={(e) => e.stopPropagation()} className="block aspect-[1.91/1] overflow-hidden rounded-t-xl bg-hover">

@@ -844,7 +844,6 @@ const messages: Messages = {
   'settings.updateHow': 'ਅੱਪਡੇਟ ਕਿਵੇਂ ਕਰੀਏ',
   'settings.upToDate': 'ਤੁਹਾਡੇ ਕੋਲ ਸਭ ਤੋਂ ਨਵਾਂ ਵਰਜ਼ਨ ਹੈ',
   'settings.checkUpdates': 'ਦਿਨ ਵਿੱਚ ਇੱਕ ਵਾਰ ਅੱਪਡੇਟ ਦੇਖੋ',
-  'settings.checkUpdatesDesc': 'twtdash ਦੀ ਵੈੱਬਸਾਈਟ ਤੋਂ ਨਵੇਂ ਵਰਜ਼ਨ ਦਾ ਨੰਬਰ ਪੁੱਛਦਾ ਹੈ। ਤੁਹਾਡੇ ਜਾਂ ਤੁਹਾਡੀ ਲਾਇਬ੍ਰੇਰੀ ਬਾਰੇ ਕੁਝ ਨਹੀਂ ਭੇਜਿਆ ਜਾਂਦਾ।',
   'settings.checkNow': 'ਹੁਣੇ ਦੇਖੋ',
   'settings.updateCheckFailed': 'ਇਸ ਵੇਲੇ ਚੈੱਕ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਆਪਣਾ ਇੰਟਰਨੈੱਟ ਦੇਖ ਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।',
   'update.title': 'twtdash {version} ਆ ਗਿਆ ਹੈ',

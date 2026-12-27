@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, Mail, RefreshCw, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ChevronRight, Download, Languages, LifeBuoy, Mail, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { AutoDownload } from "@/components/install/auto-download";
 import { ChecksumDetails } from "@/components/install/checksum-details";
 import { CopyCode, type CopyLabels } from "@/components/install/copy-button";
 import {
   AddressBarFigure,
   ExtensionsPageFigure,
-  FolderFigure,
   KeepInFrontFigure,
+  PickerFigure,
   PinFigure,
+  UnzipFigure,
   WelcomeFigure,
 } from "@/components/install/illustrations";
 import { PhoneFold } from "@/components/install/phone-fold";
@@ -16,6 +18,7 @@ import { GuideSection, Kbd, Note, Step, Steps } from "@/components/install/steps
 import { PermissionsList } from "@/components/legal/permissions";
 import { SendLink } from "@/components/landing/send-link";
 import { BrowserNotice } from "@/components/site/browser-notice";
+import { SyncStatus } from "@/components/site/sync-status";
 import { ButtonLink, buttonClasses } from "@/components/ui/button-link";
 import { en } from "@/lib/i18n/en";
 import { hi } from "@/lib/i18n/hi";
@@ -70,12 +73,13 @@ interface Copy {
   /** Opens the steps on a phone, where they are folded. */
   fold: (n: number) => string;
   store: { chrome: string; firefox: string; note: string };
-  manualNote: (version: string, date: string) => ReactNode;
+  /** To the live search on the home page: twtdash before installing it. */
+  tryFirst: { href: string; label: string };
   seeAccess: string;
   otherLanguage: { href: string; lang: string; label: string };
   release: (version: string, date: string) => string;
   sha: { summary: string; label: string; check: ReactNode };
-  /** Said next to the download buttons while there is no signed add-on. "Firefox" leads to its steps. */
+  /** Said before the steps while there is no signed add-on. "Firefox" leads to its steps. */
   firefoxLimit: ReactNode;
   copyLabels: CopyLabels;
   chrome: { title: string; lead: string; steps: StepCopy[]; devModeSafe: string; updateNote: ReactNode };
@@ -90,16 +94,12 @@ interface Copy {
 
 const EN: Copy = {
   h1: "Install twtdash",
-  lead: "twtdash works in Chrome, Edge, Brave, Arc, Opera and Firefox. No twtdash account and no API keys: install it, then run your first sync.",
+  lead: "You install it by hand, from a zip. The steps show what to press. No twtdash account and no API key.",
   download: { chrome: "Download for Chrome", edge: "Download for Edge", firefox: "Download for Firefox" },
   auto: { started: "Your download has started.", missed: "Didn’t start?", again: "Download again." },
   fold: (n) => `Show the ${n} steps`,
   store: { chrome: "Add from Chrome Web Store", firefox: "Add from Firefox Add-ons", note: "Prefer to install by hand? Manual steps are below." },
-  manualNote: (version, date) => (
-    <>
-      You install it by hand, from a zip. The steps are below. Version {version}, released {date}.
-    </>
-  ),
+  tryFirst: { href: "/#try", label: "Try the search on this site first" },
   seeAccess: "See what twtdash can access",
   otherLanguage: { href: "/hi/install", lang: "hi", label: "यह गाइड हिन्दी में पढ़ें" },
   release: (version, date) => `Version ${version} · released ${date}`,
@@ -108,7 +108,7 @@ const EN: Copy = {
       <a href="#firefox" className="link-inline">
         Firefox
       </a>{" "}
-      removes twtdash each time it restarts, so you have to load it again. For daily use, choose Chrome or Edge.
+      removes twtdash each time it restarts, so use it there only to try it.
     </>
   ),
   sha: {
@@ -128,37 +128,35 @@ const EN: Copy = {
   },
   copyLabels: { lang: "en", copy: "Copy", copied: "Copied", announce: "Copied to clipboard" },
   chrome: {
-    title: "Manual install: Chrome, Edge, Brave, Arc & Opera",
-    lead: "Load twtdash from a folder on your computer.",
-    devModeSafe: "Developer mode only lets Chrome load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256 checksum in step 1.",
+    title: "Chrome, Edge, Brave, Arc and Opera",
+    lead: "Download it, unzip it, and show your browser the folder.",
+    devModeSafe: "Developer mode only lets your browser load an extension from a folder; it changes nothing else on your computer. Only load extensions you trust. Download twtdash from this site only, not from a file or link someone sent you, and check it against the SHA-256 checksum in step 1.",
     steps: [
-      { title: "Download the Chrome build", body: null },
+      { title: "Download the zip", body: null },
       {
-        title: "Unzip it",
+        title: "Unzip it into a folder you will keep",
         body: (
           <>
-            <p>
-              <Kbd>Windows:</Kbd> right-click the zip and choose <Kbd>Extract All</Kbd>. In the box that opens, change the
-              end of the path from <code className={code}>Downloads\twtdash-chrome</code> to{" "}
-              <code className={code}>Documents\twtdash</code>, then click <Kbd>Extract</Kbd>.
+            <p className="off-mac">
+              <Kbd>Windows:</Kbd> open Downloads, right-click <code className={code}>twtdash-chrome</code> and choose{" "}
+              <Kbd>Extract All</Kbd>. In the box, change the end of the path from{" "}
+              <code className={code}>Downloads\twtdash-chrome</code> to <code className={code}>Documents\twtdash</code>, then
+              press <Kbd>Extract</Kbd>.
             </p>
-            <p>
-              If you see <Kbd>Extract all</Kbd> at the top of the window, the zip is not unzipped yet.
+            <p className="off-windows">
+              <Kbd>Mac:</Kbd> open Downloads and double-click the zip. Rename the new folder to{" "}
+              <code className={code}>twtdash</code> and move it to Documents.
             </p>
-            <p>
-              <Kbd>Mac:</Kbd> double-click the zip. Rename the new folder to <code className={code}>twtdash</code> and move it
-              to Documents.
-            </p>
-            <p>Chrome runs twtdash from this folder, so don’t delete, rename or move it afterwards.</p>
+            <p>Your browser runs twtdash from this folder. If you delete, rename or move it, twtdash stops working.</p>
           </>
         ),
-        figure: <FolderFigure folder={["Documents", "twtdash"]} />,
+        figure: <UnzipFigure />,
       },
       {
-        title: "Open the extensions page",
+        title: "Open the extensions page and turn on Developer mode",
         body: (
           <>
-            <p>Paste this into the address bar:</p>
+            <p>Copy this address, paste it into the address bar and press Enter:</p>
             <p>
               <span className="off-edge">
                 <CopyCode value="chrome://extensions" />
@@ -167,36 +165,45 @@ const EN: Copy = {
                 <CopyCode value="edge://extensions" />
               </span>
             </p>
+            <p>
+              Then press the <Kbd>Developer mode</Kbd> switch. It’s{" "}
+              <span className="off-edge">in the top-right corner.</span>
+              <span className="on-edge">in the left sidebar.</span>
+            </p>
             <p className="off-edge text-[14px]">
-              Edge, Brave and Opera have their own address: <code className={code}>edge://extensions</code>,{" "}
-              <code className={code}>brave://extensions</code>, <code className={code}>opera://extensions</code>.
+              In Brave and Opera the address is <code className={code}>brave://extensions</code> or{" "}
+              <code className={code}>opera://extensions</code>.
             </p>
           </>
         ),
-        figure: <ExtensionsAddressFigure />,
+        figure: (
+          <div className="space-y-3">
+            <ExtensionsAddressFigure />
+            <ExtensionsPageFigure focus="developer-mode" />
+          </div>
+        ),
       },
       {
-        title: "Turn on Developer mode",
+        title: "Press “Load unpacked” and choose the folder",
         body: (
           <p>
-            Flip the <Kbd>Developer mode</Kbd> switch. It’s in the top-right corner in Chrome (in Edge, look in the left
-            sidebar).
+            Press <Kbd>Load unpacked</Kbd>, open Documents, click the <code className={code}>twtdash</code> folder once, and press{" "}
+            <Kbd>Select Folder</Kbd>
+            <span className="off-windows"> (on a Mac, <Kbd>Select</Kbd>)</span>.
           </p>
         ),
-        figure: <ExtensionsPageFigure focus="developer-mode" />,
-      },
-      {
-        title: "Click “Load unpacked”",
-        body: (
-          <p>
-            Choose <Kbd>Load unpacked</Kbd> and select the folder you unzipped, the one that contains{" "}
-            <code className={code}>manifest.json</code>.
-          </p>
+        figure: (
+          <div className="space-y-3">
+            <ExtensionsPageFigure focus="load-unpacked" />
+            <PickerFigure />
+          </div>
         ),
-        figure: <ExtensionsPageFigure focus="load-unpacked" />,
         trouble: {
-          title: "Did Chrome show an error?",
+          title: "Something not right?",
           items: [
+            <>
+              <Kbd>There is no twtdash folder in Documents</Kbd>: the zip isn’t unzipped yet, or went somewhere else. Go back to step 2.
+            </>,
             <>
               <Kbd>“Manifest file is missing or unreadable”</Kbd>: you picked the folder above or below. Choose the one named{" "}
               <code className={code}>twtdash</code> that has <code className={code}>manifest.json</code> directly inside.
@@ -206,6 +213,19 @@ const EN: Copy = {
             </>,
           ],
         },
+      },
+      {
+        title: "It worked if twtdash opens in a new tab",
+        body: (
+          <>
+            <p>
+              Press <Kbd>Explore sample data</Kbd> to look around. It needs no X account, and the sample posts go away when you
+              sync your own.
+            </p>
+            <p>No new tab? Click the puzzle-piece icon in the toolbar and choose twtdash.</p>
+          </>
+        ),
+        figure: <WelcomeFigure tab="twtdash" title="Your X bookmarks, sorted and searchable" sync="Sync bookmarks" samples="Explore sample data" focus="samples" />,
       },
     ],
     updateNote: (
@@ -219,7 +239,7 @@ const EN: Copy = {
     ),
   },
   firefox: {
-    title: "Manual install: Firefox",
+    title: "Firefox, for a trial",
     lead: FIREFOX_ADDON_URL ? (
         <>
           The easiest way is the{" "}
@@ -264,7 +284,7 @@ const EN: Copy = {
     rules: "twtdash scrolls your X bookmarks page to read it; X’s rules restrict automation, and those rules apply to your account.",
     beta: (
       <>
-        Sync is new. If it stops early or misses posts, tell us on{" "}
+        If sync stops early or misses posts, what came in is kept. Run it again, and tell us on{" "}
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>
@@ -273,23 +293,15 @@ const EN: Copy = {
     ),
     steps: [
       {
-        title: "A welcome tab opens",
-        body: (
-          <p>
-            As soon as twtdash is installed, it opens a welcome tab by itself. Make sure you’re logged in to x.com in this same
-            browser; twtdash never asks for your password.
-          </p>
-        ),
-      },
-      {
         title: "Click “Sync bookmarks”",
         body: (
           <p>
-            twtdash opens your X bookmarks in a new tab and scrolls through them for you. Closed the welcome tab? Click the
-            twtdash icon in your toolbar and choose <Kbd>Sync bookmarks</Kbd> there.
+            First log in to x.com in this same browser; twtdash never asks for your password. Then press{" "}
+            <Kbd>Sync bookmarks</Kbd> in the tab twtdash opened, or behind its icon in the toolbar. It opens your X bookmarks in a
+            new tab and scrolls through them for you.
           </p>
         ),
-        figure: <WelcomeFigure tab="twtdash" title="Welcome to twtdash" button="Sync bookmarks" />,
+        figure: <WelcomeFigure tab="twtdash" title="Your X bookmarks, sorted and searchable" sync="Sync bookmarks" samples="Explore sample data" focus="sync" />,
       },
       {
         title: "Keep the X tab open and in front until it finishes",
@@ -443,16 +455,12 @@ const HI_COPY: CopyLabels = { lang: "hi", copy: "कॉपी करें", cop
 
 const HI: Copy = {
   h1: "twtdash इंस्टॉल करें",
-  lead: "twtdash Chrome, Edge, Brave, Arc, Opera और Firefox में चलता है। न अकाउंट, न API key — इंस्टॉल करें और पहला सिंक चलाएं।",
+  lead: "इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है। हर स्टेप में दिखाया गया है कि क्या दबाना है। न twtdash अकाउंट चाहिए, न API key।",
   download: { chrome: "Chrome के लिए डाउनलोड करें", edge: "Edge के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
   auto: { started: "डाउनलोड शुरू हो गया है।", missed: "नहीं हुआ?", again: "फिर से डाउनलोड करें।" },
   fold: (n) => `${n} स्टेप देखें`,
   store: { chrome: "Chrome Web Store से जोड़ें", firefox: "Firefox Add-ons से जोड़ें", note: "ख़ुद इंस्टॉल करना चाहें तो नीचे स्टेप दिए हैं।" },
-  manualNote: (version, date) => (
-    <>
-      इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है। स्टेप नीचे दिए हैं। वर्ज़न {version}, {date} को जारी।
-    </>
-  ),
+  tryFirst: { href: "/hi#try", label: "पहले इसी साइट पर सर्च आज़माएं" },
   seeAccess: "twtdash किन चीज़ों तक पहुंचता है",
   otherLanguage: { href: "/install", lang: "en", label: "Read this guide in English" },
   release: (version, date) => `वर्ज़न ${version} · ${date} को जारी`,
@@ -461,7 +469,7 @@ const HI: Copy = {
       <a href="#firefox" className="link-inline">
         Firefox
       </a>{" "}
-      हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए इसे दोबारा लोड करना पड़ता है। रोज़ के इस्तेमाल के लिए Chrome या Edge चुनें।
+      हर रीस्टार्ट पर twtdash को हटा देता है, इसलिए वहां इसे सिर्फ़ आज़माने के लिए लोड करें।
     </>
   ),
   sha: {
@@ -482,35 +490,34 @@ const HI: Copy = {
   copyLabels: HI_COPY,
   chrome: {
     title: "Chrome, Edge, Brave, Arc और Opera",
-    lead: "twtdash को अपने कंप्यूटर के एक फ़ोल्डर से लोड करें।",
-    devModeSafe: "Developer mode बस Chrome को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; आपके कंप्यूटर में और कुछ नहीं बदलता। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं, और स्टेप 1 में दिए SHA-256 चेकसम से उसे जांच लें।",
+    lead: "ज़िप डाउनलोड करें, खोलें, और ब्राउज़र को वह फ़ोल्डर दिखाएं।",
+    devModeSafe: "Developer mode बस ब्राउज़र को किसी फ़ोल्डर से एक्सटेंशन लोड करने देता है; आपके कंप्यूटर में और कुछ नहीं बदलता। सिर्फ़ वही एक्सटेंशन लोड करें जिन पर आपको भरोसा हो। twtdash सिर्फ़ इसी साइट से डाउनलोड करें, किसी के भेजे लिंक या फ़ाइल से नहीं, और स्टेप 1 में दिए SHA-256 चेकसम से उसे जांच लें।",
     steps: [
-      { title: "Chrome वाला बिल्ड डाउनलोड करें", body: null },
+      { title: "ज़िप डाउनलोड करें", body: null },
       {
-        title: "ज़िप खोलें",
+        title: "ज़िप को ऐसे फ़ोल्डर में खोलें जिसे आप रखेंगे",
         body: (
           <>
-            <p>
-              <Kbd>Windows:</Kbd> ज़िप पर राइट-क्लिक करके <Kbd lang="en">Extract All</Kbd> चुनें। खुलने वाले बॉक्स में पाथ के आख़िर में{" "}
-              <code className={code}>Downloads\twtdash-chrome</code> की जगह <code className={code}>Documents\twtdash</code> लिखें, फिर <Kbd lang="en">Extract</Kbd> दबाएं।
+            <p className="off-mac">
+              <Kbd>Windows:</Kbd> Downloads खोलें, <code className={code}>twtdash-chrome</code> पर राइट-क्लिक करके{" "}
+              <Kbd lang="en">Extract All</Kbd> चुनें। खुलने वाले बॉक्स में पाथ के आख़िर में{" "}
+              <code className={code}>Downloads\twtdash-chrome</code> की जगह <code className={code}>Documents\twtdash</code> लिखें, फिर{" "}
+              <Kbd lang="en">Extract</Kbd> दबाएं।
             </p>
-            <p>
-              अगर विंडो में ऊपर <Kbd lang="en">Extract all</Kbd> दिखे, तो ज़िप अभी खुली नहीं है।
+            <p className="off-windows">
+              <Kbd>Mac:</Kbd> Downloads खोलें और ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर का नाम <code className={code}>twtdash</code> रखें और उसे
+              Documents में ले जाएं।
             </p>
-            <p>
-              <Kbd>Mac:</Kbd> ज़िप पर डबल-क्लिक करें। नए फ़ोल्डर का नाम <code className={code}>twtdash</code> रखें और उसे Documents में
-              ले जाएं।
-            </p>
-            <p>Chrome इसी फ़ोल्डर से twtdash चलाता है, इसलिए बाद में इसे डिलीट न करें, नाम न बदलें और कहीं और न ले जाएं।</p>
+            <p>ब्राउज़र twtdash को इसी फ़ोल्डर से चलाता है। इसे डिलीट करने, नाम बदलने या कहीं और ले जाने पर twtdash चलना बंद हो जाता है।</p>
           </>
         ),
-        figure: <FolderFigure folder={["Documents", "twtdash"]} />,
+        figure: <UnzipFigure />,
       },
       {
-        title: "एक्सटेंशन पेज खोलें",
+        title: "एक्सटेंशन पेज खोलें और Developer mode चालू करें",
         body: (
           <>
-            <p>यह एड्रेस बार में पेस्ट करें:</p>
+            <p>यह पता कॉपी करें, एड्रेस बार में पेस्ट करें और Enter दबाएं:</p>
             <p>
               <span className="off-edge">
                 <CopyCode value="chrome://extensions" labels={HI_COPY} />
@@ -519,36 +526,43 @@ const HI: Copy = {
                 <CopyCode value="edge://extensions" labels={HI_COPY} />
               </span>
             </p>
+            <p>
+              फिर <Kbd lang="en">Developer mode</Kbd> (डेवलपर मोड) का स्विच दबाएं। यह <span className="off-edge">ऊपर दाईं ओर है।</span>
+              <span className="on-edge">बाईं ओर के साइडबार में है।</span>
+            </p>
             <p className="off-edge text-[14px]">
-              Edge, Brave और Opera में: <code className={code}>edge://extensions</code>, <code className={code}>brave://extensions</code>,{" "}
-              <code className={code}>opera://extensions</code>।
+              Brave और Opera में पता है <code className={code}>brave://extensions</code> या <code className={code}>opera://extensions</code>।
             </p>
           </>
         ),
-        figure: <ExtensionsAddressFigure />,
+        figure: (
+          <div className="space-y-3">
+            <ExtensionsAddressFigure />
+            <ExtensionsPageFigure focus="developer-mode" />
+          </div>
+        ),
       },
       {
-        title: "Developer mode चालू करें",
+        title: "“Load unpacked” दबाएं और फ़ोल्डर चुनें",
         body: (
           <p>
-            <Kbd lang="en">Developer mode</Kbd> (डेवलपर मोड) का स्विच चालू करें। Chrome में यह ऊपर दाईं ओर है (Edge में बाईं
-            ओर के साइडबार में)।
+            <Kbd lang="en">Load unpacked</Kbd> दबाएं, Documents खोलें, <code className={code}>twtdash</code> फ़ोल्डर पर एक बार क्लिक करें और{" "}
+            <Kbd lang="en">Select Folder</Kbd>
+            <span className="off-windows"> (Mac पर <Kbd lang="en">Select</Kbd>)</span> दबाएं।
           </p>
         ),
-        figure: <ExtensionsPageFigure focus="developer-mode" />,
-      },
-      {
-        title: "“Load unpacked” पर क्लिक करें",
-        body: (
-          <p>
-            <Kbd lang="en">Load unpacked</Kbd> चुनें और वह फ़ोल्डर चुनें जिसमें ज़िप खोली थी — वही जिसमें{" "}
-            <code className={code}>manifest.json</code> है।
-          </p>
+        figure: (
+          <div className="space-y-3">
+            <ExtensionsPageFigure focus="load-unpacked" />
+            <PickerFigure />
+          </div>
         ),
-        figure: <ExtensionsPageFigure focus="load-unpacked" />,
         trouble: {
-          title: "क्या Chrome ने कोई गड़बड़ी दिखाई?",
+          title: "कुछ ठीक नहीं लग रहा?",
           items: [
+            <>
+              <Kbd>Documents में twtdash फ़ोल्डर नहीं है</Kbd>: ज़िप अभी खुली नहीं है, या कहीं और खुली है। स्टेप 2 पर वापस जाएं।
+            </>,
             <>
               <Kbd lang="en">“Manifest file is missing or unreadable”</Kbd>: आपने ऊपर या अंदर का कोई और फ़ोल्डर चुना है।{" "}
               <code className={code}>twtdash</code> नाम का वह फ़ोल्डर चुनें जिसमें <code className={code}>manifest.json</code> सीधे दिखे।
@@ -558,6 +572,19 @@ const HI: Copy = {
             </>,
           ],
         },
+      },
+      {
+        title: "नए टैब में twtdash खुल जाए, तो काम हो गया",
+        body: (
+          <>
+            <p>
+              पहले <Kbd>सैंपल डेटा देखें</Kbd> दबाकर इसे देख लें। इसके लिए X अकाउंट नहीं चाहिए, और अपनी पोस्ट सिंक करने पर सैंपल पोस्ट हट
+              जाती हैं।
+            </p>
+            <p>नया टैब नहीं खुला? टूलबार में पज़ल वाले आइकन पर क्लिक करें और twtdash चुनें।</p>
+          </>
+        ),
+        figure: <WelcomeFigure tab="twtdash" title="आपके X बुकमार्क, छंटे हुए और खोजने में आसान" sync="बुकमार्क सिंक करें" samples="सैंपल डेटा देखें" focus="samples" />,
       },
     ],
     updateNote: (
@@ -571,7 +598,7 @@ const HI: Copy = {
     ),
   },
   firefox: {
-    title: "Firefox (डेस्कटॉप)",
+    title: "Firefox, सिर्फ़ आज़माने के लिए",
     lead: FIREFOX_ADDON_URL ? (
         <>
           सबसे आसान तरीका:{" "}
@@ -619,7 +646,7 @@ const HI: Copy = {
     rules: "twtdash आपका X बुकमार्क पेज पढ़ने के लिए उसे स्क्रॉल करता है; X के नियम ऑटोमेशन पर रोक-टोक लगाते हैं, और वे नियम आपके अकाउंट पर लागू हैं।",
     beta: (
       <>
-        सिंक नया है। अगर यह बीच में रुक जाए या पोस्ट छूट जाएं, तो{" "}
+        सिंक बीच में रुक जाए या पोस्ट छूट जाएं, तो जो आ चुका है वह रहता है। इसे दोबारा चलाएं और{" "}
         <a className="link-inline" href={SUPPORT_URL}>
           GitHub Issues
         </a>{" "}
@@ -628,23 +655,15 @@ const HI: Copy = {
     ),
     steps: [
       {
-        title: "वेलकम टैब अपने-आप खुलता है",
-        body: (
-          <p>
-            इंस्टॉल होते ही twtdash अपने-आप एक वेलकम टैब खोलता है। देख लें कि इसी ब्राउज़र में x.com पर आप लॉग इन हैं; twtdash
-            कभी आपका पासवर्ड नहीं मांगता।
-          </p>
-        ),
-      },
-      {
         title: "“बुकमार्क सिंक करें” दबाएं",
         body: (
           <p>
-            twtdash आपके X बुकमार्क एक नए टैब में खोलकर आपके लिए स्क्रॉल करता है। वेलकम टैब बंद हो गया? टूलबार में twtdash आइकन
-            पर क्लिक करें और वहां <Kbd>बुकमार्क सिंक करें</Kbd> चुनें।
+            पहले इसी ब्राउज़र में x.com पर लॉग इन करें; twtdash कभी आपका पासवर्ड नहीं मांगता। फिर twtdash के खोले हुए टैब में, या
+            टूलबार में उसके आइकन पर क्लिक करके, <Kbd>बुकमार्क सिंक करें</Kbd> दबाएं। twtdash आपके X बुकमार्क एक नए टैब में खोलकर आपके लिए
+            स्क्रॉल करता है।
           </p>
         ),
-        figure: <WelcomeFigure tab="twtdash" title="twtdash में आपका स्वागत है" button="बुकमार्क सिंक करें" />,
+        figure: <WelcomeFigure tab="twtdash" title="आपके X बुकमार्क, छंटे हुए और खोजने में आसान" sync="बुकमार्क सिंक करें" samples="सैंपल डेटा देखें" focus="sync" />,
       },
       {
         title: "सिंक पूरा होने तक X वाला टैब खुला और सामने रखें",
@@ -881,41 +900,37 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           <h1 className="text-balance text-[2.75rem] font-semibold leading-[0.98] tracking-[-0.05em] text-fg sm:text-[3.75rem]">{t.h1}</h1>
           <p className="mt-4 max-w-xl text-pretty text-[17px] leading-relaxed text-muted">{t.lead}</p>
           {/* Installing on a phone is impossible: there, the useful thing is to get this page onto a computer. */}
-          <BrowserNotice t={dict.browser} className="mt-8" />
-          <div className="mt-8" data-primary-cta="">
+          <BrowserNotice t={dict.browser} className="mt-6" />
+          <div className="phone-only mt-8" data-primary-cta="">
             <SendLink t={dict.send} url={url} />
           </div>
-          <div className="desk-only flex gap-3" data-primary-cta="">
-            {CHROME_STORE_URL ? (
-              <ButtonLink href={CHROME_STORE_URL} size="lg">
-                {t.store.chrome}
-              </ButtonLink>
-            ) : (
-              <ButtonLink href={DOWNLOADS.chrome} download size="lg">
-                <Download aria-hidden="true" />
-                <Label browser="chrome" t={t} />
-              </ButtonLink>
-            )}
-            {FIREFOX_ADDON_URL ? (
-              <ButtonLink href={FIREFOX_ADDON_URL} size="lg" variant="secondary">
-                {t.store.firefox}
-              </ButtonLink>
-            ) : (
-              <ButtonLink href={DOWNLOADS.firefox} download size="lg" variant="secondary">
-                <Download aria-hidden="true" />
-                {t.download.firefox}
-              </ButtonLink>
-            )}
-          </div>
+          {/* With a store listing its button is here. Without one the download is step 1 alone, a few lines down: one button, one way on. */}
+          {storesLive ? (
+            <>
+              <div className="desk-only mt-8 flex flex-wrap gap-3" data-primary-cta="">
+                {CHROME_STORE_URL ? (
+                  <ButtonLink href={CHROME_STORE_URL} size="lg">
+                    {t.store.chrome}
+                  </ButtonLink>
+                ) : null}
+                {FIREFOX_ADDON_URL ? (
+                  <ButtonLink href={FIREFOX_ADDON_URL} size="lg" variant="secondary">
+                    {t.store.firefox}
+                  </ButtonLink>
+                ) : null}
+              </div>
+              <p className="mt-5 max-w-xl text-[14px] leading-relaxed text-muted">{t.store.note}</p>
+            </>
+          ) : null}
+          <SyncStatus t={dict.syncStatus} className="mt-5" />
           {FIREFOX_ADDON_URL ? null : (
-            <p className="desk-only off-firefox mt-3 max-w-xl text-[14px] leading-relaxed text-fg-2" data-firefox-limit="">
-              {t.firefoxLimit}
-            </p>
+            <p className="desk-only off-firefox mt-2 max-w-xl text-[14.5px] leading-relaxed text-fg-2">{t.firefoxLimit}</p>
           )}
-          <p className="mt-5 max-w-xl text-[14px] leading-relaxed text-muted">
-            {storesLive ? t.store.note : t.manualNote(RELEASE.version, date)}
-          </p>
-          <p className="mt-3 flex flex-wrap gap-x-5 text-[14px] sm:gap-y-2">
+          <p className="mt-4 flex flex-wrap gap-x-5 text-[14px] sm:gap-y-2">
+            <Link href={t.tryFirst.href} className="link-inline inline-flex min-h-11 items-center gap-1.5 sm:min-h-6">
+              <Search className="size-4" aria-hidden="true" />
+              {t.tryFirst.label}
+            </Link>
             <a href="#permissions" className="link-inline inline-flex min-h-11 items-center gap-1.5 sm:min-h-6">
               <ShieldCheck className="size-4" aria-hidden="true" />
               {t.seeAccess}
@@ -932,14 +947,14 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           </p>
         </header>
 
-        <GuideSection id="chrome" title={t.chrome.title} lead={t.chrome.lead} className="mt-16 lg:mt-12">
+        <GuideSection id="chrome" title={t.chrome.title} lead={t.chrome.lead} className="mt-12 lg:mt-10">
           <PhoneFold label={t.fold(t.chrome.steps.length)}>
             <Steps>
               {t.chrome.steps.map((step, i) => (
                 <Step key={step.title} n={i + 1} title={step.title} figure={step.figure}>
                   {i === 0 ? <DownloadWithChecksum browser="chrome" t={t} here={dict.send.here} date={date} /> : step.body}
                   {step.trouble ? <Trouble {...step.trouble} /> : null}
-                  {i === 3 ? (
+                  {i === 2 ? (
                     <Note icon={ShieldCheck}>
                       <span className="text-fg-2">{t.chrome.devModeSafe}</span>
                     </Note>
@@ -953,27 +968,11 @@ export function InstallGuide({ locale }: { locale: Locale }) {
           </PhoneFold>
         </GuideSection>
 
-        <GuideSection id="firefox" title={t.firefox.title} lead={t.firefox.lead}>
-          <PhoneFold label={t.fold(t.firefox.steps.length)}>
-            <Steps>
-              {t.firefox.steps.map((step, i) => (
-                <Step key={step.title} n={i + 1} title={step.title}>
-                  {i === 0 ? <DownloadWithChecksum browser="firefox" t={t} here={dict.send.here} date={date} /> : null}
-                  {step.body}
-                </Step>
-              ))}
-            </Steps>
-            <div className="mt-3">
-              <Note>{t.firefox.note}</Note>
-            </div>
-          </PhoneFold>
-        </GuideSection>
-
         <GuideSection id="first-sync" title={t.firstSync.title} lead={t.firstSync.lead}>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2" data-x-rules="">
             {t.firstSync.rules}
           </p>
-          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2" data-sync-is-new="">
+          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-fg-2">
             {t.firstSync.beta}
           </p>
           <PhoneFold label={t.fold(t.firstSync.steps.length)}>
@@ -1020,6 +1019,23 @@ export function InstallGuide({ locale }: { locale: Locale }) {
             <div className="mt-3 space-y-3">
               <Note>{t.update.empty}</Note>
               <Note>{t.update.firefox}</Note>
+            </div>
+          </PhoneFold>
+        </GuideSection>
+
+        {/* After everything the other browsers need: few people take this way, and it only lasts until a restart. */}
+        <GuideSection id="firefox" title={t.firefox.title} lead={t.firefox.lead}>
+          <PhoneFold label={t.fold(t.firefox.steps.length)}>
+            <Steps>
+              {t.firefox.steps.map((step, i) => (
+                <Step key={step.title} n={i + 1} title={step.title}>
+                  {i === 0 ? <DownloadWithChecksum browser="firefox" t={t} here={dict.send.here} date={date} /> : null}
+                  {step.body}
+                </Step>
+              ))}
+            </Steps>
+            <div className="mt-3">
+              <Note>{t.firefox.note}</Note>
             </div>
           </PhoneFold>
         </GuideSection>

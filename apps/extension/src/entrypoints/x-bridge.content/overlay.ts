@@ -15,7 +15,7 @@ const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" widt
 const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
-.layer { position: fixed; inset: auto 0 0 auto; z-index: 2147483646; font: 14px/1.4 'Geist Variable', Geist, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Kohinoor Devanagari", "Kohinoor Bangla", "Tamil Sangam MN", "Telugu Sangam MN", "Kannada Sangam MN", "Malayalam Sangam MN", "Gujarati Sangam MN", "Gurmukhi MN", Mangal, sans-serif; color: #F2F2F0; -webkit-font-smoothing: antialiased; }
+.layer { position: fixed; inset: auto 0 0 auto; z-index: 2147483646; font: 14px/1.4 'Geist Variable', Geist, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Kohinoor Devanagari", "Kohinoor Bangla", "Tamil Sangam MN", "Telugu Sangam MN", "Kannada Sangam MN", "Malayalam Sangam MN", "Gujarati Sangam MN", "Gurmukhi MN", Mangal, sans-serif; color: #f2f2f4; -webkit-font-smoothing: antialiased; }
 .layer:not(:lang(en)) { line-height: 1.5; }
 .card, .toast, .pill { position: fixed; bottom: 20px; background: #1A1A1D; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px -8px rgba(0,0,0,.45); transform: translateY(6px); opacity: 0; transition: transform .18s ease-out, opacity .18s ease-out; }
 .card.show, .toast.show, .pill.show { transform: none; opacity: 1; }
@@ -24,42 +24,42 @@ const CSS = `
 .logo { width: 20px; height: 20px; flex: none; border-radius: 5px; overflow: hidden; }
 .logo svg { display: block; }
 .title { font-weight: 600; font-size: 13px; line-height: 20px; }
-.sub { color: #A3A39E; font-size: 12px; line-height: 18px; margin-top: 1px; }
+.sub { color: #a2a2a4; font-size: 12px; line-height: 18px; margin-top: 1px; }
 .layer:not(:lang(en)) .title, .layer:not(:lang(en)) .sub { line-height: 1.6; }
 .count { font-variant-numeric: tabular-nums; }
 .stats { display: flex; align-items: baseline; gap: 16px; margin-top: 14px; }
 .stat { display: flex; align-items: baseline; gap: 6px; }
 .stat b { font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
 .stat + .stat b { font-size: 15px; letter-spacing: 0; }
-.stat span { color: #A3A39E; font-size: 12px; }
+.stat span { color: #a2a2a4; font-size: 12px; }
 .bar { position: relative; height: 2px; margin-top: 14px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
-.bar > i { position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: inherit; background: #F2F2F0; animation: slide 1.4s ease-in-out infinite; }
+.bar > i { position: absolute; inset: 0 auto 0 0; width: 34%; border-radius: inherit; background: #f2f2f4; animation: slide 1.4s ease-in-out infinite; }
 .bar.full > i { width: 100%; animation: none; }
 .bar.error > i { width: 100%; animation: none; background: #FF7A70; }
 .bar.paused > i { width: 100%; animation: none; opacity: .3; }
 @keyframes slide { 0% { left: -34%; } 100% { left: 100%; } }
-.hint { color: #A3A39E; font-size: 12px; line-height: 18px; margin-top: 12px; }
+.hint { color: #a2a2a4; font-size: 12px; line-height: 18px; margin-top: 12px; }
 .layer:not(:lang(en)) .hint { line-height: 1.6; }
 .actions { display: flex; gap: 8px; margin-top: 14px; }
 button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-weight: 500; font-size: 13px; line-height: 1.2; white-space: nowrap; transition: background-color .15s ease-out; }
 button:focus-visible { outline: 2px solid #8B99FF; outline-offset: 2px; }
-.primary { background: #F2F2F0; color: #111113; }
+.primary { background: #f2f2f4; color: #111113; }
 .primary:hover { background: #DCDCD8; }
 .actions .primary { flex: 1; }
 .actions .ghost:only-child { margin-left: -12px; }
-.ghost { color: #CFCFCB; }
-.ghost:hover { background: rgba(255,255,255,.08); color: #F2F2F0; }
-.x { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; color: #A3A39E; font-size: 16px; }
-.x:hover { background: rgba(255,255,255,.08); color: #F2F2F0; }
+.ghost { color: #cfcfd1; }
+.ghost:hover { background: rgba(255,255,255,.08); color: #f2f2f4; }
+.x { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0; color: #a2a2a4; font-size: 16px; }
+.x:hover { background: rgba(255,255,255,.08); color: #f2f2f4; }
 .toast { left: 20px; display: flex; align-items: center; gap: 10px; max-width: min(380px, calc(100vw - 40px)); padding: 10px 12px; border-radius: 10px; }
 .toast .box { min-width: 0; flex: 1; }
 .toast .t1 { font-weight: 500; font-size: 13px; }
-.toast .t2 { color: #A3A39E; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toast button { height: 28px; padding: 0 10px; margin-right: -4px; font-size: 12px; color: #F2F2F0; }
+.toast .t2 { color: #a2a2a4; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { height: 28px; padding: 0 10px; margin-right: -4px; font-size: 12px; color: #f2f2f4; }
 .pill { right: 20px; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px; border-radius: 10px; }
-.pill .label { font-size: 13px; color: #CFCFCB; padding: 0 8px 0 6px; white-space: nowrap; }
+.pill .label { font-size: 13px; color: #cfcfd1; padding: 0 8px 0 6px; white-space: nowrap; }
 .pill button { height: 28px; padding: 0 10px; font-size: 12px; }
-.pill .close { width: 28px; padding: 0; color: #A3A39E; font-size: 15px; }
+.pill .close { width: 28px; padding: 0; color: #a2a2a4; font-size: 15px; }
 @media (prefers-reduced-motion: reduce) { .card, .toast, .pill, button { transition: none; } .bar > i { animation: none; width: 100%; opacity: .6; } }
 @media (forced-colors: active) { .card, .toast, .pill, button { outline: 1px solid; outline-offset: -1px; } }
 `;

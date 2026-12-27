@@ -93,7 +93,7 @@ export function AboutSection({ settings, update, updateState }: { settings: Sett
             </Button>
           </Row>
         )}
-        {HAS_UPDATE_CHECK ? <SwitchRow id="update-check" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesDesc')} checked={settings.updateCheck} onChange={(v) => void update({ updateCheck: v })} /> : null}
+        {HAS_UPDATE_CHECK ? <SwitchRow id="update-check" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesSends')} checked={settings.updateCheck} onChange={(v) => void update({ updateCheck: v })} /> : null}
       </Group>
       <Group>
         <div data-setting="links" className={cn('divide-y divide-line', FOUND)}>

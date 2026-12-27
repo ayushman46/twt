@@ -1,5 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { DEFAULT_CATEGORIES } from '@twtdash/shared';
+import type { PaperFacts } from './paper-facts';
+import type { JournalPart } from './journal';
 import type { Bookmark, Category, Collection, RecallCard, Source, SyncRun } from './types';
 
 declare module './types' {
@@ -35,6 +37,8 @@ export class TwtdashDB extends Dexie {
   recall!: EntityTable<RecallCard, 'id'>;
   dismissed!: EntityTable<Dismissed, 'id'>;
   linkMarks!: EntityTable<LinkMark, 'id'>;
+  papers!: EntityTable<PaperFacts, 'id'>;
+  journal!: EntityTable<JournalPart, 'seq'>;
 
   constructor() {
     super('twtdash');
@@ -59,6 +63,16 @@ export class TwtdashDB extends Dexie {
     // v5: links marked read on the Shelf. A new, empty table: no existing row is touched.
     this.version(5).stores({
       linkMarks: 'id',
+    });
+    // v6: what Crossref and DataCite said about papers. A new, empty table: no existing row is touched.
+    this.version(6).stores({
+      papers: 'id',
+    });
+    // v7: large changes on their way to the posts (see ./journal). And two indexes less, which nothing looked anything up in:
+    // most of the time it takes to change a post goes into its indexes.
+    this.version(7).stores({
+      journal: '++seq, op',
+      bookmarks: 'id, savedAt, updatedAt, author.handle, category, [archived+category], *tags, *collections, *sources, starred, archived, read',
     });
   }
 }

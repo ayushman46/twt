@@ -11,6 +11,7 @@ import { clearUntouchedDemo } from '@/lib/demo';
 import { localizeDemoPictures } from '@/lib/demo-images';
 import { undismissFolders } from '@/lib/dismissed';
 import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
+import { settled } from '@/lib/journal';
 import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
 import { fixSavedDates } from '@/lib/old-dates';
 import type { Message, MessageMap, MessageType, SyncPing, SyncPong, SyncTask } from '@/lib/messages';
@@ -39,6 +40,19 @@ const DASHBOARD_PATH = '/dashboard.html';
 const X_PAGE = /^https:\/\/(x|twitter)\.com\//;
 /** The accent, with white numbers: 5.9:1. */
 const BADGE = { color: '#3D5BD9', text: '#FFFFFF' };
+
+/**
+ * Store what is left of a large change. Chrome ends the background after 30 seconds in which it called nothing of
+ * Chrome's, whatever it is writing: 20,000 posts take longer, and with the page closed the rest would wait for the next start.
+ */
+async function finishChange() {
+  const awake = setInterval(() => void browser.runtime.getPlatformInfo(), 20_000);
+  try {
+    await settled();
+  } finally {
+    clearInterval(awake);
+  }
+}
 
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -90,6 +104,8 @@ export default defineBackground(() => {
   consentItem.watch(() => void refreshBadge());
   consentPutOffItem.watch(() => void refreshBadge());
   void refreshBadge();
+  // A large change that was not finished when the browser was closed.
+  void finishChange().catch((err: unknown) => console.error('[twtdash] unfinished change', err));
   // Once for a library from version 1.2.4 or older. Here, so that it goes on after the browser has ended the background halfway.
   void fixSavedDates().catch((err: unknown) => console.error('[twtdash] saved dates', err));
 });
@@ -98,7 +114,7 @@ const SOURCES: unknown[] = ['bookmark', 'like'] satisfies Source[];
 const MODES: unknown[] = ['quick', 'full'] satisfies SyncMode[];
 const HAS_SOURCE: unknown[] = ['capture/timeline', 'capture/saved', 'capture/removed', 'capture/restore', 'capture/undo', 'sync/start'] satisfies MessageType[];
 /** For twtdash's own pages. The script on X never sends these, so neither may anything that has got hold of an X page. */
-const OWN_PAGES_ONLY: unknown[] = ['wipe/begin', 'library/recategorize'] satisfies MessageType[];
+const OWN_PAGES_ONLY: unknown[] = ['wipe/begin', 'library/recategorize', 'library/finish'] satisfies MessageType[];
 
 /** Messages also come from pages of X: only what those can really send is taken from there, with values that exist. */
 function acceptable(msg: Message, sender: Browser.runtime.MessageSender): boolean {
@@ -326,7 +342,13 @@ const handlers: Handlers = {
     };
   },
 
+  async 'library/finish'() {
+    await finishChange();
+    return { ok: true };
+  },
+
   async 'library/recategorize'(msg) {
+    await settled();
     return { updated: await recategorizeAll(msg.keepAi) };
   },
 };

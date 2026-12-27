@@ -21,6 +21,7 @@ import { defaultRange, leader, makeup, PART_ORDER, rangeOf, rangeQuery, select, 
 import { RankedList } from '@/components/insights/RankedList';
 import { DataTable, Section } from '@/components/insights/Section';
 import { WeekGrid, weekdays } from '@/components/insights/WeekGrid';
+import { EmptyPreview } from '@/components/EmptyPreview';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { postDir, postLang } from '@/components/TweetText';
 import { Button, EmptyState, Page, PageHeader, cn } from '@/components/ui/primitives';
@@ -203,12 +204,12 @@ export function InsightsView() {
       <Page>
         {header}
         <EmptyState
-          icon={<ChartColumn />}
           title={t('insights.empty')}
           action={<EmptyLibraryActions />}
         >
           {t('insights.emptyBody')}
         </EmptyState>
+        <EmptyPreview screen="insights" />
       </Page>
     );
   }

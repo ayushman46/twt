@@ -13,6 +13,7 @@
  *   no unused preloads · no horizontal overflow ·
  *   axe-core WCAG 2.1 AA (no critical/serious; also with the mobile menu open) ·
  *   SEO basics · image alt text · accessible names for links and buttons.
+ * Widths: every page at 320, 360, 390 and 430 px, on a phone and in a computer's small window.
  * Site-wide: internal links and #anchors resolve, sitemap/robots, 404 page.
  * Functional: the same price for everybody, whatever their time zone and
  *   language, with nothing kept in the browser; language switcher, FAQ keyboard + expanded state, mobile
@@ -416,6 +417,50 @@ async function checkPageCombo(browser, spec, scheme, viewport) {
   } finally {
     await context.close();
   }
+}
+
+/** Phone widths, and a computer's window made that small: the two show different parts of a page (data-device). */
+const WIDTHS = [320, 360, 390, 430];
+
+/**
+ * Nothing sticks out sideways. Judged against the width that was asked for: a phone zooms out to fit a page that is
+ * too wide, so its innerWidth grows with the mistake.
+ */
+async function checkWidths(browser) {
+  const group = "widths";
+  const jobs = PAGES.flatMap((spec) => ["computer", "phone"].map((device) => ({ path: spec.path, device })));
+  await pool(jobs, CONCURRENCY, async ({ path, device }) => {
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await context.newPage();
+      const phone = device === "phone";
+      await page.setUserAgent(phone ? PHONE_AGENT : AGENTS.chrome);
+      for (const width of WIDTHS) {
+        await page.setViewport({ width, height: 844, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
+        await page.goto(`${BASE}${path}`, { waitUntil: "load", timeout: 45_000 });
+        const got = await page.evaluate((want) => {
+          // The folded steps count too.
+          for (const d of document.querySelectorAll("details")) d.open = true;
+          const scrolls = (el) => {
+            for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") return true;
+            return false;
+          };
+          const out = [...document.body.querySelectorAll("*")]
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 1 && r.height > 1 && (r.right > want + 1 || r.left < -1) && !scrolls(el);
+            })
+            .map((el) => `${el.tagName.toLowerCase()} "${el.textContent.trim().slice(0, 30)}" ${Math.round(el.getBoundingClientRect().right)}px`);
+          return { device: document.documentElement.dataset.device, page: document.documentElement.scrollWidth, out: out.slice(0, 5) };
+        }, width);
+        check(group, `fits ${width} px`, got.page <= width && got.out.length === 0 && got.device === (phone ? "phone" : "chrome"), got, { page: path, viewport: device });
+      }
+    } catch (err) {
+      check(group, "widths run", false, String(err?.stack ?? err), { page: path, viewport: device });
+    } finally {
+      await context.close();
+    }
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1508,14 +1553,14 @@ async function checkPrivacyFold(browser, group) {
         const seen = await look();
         if (viewport === "desktop") {
           const [first, second] = seen.columns;
-          check(group, "privacy: all seven rows on a computer, in columns that line up", seen.rows === 7 && seen.visible === 7 && first.every((left, i) => Math.abs(left - second[i]) <= 1), seen, ctx);
+          check(group, "privacy: all eight rows on a computer, in columns that line up", seen.rows === 8 && seen.visible === 8 && first.every((left, i) => Math.abs(left - second[i]) <= 1), seen, ctx);
         } else {
-          check(group, "privacy: three rows on a phone, the other four behind a line", !seen.open && seen.rows === 7 && seen.visible === 3, seen, ctx);
+          check(group, "privacy: three rows on a phone, the other five behind a line", !seen.open && seen.rows === 8 && seen.visible === 3, seen, ctx);
           check(group, `phone: the page stays under ${PHONE_HEIGHT[spec.path]} px`, seen.height < PHONE_HEIGHT[spec.path], `${seen.height} px`, ctx);
           await page.focus("#privacy summary");
           await page.keyboard.press("Enter");
           const opened = await look();
-          check(group, "privacy: the line opens with the keyboard and shows all seven", opened.open && opened.visible === 7, opened, ctx);
+          check(group, "privacy: the line opens with the keyboard and shows all eight", opened.open && opened.visible === 8, opened, ctx);
           await axeInBothSchemes(page, group, "privacy rows open", ctx);
         }
       } catch (err) {
@@ -1899,6 +1944,7 @@ async function main() {
         // The crawl reads the links that the page matrix collected.
         await checkLinks();
       },
+      widths: () => checkWidths(browser),
       files: () => checkSiteFiles(browser),
       pricing: () => checkPricing(browser),
       language: () => checkLanguageSwitch(browser),

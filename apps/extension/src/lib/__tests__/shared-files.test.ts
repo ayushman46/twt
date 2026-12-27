@@ -148,7 +148,7 @@ describe('extension CSP', () => {
     const csp = Object.fromEntries((await policy('build'))!.split('; ').map((d) => [d.split(' ')[0], d.split(' ').slice(1)]));
     expect(csp['img-src']).toEqual(["'self'", 'data:', 'blob:', 'https://*.twimg.com']);
     expect(csp['media-src']).toEqual(["'self'", 'blob:', 'https://*.twimg.com']);
-    expect(csp['connect-src']).toEqual(["'self'", 'https://twtdash.vercel.app', 'https://integrate.api.nvidia.com', 'https://*.twimg.com']);
+    expect(csp['connect-src']).toEqual(["'self'", 'https://twtdash.vercel.app', 'https://integrate.api.nvidia.com', 'https://api.crossref.org', 'https://api.datacite.org', 'https://*.twimg.com']);
     expect(csp['script-src']).toEqual(["'self'"]);
     expect(isXMedia('https://pbs.twimg.com/a.jpg')).toBe(true);
     expect(await policy('serve')).toBeUndefined();

@@ -6,7 +6,8 @@ import { CONTACT, contactNote, LEGAL_EFFECTIVE_DATE, SECURITY_URL } from "@/lib/
 
 export const metadata: Metadata = pageMetadata({
   title: "Terms of Service",
-  description: "The terms for using the twtdash browser extension and website.",
+  description:
+    "The terms for using twtdash, the free browser extension for X bookmarks: your library is yours, X's own terms still apply to your account, and what we can't guarantee.",
   path: "/terms",
 });
 
@@ -46,7 +47,7 @@ export default function TermsPage() {
       </p>
       <p>
         Optional AI features rely on NVIDIA&apos;s API. License keys in older versions are checked by LemonSqueezy. Pictures and videos in
-        your saved posts load from X&apos;s servers. Your use of those services is also subject to their terms. See our{" "}
+        your saved posts load from X&apos;s servers. If you look up the authors of papers, the answers come from Crossref and DataCite; check them before you cite. Your use of those services is also subject to their terms. See our{" "}
         <Link href="/privacy">Privacy Policy</Link> for what is shared with them and when.
       </p>
 

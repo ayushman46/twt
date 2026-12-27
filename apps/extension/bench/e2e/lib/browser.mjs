@@ -164,6 +164,8 @@ export async function newPage(browser, { viewport = 'desktop', theme = 'dark', i
       } catch {
         /* ignore */
       }
+      // A check may answer for another host itself (`page.__qaServe = (req) => boolean`).
+      if (page.__qaServe?.(req)) return;
       if (req.resourceType() === 'image') {
         return void req.respond({ status: 200, contentType: 'image/png', body: PLACEHOLDER_PNG, headers: { 'access-control-allow-origin': '*' } }).catch(() => undefined);
       }

@@ -209,7 +209,7 @@ try {
       const [a, b, control] = [await asks(old), await asks(manifest), await asks({ ...manifest, permissions: [...manifest.permissions, 'tabs'] })];
       if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`before ${JSON.stringify(a)}, now ${JSON.stringify(b)}`);
       if (JSON.stringify(control) === JSON.stringify(b)) throw new Error('the check does not notice a new permission');
-      if (manifest.omnibox?.keyword !== 'tw' || old.omnibox) throw new Error('not the builds to compare');
+      if (manifest.omnibox?.keyword !== 'tw' || JSON.stringify({ ...old, version: '' }) === JSON.stringify({ ...manifest, version: '' })) throw new Error('not the builds to compare');
       return { data: { asks: b } };
     });
 } finally {

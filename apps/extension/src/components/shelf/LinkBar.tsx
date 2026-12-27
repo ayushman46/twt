@@ -2,9 +2,8 @@ import { Toolbar } from 'radix-ui';
 import { CircleCheck, CircleDot, Download, Quote, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentPropsWithRef } from 'react';
 import { useT } from '@/i18n';
-import type { CiteFormat } from '@/lib/shelf-cite';
 import { dropBottomBar, setBottomBar } from '@/lib/scroll-room';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from '../ui/overlays';
+import { Tip } from '../ui/overlays';
 import { Button, cn } from '../ui/primitives';
 
 const PHONE = '(max-width: 639px)';
@@ -24,7 +23,7 @@ interface LinkBarProps {
   allRead: boolean;
   onAll: () => void;
   onRead: () => void;
-  onCite: (format: CiteFormat, how: 'copy' | 'save') => void;
+  onCite: () => void;
   onMarkdown: () => void;
   onClose: () => void;
 }
@@ -70,8 +69,7 @@ export function LinkBar({ count, total, allRead, onAll, onRead, onCite, onMarkdo
   }, [phone]);
 
   const none = !count;
-  const cls = phone ? 'h-11 flex-1 px-2 text-fg-2' : 'active:text-fg data-[state=open]:bg-active data-[state=open]:text-fg';
-  const row = 'pointer-coarse:h-11';
+  const cls = phone ? 'h-11 flex-1 px-2 text-fg-2' : 'active:text-fg';
 
   const said = (
     <span data-bulk-count className={cn('font-medium whitespace-nowrap text-fg tabular-nums', phone ? 'min-w-0 flex-1 truncate pl-3 text-[15px]' : 'px-2 text-[13px]')}>
@@ -102,23 +100,11 @@ export function LinkBar({ count, total, allRead, onAll, onRead, onCite, onMarkdo
           {allRead ? <CircleDot /> : <CircleCheck />} {t(allRead ? 'shelf.actUnread' : 'shelf.actRead')}
         </Button>
       </Item>
-      <Menu>
-        <MenuTrigger asChild disabled={none}>
-          <Item disabled={none}>
-            <Button size="sm" variant="ghost" className={cls} disabled={none}>
-              <Quote /> {t('shelf.cite')}
-            </Button>
-          </Item>
-        </MenuTrigger>
-        <MenuContent side="top" align="center" className="w-64">
-          <MenuItem className={row} onSelect={() => onCite('bibtex', 'copy')}>{t('shelf.citeCopy', { format: 'BibTeX' })}</MenuItem>
-          <MenuItem className={row} onSelect={() => onCite('ris', 'copy')}>{t('shelf.citeCopy', { format: 'RIS' })}</MenuItem>
-          <MenuSeparator />
-          <MenuItem className={row} onSelect={() => onCite('bibtex', 'save')}>{t('shelf.citeSave', { format: 'BibTeX (.bib)' })}</MenuItem>
-          <MenuItem className={row} onSelect={() => onCite('ris', 'save')}>{t('shelf.citeSave', { format: 'RIS (.ris)' })}</MenuItem>
-          <p className="px-2.5 pt-1 pb-1.5 text-[12px] leading-[18px] text-muted">{t('shelf.citeNote')}</p>
-        </MenuContent>
-      </Menu>
+      <Item disabled={none}>
+        <Button size="sm" variant="ghost" className={cls} disabled={none} onClick={onCite} aria-haspopup="dialog">
+          <Quote /> {t('shelf.cite')}
+        </Button>
+      </Item>
       <Item disabled={none}>
         <Button size="sm" variant="ghost" className={cls} disabled={none} onClick={onMarkdown}>
           <Download /> {t('shelf.saveList')}

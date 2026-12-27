@@ -47,8 +47,77 @@ const XMark = () => (
   </span>
 );
 
-/** Step 2: the unzipped folder, with manifest.json in it. */
-export function FolderFigure({ folder }: { folder: string[] }) {
+/** A line of a dialog's own text, and its buttons at the bottom right: the last one is the one to press. */
+function DialogButtons({ labels }: { labels: string[] }) {
+  return (
+    <div className="mt-3 flex justify-end gap-2.5">
+      {labels.map((label, i) => (
+        <span key={label} className={clsx("rounded-md border border-line-strong bg-panel px-3 py-1", i === 0 ? clsx("text-fg", ring) : "text-muted")}>
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Step 2 on Windows: the "Extract All" box, with the path to change and the button to press. */
+function ExtractFigure() {
+  return (
+    <Frame>
+      <div lang="en" className="border-b border-line bg-panel-2 px-3 py-2 text-muted">
+        Extract Compressed (Zipped) Folders
+      </div>
+      <div lang="en" className="p-3.5">
+        <div>Files will be extracted to this folder:</div>
+        <div className="mt-2 truncate rounded border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-[12px] text-muted">
+          …\<span className="rounded-sm bg-(--mark) text-fg">Documents\twtdash</span>
+        </div>
+        <DialogButtons labels={["Extract", "Cancel"]} />
+      </div>
+    </Frame>
+  );
+}
+
+/** Step 2, for the visitor's system. */
+export function UnzipFigure() {
+  return (
+    <>
+      <div className="on-windows">
+        <ExtractFigure />
+      </div>
+      <div className="off-windows">
+        <FolderFigure folder={["Documents", "twtdash"]} />
+      </div>
+    </>
+  );
+}
+
+/** Step 4: the folder picker that "Load unpacked" opens. */
+export function PickerFigure() {
+  return (
+    <Frame>
+      <div lang="en" className="flex items-center gap-1.5 border-b border-line bg-panel-2 px-3 py-2 text-muted">
+        <Folder className="size-3.5 shrink-0" />
+        Documents
+      </div>
+      <div lang="en" className="p-3.5">
+        <div className="flex items-center gap-2 rounded bg-panel-3 px-2 py-1.5 text-fg">
+          <Folder className="size-3.5 shrink-0 text-muted" />
+          twtdash
+        </div>
+        <div className="off-mac">
+          <DialogButtons labels={["Select Folder", "Cancel"]} />
+        </div>
+        <div className="on-mac">
+          <DialogButtons labels={["Select", "Cancel"]} />
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+/** Step 2 elsewhere: the unzipped folder, with manifest.json in it. */
+function FolderFigure({ folder }: { folder: string[] }) {
   return (
     <Frame>
       <div className="flex items-center gap-1 border-b border-line bg-panel-2 px-3 py-2 text-muted">
@@ -82,7 +151,7 @@ export function FolderFigure({ folder }: { folder: string[] }) {
   );
 }
 
-/** Step 3: the address bar. */
+/** Step 3: the address bar… */
 export function AddressBarFigure({ url }: { url: string }) {
   return (
     <Frame>
@@ -96,7 +165,7 @@ export function AddressBarFigure({ url }: { url: string }) {
   );
 }
 
-/** Steps 4 and 5: Chrome's extensions page with Developer mode on and its three buttons. */
+/** …and, in steps 3 and 4, Chrome's extensions page with Developer mode on and its three buttons. */
 export function ExtensionsPageFigure({ focus }: { focus: "developer-mode" | "load-unpacked" }) {
   return (
     <Frame>
@@ -126,7 +195,7 @@ export function ExtensionsPageFigure({ focus }: { focus: "developer-mode" | "loa
   );
 }
 
-/** Step 6: the puzzle-piece menu with the pin next to twtdash. */
+/** First sync: the puzzle-piece menu with the pin next to twtdash. */
 export function PinFigure() {
   return (
     <Frame>
@@ -156,8 +225,8 @@ export function PinFigure() {
   );
 }
 
-/** First sync, step 1–2: the welcome tab twtdash opens, with its sync button. */
-export function WelcomeFigure({ tab, title, button }: { tab: string; title: string; button: string }) {
+/** The tab twtdash opens once it is installed, with the button to press now: the samples, or the first sync. */
+export function WelcomeFigure({ tab, title, sync, samples, focus }: { tab: string; title: string; sync: string; samples: string; focus: "sync" | "samples" }) {
   return (
     <Frame>
       <Tabs tabs={[{ label: tab, icon: <LogoMark className="size-3.5 shrink-0" />, active: true }]} />
@@ -165,15 +234,16 @@ export function WelcomeFigure({ tab, title, button }: { tab: string; title: stri
         <div className="text-[14px] font-semibold text-fg">{title}</div>
         <div className="mt-1.5 h-2 w-4/5 rounded-full bg-panel-3" />
         <div className="mt-1.5 h-2 w-3/5 rounded-full bg-panel-3" />
-        <span className={clsx("mt-4 inline-flex h-8 items-center rounded-md bg-ink px-3 text-[12.5px] font-medium text-ink-fg", ring)}>
-          {button}
-        </span>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <span className={clsx("inline-flex h-8 items-center rounded-md bg-ink px-3 text-[12.5px] font-medium text-ink-fg", focus === "sync" && ring)}>{sync}</span>
+          <span className={clsx("rounded px-1.5 py-0.5 text-fg underline decoration-line-strong underline-offset-4", focus === "samples" && ring)}>{samples}</span>
+        </div>
       </div>
     </Frame>
   );
 }
 
-/** First sync, step 3: the X tab stays in front while twtdash's panel counts up. */
+/** First sync: the X tab stays in front while twtdash's panel counts up. */
 export function KeepInFrontFigure({ xTab, appTab, syncing, hint }: { xTab: string; appTab: string; syncing: string; hint: string }) {
   return (
     <Frame>

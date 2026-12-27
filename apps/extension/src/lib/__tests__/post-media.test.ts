@@ -60,15 +60,21 @@ it.each([false, true])('a poll saved without votes shows its answers and no numb
 it.each([
   ['beside a photo and a video', [photo, video, noFile], 2],
   ['on its own', [noFile], 0],
-])('a click on a video without a file opens its own still: %s', async (_, media, at) => {
+  ['of a sample post', [noFile], 0],
+])('a click on a video without a file opens its own still, and says why: %s', async (_, media, at) => {
+  const sample = _.includes('sample');
+  const post = { id: sample ? 'demo-001' : '1', url: 'https://x.com/a/status/1', createdAt: 0, author: { name: 'A', handle: 'a' }, media };
   const { window, document } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>');
   Object.assign(window, { innerHeight: 800, innerWidth: 1200, devicePixelRatio: 1 });
   for (const [name, value] of Object.entries({ window, document, HTMLElement: window.HTMLElement, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })) vi.stubGlobal(name, value);
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(document.getElementById('root')!);
-  await act(async () => root.render(createElement(MediaGrid, { media })));
+  await act(async () => root.render(createElement(MediaGrid, { media, post })));
   await act(async () => void document.querySelectorAll('button')[at]!.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true })));
   const shown = [...document.querySelectorAll('[data-lightbox] img')].map((i) => i.getAttribute('src'));
+  const note = document.querySelector('[data-still-note]')!;
+  expect(note.textContent).toContain(en[sample ? 'media.stillSample' : 'media.stillVideo']);
+  expect(note.querySelector('a')?.getAttribute('href') ?? null).toBe(sample ? null : post.url);
   await act(async () => root.unmount());
   expect(shown.length).toBeGreaterThan(0);
   for (const src of shown) expect(src).toContain('/media/c');

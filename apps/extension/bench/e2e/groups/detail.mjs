@@ -130,17 +130,83 @@ export async function pictures(suite, browser, base) {
     return { note: sizes.join(' / ') };
   });
 
-  await suite.check('the docked reader shows a line on its edge while the keyboard is in it', async () => {
+  await suite.check('the picture on screen is saved under a name that says whose it is; when it cannot be had, that is said', async () => {
+    const { c, page, id } = await open('desktop', 'detail:save');
+    const post = await idbGet(page, 'bookmarks', id);
+    const day = await page.evaluate((at) => { const d = new Date(at); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); }, post.createdAt);
+    await page.evaluate(() => {
+      window.__saved = [];
+      window.__fail = false;
+      window.__asked = [];
+      const png = () => new Response(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (x) => x.charCodeAt(0)), { headers: { 'content-type': 'image/png' } });
+      window.fetch = async (u, o) => (window.__asked.push([String(u), o?.credentials]), window.__fail ? new Response('', { status: 500 }) : png());
+      HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); };
+    });
+    await page.click(`main article[data-id="${id}"] button[aria-label$="Picture number 1"]`);
+    await state(page, 'ready');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => /^2 of 4/.test(document.querySelector('[data-lightbox] [role="status"]').textContent), { timeout: 3000 });
+    await state(page, 'ready');
+    await page.click('[data-lightbox] [data-save-picture]');
+    await page.waitForFunction(() => window.__saved.length, { timeout: 3000 });
+    assertEq(await page.evaluate(() => window.__saved.join()), `${post.author.handle}-${day}-2.png`, 'file');
+    assertEq(JSON.stringify(await page.evaluate(() => window.__asked)), JSON.stringify([['https://pbs.twimg.com/media/QA2?format=jpg&name=orig', 'omit']]), 'asked of X');
+    assertEq(await page.$eval('[data-lightbox] a[href*="name=orig"]', (a) => a.href), 'https://pbs.twimg.com/media/QA2?format=jpg&name=orig', 'original');
+    await page.evaluate(() => (window.__fail = true));
+    await page.click('[data-lightbox] [data-save-picture]');
+    await page.waitForFunction(() => /Couldn’t get this picture/.test(document.querySelector('[data-lightbox]').innerText), { timeout: 3000 });
+    // In a narrow window nothing in the bar lies over anything else.
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await page.setViewport({ width, height: 800 });
+      await sleep(100);
+      const over = await page.evaluate(() => {
+        const r = [...document.querySelectorAll('[data-lightbox] > button, [data-lightbox] > div > a, [data-lightbox] > div > button, [data-lightbox] > p[role=status]')].map((e) => e.getBoundingClientRect()).filter((x) => x.top < 100);
+        return r.some((a, i) => a.left < 0 || a.right > innerWidth || r.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+      });
+      assert(!over, `${width}px: the viewer’s buttons overlap or are cut`);
+    }
+    await page.close();
+    suite.untrack(c);
+  });
+
+  await suite.check('a video without its file says so and leads to the post on X; one of a sample post says it is a sample', async () => {
+    const { c, page, id } = await open('desktop', 'detail:still');
+    const post = await idbGet(page, 'bookmarks', id);
+    for (const own of [false, true]) {
+      const row = { ...post, id: own ? '1800000000000000001' : id, url: 'https://x.com/qa/status/1800000000000000001', savedAt: Date.now() + 1000, media: [{ type: 'video', url: 'https://pbs.twimg.com/media/V1.jpg', width: 1600, height: 1000, alt: 'A still' }], updatedAt: Date.now() };
+      await idbPut(page, 'bookmarks', [row]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`main article[data-id="${row.id}"] button[aria-label$="A still"]`);
+      await settle(page);
+      await page.click(`main article[data-id="${row.id}"] button[aria-label$="A still"]`);
+      await page.waitForSelector('[data-still-note]');
+      const note = await page.$eval('[data-still-note]', (e) => [e.innerText, e.querySelector('a')?.href]);
+      if (own) assert(/didn’t include the video/.test(note[0]) && note[1] === row.url, JSON.stringify(note));
+      else assert(/sample post/.test(note[0]) && !note[1], JSON.stringify(note));
+      assertEq((await axeViolations(page, '[data-lightbox]')).join(), '', 'axe');
+      await page.keyboard.press('Escape');
+      await closed(page);
+    }
+    await page.close();
+    suite.untrack(c);
+  });
+
+  await suite.check('the docked reader shows a mark on its edge while the keyboard is in it, and none after a click', async () => {
     const c = await demoPage(browser, suite, base, { hash: '#/library/all', label: 'detail:line' });
     const { page } = c;
-    await page.$eval('main article[data-id]', (e) => e.click());
+    const id = await page.$eval('main article[data-id]', (e) => e.dataset.id);
+    const box = await page.$eval('main article[data-id]', (e) => { const r = e.getBoundingClientRect(); return [r.left + 60, r.bottom - 8]; });
+    await page.mouse.click(...box);
     await page.waitForSelector('[data-detail]');
     await sleep(400);
     const line = () => page.$eval('[data-detail]', (e) => getComputedStyle(e, '::before').opacity);
-    await page.focus('[data-detail] header button:not([disabled])');
+    assertEq(await line(), '0', 'opened with the mouse');
+    assert(await page.$eval('[data-detail]', (e) => parseFloat(getComputedStyle(e, '::before').height) < 40), 'as tall as the pane');
+    await page.keyboard.press('Tab');
     await sleep(250);
-    assertEq(await line(), '1', 'with the focus inside');
-    await page.focus('main article[data-id]');
+    assert(await page.$eval('[data-detail]', (e) => e.contains(document.activeElement)), 'Tab left the pane');
+    assertEq(await line(), '1', 'with the keyboard inside');
+    await page.focus(`main article[data-id="${id}"]`);
     await sleep(250);
     assertEq(await line(), '0', 'with the focus on a tile');
     await page.close();

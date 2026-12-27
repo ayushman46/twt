@@ -201,7 +201,7 @@ export interface HomeMemory {
   found?: boolean;
 }
 
-/** The first search is offered on this many visits, or until it was used. */
+/** Help with the first search may still come on this many visits, or until something was searched for. */
 export const FIRST_VISITS = 3;
 
 export const HOME_KEY = 'twtdash:home';

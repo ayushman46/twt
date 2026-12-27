@@ -43,7 +43,7 @@ const OVERLAY = () => {
     root.id = '__demo';
     root.innerHTML = `
       <div id="__cur" style="position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(242,242,240,.92);box-shadow:0 0 0 1.5px rgba(12,12,13,.55),0 2px 8px rgba(0,0,0,.35);z-index:2147483647;pointer-events:none;transition:transform .12s ease-out;transform:translate(-100px,-100px)"></div>
-      <div id="__cap" style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(8px);opacity:0;transition:opacity .25s ease-out,transform .25s ease-out;z-index:2147483646;pointer-events:none;padding:10px 18px;border-radius:12px;background:#141416;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 48px -16px rgba(0,0,0,.7);color:#f2f2f0;font:500 16px/1.4 'Geist Variable',ui-sans-serif,system-ui,'Nirmala UI',sans-serif;letter-spacing:-.01em;white-space:nowrap"></div>`;
+      <div id="__cap" style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(8px);opacity:0;transition:opacity .25s ease-out,transform .25s ease-out;z-index:2147483646;pointer-events:none;padding:10px 18px;border-radius:12px;background:#141416;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 48px -16px rgba(0,0,0,.7);color:#f2f2f4;font:500 16px/1.4 'Geist Variable',ui-sans-serif,system-ui,'Nirmala UI',sans-serif;letter-spacing:-.01em;white-space:nowrap"></div>`;
     document.documentElement.appendChild(root);
     const cur = document.getElementById('__cur');
     let x = -100;
@@ -259,11 +259,11 @@ try {
   await page.evaluate(() => {
     const end = document.createElement('div');
     end.style.cssText = 'position:fixed;inset:0;z-index:2147483645;display:grid;place-items:center;background:#0c0c0d;opacity:0;transition:opacity .5s ease-out;font-family:"Geist Variable",ui-sans-serif,system-ui,sans-serif';
-    end.innerHTML = `<div style="text-align:center;color:#f2f2f0">
+    end.innerHTML = `<div style="text-align:center;color:#f2f2f4">
       <svg viewBox="0 0 128 128" width="76" height="76" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#3D5BD9"/><path transform="translate(-2 0)" d="M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z" fill="#fff"/><rect x="52" y="49" width="24" height="9" rx="4.5" fill="#3D5BD9"/></svg>
       <div style="margin-top:22px;font-size:44px;font-weight:600;letter-spacing:-.03em">twtdash</div>
       <div style="margin-top:8px;font-size:19px;color:#8f8f8a">Your X bookmarks, organized.</div>
-      <div style="margin-top:28px;font-size:15px;color:#cfcfcb">twtdash.vercel.app</div></div>`;
+      <div style="margin-top:28px;font-size:15px;color:#cfcfd1">twtdash.vercel.app</div></div>`;
     document.body.appendChild(end);
     requestAnimationFrame(() => (end.style.opacity = '1'));
   });
@@ -276,7 +276,7 @@ try {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', webm, '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-pix_fmt', 'yuv420p', '-r', '30', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
 
   // Poster: the clean library frame with a quiet play button.
-  const play = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><g transform="translate(${W / 2},${H / 2})"><circle r="44" fill="rgba(12,12,13,0.78)" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/><path d="M-11 -17 L21 0 L-11 17 Z" fill="#f2f2f0"/></g></svg>`);
+  const play = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><g transform="translate(${W / 2},${H / 2})"><circle r="44" fill="rgba(12,12,13,0.78)" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/><path d="M-11 -17 L21 0 L-11 17 Z" fill="#f2f2f4"/></g></svg>`);
   await sharp(join(work, 'poster.png')).composite([{ input: play }]).webp({ quality: 88 }).toFile(join(media, 'demo-poster.webp'));
   console.log(`wrote ${mp4} and demo-poster.webp`);
 } finally {

@@ -5,9 +5,10 @@ import { DEMO_PREFIX, removeDemoData } from '@/lib/demo';
 import { isSyncActive } from '@/lib/storage';
 import { primaryAction } from '@/lib/sync-status';
 import { useLibrary } from '@/hooks/library';
-import { navigate } from '@/hooks/route';
+import { navigate, useRoute } from '@/hooks/route';
 import { useSyncSnapshot, useSyncView } from '@/hooks/sync';
 import { startSync } from './SyncControl';
+import { cn } from './ui/primitives';
 
 /** A link may wrap inside itself or move to a second line on a phone: no language can widen the page. */
 const LINK = 'max-w-full rounded text-left sm:shrink-0 font-medium text-fg-2 underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-fg hover:decoration-current max-sm:py-2';
@@ -40,6 +41,8 @@ const flag = () => {
 export function DemoBanner() {
   useT();
   const lib = useLibrary();
+  // On a phone Home's own "Sync bookmarks" is right above.
+  const home = useRoute().page === 'home';
   const demo = useMemo(() => lib.bookmarks.filter((b) => b.id.startsWith(DEMO_PREFIX)).length, [lib.bookmarks]);
   const own = lib.bookmarks.length - demo;
   const { state } = useSyncSnapshot();
@@ -83,7 +86,7 @@ export function DemoBanner() {
       </p>
       {/* With real posts already in the library there is nothing to start: only the way out is offered. */}
       {mixed || waiting ? null : (
-        <button type="button" className={LINK} onClick={() => void startSync('bookmark', 'full')}>
+        <button type="button" data-action="demo-sync" className={cn(LINK, home && 'max-sm:hidden')} onClick={() => void startSync('bookmark', 'full')}>
           {t('demo.sync')}
         </button>
       )}

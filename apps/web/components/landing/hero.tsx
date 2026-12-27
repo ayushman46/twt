@@ -22,7 +22,7 @@ export function Hero({ dict }: { dict: Dictionary }) {
   const first = { posts: posts.map((post) => ({ ...post, more: undefined })), terms };
 
   return (
-    <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-12">
+    <section aria-labelledby="hero-title" className="container-page pb-14 pt-8 sm:pb-20 sm:pt-14 lg:pb-12 lg:pt-10">
       <div className="hero-head grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,23.75rem)] lg:items-end xl:gap-x-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <h1
           id="hero-title"
@@ -40,12 +40,13 @@ export function Hero({ dict }: { dict: Dictionary }) {
         <div className="lg:pb-1.5">
           <p className="max-w-xl text-pretty text-[17px] leading-relaxed text-fg-2">{t.description}</p>
           <div className="mt-6">
-            <InstallCta dict={dict} sendNote={dict.send.note} />
+            <InstallCta dict={dict} sendNote={dict.send.note} full />
           </div>
         </div>
       </div>
 
-      <div className="mt-8 sm:mt-12">
+      {/* The install guide links here: a way to try twtdash before installing it. */}
+      <div id="try" className="mt-8 sm:mt-12">
         <LiveSearch t={dict.demo} categories={categories} total={DEMO_POSTS.length} first={first} />
         <p className="mt-3 max-w-3xl text-pretty text-[13.5px] leading-relaxed text-muted lg:ml-[208px] lg:max-w-none">{dict.demo.caption}</p>
       </div>

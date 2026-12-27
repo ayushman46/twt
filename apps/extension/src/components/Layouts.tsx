@@ -863,7 +863,7 @@ const GalleryTile = memo(function GalleryTile({ tile, selected, current, selectM
 });
 
 /** Two pictures beside each other on every phone, also the narrowest, and wide ones on a desk. */
-function galleryColumns() {
+export function galleryColumns() {
   const width = window.innerWidth;
   return width < 480 ? { min: 130, max: 2, gap: 8 } : width < 768 ? { min: 200, max: 12, gap: 8 } : width < 1024 ? { min: 200, max: 12, gap: 12 } : { min: 240, max: 12, gap: 12 };
 }

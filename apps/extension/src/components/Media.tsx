@@ -1,9 +1,12 @@
-import { ChevronLeft, ChevronRight, LoaderCircle, Play, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, LoaderCircle, Play, X } from 'lucide-react';
 import { Dialog as D } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useT } from '@/i18n';
+import { DEMO_PREFIX } from '@/lib/demo-images';
 import { fmtDuration, mediaUrl } from '@/lib/format';
 import { useOverlayHistory } from '@/lib/menu-history';
+import { canCopyPicture, copyPicture, originalUrl, savePicture, type MediaPost } from '@/lib/save-picture';
 import type { Media } from '@/lib/types';
 import { Button, cn } from './ui/primitives';
 
@@ -76,9 +79,10 @@ function Tile({ m, onOpen, className, tall, whole, onRatio }: { m: Media; onOpen
 
 /**
  * `all`: every picture of the post, for the viewer, where the page shows only some of them.
+ * `post`: whose pictures these are, for saving them and for the way to X. `tools`: "Save picture" on each picture itself, too.
  * `fit` (px): a single picture is shown whole, no taller than this, at the left edge. Two or more keep the grid.
  */
-export function MediaGrid({ media, all = media, className, compact, fit }: { media: Media[]; all?: Media[]; className?: string; compact?: boolean; fit?: number }) {
+export function MediaGrid({ media, all = media, post, tools, className, compact, fit }: { media: Media[]; all?: Media[]; post?: MediaPost; tools?: boolean; className?: string; compact?: boolean; fit?: number }) {
   const [open, setOpen] = useState<number | null>(null);
   const [loadedRatio, setLoadedRatio] = useState<number | null>(null);
   if (!media.length) return null;
@@ -98,13 +102,49 @@ export function MediaGrid({ media, all = media, className, compact, fit }: { med
         style={whole ? { aspectRatio: String(wholeRatio), width: `min(100%, ${Math.round(fit * wholeRatio)}px)` } : n === 1 ? { aspectRatio: String(Math.max(0.75, Math.min(ratio, 2))), maxHeight: compact ? 260 : 440 } : { aspectRatio: n === 2 ? '16 / 9' : '4 / 3' }}
       >
         {items.map((m, i) => (
-          <Tile key={m.url + i} m={m} tall={n === 1} whole={whole} onRatio={whole && !known ? setLoadedRatio : undefined} onOpen={() => setOpen(i)} className={cn(n === 3 && i === 0 && 'row-span-2')} />
+          <div key={m.url + i} className={cn('group/pic relative size-full min-h-0', n === 3 && i === 0 && 'row-span-2')}>
+            <Tile m={m} tall={n === 1} whole={whole} onRatio={whole && !known ? setLoadedRatio : undefined} onOpen={() => setOpen(i)} />
+            {tools && post ? <TileTool m={m} post={post} /> : null}
+          </div>
         ))}
       </div>
       {open !== null ? (
-        <Lightbox thumb={n === 1 ? 'large' : 'medium'} media={photos} index={Math.max(0, photos.indexOf(items[open]!))} onClose={() => setOpen(null)} />
+        <Lightbox thumb={n === 1 ? 'large' : 'medium'} media={photos} post={post} index={Math.max(0, photos.indexOf(items[open]!))} onClose={() => setOpen(null)} />
       ) : null}
     </>
+  );
+}
+
+/** On the picture itself in the reader: while the pointer or the focus is on it, always where there is no pointer. A video that plays here opens as a file. */
+function TileTool({ m, post }: { m: Media; post: MediaPost }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const className =
+    'absolute top-2 right-2 grid size-9 place-items-center rounded-lg bg-black/65 text-white opacity-0 transition-opacity duration-150 group-hover/pic:opacity-100 group-focus-within/pic:opacity-100 hover:bg-black/85 focus-visible:outline-white pointer-coarse:size-11 [@media(hover:none)]:opacity-100';
+  if (plays(m))
+    return (
+      <a href={originalUrl(m)} target="_blank" rel="noreferrer noopener" className={className} title={t('media.openVideoFile')} aria-label={t('media.openVideoFile')}>
+        <ExternalLink className="size-4" />
+      </a>
+    );
+  return (
+    <button
+      type="button"
+      data-save-picture
+      className={className}
+      title={t('media.save')}
+      aria-label={t('media.save')}
+      aria-busy={busy}
+      onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        const ok = await savePicture(post, m);
+        setBusy(false);
+        if (!ok) toast.error(t('media.saveFailed'), { action: { label: t('media.openOriginal'), onClick: () => window.open(originalUrl(m), '_blank', 'noopener,noreferrer') } });
+      }}
+    >
+      {busy ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : <Download className="size-4" />}
+    </button>
   );
 }
 
@@ -177,7 +217,62 @@ function Picture({ m, thumb, big, onReady }: { m: Media; thumb: Size; big: Size;
 
 const ROUND = 'grid size-11 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-white';
 
-export function Lightbox({ media, index, thumb = 'medium', onClose }: { media: Media[]; index: number | null; thumb?: Size; onClose: () => void }) {
+/** Words from 768px, where they fit beside the picture's number. */
+const TOOL = 'flex h-11 items-center justify-center gap-2 rounded-full bg-black/60 px-3.5 text-[13px] text-white hover:bg-black/80 focus-visible:outline-white max-md:w-11 max-md:px-0 [&_svg]:size-[18px]';
+
+/** For the picture on screen. */
+function Tools({ m, post }: { m: Media; post: MediaPost }) {
+  const t = useT();
+  const [busy, setBusy] = useState<'save' | 'copy' | null>(null);
+  const [said, setSaid] = useState<'copied' | 'saveFailed' | 'copyFailed' | null>(null);
+  const run = async (what: 'save' | 'copy') => {
+    if (busy) return;
+    setBusy(what);
+    setSaid(null);
+    const ok = await (what === 'save' ? savePicture(post, m) : copyPicture(m));
+    setBusy(null);
+    // A saved file shows in the browser itself.
+    setSaid(ok ? (what === 'copy' ? 'copied' : null) : what === 'save' ? 'saveFailed' : 'copyFailed');
+  };
+  const wait = <LoaderCircle className="motion-safe:animate-spin" />;
+  return (
+    <div className="absolute top-4 right-17 flex gap-2" onClick={(e) => e.stopPropagation()}>
+      <a href={originalUrl(m)} target="_blank" rel="noreferrer noopener" className={TOOL} title={t('media.openOriginal')}>
+        <ExternalLink aria-hidden /> <span className="max-md:sr-only">{t('media.openOriginal')}</span>
+      </a>
+      {canCopyPicture() ? (
+        <button type="button" className={TOOL} title={t('media.copy')} onClick={() => void run('copy')}>
+          {busy === 'copy' ? wait : said === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />} <span className="max-md:sr-only">{t('media.copy')}</span>
+        </button>
+      ) : null}
+      <button type="button" data-save-picture className={TOOL} title={t('media.save')} onClick={() => void run('save')}>
+        {busy === 'save' ? wait : <Download aria-hidden />} <span className="max-md:sr-only">{t('media.save')}</span>
+      </button>
+      {/* Here, not in a toast: those are under this dialog. */}
+      <p role="status" className={cn('absolute top-full right-0 mt-2 w-max max-w-[min(80vw,320px)] rounded-lg bg-black/80 px-3 py-2 text-[13px] leading-5 text-white', !said && 'sr-only')}>
+        {said ? t(`media.${said}`) : ''}
+      </p>
+    </div>
+  );
+}
+
+/** What is here is only the still of a video: says why, and where the video is. */
+function StillNote({ m, post }: { m: Media; post?: MediaPost }) {
+  const t = useT();
+  const sample = !!post?.id.startsWith(DEMO_PREFIX);
+  return (
+    <div data-still-note className="flex max-w-xl flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl bg-black/80 px-4 py-3 text-[13px] leading-5 text-white" onClick={(e) => e.stopPropagation()}>
+      <p className="min-w-0 text-pretty">{t(sample ? 'media.stillSample' : m.type === 'gif' ? 'media.stillGif' : 'media.stillVideo')}</p>
+      {post && !sample ? (
+        <a href={post.url} target="_blank" rel="noreferrer noopener" className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-white px-3 font-medium text-black hover:bg-white/85 focus-visible:outline-white pointer-coarse:h-11">
+          <ExternalLink aria-hidden className="size-4" /> {t('common.openOnX')}
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+export function Lightbox({ media, post, index, thumb = 'medium', onClose }: { media: Media[]; post?: MediaPost; index: number | null; thumb?: Size; onClose: () => void }) {
   const t = useT();
   const [i, setI] = useState(index ?? 0);
   useEffect(() => {
@@ -233,7 +328,12 @@ export function Lightbox({ media, index, thumb = 'medium', onClose }: { media: M
           <D.Close className={cn(ROUND, 'absolute top-4 right-4')} aria-label={t('common.close')}>
             <X className="size-5" />
           </D.Close>
-          {m?.alt ? <p className="pointer-events-none absolute bottom-6 mx-4 line-clamp-3 max-w-2xl rounded-lg bg-black/75 px-3 py-2 text-center text-[13px] leading-5 text-white">{m.alt}</p> : null}
+          {/* After Close, which has the focus when a single picture opens. */}
+          {m && post ? <Tools key={`tools ${m.url}`} m={m} post={post} /> : null}
+          <div className="pointer-events-none absolute bottom-6 mx-4 flex flex-col items-center gap-2 [&>[data-still-note]]:pointer-events-auto">
+            {m?.alt ? <p className="line-clamp-3 max-w-2xl rounded-lg bg-black/75 px-3 py-2 text-center text-[13px] leading-5 text-white">{m.alt}</p> : null}
+            {m && m.type !== 'photo' ? <StillNote m={m} post={post} /> : null}
+          </div>
         </D.Content>
       </D.Portal>
     </D.Root>

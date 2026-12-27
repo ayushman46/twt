@@ -10,11 +10,12 @@
  * Precise first, forgiving second. Posts with every word as typed (whole, or the start of a word) come
  * first. Then its other forms (restoring, restored), the same word in the other script or in English, words of
  * its family (contaminated, contamination), words found inside longer ones, and the post's category or collection.
- * Only when nothing at all matches is a word taken for a typing slip.
+ * Only when nothing at all matches is a word taken for a typing slip, or are words that mean nearly the same looked for.
  */
 import { equivalentsOf, latinPattern, sameSound, soundOf, type Sound, type WordForm } from './crossscript';
 import { perfStat } from './perf';
-import { FILLERS, JOINERS, oneEditApart } from './query';
+import { FILLERS, FILLERS_BESIDE_OR, heldTogether, JOINERS, oneEditApart } from './query';
+import { relatedTo } from './related-words';
 import { FIELDS, foldText, hasPhrase, isShort, isWordAt, postText, quality, tokenize, type PostText } from './search-text';
 import type { Bookmark } from './types';
 import { familyOf, isListedWord, wordsOf } from './word-forms';
@@ -262,6 +263,8 @@ interface Wanted {
   worth: number;
   scores: Float32Array;
   seen?: Set<string>;
+  /** How many of them to collect. */
+  most?: number;
 }
 
 /** Raise the scores of posts that have one of the words. Only words with the same first two letters are looked at. */
@@ -271,7 +274,7 @@ function scanWords(view: View, wanted: Wanted[]) {
   view.blocks.forEach((block, b) => {
     const { text, starts, entries } = block;
     const { at, from } = wordsIn(block);
-    for (const { form, bucket, worth, scores, seen } of looks) {
+    for (const { form, bucket, worth, scores, seen, most = MAX_SEEN } of looks) {
       let post = 0;
       for (let k = from[bucket]!; k < from[bucket + 1]!; k++) {
         const i = at[k]!;
@@ -282,7 +285,7 @@ function scanWords(view: View, wanted: Wanted[]) {
         while (f < ends.length && ends[f]! <= i - starts[post]!) f++;
         const value = worth + WEIGHTS[f]!;
         if (value > scores[b * BLOCK + post]!) scores[b * BLOCK + post] = value;
-        if (seen && seen.size < MAX_SEEN) {
+        if (seen && seen.size < most) {
           let end = i + form.base.length;
           while (isWordAt(text, end)) end++;
           seen.add(text.slice(i, end));
@@ -351,14 +354,18 @@ type Group = Scored[][];
 
 /**
  * The words of a search in groups. OR (or |) joins the words on either side of it; one that joins nothing is dropped,
- * and so are words like "in" and "ki" (`FILLERS`), unless there is nothing else to look for.
+ * and so are words like "in" and "ki" (`FILLERS`) and "that tweet about" (`heldTogether`), unless there is nothing else to look for.
  */
 function groupsOf(text: string, skipFillers = true): string[][][] {
   const items: Array<'or' | string[]> = [];
-  for (const w of text.split(/\s+/)) {
+  const typed = text.split(/\s+/).filter(Boolean);
+  const held = skipFillers ? heldTogether(typed) : [];
+  const fillers = typed.some((w) => w === 'OR' || w === '|') ? FILLERS_BESIDE_OR : FILLERS;
+  for (const [i, w] of typed.entries()) {
     if (w === 'OR' || w === '|') items.push('or');
+    else if (held[i]) continue;
     else {
-      const words = tokenize(w).filter((t) => !JOINERS.has(t) && !(skipFillers && FILLERS.has(t)));
+      const words = tokenize(w).filter((t) => !JOINERS.has(t) && !(skipFillers && fillers.has(t)));
       if (words.length) items.push(words);
     }
   }
@@ -389,10 +396,26 @@ export interface Correction {
   used: string[];
 }
 
+/** The words that stood in for one that was typed, and which posts of the library (by place) were found through them. */
+interface StoodIn {
+  typed: string;
+  words: Iterable<string>;
+  at: ArrayLike<number>;
+}
+
 /** Search results: id → score, plus how far the search had to go to find them. */
 export class SearchHits extends Map<string, number> {
-  /** No post contains every word, so these match any of them. */
+  /** No post contains every word, so these match some of them. */
   partial = false;
+  /**
+   * Nothing has every word as typed, so words that mean nearly the same were looked for too ("yearly" → annual). `used`: those the
+   * hits have. Empty in every other case, also when none of the hits has one.
+   */
+  related: Correction[] = [];
+  /** What `related` and `corrections` are read from, for any list of these posts. See `wordsUsed`. */
+  stood: { list: Bookmark[]; related: StoodIn[]; corrections: StoodIn[] } = { list: [], related: [], corrections: [] };
+  /** With `partial` or `related`: the posts left out as they have too little of what was typed. See `listed`. */
+  weaker = new Map<string, number>();
   /**
    * Nothing matched as typed, so the hits are for a spelling a slip or two away ("typograhy" → typography). With `partial`
    * they have some of the words, of which one may be a spelling like that. Empty in every other case.
@@ -492,9 +515,10 @@ export class SearchIndex {
 
   /**
    * id → score. Every word must match, or one of the words an OR joins. When no post has them all, a word
-   * found nowhere is taken for a typing slip (`corrections`); failing that, any of the words will do (`partial`).
+   * found nowhere is taken for a typing slip (`corrections`); failing that, some of the words will do (`partial`), or
+   * words that mean nearly the same (`related`; not when asked for the words as they are).
    */
-  search(text: string): SearchHits {
+  search(text: string, { related = true }: { related?: boolean } = {}): SearchHits {
     const t0 = performance.now();
     const out = new SearchHits();
     const words = groupsOf(text);
@@ -506,16 +530,19 @@ export class SearchIndex {
 
     // As typed, with the words that are not searched for: a post with that very phrase comes first.
     const phrase = groups.every((g) => g.length === 1) ? tokenize(text).join(' ') : '';
-    collect(view, groups, phrase, out);
+    const pairs = pairsOf(text);
+    collect(view, groups, phrase, out, words.length < tokenize(text).length ? pairs : []);
     if (phrase.includes(' ')) keepOrder(view, groups, phrase, out);
     if (!out.size) {
+      const asTyped = !related || words.some((g) => g.length > 1);
       const fixed = findFixed(view, byWord);
+      const guesses = () => new Set([...fixed.values()].map((f) => f.word));
       if (fixed.size) {
         const typed = groups;
         groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
         collect(view, groups, phrase, out);
         // A guess is not stretched further: other forms of the words only when no post has those guessed and typed.
-        const guessed = new Set([...fixed.values()].map((f) => f.word));
+        const guessed = guesses();
         const plain = view.list.filter((b, i) => out.has(b.id) && groups.every((g) => g.some((alt) => alt.every((w) => w.scores[i]! >= (guessed.has(w) ? GUESS_SCORE : EXACT)))));
         if (plain.length) {
           const keep = new Set(plain.map((b) => b.id));
@@ -525,49 +552,163 @@ export class SearchIndex {
           // Not even with those is every word in one post, so they are less sure to be what was meant.
           for (const [word, f] of fixed) if (!f.sure) fixed.delete(word);
           groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
-          collectAny(view, groups, out);
+          const left = guesses();
+          collectAny(view, groups, pairs, out, (w) => asTyped || left.has(w));
         }
         if (fixed.size) out.translated.clear();
-        if (out.size) out.corrections = [...fixed.values()].map((f) => f.correction);
-      } else collectAny(view, groups, out);
+        out.stood.corrections = [...fixed.values()].map(({ word, correction }) => ({ typed: correction.typed, words: correction.used, at: word.scores }));
+      } else collectAny(view, groups, pairs, out, () => asTyped);
     }
+    out.stood.list = view.list;
+    if (out.size) Object.assign(out, readUsed(out, out));
     out.also = [...new Set(groups.flat(2).flatMap((w) => [...w.seen]))];
     perfStat('search', performance.now() - t0);
     return out;
   }
 }
 
+const MAX_PAIRS = 12;
+/** "in the", "of a": every post has those. */
+const SMALL = new Set('a an the in on at to of for from by with is are and or'.split(' '));
+/** Every two words that stand side by side in the search, those not searched for too: "did you", "would do". */
+function pairsOf(text: string): string[] {
+  const said = tokenize(text);
+  return [...new Set(said.slice(1).flatMap((t, i) => (SMALL.has(t) || SMALL.has(said[i]!) ? [] : [`${said[i]} ${t}`])))].slice(0, MAX_PAIRS);
+}
+const pairsIn = (text: string, pairs: string[]) => pairs.reduce((n, pair) => (hasPhrase(text, pair) ? n + 1 : n), 0);
+
 /** What a match counts for when not every word is there, by how sure it is. */
 const surety = (v: number) => (v >= TIER[3]! ? 1 : v >= EXACT ? 0.8 : v >= FORM_SCORE ? 0.85 : v >= ALT_SCORE ? 0.8 : v >= KIN_SCORE ? 0.7 : v >= TIER[1]! ? 0.3 : 0.2);
 
-/**
- * No post has every word. Those with some of them, the most telling words first: a word few posts have says more than one
- * that many do.
- */
-function collectAny(view: View, groups: Group[], out: SearchHits) {
-  const words = [...new Set(groups.flat(2))].map(({ scores }) => {
-    let n = 0;
-    for (const v of scores) if (v) n++;
-    return { scores, weight: Math.log(1 + view.list.length / Math.max(n, 1)) };
+/** Words that say little about a post. Beside others they count for less, and a post with nothing else is not listed. */
+const LIGHT = new Set(
+  (
+    'get gets getting got make makes making made use uses using used want wants wanted need needs needed know knows go goes going come say says saying said think take put give gives keep keeps let try trying find look looking ' +
+    'good better best great nice new old big small more most less much many lot few other same thing things something someone people person way ways one two first last every all only even still ever never now today own without actually vs versus'
+  ).split(' '),
+);
+const LIGHT_WEIGHT = 0.25;
+/** What a related word counts for, beside `surety`. */
+const RELATED_SURETY = 0.6;
+/** Less than this of what the best post has, and it is left out. */
+const ENOUGH = 0.5;
+/** What two words that stand side by side as typed count for, "did you" too: a part of what the best word there does. */
+const PAIR = 0.1;
+const CLOSE = 0.75;
+/** A word of up to three letters that only starts a longer one ("out" in output) is hardly a sign, unlike "typog". */
+const SHORT_START = 0.5;
+/** So many posts tell which related words were of use: in a large library the rest would only take time. */
+const MOST_COUNTED = 300;
+
+/** Where posts have words that mean nearly the same as this one. */
+function scoreRelated(view: View, t: string): Scored | null {
+  const words = relatedTo(t);
+  if (!words.length) return null;
+  return remembered(view, `~${t}`, () => {
+    const w = { t, scores: new Float32Array(view.list.length), seen: new Set<string>() };
+    scanWords(view, [{ forms: words.flatMap((x) => [{ base: x, tails: WHOLE }, ...familyOf(x).own]), worth: GUESS_SCORE, most: 60, ...w }]);
+    return w;
   });
-  if (words.length < 2) return;
+}
+
+/**
+ * No post has every word. Those with some of them, or with words that mean nearly the same, the most telling words first: a word
+ * few posts have says more than one that many do. `asTyped`: words to look for as they are, without related ones.
+ */
+function collectAny(view: View, groups: Group[], pairs: string[], out: SearchHits, asTyped: (word: Scored) => boolean) {
+  const words = [...new Set(groups.flat(2))].map((word) => {
+    const near = asTyped(word) ? null : scoreRelated(view, word.t);
+    let typed = 0;
+    let all = 0;
+    for (let i = 0; i < view.list.length; i++) {
+      if (word.scores[i]) typed++;
+      if (word.scores[i] || near?.scores[i]) all++;
+    }
+    const light = LIGHT.has(word.t);
+    const worth = (n: number) => Math.log(1 + view.list.length / Math.max(n, 1)) * (light ? LIGHT_WEIGHT : 1);
+    return { t: word.t, short: word.t.length < 4, scores: word.scores, near, light, weight: worth(typed), nearWeight: worth(all) * RELATED_SURETY };
+  });
+  if (words.length < 2 && !words[0]?.near) return;
+  const onlyLight = words.every((w) => w.light);
+  const sums = new Float32Array(view.list.length);
+  let best = 0;
   for (let i = 0; i < view.list.length; i++) {
     let sum = 0;
-    let translated = false;
-    for (const { scores, weight } of words) {
-      const v = scores[i]!;
-      if (v) sum += weight * surety(v);
-      translated ||= isAlt(v);
+    let telling = onlyLight;
+    for (const { short, scores, near, weight, nearWeight, light } of words) {
+      const value = Math.max(scores[i] ? weight * surety(scores[i]!) : 0, near?.scores[i] ? nearWeight : 0) * (short && scores[i]! >= EXACT && scores[i]! < TIER[3]! ? SHORT_START : 1);
+      sum += value;
+      telling ||= !!value && !light;
     }
-    if (!sum) continue;
-    out.set(view.list[i]!.id, sum);
-    if (translated) out.translated.add(view.list[i]!.id);
+    if (telling) sums[i] = sum;
+    if (telling && sum > best) best = sum;
   }
-  out.partial = out.size > 0;
+  const unit = PAIR * Math.max(...words.map((w) => w.weight));
+  // Further down the pairs could not bring a post near the top, and in a large library reading for them takes time.
+  const close = best * CLOSE;
+  /** Per word: the posts that a related word counts for. */
+  const through = words.map((w) => (w.near ? new Uint8Array(view.list.length) : null));
+  for (let i = 0; i < view.list.length; i++) {
+    if (!sums[i]) continue;
+    const { id } = view.list[i]!;
+    words.forEach(({ scores, near, weight, nearWeight }, k) => {
+      if (near?.scores[i] && !(scores[i] && weight * surety(scores[i]!) >= nearWeight)) through[k]![i] = 1;
+    });
+    if (sums[i]! < best * ENOUGH) {
+      out.weaker.set(id, sums[i]!);
+      continue;
+    }
+    // Only the order: what is listed is settled without them.
+    out.set(id, sums[i]! + (sums[i]! < close ? 0 : unit * pairsIn(entryAt(view, i).all, pairs)));
+    if (words.some(({ scores }) => isAlt(scores[i]!))) out.translated.add(id);
+  }
+  out.partial = out.size > 0 && words.length > 1;
+  out.stood.related = words.flatMap(({ t, near }, k) => (near ? [{ typed: t, words: near.seen, at: through[k]! }] : []));
+}
+
+/**
+ * What to tell people about the posts they are shown: the related words and spellings that these very posts have, most frequent
+ * first. A filter may leave out every post that had one, and then nothing is said of it.
+ */
+export function wordsUsed(posts: Bookmark[], hits: SearchHits): Pick<SearchHits, 'related' | 'corrections'> {
+  // Nothing filtered out: the search has already read them.
+  return posts.length === hits.size && posts.every((b) => hits.has(b.id)) ? hits : readUsed(new Set(posts.map((b) => b.id)), hits);
+}
+
+function readUsed(shown: { has(id: string): boolean }, { stood }: SearchHits): Pick<SearchHits, 'related' | 'corrections'> {
+  const read = ({ typed, words, at }: StoodIn): Correction[] => {
+    const times = new Map<string, number>();
+    let there = 0;
+    for (let i = 0; i < stood.list.length; i++) {
+      const b = stood.list[i]!;
+      if (!at[i] || !shown.has(b.id)) continue;
+      if (++there > MOST_COUNTED) break;
+      const { all } = postText(b);
+      for (const w of words) if (hasPhrase(all, w)) times.set(w, (times.get(w) ?? 0) + 1);
+    }
+    return there ? [{ typed, used: [...times].sort((a, b) => b[1] - a[1]).map(([w]) => w) }] : [];
+  };
+  return {
+    related: stood.related.flatMap(read).filter((c) => c.used.length),
+    // The posts may have only another form of it ("typographic"): then the word itself is named.
+    corrections: stood.corrections.flatMap((c) => read(c).map((x) => (x.used.length ? x : { ...x, used: [...c.words] }))),
+  };
+}
+
+/**
+ * The posts of a list that a search found, and their scores. What has too little of the words to stand beside the best post of
+ * the library is listed after all when the list (a category, one person's posts) has nothing better.
+ */
+export function listed(list: Bookmark[], hits: SearchHits): { posts: Bookmark[]; scores: Map<string, number> } {
+  const posts = list.filter((b) => hits.has(b.id));
+  if (posts.length || !hits.weaker.size) return { posts, scores: hits };
+  const rest = list.filter((b) => hits.weaker.has(b.id));
+  const best = rest.reduce((n, b) => Math.max(n, hits.weaker.get(b.id)!), 0);
+  return { posts: rest.filter((b) => hits.weaker.get(b.id)! >= best * ENOUGH), scores: hits.weaker };
 }
 
 /** Posts with at least one alternative of every group, best first by score; having more than one alternative ranks higher. */
-function collect(view: View, groups: Group[], phrase: string, out: SearchHits) {
+function collect(view: View, groups: Group[], phrase: string, out: SearchHits, pairs: string[] = []) {
   const together = phrase.includes(' ') ? phrase : '';
   for (let i = 0; i < view.list.length; i++) {
     let sum = 0;
@@ -611,7 +752,9 @@ function collect(view: View, groups: Group[], phrase: string, out: SearchHits) {
     }
     if (!sum) continue;
     const adjacent = together && entryAt(view, i).all.includes(together);
-    out.set(view.list[i]!.id, sum / groups.length + (adjacent ? ADJACENT_BONUS : 0) + (exact ? EXACT_BONUS : 0));
+    // Posts with every word as typed keep their order.
+    const near = exact || adjacent || !pairs.length ? 0 : Math.min(pairsIn(entryAt(view, i).all, pairs), ADJACENT_BONUS - 1);
+    out.set(view.list[i]!.id, sum / groups.length + (adjacent ? ADJACENT_BONUS : near) + (exact ? EXACT_BONUS : 0));
     if (translated) out.translated.add(view.list[i]!.id);
   }
 }
@@ -633,7 +776,7 @@ function findFixed(view: View, byWord: Map<string, Scored>): Map<Scored, Fixed> 
   for (const [t, word] of byWord) {
     if (fixed.size >= MAX_FIXED) break;
     const bare = t.replace(/^[#@]/, '');
-    if (!FIXABLE.test(bare) || word.scores.some((s) => s > 0) || isListedWord(bare)) continue;
+    if (!FIXABLE.test(bare) || word.scores.some((s) => s > 0) || isListedWord(bare) || relatedTo(bare).length) continue;
     const { words: used, cost } = nearestWords(view, bare);
     if (!used.length) continue;
     // The most frequent spelling a little ahead, then its other forms. All stay below `EXACT`: none of this was typed.

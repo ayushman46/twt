@@ -68,9 +68,9 @@ interface Theme {
 const THEMES: Record<ShareTheme, Theme> = {
   dark: {
     bg: '#131315',
-    fg: '#F2F2F0',
-    fg2: '#CFCFCB',
-    muted: '#A3A39E',
+    fg: '#f2f2f4',
+    fg2: '#cfcfd1',
+    muted: '#a2a2a4',
     line: 'rgba(255,255,255,0.12)',
     track: 'rgba(255,255,255,0.08)',
     bar: 'rgba(242,242,240,0.3)',
@@ -82,15 +82,15 @@ const THEMES: Record<ShareTheme, Theme> = {
   light: {
     bg: '#FFFFFF',
     fg: '#141414',
-    fg2: '#3B3A38',
-    muted: '#5D5C59',
+    fg2: '#3a3a3c',
+    muted: '#5c5c5e',
     line: 'rgba(17,17,17,0.12)',
     track: 'rgba(17,17,17,0.07)',
     bar: 'rgba(20,20,20,0.24)',
     accent: '#3D5BD9',
     logo: '#3D5BD9',
     onAccent: '#FFFFFF',
-    avatarBg: '#EDECEA',
+    avatarBg: '#ececee',
   },
 };
 

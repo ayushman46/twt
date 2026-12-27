@@ -19,14 +19,14 @@
   --tile: #1c1c1f;
   --line: rgb(255 255 255 / 0.085);
   --line-strong: rgb(255 255 255 / 0.16);
-  --ink: #f2f2f0;
-  --ink-hover: #d9d9d5;
+  --ink: #f2f2f4;
+  --ink-hover: #d9d9db;
   --ink-fg: #111113;
-  --fg: #f2f2f0;
-  --fg-2: #cfcfcb;
-  --muted: #a3a39e;
+  --fg: #f2f2f4;
+  --fg-2: #cfcfd1;
+  --muted: #a2a2a4;
   /* faint is not a text colour: markers and icons only. */
-  --faint: #6c6c68;
+  --faint: #6c6c6e;
   --accent: #8b99ff;
   --good: #4ade80;
   --mark: rgb(250 204 21 / 0.26);
@@ -36,22 +36,22 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #ebeae7;
-    --bg-2: #e4e3df;
+    --bg: #f3f3f6;
+    --bg-2: #eaeaed;
     --panel: #ffffff;
-    --panel-2: #f2f1ef;
-    --panel-3: #e6e5e2;
-    --inset: #f4f3f1;
-    --tile: #f4f3f1;
+    --panel-2: #f1f1f3;
+    --panel-3: #e5e5e7;
+    --inset: #f3f3f5;
+    --tile: #f3f3f5;
     --line: rgb(17 17 17 / 0.1);
     --line-strong: rgb(17 17 17 / 0.18);
     --ink: #18181a;
     --ink-hover: #38383b;
     --ink-fg: #ffffff;
     --fg: #141414;
-    --fg-2: #3b3b39;
-    --muted: #5d5c59;
-    --faint: #8a8a85;
+    --fg-2: #3b3b3d;
+    --muted: #5c5c5e;
+    --faint: #89898b;
     --accent: #3d5bd9;
     --good: #17803d;
     --mark: rgb(250 204 21 / 0.45);
@@ -147,7 +147,7 @@ h3:lang(hi) {
   line-height: 1.45;
 }
 
-/* ---------- Words for this browser (data-device from lib/head-script.ts; nothing is set without JavaScript) ---------- */
+/* ---------- Words for this browser and system (data-device and data-os from lib/head-script.ts; nothing is set without JavaScript) ---------- */
 
 html:not([data-device="chrome"]) .on-chrome,
 html:not([data-device="edge"]) .on-edge,
@@ -156,6 +156,10 @@ html:not([data-device="firefox"]) .on-firefox,
 html[data-device="firefox"] .off-firefox,
 html:not([data-device="safari"]) .on-safari,
 html:is([data-device="chrome"], [data-device="edge"]) .off-chromium,
+html:not([data-os="windows"]) .on-windows,
+html[data-os="windows"] .off-windows,
+html:not([data-os="mac"]) .on-mac,
+html[data-os="mac"] .off-mac,
 /*
  * What only a computer can do, and what stands in for it on phones and tablets. The device decides, at any width: half
  * a laptop's screen, or 200% zoom, is still a computer. The width only stands in when the device is not known.

@@ -1,18 +1,19 @@
-# twtdash — install in 60 seconds
+# Install twtdash
 
 ## Chrome · Edge · Brave · Arc · Opera
 
-1. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
-2. Turn on **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select the folder **`twtdash-extension`** (next to this file).
-4. Click the puzzle icon in the toolbar → pin **twtdash**.
-5. Make sure you're logged in to **x.com** in this browser, then click the twtdash icon → **Sync bookmarks**.
+1. Put the folder **`twtdash-extension`** (next to this file) where you will keep it, such as Documents. Your browser runs twtdash from there: if you move, rename or delete it later, twtdash stops working.
+2. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`, Opera: `opera://extensions`) and turn on **Developer mode** (top-right corner; in Edge, the left sidebar).
+3. Press **Load unpacked** and select that folder. It worked if twtdash opens in a new tab.
+4. Press **Explore sample data** to look around. It needs no X account.
+5. For your own posts, log in to **x.com** in this browser and press **Sync bookmarks**.
    Keep the X tab that opens visible while it scrolls; the more you have, the longer it takes. You can stop any time and keep what came in.
+
+Sync has been tested against a simulated x.com, not on a live X account. If it stops early, what came in is kept, and you can run it again.
 
 X's rules restrict automation, and sync scrolls your own bookmarks page. What X does about that is up to X, so decide with that in mind.
 
-Your dashboard opens automatically after install. Shortcut: **Alt + Shift + S** opens it from anywhere.
-Want to look around first? Click **Explore with sample data** on the welcome screen.
+To keep twtdash one click away, click the puzzle icon in the toolbar and pin it. **Alt + Shift + S** opens it from any tab.
 
 ## Firefox (140+)
 
@@ -32,5 +33,5 @@ Third-party licenses are in `THIRD_PARTY_LICENSES.txt` inside each build.
 
 ## Privacy
 
-Your library is stored locally in your browser. Pictures and videos load from X, and twtdash checks once a day for a new version (you can turn this off in Settings). Posts are sent to an AI service only if you turn AI on. Voice search uses your browser's speech service.
+Your library is stored locally in your browser. Pictures and videos load from X, and twtdash checks once a day for a new version (you can turn this off in Settings). Posts are sent to an AI service only if you turn AI on. If you look up the authors of papers, their DOIs go to Crossref and DataCite. Voice search uses your browser's speech service.
 The full policy: https://twtdash.vercel.app/privacy

@@ -85,7 +85,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
       ] satisfies SettingEntry[])
     : []),
   { section: 'about', id: 'version', label: 'settings.version', words: HAS_UPDATE_CHECK ? 'update' : undefined },
-  ...(HAS_UPDATE_CHECK ? ([{ section: 'about', id: 'update-check', label: 'settings.checkUpdates', desc: 'settings.checkUpdatesDesc' }] satisfies SettingEntry[]) : []),
+  ...(HAS_UPDATE_CHECK ? ([{ section: 'about', id: 'update-check', label: 'settings.checkUpdates', desc: 'settings.checkUpdatesSends' }] satisfies SettingEntry[]) : []),
   { section: 'about', id: 'links', label: 'settings.support', words: 'help contact privacy policy website' },
 ];
 

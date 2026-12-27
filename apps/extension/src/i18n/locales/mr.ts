@@ -843,7 +843,6 @@ const messages: Messages = {
   'settings.updateHow': 'अपडेट कसे करायचे',
   'settings.upToDate': 'तुमच्याकडे सर्वात नवीन व्हर्जन आहे',
   'settings.checkUpdates': 'दिवसातून एकदा अपडेट तपासा',
-  'settings.checkUpdatesDesc': 'twtdash च्या वेबसाइटला फक्त नवीन व्हर्जनचा नंबर विचारते. तुमची किंवा तुमच्या लायब्ररीची कोणतीही माहिती पाठवली जात नाही.',
   'settings.checkNow': 'आत्ता तपासा',
   'settings.updateCheckFailed': 'आत्ता तपासता आले नाही. इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.',
   'update.title': 'twtdash {version} आले आहे',

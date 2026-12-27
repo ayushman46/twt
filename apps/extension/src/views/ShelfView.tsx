@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { Ellipsis, Library, ListChecks, Search, SearchX, X } from 'lucide-react';
+import { Ellipsis, Library, ListChecks, Quote, Search, SearchX, X } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { download, writeClipboard } from '@/lib/export';
@@ -7,7 +7,7 @@ import { fmtNumber } from '@/lib/format';
 import { usePaintMark } from '@/lib/perf';
 import { filterResources, libraryQuery, RESOURCE_META, RESOURCE_TYPES, shelfToMarkdown, sortResources, typeFromSlug, type Resource, type ResourceType, type ShelfSort } from '@/lib/resources';
 import { dropStickyExtra, setStickyExtra } from '@/lib/scroll-room';
-import { CITE, type CiteFormat } from '@/lib/shelf-cite';
+import { CITE, paperOf, type CiteFormat, type Papers } from '@/lib/shelf-cite';
 import { readLinks } from '@/lib/shelf-read';
 import type { Bookmark } from '@/lib/types';
 import { rich, t, useT } from '@/i18n';
@@ -17,6 +17,9 @@ import { navigate, parseHash, searchLibrary, type Route } from '@/hooks/route';
 import { announce, inOverlay, isTypingTarget, rangeIds, useUi } from '@/store/ui';
 import { DetailPanel } from '@/components/DetailPanel';
 import { typeLabel, useShelf } from '@/components/ShelfWidget';
+import { CiteDialog } from '@/components/shelf/CiteDialog';
+import { onCiteRequest } from '@/components/shelf/cite-request';
+import { EmptyPreview } from '@/components/EmptyPreview';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { KindStrip } from '@/components/shelf/KindStrip';
 import { LinkBar } from '@/components/shelf/LinkBar';
@@ -138,6 +141,9 @@ export function ShelfView({ route }: { route: Route }) {
   const [sort, setSortState] = useState<ShelfSort>(() => readPref('twtdash.shelf.sort', SORTS, 'people'));
   const [layout, setLayoutState] = useState<ShelfLayout>(() => readPref('twtdash.shelf.layout', ['grid', 'list'] as const, 'grid'));
   const [detailIds, setDetailIds] = useState<string[]>([]);
+  const [citeFormat, setCiteFormat] = useState<CiteFormat>(() => readPref('twtdash.shelf.cite', ['bibtex', 'ris'] as const, 'bibtex'));
+  /** The links the citation window is about; null while it is closed. */
+  const [citing, setCiting] = useState<readonly Resource[] | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // The search lives in the address, as the library's does: a link, Back or a reload sets it, and typing rewrites the entry in place.
@@ -213,8 +219,8 @@ export function ShelfView({ route }: { route: Route }) {
   if ([...picked].some((k) => !inView.has(k))) setPicked(new Set([...picked].filter((k) => inView.has(k))));
   const chosen = useMemo(() => items.filter((r) => picked.has(r.key)), [items, picked]);
 
-  const live = useRef({ order, items, picked, selecting, read, show, byKey: shelf?.byKey });
-  live.current = { order, items, picked, selecting, read, show, byKey: shelf?.byKey };
+  const live = useRef({ order, items, picked, chosen, selecting, read, show, byKey: shelf?.byKey });
+  live.current = { order, items, picked, chosen, selecting, read, show, byKey: shelf?.byKey };
 
   const pick = useCallback((next: ReadonlySet<string>) => {
     if (next.size !== live.current.picked.size) announce(t('shelf.selected', { count: next.size }), 250);
@@ -241,6 +247,18 @@ export function ShelfView({ route }: { route: Route }) {
     announce(t(on ? 'shelf.selectOn' : 'library.selectOff'));
   }, []);
   const picking = useMemo<Picking>(() => ({ on: selecting, keys: picked, toggle }), [selecting, picked, toggle]);
+
+  // "Cite" in the command palette: the links that are picked, or else picking them.
+  const loaded = !!shelf;
+  useEffect(() => {
+    if (!loaded) return;
+    return onCiteRequest(() => {
+      const { chosen, selecting, items } = live.current;
+      if (chosen.length) return setCiting(chosen);
+      if (!items.length) navigate(shelfHref('all'));
+      if (!selecting) setPicking(true);
+    });
+  }, [loaded, setPicking]);
 
   /** Where the keyboard goes on, should the link it was on leave the page or change into a box. */
   const next = useRef<{ key: string; at: number; /** From wherever it is in the list, too. */ back?: boolean } | null>(null);
@@ -394,15 +412,18 @@ export function ShelfView({ route }: { route: Route }) {
     toast.success(t('shelf.exported', { count: list.length }), { description: t('shelf.exportedDesc') });
   };
 
-  const cite = async (as: CiteFormat, how: 'copy' | 'save') => {
-    const { name, ext, mime, build } = CITE[as];
-    const said = { count: chosen.length, format: name };
-    const text = build(chosen);
+  const cite = async (list: readonly Resource[], papers: Papers, how: 'copy' | 'save') => {
+    const { name, ext, mime, build } = CITE[citeFormat];
+    const said = { count: list.length, format: name };
+    const yes = list.filter((r) => paperOf(r, papers)).length;
+    const description = !yes ? t('shelf.citeCheck') : yes === list.length ? t('shelf.citeCheckAll') : t('shelf.citeCheckSome', { yes, no: list.length - yes });
+    const text = build(list, papers);
     if (how === 'save') {
       download(`twtdash-citations-${format(Date.now(), 'yyyy-MM-dd')}.${ext}`, text, mime);
-      toast.success(t('shelf.citeSaved', said), { description: t('shelf.citeCheck') });
-    } else if (await writeClipboard(text)) toast.success(t('shelf.citeCopied', said), { description: t('shelf.citeCheck') });
-    else toast.error(t('export.copyFailed'), { description: t('shelf.citeCopyFailed') });
+      toast.success(t('shelf.citeSaved', said), { description });
+    } else if (await writeClipboard(text)) toast.success(t('shelf.citeCopied', said), { description });
+    else return void toast.error(t('export.copyFailed'), { description: t('shelf.citeCopyFailed') });
+    setCiting(null);
   };
 
   usePaintMark('route:shelf:painted', !!shelf);
@@ -416,7 +437,7 @@ export function ShelfView({ route }: { route: Route }) {
       <Page>
         <PageHeader title={t('nav.shelf')} />
         <EmptyState
-          icon={<Library />}
+          icon={none ? <Library /> : undefined}
           title={none ? t('shelf.noneTitle') : t('shelf.emptyTitle')}
           action={
             none ? (
@@ -430,6 +451,7 @@ export function ShelfView({ route }: { route: Route }) {
         >
           {none ? t('shelf.noneBody') : t('shelf.emptyBody')}
         </EmptyState>
+        {none ? null : <EmptyPreview screen="shelf" />}
       </Page>
     );
   }
@@ -488,9 +510,9 @@ export function ShelfView({ route }: { route: Route }) {
           actions={
             <>
               {stacked ? null : field}
-              <Tip label={selecting ? t('library.doneSelecting') : t('shelf.selectLinks')} shortcut={keys ? 'X' : undefined} side="bottom">
-                <Button size="icon" variant={selecting ? 'soft' : 'ghost'} className={cn('size-8', !selecting && 'text-muted')} aria-pressed={selecting} aria-keyshortcuts={keys ? 'X' : undefined} aria-label={t('shelf.selectLinks')} onClick={() => setPicking(!selecting)}>
-                  <ListChecks />
+              <Tip label={selecting ? t('library.doneSelecting') : t('shelf.selectWhy')} shortcut={keys ? 'X' : undefined} side="bottom">
+                <Button size="sm" variant={selecting ? 'soft' : 'ghost'} className={cn('px-2.5', !selecting && 'text-muted')} aria-pressed={selecting} aria-keyshortcuts={keys ? 'X' : undefined} aria-label={t('shelf.selectLinks')} onClick={() => setPicking(!selecting)}>
+                  <ListChecks /> {t('shelf.select')}
                 </Button>
               </Tip>
               <Menu>
@@ -516,6 +538,10 @@ export function ShelfView({ route }: { route: Route }) {
                     <MenuRadioItem value="grid">{t('shelf.layoutCards')}</MenuRadioItem>
                     <MenuRadioItem value="list">{t('shelf.layoutList')}</MenuRadioItem>
                   </MenuRadioGroup>
+                  <MenuSeparator />
+                  <MenuItem disabled={!items.length} onSelect={() => setCiting(items)}>
+                    <Quote /> {t('shelf.citeShown')} <span className="ml-auto pl-4 text-[12px] text-muted tabular-nums">{fmtNumber(items.length)}</span>
+                  </MenuItem>
                   <MenuSeparator />
                   <MenuLabel>{t('shelf.export')}</MenuLabel>
                   {filtering ? (
@@ -572,7 +598,7 @@ export function ShelfView({ route }: { route: Route }) {
               pick(inView);
             }}
             onRead={() => markRead(chosen.map((r) => r.key))}
-            onCite={(as, how) => void cite(as, how)}
+            onCite={() => setCiting(chosen)}
             onMarkdown={() => exportList(chosen)}
             onClose={() => setPicking(false)}
           />
@@ -619,6 +645,16 @@ export function ShelfView({ route }: { route: Route }) {
         )}
       </Page>
 
+      <CiteDialog
+        links={citing}
+        format={citeFormat}
+        onFormat={(f) => {
+          setCiteFormat(f);
+          writePref('twtdash.shelf.cite', f);
+        }}
+        onCite={(list, papers, how) => void cite(list, papers, how)}
+        onClose={() => setCiting(null)}
+      />
       <DetailPanel items={detailItems} onSearch={searchLibrary} />
     </>
   );

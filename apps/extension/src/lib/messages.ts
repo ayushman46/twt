@@ -33,6 +33,8 @@ export interface MessageMap {
   'sync/closeTab': { req: Record<string, never>; res: { ok: boolean } };
   'open/dashboard': { req: { hash?: string }; res: { ok: boolean } };
   'stats/get': { req: Record<string, never>; res: { total: number; unread: number; categories: Array<{ id: string; count: number }> } };
+  /** Go on with a large change (see ./journal) if the page that began it is closed. */
+  'library/finish': { req: Record<string, never>; res: { ok: boolean } };
   'library/recategorize': { req: { keepAi: boolean }; res: { updated: number } };
 }
 

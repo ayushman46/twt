@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-26T20:47:29.342Z",
+  "at": "2026-12-27T02:30:37.626Z",
   "summary": {
     "total": 44,
     "pass": 44,
@@ -12,109 +12,109 @@
       "group": "hindi",
       "name": "#/home in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1002
+      "ms": 998
     },
     {
       "group": "hindi",
       "name": "#/library/all in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1400
+      "ms": 1430
     },
     {
       "group": "hindi",
       "name": "#/insights in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1467
+      "ms": 1436
     },
     {
       "group": "hindi",
       "name": "#/recall in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1247
+      "ms": 1262
     },
     {
       "group": "hindi",
       "name": "#/shelf in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1418
+      "ms": 1264
     },
     {
       "group": "hindi",
       "name": "#/ask in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1040
+      "ms": 1102
     },
     {
       "group": "hindi",
       "name": "#/wrapped in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1155
+      "ms": 1247
     },
     {
       "group": "hindi",
       "name": "#/settings/general in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1128
+      "ms": 1080
     },
     {
       "group": "hindi",
       "name": "#/settings/ai in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1064
+      "ms": 1015
     },
     {
       "group": "hindi",
       "name": "#/settings/categories in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1059
+      "ms": 1122
     },
     {
       "group": "hindi",
       "name": "#/settings/data in Hindi (dark/desktop)",
       "status": "pass",
-      "ms": 1175
+      "ms": 1192
     },
     {
       "group": "hindi",
       "name": "#/home in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 885
+      "ms": 901
     },
     {
       "group": "hindi",
       "name": "#/library/all in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1167
+      "ms": 1164
     },
     {
       "group": "hindi",
       "name": "#/insights in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1132
+      "ms": 1048
     },
     {
       "group": "hindi",
       "name": "#/recall in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1120
+      "ms": 1102
     },
     {
       "group": "hindi",
       "name": "#/shelf in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1261
+      "ms": 1334
     },
     {
       "group": "hindi",
       "name": "#/ask in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1038
+      "ms": 998
     },
     {
       "group": "hindi",
       "name": "#/wrapped in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1064
+      "ms": 1000
     },
     {
       "group": "hindi",
@@ -126,67 +126,67 @@
       "group": "hindi",
       "name": "#/settings/ai in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 972
+      "ms": 958
     },
     {
       "group": "hindi",
       "name": "#/settings/categories in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 1013
+      "ms": 996
     },
     {
       "group": "hindi",
       "name": "#/settings/data in Hindi (dark/mobile)",
       "status": "pass",
-      "ms": 941
+      "ms": 981
     },
     {
       "group": "hindi",
       "name": "#/home in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 828
+      "ms": 819
     },
     {
       "group": "hindi",
       "name": "#/library/all in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 1290
+      "ms": 1115
     },
     {
       "group": "hindi",
       "name": "#/insights in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 1062
+      "ms": 1004
     },
     {
       "group": "hindi",
       "name": "#/recall in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 1014
+      "ms": 980
     },
     {
       "group": "hindi",
       "name": "#/shelf in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 1041
+      "ms": 1087
     },
     {
       "group": "hindi",
       "name": "#/ask in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 920
+      "ms": 986
     },
     {
       "group": "hindi",
       "name": "#/wrapped in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 1087
+      "ms": 1007
     },
     {
       "group": "hindi",
       "name": "#/settings/general in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 935
+      "ms": 912
     },
     {
       "group": "hindi",
@@ -198,79 +198,79 @@
       "group": "hindi",
       "name": "#/settings/categories in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 924
+      "ms": 897
     },
     {
       "group": "hindi",
       "name": "#/settings/data in Hindi (light/desktop)",
       "status": "pass",
-      "ms": 884
+      "ms": 900
     },
     {
       "group": "hindi",
       "name": "#/home in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 830
+      "ms": 833
     },
     {
       "group": "hindi",
       "name": "#/library/all in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 1174
+      "ms": 1353
     },
     {
       "group": "hindi",
       "name": "#/insights in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 1034
+      "ms": 1036
     },
     {
       "group": "hindi",
       "name": "#/recall in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 1027
+      "ms": 995
     },
     {
       "group": "hindi",
       "name": "#/shelf in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 1106
+      "ms": 1054
     },
     {
       "group": "hindi",
       "name": "#/ask in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 932
+      "ms": 934
     },
     {
       "group": "hindi",
       "name": "#/wrapped in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 933
+      "ms": 904
     },
     {
       "group": "hindi",
       "name": "#/settings/general in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 899
+      "ms": 911
     },
     {
       "group": "hindi",
       "name": "#/settings/ai in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 898
+      "ms": 884
     },
     {
       "group": "hindi",
       "name": "#/settings/categories in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 918
+      "ms": 899
     },
     {
       "group": "hindi",
       "name": "#/settings/data in Hindi (light/mobile)",
       "status": "pass",
-      "ms": 883
+      "ms": 866
     }
   ]
 }

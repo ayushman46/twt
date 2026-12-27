@@ -5,6 +5,7 @@ import type { Dictionary } from "@/lib/i18n/types";
 import { installLabels } from "@/lib/install-cta";
 import { installHref, SITE_URL } from "@/lib/site";
 import { BrowserNotice } from "@/components/site/browser-notice";
+import { SyncStatus } from "@/components/site/sync-status";
 import { SendLink } from "./send-link";
 
 /**
@@ -12,8 +13,9 @@ import { SendLink } from "./send-link";
  * starts as the guide opens), with what it involves. On a phone: send the link
  * to a computer. `data-primary-cta` lets the header keep its own install button
  * quiet while this one is on screen. `sendNote` replaces the words under the phone buttons.
+ * `full`: with what to know before deciding. Once on a page; the second button doesn't repeat it.
  */
-export function InstallCta({ dict, sendNote }: { dict: Dictionary; sendNote?: string }) {
+export function InstallCta({ dict, sendNote, full = false }: { dict: Dictionary; sendNote?: string; full?: boolean }) {
   const cta = installLabels(dict);
   const guide = localePath(dict.locale, "/install");
   const small = "text-[13.5px] leading-relaxed text-muted";
@@ -33,15 +35,17 @@ export function InstallCta({ dict, sendNote }: { dict: Dictionary; sendNote?: st
           </ButtonLink>
           {cta.note ? <span className={`max-w-xs text-pretty ${small}`}>{cta.note}</span> : null}
         </div>
-        <p className={`mt-3 ${small}`}>{dict.hero.assurance}</p>
-        <p className={`mt-1 ${small}`}>
-          <span className="off-edge">{dict.hero.otherBrowsers}</span>
-          <span className="on-edge">{dict.hero.otherBrowsersEdge}</span>{" "}
-          <a href={installHref("firefox", dict.locale)} className="link-inline">
-            {dict.hero.firefox}
-          </a>
-        </p>
+        {full ? (
+          <p className={`mt-3 ${small}`}>
+            <span className="off-edge">{dict.hero.otherBrowsers}</span>
+            <span className="on-edge">{dict.hero.otherBrowsersEdge}</span>{" "}
+            <a href={installHref("firefox", dict.locale)} className="link-inline">
+              {dict.hero.firefox}
+            </a>
+          </p>
+        ) : null}
       </div>
+      {full ? <SyncStatus t={dict.syncStatus} className="mt-3" /> : null}
     </div>
   );
 }

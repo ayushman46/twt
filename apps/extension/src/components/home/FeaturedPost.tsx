@@ -83,7 +83,7 @@ function Story({ b, category, fade, onOpen }: { b: Bookmark; category?: Category
         // Not for an error in the viewer, which is a child here too: it offers another try, and must not close.
         <div className={cn('min-w-0', fade && 'animate-fade-in')} onErrorCapture={(e) => e.currentTarget.contains(e.target as Node) && setNoPicture(true)}>
           <div className="group/picture relative">
-            <MediaGrid media={media} all={b.media} compact className={cn(PICTURE, 'aspect-[3/2]! border-0')} />
+            <MediaGrid media={media} all={b.media} post={b} compact className={cn(PICTURE, 'aspect-[3/2]! border-0')} />
             {b.media.length > 1 ? (
               <span data-media-count className="group-has-[video]/picture:hidden pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                 {t('media.position', { n: 1, total: b.media.length })}

@@ -44,6 +44,7 @@ async function fill() {
   await db.syncRuns.add({ id: 'run_1', source: 'bookmark', mode: 'full', startedAt: 1, found: 1, added: 1, status: 'done' });
   await db.recall.add({ id: t.id, due: 1, state: 0 } as never);
   await db.linkMarks.put({ id: 'arxiv:1706.03762', read: 1, at: 1 });
+  await db.papers.put({ id: '10.48550/arxiv.1706.03762', at: 1, kind: 'preprint', authors: [{ name: 'A' }] });
   await lastSyncItem.setValue({ bookmark: 5, like: null });
   await backfillItem.setValue({ bookmark: { startedAt: 1, completedAt: 5 } });
   await syncStateItem.setValue({ ...IDLE_SYNC, status: 'done', runId: 'run_1' });
@@ -83,6 +84,7 @@ describe('Delete everything', () => {
     await wipeEverything();
     expect(await wipeSummary()).toEqual({ posts: 0, collections: 0, customCategories: 0, recallCards: 0, syncRuns: 0 });
     expect(await db.linkMarks.count()).toBe(0);
+    expect(await db.papers.count()).toBe(0);
     // Built-in categories are back to their defaults.
     expect((await db.categories.get('ai'))!.name).not.toBe('Renamed');
     expect(await db.categories.count()).toBeGreaterThan(5);

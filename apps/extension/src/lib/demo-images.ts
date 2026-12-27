@@ -4,6 +4,9 @@
  */
 import { db } from './db';
 
+/** How the ids of sample posts begin. */
+export const DEMO_PREFIX = 'demo-';
+
 /** "<post>-<n>": the n-th photo of a post in demo.ts. "card-<post>": its link preview. "in-…": see below. */
 export const DEMO_PICTURES: Record<string, string> = {
   'card-0': 'evals',

@@ -1714,26 +1714,27 @@ export function postLanguage(text: string): TranslateLanguageCode | null {
   return map[lang] ?? null;
 }
 
-/** The user's language from the browser, if it's one we translate into. */
-export function browserLanguage(languages: readonly string[] = typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []): TranslateLanguageCode | null {
-  for (const l of languages) {
-    const base = l.toLowerCase().split('-')[0]!;
-    const hit = TRANSLATE_LANGUAGES.find((x) => x.code === base);
-    if (hit) return hit.code;
-  }
-  return null;
-}
+/** Codes X gives to posts without words of a language: only links, tags, pictures or emoji, or not known. */
+const NO_LANGUAGE = /^(?:und|zxx|art|q[a-z]{2})$/;
 
 /**
- * Default target for a post: a non-English post → English; an English post →
- * the remembered choice, else the browser's Indian language, else Hindi.
+ * The language a post is written in, also one twtdash does not translate into. The letters say it for Indian languages; for
+ * the others only X's own label tells Spanish or Japanese from English. Null when nothing says.
  */
-export function defaultTranslateTarget(text: string, remembered: TranslateLanguageCode | null, browserLang: TranslateLanguageCode | null): TranslateLanguageCode {
-  const source = postLanguage(text);
-  if (source && source !== 'en' && source !== 'hinglish') return remembered && remembered !== source ? remembered : 'en';
-  if (remembered && remembered !== 'en') return remembered;
-  if (browserLang && browserLang !== 'en') return browserLang;
-  return 'hi';
+export function writtenIn(text: string, label?: string): string | null {
+  const read = postLanguage(text);
+  if (read && read !== 'en') return read;
+  const lang = label?.toLowerCase().split('-')[0] ?? '';
+  if (!/[\p{L}]/u.test(text) || !lang || NO_LANGUAGE.test(lang)) return read;
+  // Hindi in Latin letters.
+  return lang === 'hi' ? 'hinglish' : lang;
+}
+
+/** What to translate a post into first: the language chosen last time, else the app's own, else English. */
+export function defaultTranslateTarget(source: string | null, remembered: TranslateLanguageCode | null, app: string): TranslateLanguageCode {
+  if (remembered && remembered !== source) return remembered;
+  const own = TRANSLATE_LANGUAGES.find((l) => l.code === app)?.code;
+  return own && own !== source ? own : 'en';
 }
 
 async function translateNow(text: string, target: TranslateLanguageCode, settings: Settings, opts: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<string> {

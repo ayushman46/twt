@@ -514,7 +514,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   /** The post itself: the same in the docked pane and in the panel. `title` is the author's name, which holds focus when a post opens (and through j / k) so it is read out. It is a position, not a control: no ring. */
   const post = ({ b, index, total, before, after, related, highlight }: Shown, title: ReactNode) => {
     const category = lib.categoryMap.get(b.category);
-    const foreign = isForeign(b.text, getLocale());
+    const foreign = isForeign(b.text, getLocale(), b.lang);
     // Beside or over the list the actions are small; where the post is the page they grow, and on a phone they are 44px.
     const size = phone || layout === 'page' ? 'icon' : 'icon-sm';
     const act = phone ? 'size-11 [&_svg]:size-5' : layout === 'page' ? 'pointer-coarse:size-11' : '';
@@ -661,7 +661,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
 
               {HAS_AI && foreign ? (
                 <div className="mt-3 -mb-2">
-                  <TranslateButton key={b.id} text={b.text} postId={b.id} resultClassName="mb-5" />
+                  <TranslateButton key={b.id} text={b.text} label={b.lang} postId={b.id} resultClassName="mb-5" />
                 </div>
               ) : null}
               {b.text ? (
@@ -674,7 +674,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                   <ArticleCard article={b.article} url={b.url} full />
                 </div>
               ) : null}
-              {b.media.length ? <MediaGrid media={b.media} className="mt-5" /> : null}
+              {b.media.length ? <MediaGrid media={b.media} post={b} tools className="mt-5" /> : null}
               {b.poll ? (
                 <div className="mt-5">
                   <PollView poll={b.poll} />
@@ -685,8 +685,6 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
 
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
                 <time dateTime={isoTime(b.createdAt)}>{fmtLongDate(b.createdAt)}</time>
-                {/* The translation takes a line of its own under this row, next to the button that asked for it. */}
-                {!HAS_AI || foreign ? null : <TranslateButton key={b.id} text={b.text} postId={b.id} resultClassName="order-last basis-full" />}
                 <Metrics b={b} />
               </div>
               {b.partial ? <p className="mt-3 text-[13px] text-muted">{t('detail.partial')}</p> : null}

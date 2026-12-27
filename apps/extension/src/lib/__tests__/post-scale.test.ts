@@ -40,6 +40,10 @@ describe('postScale: how large a post is set', () => {
     expect([isForeign(hindi, 'en'), isForeign(hindi, 'hi'), isForeign(hindi, 'mr')]).toEqual([true, false, false]);
     expect([isForeign(english, 'en'), isForeign(english, 'hi')]).toEqual([false, true]);
     expect(isForeign('12 34 56', 'hi')).toBe(false);
+    // Only X's label tells Spanish from English; its codes for "no language" say nothing.
+    const spanish = 'Los mejores agentes tienen herramientas aburridas y bien definidas';
+    expect([isForeign(spanish, 'en', 'es'), isForeign(english, 'en', 'en'), isForeign(english, 'en', 'und'), isForeign('12 34', 'en', 'es')]).toEqual([true, false, false, false]);
+    expect([isForeign('今日はいい天気ですね', 'en', 'ja'), isForeign('aaj ka match kaisa tha bhai', 'hi', 'hi')]).toEqual([true, false]);
   });
 
   it('Indian scripts are recognised by language tag or by their letters', () => {

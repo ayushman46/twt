@@ -33,6 +33,9 @@ const SECRETS = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
 ];
 
+/** The only places the extension's pages may connect to. With AI, NVIDIA too. */
+const CONNECT = ["'self'", 'https://api.crossref.org', 'https://api.datacite.org', 'https://*.twimg.com'];
+
 const sorted = (l) => JSON.stringify([...(l ?? [])].sort());
 
 /**
@@ -69,6 +72,8 @@ export function storeProblems(bytes, { version, licenses, ai, browser }) {
   const csp = m.content_security_policy?.extension_pages ?? '';
   is(csp.includes("script-src 'self';"), 'scripts are not limited to the package');
   is(/connect-src 'self'[^;]*;/.test(csp) && !/connect-src[^;]*vercel\.app/.test(csp), 'it may connect to twtdash’s server');
+  const connect = /connect-src ([^;]*)/.exec(csp)?.[1]?.trim().split(/\s+/);
+  is(sorted(connect) === sorted([...CONNECT, ...(ai ? ['https://integrate.api.nvidia.com'] : [])]), `connect-src is ${connect?.join(' ')}`);
   is(!m.update_url, 'it has an update_url');
   is(!m.key, 'it has a key');
   for (const l of [m.default_locale ?? '', 'hi']) is(files.has(`_locales/${l}/messages.json`), `there is no _locales/${l || '(no default_locale)'}/messages.json`);

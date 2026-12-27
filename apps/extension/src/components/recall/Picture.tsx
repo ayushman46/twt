@@ -50,7 +50,7 @@ function tallest({ w, h }: Size, room: number, width: number): number {
  * The post's own pictures. A single one is shown whole, never larger than it is. Its place is kept from the first
  * frame: by its size when that is known, else by a 16:9 box that the picture then stands in, so nothing under it moves.
  */
-export function PostPictures({ media }: { media: Media[] }) {
+export function PostPictures({ media, post }: { media: Media[]; post: Bookmark }) {
   const box = useRef<HTMLDivElement>(null);
   const { room, width } = usePictureRoom(box);
   const m = media[0]!;
@@ -58,13 +58,13 @@ export function PostPictures({ media }: { media: Media[] }) {
   if (media.length > 1)
     return (
       <div ref={box} data-recall-picture className="mt-6">
-        <MediaGrid media={media} className="border-0" />
+        <MediaGrid media={media} post={post} className="border-0" />
       </div>
     );
   const fit = known ? Math.ceil(tallest(known, room, width)) : Math.floor(Math.min(room, (width * 9) / 16));
   return (
     <div ref={box} data-recall-picture className="mt-6" style={known ? undefined : { minHeight: fit }}>
-      <MediaGrid media={known ? [{ ...m, width: known.w, height: known.h }] : media} className={FRAME} fit={fit} />
+      <MediaGrid media={known ? [{ ...m, width: known.w, height: known.h }] : media} post={post} className={FRAME} fit={fit} />
     </div>
   );
 }
@@ -73,6 +73,8 @@ export function PostPictures({ media }: { media: Media[] }) {
 const LINK_SHAPE = 1.91;
 /** What a link says is in its name: the picture only helps to recognise it. */
 const linkTallest = () => (window.innerWidth < 640 ? 160 : 240);
+/** Smaller than a photo may be: the button under it has to be in sight. */
+const LINK_SMALLEST = 112;
 /** Its name as large as the text of a note: it is what there is to read. (LinkPreview draws it for tiles.) */
 const LINK_NAME = '[&_a>span:last-child]:text-[15px] [&_a>span:last-child]:leading-[23px]';
 /** Between a link's picture and its name. */
@@ -82,7 +84,7 @@ const GAP = 10;
 export function LinkPicture({ card, noImage, keys }: { card: LinkCard; noImage: boolean; keys: boolean }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
-  const { room, width } = usePictureRoom(box, GAP, linkTallest);
+  const { room, width } = usePictureRoom(box, GAP, linkTallest, LINK_SMALLEST);
   const [known] = useState(() => (card.image ? sizes.get(linkSrc(card)) : undefined));
   const [loaded, setLoaded] = useState<Size>();
   const size = known ?? loaded;

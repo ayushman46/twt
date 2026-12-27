@@ -4,7 +4,7 @@ import { BRAND } from "@twtdash/shared";
 import { LegalPage } from "@/components/legal/legal-page";
 import { PermissionsList } from "@/components/legal/permissions";
 import { pageMetadata } from "@/lib/metadata";
-import { CONTACT, contactNote, GRIEVANCE_OFFICER, LEGAL_EFFECTIVE_DATE, PUBLISHER_NAME, SITE_URL } from "@/lib/site";
+import { CONTACT, contactNote, GRIEVANCE_OFFICER, LEGAL_EFFECTIVE_DATE, PUBLISHER_NAME, SITE_URL, storeLive } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy",
@@ -56,8 +56,13 @@ export default function PrivacyPage() {
           from X&apos;s servers, which shows X your IP address. <a href="#media-from-x">How that works</a>.
         </li>
         <li>
-          <strong>From a browser store:</strong> the browser updates twtdash. This version has no AI features and doesn&apos;t
-          ask our website for new versions.
+          <strong>Authors of papers are looked up only when you ask.</strong> The DOIs of the papers you cite then go to
+          Crossref and DataCite. <a href="#paper-authors">What they receive</a>.
+        </li>
+        <li>
+          <strong>From a browser store:</strong>{" "}
+          {storeLive("chrome") || storeLive("firefox") ? null : <>twtdash isn&apos;t in any browser store at the moment. In the version made for one, </>}
+          the browser updates twtdash. That version has no AI features and doesn&apos;t ask our website for new versions.
         </li>
         <li>
           <strong>From this website:</strong> once a day twtdash asks this website for the latest version number, and you can
@@ -111,6 +116,10 @@ export default function PrivacyPage() {
           sync history and your last 20 Ask questions with their answers.
         </li>
         <li>
+          <strong>Details of papers</strong> — if you <a href="#paper-authors">look up the authors</a> of papers on your
+          Shelf, the answers, and when each paper was asked about.
+        </li>
+        <li>
           <strong>Settings</strong> — your preferences, whether the hint for your first search was shown and, in the version from this website, your own NVIDIA API key if you
           add one. If you added <a href="#license-keys">a license key in an older version</a>, also that key and its details.
         </li>
@@ -159,11 +168,17 @@ export default function PrivacyPage() {
         twtdash saves the text of your posts, and only the links to their pictures, profile photos and videos. When you look
         at saved posts, your browser loads that media from X&apos;s own servers (addresses that end in <code>twimg.com</code>, such as <code>pbs.twimg.com</code> and{" "}
         <code>video.twimg.com</code>), much as it does when you open x.com. X can therefore see your IP address, the time and
-        which image or video was requested. This happens with AI turned off too. The requests don&apos;t include your notes, tags, collections or searches. twtdash can&apos;t load pictures from any other company&apos;s server, even for posts you restore from a backup file that someone sent you.
+        which image or video was requested. This happens with AI turned off too. The requests don&apos;t include your notes, tags, collections or searches. When you save or copy a picture, twtdash fetches the original from the same servers, without cookies. twtdash can&apos;t load pictures from any other company&apos;s server, even for posts you restore from a backup file that someone sent you.
       </p>
 
       <h2 id="versions">Store version and website version</h2>
-      <p>twtdash comes in two versions. They keep your library in the same way, but they differ in what can leave your device.</p>
+      {storeLive("chrome") || storeLive("firefox") ? null : (
+        <p>
+          <strong>twtdash isn&apos;t in any browser store at the moment: if you install it now, you have the version from this website.</strong>{" "}
+          The version made for browser stores is described here so that you can see the difference.
+        </p>
+      )}
+      <p>Both versions keep your library in the same way, but they differ in what can leave your device.</p>
       <h3>Installed from a browser store</h3>
       <ul>
         <li>Your browser installs updates itself. This version doesn&apos;t ask our website for new versions.</li>
@@ -180,7 +195,7 @@ export default function PrivacyPage() {
           <a href="#ai-features">What they send</a>.
         </li>
       </ul>
-      <p>In both versions, pictures and videos load from X, and voice search, where your browser offers it, uses the browser&apos;s own speech service.</p>
+      <p>In both versions, pictures and videos load from X, and voice search, where your browser offers it, uses the browser&apos;s own speech service. In both versions, looking up the authors of papers sends their DOIs to Crossref and DataCite, only when you press the button for it.</p>
 
       <h2 id="ai-features">Optional AI features</h2>
       <p>
@@ -247,6 +262,26 @@ export default function PrivacyPage() {
         Claude or ChatGPT, twtdash makes it in your browser and sends nothing. What you then paste or upload goes to the company
         behind that app. Your notes, tags and collections are included only if you choose so when saving a file.
         The names of the posts&apos; categories are always included.
+      </p>
+
+      <h2 id="paper-authors">Looking up the authors of papers</h2>
+      <p>
+        This is in both versions. When you cite links from your Shelf, you can press &ldquo;Look up authors&rdquo;. Only then
+        does twtdash send the DOIs of those papers (for an arXiv paper, the DOI made from its arXiv number) from your browser
+        directly to Crossref (<code>api.crossref.org</code>) and DataCite (<code>api.datacite.org</code>), two public
+        registries of research papers. DOIs of arXiv papers go only to DataCite. Any other DOI goes to Crossref, and also to
+        DataCite if Crossref doesn&apos;t know it.
+      </p>
+      <p>
+        As with any web request, they also see your IP address, your browser&apos;s version and language, and that the request
+        comes from this extension. twtdash sends no name, email address, account, cookies, posts, notes or anything else from
+        your library.
+      </p>
+      <p>
+        The answers (authors, title, year, and details such as the journal, publisher and pages) are kept in this browser so
+        that the same paper is not asked for again. If no authors were found, twtdash may ask again after 30 days, but only
+        when you press the button. The answers are not part of a backup, and &ldquo;Delete everything&rdquo; removes them.
+        Crossref and DataCite handle these requests under their own privacy policies.
       </p>
 
       <h2 id="voice-search">Voice search</h2>
@@ -337,7 +372,8 @@ export default function PrivacyPage() {
           in your own browser, and helping you sort, search and reread them.
         </li>
         <li>
-          We transfer data only when a feature you have turned on needs it (posts to NVIDIA for AI or, in version 1.2.4 and
+          We transfer data only when a feature you use or have turned on needs it (DOIs to Crossref and DataCite when you look
+          up authors, posts to NVIDIA for AI or, in version 1.2.4 and
           earlier, a license key to LemonSqueezy), to comply with applicable law, or to protect against malware, spam, phishing or other fraud or abuse.
         </li>
         <li>We do not use or transfer data for personalized advertising, and we do not sell it.</li>
@@ -374,9 +410,9 @@ export default function PrivacyPage() {
       <h2 id="retention">Retention and deletion</h2>
       <p>
         Your library stays on your device until you delete it in twtdash or remove the extension. We don&apos;t hold a copy
-        to delete. &ldquo;Delete everything&rdquo; in Settings → Data &amp; export removes your posts, notes, X handle and account
-        number; it keeps your settings and keys unless you choose to remove them too. What NVIDIA received is kept under{" "}
-        <a href="#ai-provider">its own terms</a>. If you use AI with a <a href="#license-keys">license key in an older version</a>, posts and
+        to delete. &ldquo;Delete everything&rdquo; in Settings → Data &amp; export removes your posts, notes, X handle, account
+        number and what was looked up about papers; it keeps your settings and keys unless you choose to remove them too. What NVIDIA received is kept under{" "}
+        <a href="#ai-provider">its own terms</a>, and what Crossref and DataCite received under theirs. If you use AI with a <a href="#license-keys">license key in an older version</a>, posts and
         questions are discarded once our API has answered, and sorting results within ten minutes. {CONTACT.kind === "issues"
           ? "Support happens on GitHub Issues: what you post there stays public until it is edited or deleted on GitHub."
           : "Support messages are kept for as long as needed to help you, then deleted."}
@@ -441,7 +477,7 @@ export default function PrivacyPage() {
 
       <h2 id="security">Security</h2>
       <p>
-        All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers and, in the version from this website,
+        All network requests twtdash makes use HTTPS: to x.com and X&apos;s media servers, to Crossref and DataCite if you look up authors and, in the version from this website,
         to this website for the update check, to NVIDIA if you turn AI on, and, if you use a license key in version 1.2.4 or earlier, to our API and LemonSqueezy.
       </p>
       <p>

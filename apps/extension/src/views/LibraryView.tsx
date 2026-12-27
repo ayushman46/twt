@@ -28,12 +28,12 @@ import { DEMO_PREFIX } from '@/lib/demo';
 import { copyMarkdown, exportCsv, exportJson, exportMarkdown, exportObsidian, type ExportContext } from '@/lib/export';
 import { fmtNumber } from '@/lib/format';
 import { archivePosts, deleteTagEverywhere, focusPost, readPosts, removePosts, removeSelected, starPosts } from '@/lib/library-ops';
-import { applyOperators, asksForArchived, authorMatches, matchesScope, operatorCount, orderInUse, parseQuery, pickedOrder, queryFilters, queryWarnings, resolveByName, SORT_LABELS, SORT_MENU, sortBookmarks, withFilter, withoutUnfinished, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
+import { applyOperators, asksForArchived, authorMatches, matchesScope, mayRelate, operatorCount, orderInUse, parseQuery, pickedOrder, queryFilters, queryWarnings, resolveByName, SORT_LABELS, SORT_MENU, sortBookmarks, withFilter, withoutUnfinished, type AuthorTerm, type ParsedQuery, type QueryWarning, type SortKey } from '@/lib/query';
 import { usePaintMark } from '@/lib/perf';
-import { searchIndex, type SearchHits } from '@/lib/scan-search';
+import { listed, searchIndex, wordsUsed, type SearchHits } from '@/lib/scan-search';
 import { selectingChanged, selectPopped } from '@/lib/select-history';
 import { followSearch, restoreScroll, saveLibraryScroll, takePendingScroll, withLibraryAddress, writeLibraryAddress } from '@/lib/url-state';
-import { updateSettings, type Settings, type ViewMode } from '@/lib/storage';
+import { DEFAULT_SETTINGS, updateSettings, type Settings, type ViewMode } from '@/lib/storage';
 import type { Bookmark as Post } from '@/lib/types';
 import { repeatChoice } from '@/lib/repeat-choice';
 import { useLibrary } from '@/hooks/library';
@@ -49,7 +49,8 @@ import { ForAiMenuItems } from '@/components/ForAiDialog';
 import { exportLabels, runExport } from '@/components/run-export';
 import { askToSort } from '@/lib/send-to-ai';
 import { usePhone } from '@/hooks/media';
-import { GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
+import { galleryColumns, GalleryLayout, ListLayout, MasonryGrid, TableLayout, type LayoutProps } from '@/components/Layouts';
+import { EmptyPreview } from '@/components/EmptyPreview';
 import { EmptyLibraryActions } from '@/components/shelf/EmptyLibraryActions';
 import { joinAuthor, splitAuthor } from '@/components/library/author-filter';
 import { FiltersPopover } from '@/components/library/FiltersPopover';
@@ -280,8 +281,8 @@ const WARNING_TEXT: Record<QueryWarning['reason'], MessageKey> = {
   'unknown-name': 'library.warn.unknownName',
 };
 
-/** One quiet line when the search was not taken exactly as typed: a near spelling was used, only some words matched, or a filter was not understood. */
-function SearchNotes({ pq, hits, found, offered, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; found: number; offered: boolean; setQuery: (q: string) => void }) {
+/** One quiet line when the search was not taken exactly as typed: a near spelling or related words were used, only some words matched, or a filter was not understood. */
+function SearchNotes({ pq, hits, posts, offered, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; posts: Post[]; offered: boolean; setQuery: (q: string) => void }) {
   const t = useT();
   const lib = useLibrary();
   // The word at the end may still be on its way ("has:vid"): nothing is said about it until typing pauses.
@@ -293,14 +294,18 @@ function SearchNotes({ pq, hits, found, offered, setQuery }: { pq: ParsedQuery; 
   const warnings = useMemo(() => queryWarnings(pq, { categories: lib.categories, collections: lib.collections, tags: lib.partial ? undefined : lib.allTags.map(([name]) => name) }), [pq, lib.categories, lib.collections, lib.partial, lib.allTags]);
   // While the field offers the values for it, a filter without one needs no line, which would push the posts down.
   const shown = warnings.filter((w) => !w.atEnd || (settled === pq.raw && !(offered && w.reason === 'missing-value'))).slice(0, 2);
-  const corrected = found ? (hits?.corrections ?? []) : [];
-  const partial = !!found && !!hits?.partial;
-  if (!shown.length && !corrected.length && !partial) return null;
+  // Of the posts listed, not of all in the library: a filter may leave out those that had a related word.
+  const { corrections: corrected, related } = useMemo(() => (hits ? wordsUsed(posts, hits) : { corrections: [], related: [] }), [hits, posts]);
+  const partial = !!posts.length && !!hits?.partial;
+  if (!shown.length && !corrected.length && !related.length && !partial) return null;
   return (
     <div role="status" data-search-notes className="mt-2 space-y-1 text-[13px] leading-5 text-muted">
       {corrected.length ? (
         <p>{t('library.corrected', { typed: corrected.map((c) => c.typed).join(', '), used: corrected.flatMap((c) => c.used.slice(0, 2)).join(', ') })}</p>
-      ) : partial ? (
+      ) : null}
+      {related.length ? (
+        <p>{t(partial ? 'library.relatedSome' : 'library.related', { typed: related.map((c) => c.typed).join(', '), used: [...new Set(related.flatMap((c) => c.used.slice(0, 2)))].slice(0, 4).join(', ') })}</p>
+      ) : partial && !corrected.length ? (
         <p>{t('library.partialMatch')}</p>
       ) : null}
       {shown.map((w) => (
@@ -323,6 +328,15 @@ function SearchNotes({ pq, hits, found, offered, setQuery }: { pq: ParsedQuery; 
     </div>
   );
 }
+
+const LAYOUT_KEY = 'twtdash:layout';
+const lastLayout = (): ViewMode | undefined => {
+  try {
+    return VIEW_OPTIONS.find((v) => v.id === localStorage.getItem(LAYOUT_KEY))?.id;
+  } catch {
+    return undefined;
+  }
+};
 
 export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Route; settings: Settings; aiAvailable: boolean; /** `force`: also posts that are organized already (the default). */ onAi: (ids: string[], force?: boolean) => void }) {
   const t = useT();
@@ -348,7 +362,18 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const operatorBegun = useRef<number | null>(null);
   const phone = usePhone();
   // A phone has no room for columns: the table is the compact list there, and the table again on a wider window.
-  const wanted = viewState ?? settings.defaultView;
+  // The first frames come before the settings: the layout of last time, so the wall does not begin with other columns.
+  const known = settings !== DEFAULT_SETTINGS;
+  const [last] = useState(lastLayout);
+  const wanted = viewState ?? (known ? settings.defaultView : (last ?? settings.defaultView));
+  useEffect(() => {
+    if (!known) return;
+    try {
+      localStorage.setItem(LAYOUT_KEY, settings.defaultView);
+    } catch {
+      /* storage unavailable: the first frames show the grid */
+    }
+  }, [known, settings.defaultView]);
   const tableAsList = phone && wanted === 'table';
   const view: ViewMode = tableAsList ? 'list' : wanted;
   const density = tableAsList ? 'compact' : settings.density;
@@ -371,7 +396,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     () => lib.bookmarks.filter((b) => matchesScope(b, route.scope, withArchived) || (route.scope.kind === 'unread' && !b.archived && held.has(b.id))),
     [lib.bookmarks, route.scope, held, withArchived],
   );
-  const ctx = useMemo(() => ({ categories: lib.categories, collections: lib.collections, matchText: (text: string) => searchIndex.search(text) }), [lib.categories, lib.collections]);
+  const ctx = useMemo(() => ({ categories: lib.categories, collections: lib.collections, matchText: (text: string) => searchIndex.search(text, { related: false }) }), [lib.categories, lib.collections]);
   /** The posts of this view that pass the filters of a search (its words are for the index). */
   const narrow = useCallback(
     (pq: ParsedQuery): Post[] => {
@@ -386,13 +411,15 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   // The "Saved" picker writes the typed saved: operator; its presets get a friendly name wherever they are shown.
   const savedRaw = savedOperator(query);
   const savedName = savedRaw ? (SAVED_OPTIONS.some((o) => o.value === savedRaw) ? t(`library.saved.${savedRaw as Exclude<SavedWithin, 'any'>}`) : t('library.saved.custom', { when: savedRaw })) : '';
-  const scores = useMemo(() => (pq.text.trim() ? searchIndex.search(pq.text) : null), [pq.text, lib.bookmarks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const related = mayRelate(pq);
+  const scores = useMemo(() => (pq.text.trim() ? searchIndex.search(pq.text, { related }) : null), [pq.text, related, lib.bookmarks]); // eslint-disable-line react-hooks/exhaustive-deps
   const worded = !!scores;
   const effectiveSort = orderInUse(sort, worded);
   const pickSort = useCallback((s: SortKey) => setSort(pickedOrder(s, worded)), [setSort, worded]);
   const items = useMemo(() => {
-    const matched = scores ? filtered.filter((b) => scores.has(b.id)) : filtered;
-    return sortBookmarks(matched, effectiveSort, scores ?? undefined);
+    if (!scores) return sortBookmarks(filtered, effectiveSort);
+    const found = listed(filtered, scores);
+    return sortBookmarks(found.posts, effectiveSort, found.scores);
   }, [filtered, scores, effectiveSort]);
 
   /** The categories the search is narrowed to, however they were written. */
@@ -407,11 +434,13 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     let list = items;
     if (open !== filterQuery) {
       const all = narrow(parseQuery(open));
-      list = scores ? all.filter((b) => scores.has(b.id)) : all;
+      list = scores ? listed(all, scores).posts : all;
     }
     // One that is chosen has its pill also with nothing in it: it is the way back.
     const counts = new Map<string, number>([...chosenCategories].map((id) => [id, 0]));
     for (const b of list) counts.set(b.category, (counts.get(b.category) ?? 0) + 1);
+    // Posts too weak to stand beside the best of all are listed in a category that has no others: its pill counts what is there.
+    if (list !== items) for (const id of chosenCategories) counts.set(id, items.reduce((n, b) => (b.category === id ? n + 1 : n), 0));
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   }, [items, narrow, scores, filterQuery, chosenCategories, route.scope.kind]);
 
@@ -421,7 +450,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
   const toggleCategory = (id: string) => setQuery(chosenCategories.has(id) ? withoutCategories(query, (value) => resolveByName(value, lib.categories)?.id === id) : withFilter(query, 'cat', id));
 
   // With a corrected spelling, what is marked in the posts is the word they really contain.
-  const highlight = useMemo(() => (scores?.corrections.length || scores?.also.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used), ...scores.also] : pq.highlight), [pq.highlight, scores]);
+  const highlight = useMemo(() => (scores?.corrections.length || scores?.also.length || scores?.related.length ? [...pq.highlight, ...scores.corrections.flatMap((c) => c.used), ...scores.related.flatMap((c) => c.used), ...scores.also] : pq.highlight), [pq.highlight, scores]);
   const resetKey = `${routeKey}|${query}|${effectiveSort}|${view}`;
   const filtering = !!query.trim();
   const activeFilters = operatorCount(pq);
@@ -1282,7 +1311,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
                 return (
                   <Toolbar.Button key={id} aria-pressed={on} data-op={`cat:${id}`} onClick={() => toggleCategory(id)} className={pillCls(on)}>
                     {catName(c)}
-                    <span className="text-[12px] font-normal tabular-nums">{n}</span>
+                    <span className="text-[12px] font-normal tabular-nums">{fmtNumber(n)}</span>
                   </Toolbar.Button>
                 );
               })
@@ -1300,7 +1329,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
       )}
 
       {/* The whole text: a filter left without its value is said so here. */}
-      <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} found={items.length} offered={!!suggestions.panel} setQuery={setQuery} />
+      <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} posts={items} offered={!!suggestions.panel} setQuery={setQuery} />
       {view === 'gallery' && shown.length > 0 && shown.length < items.length ? (
         <p data-gallery-note className="mt-2 text-[13px] leading-5 text-muted">
           {t('library.galleryOnly')}{' '}
@@ -1334,11 +1363,14 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         }}
       >
         {lib.loading || (lib.partial && !shown.length) ? (
-          <LoadingPosts rows={view === 'list' || view === 'table'} />
+          <LoadingPosts view={view} />
         ) : !lib.counts.total ? (
-          <EmptyState icon={<Bookmark />} title={t('library.emptyTitle')} action={<EmptyLibraryActions />}>
-            {t('library.emptyBody')}
-          </EmptyState>
+          <>
+            <EmptyState title={t('library.emptyTitle')} action={<EmptyLibraryActions />}>
+              {t('library.emptyBody')}
+            </EmptyState>
+            <EmptyPreview screen="library" />
+          </>
         ) : !items.length ? (
           <EmptyState
             icon={filtering ? <SearchX /> : route.scope.kind === 'archived' ? <Archive /> : route.scope.kind === 'starred' ? <Star /> : route.scope.kind === 'unread' ? <CheckCheck /> : <Bookmark />}
@@ -1423,8 +1455,11 @@ function FilterRow({ label, start, children }: { label: string; start?: string; 
 const LOADING_TILES = [148, 312, 196, 124, 268, 172, 340, 136, 220, 296, 160, 244];
 
 /** The shape of what is coming, in the tile tone: a wall for the grid and gallery, lines for the rest. */
-function LoadingPosts({ rows }: { rows: boolean }) {
+function LoadingPosts({ view }: { view: ViewMode }) {
   const t = useT();
+  const rows = view === 'list' || view === 'table';
+  // The widths the posts will have (Layouts): with others the wall changes its columns under the eye.
+  const { min, max, gap } = view === 'gallery' ? galleryColumns() : { min: 290, max: 5, gap: 12 };
   return (
     <div data-loading aria-busy="true">
       <span className="sr-only">{t('library.loading')}</span>
@@ -1435,9 +1470,9 @@ function LoadingPosts({ rows }: { rows: boolean }) {
           ))}
         </div>
       ) : (
-        <div aria-hidden className="gap-3 [columns:290px_5]">
+        <div aria-hidden style={{ columns: `${min}px ${max}`, columnGap: gap }}>
           {LOADING_TILES.map((height, i) => (
-            <div key={i} className="skeleton mb-3 break-inside-avoid rounded-xl" style={{ height }} />
+            <div key={i} className="skeleton break-inside-avoid rounded-xl" style={{ height, marginBottom: gap }} />
           ))}
         </div>
       )}

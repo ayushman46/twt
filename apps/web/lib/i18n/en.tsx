@@ -46,9 +46,9 @@ export const en: Dictionary = {
     ],
     ogAlt: OG_IMAGE_ALT,
     install: {
-      title: "Install",
+      title: "Install in Chrome, Edge, Brave or Firefox",
       description:
-        "How to install twtdash in Chrome, Edge, Brave, Arc, Opera or Firefox, and run your first sync of your X bookmarks.",
+        "Install twtdash from a zip, step by step with pictures: Chrome, Edge, Brave, Arc, Opera or Firefox. Then look around with sample posts, or sync your X bookmarks.",
       ogAlt: "Install twtdash. On a computer, in Chrome, Edge, Brave, Arc, Opera or Firefox.",
     },
   },
@@ -80,7 +80,7 @@ export const en: Dictionary = {
       edge: "Download for Edge",
       edgeShort: "Download for Edge",
       guide: "Install on Chrome",
-      note: "You install it by hand, from a zip. The guide shows each step.",
+      note: "You install it by hand, from a zip.",
     },
   },
   footer: {
@@ -121,10 +121,13 @@ export const en: Dictionary = {
     titleLine1: "Find the post",
     titleLine2: "you saved on X.",
     description: "twtdash is a free browser extension that turns your X bookmarks into a library: sorted by topic, searchable, and kept in your own browser.",
-    assurance: "No twtdash account. It never asks for your X password. Runs only on x.com and twitter.com.",
     firefox: "Firefox: temporary add-on",
     otherBrowsers: "Also for Edge, Brave, Arc and Opera.",
     otherBrowsersEdge: "Also for Chrome, Brave, Arc and Opera.",
+  },
+  syncStatus: {
+    text: "Sync has been tested against a simulated x.com, not on a live X account. Start with the sample library; if sync stops, what came in is kept.",
+    link: "What was tested",
   },
   demo: {
     initial: "2017 attention paper",
@@ -174,11 +177,12 @@ export const en: Dictionary = {
   },
   use: {
     title: "Use what you saved.",
+    description: "Note why you saved a post, and add tags and collections. Export to Markdown, CSV or JSON, or copy posts for an AI app: twtdash itself sends nothing.",
     items: [
       {
         shot: "shelf",
         title: "A reading list",
-        body: "Shelf lists the links in your saved posts by type, those shared by most people first. Cite them in BibTeX or RIS, without authors.",
+        body: "Shelf lists the links in your saved posts by type, those shared by most people first. Cite them in BibTeX or RIS; for papers with a DOI or arXiv number, twtdash can look up the authors.",
         alt: "twtdash Shelf: the links found inside saved posts, grouped under headings such as Articles, each with its title, source and date. Above them are a search box and an “All kinds” menu.",
       },
       {
@@ -187,8 +191,6 @@ export const en: Dictionary = {
         body: "Recall brings back posts you saved and may have forgotten.",
         alt: "twtdash Recall: today’s first saved post shown large, with how long ago it was saved and its picture, under a progress bar that reads 1 of 10.",
       },
-      { title: "Take it with you", body: "Export to Markdown, CSV or JSON. Or copy posts for an AI app: twtdash itself sends nothing." },
-      { title: "Your own notes", body: "Note why you saved a post. Add tags and collections." },
     ],
   },
   how: {
@@ -200,7 +202,7 @@ export const en: Dictionary = {
       },
       {
         title: "Sync your bookmarks",
-        body: "twtdash opens your bookmarks page on X and scrolls through it. Keep that tab in front until it is done. Sync is new: if it stops early, what came in is kept, and you can run it again.",
+        body: "twtdash opens your bookmarks page on X and scrolls through it. Keep that tab in front until it is done. You can stop and run it again. It never asks for your X password.",
       },
       {
         title: "Search",
@@ -240,6 +242,11 @@ export const en: Dictionary = {
           where: "NVIDIA, the same way",
         },
         { when: "If you translate a post", what: "The text of that post", where: "NVIDIA, the same way" },
+        {
+          when: "If you look up a paper’s authors",
+          what: "The paper’s DOI, or the one made from its arXiv number. Like any web request, it shows your IP address.",
+          where: "Crossref and DataCite, two public registries of papers",
+        },
         { when: "If you use voice search", what: "Your voice, while you speak", where: "Your browser’s own speech service" },
       ],
     },
@@ -266,7 +273,7 @@ export const en: Dictionary = {
       {
         id: "coverage",
         q: "Does it get all my bookmarks?",
-        text: "It saves every bookmark X loads while it scrolls. If X stops loading older ones, twtdash can’t reach them.",
+        text: "It is built to save every bookmark X loads while it scrolls, and has been tested against a simulated x.com, not on a live X account. If X stops loading older ones, twtdash can’t reach them.",
       },
       {
         id: "manual-install",
@@ -297,6 +304,6 @@ export const en: Dictionary = {
   },
   cta: {
     title: "Think of a post you saved.",
-    body: "Install twtdash, sync once, and search for it.",
+    body: "Install twtdash and look around the sample library. Then sync your own posts, and search for it.",
   },
 };

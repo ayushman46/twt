@@ -89,8 +89,9 @@ export function ReadingPane({ label, labelledBy, className, children, ...props }
       aria-labelledby={labelledBy}
       className={cn(
         'sticky top-page flex h-page w-[clamp(440px,36vw,520px)] shrink-0 animate-fade-in flex-col self-start border-l border-line bg-bg outline-none',
-        // The keyboard is in here: a line on the edge. The heading that takes focus from code has no ring of its own.
-        'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-0.5 before:bg-accent before:opacity-0 before:transition-opacity before:duration-150 focus-within:before:opacity-100 forced-colors:before:bg-[Highlight]',
+        // The keyboard is in here: a short mark on the edge, beside the bar. (The heading that takes focus from code has no ring of its own.)
+        // As tall as the pane it looked like a handle that got stuck, and after a click with the mouse it told nobody anything.
+        'before:pointer-events-none before:absolute before:top-[calc(var(--page-bar-h)/2-12px)] before:left-0 before:z-10 before:h-6 before:w-[3px] before:rounded-r-full before:bg-accent before:opacity-0 before:transition-opacity before:duration-150 has-[:focus-visible]:before:opacity-100 forced-colors:before:bg-[Highlight]',
         className,
       )}
     >

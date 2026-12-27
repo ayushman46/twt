@@ -33,16 +33,16 @@
   color-scheme: light;
   /* Geist has no Indian scripts: fall back to the OS's Indic UI fonts (Windows: Nirmala UI; macOS/iOS: Kohinoor & Sangam; Android/ChromeOS/Linux: Noto). */
   --font-indic: 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Bengali', 'Noto Sans Gurmukhi', 'Noto Sans Gujarati', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Kohinoor Devanagari', 'Kohinoor Bangla', 'Kohinoor Gujarati', 'Kohinoor Telugu', 'Tamil Sangam MN', 'Kannada Sangam MN', 'Malayalam Sangam MN', 'Gurmukhi MN', 'Mangal', 'Vrinda', 'Raavi', 'Shruti', 'Latha', 'Gautami', 'Tunga', 'Kartika';
-  --ground: #ebeae7;
+  --ground: #f3f3f6;
   --bg: #ffffff;
-  --bg-2: #f8f7f5;
-  --tile: #f4f3f1;
-  --tile-hover: #edecea;
+  --bg-2: #f7f7f9;
+  --tile: #f3f3f5;
+  --tile-hover: #ececee;
   /* A post under a finger or a pressed button. */
-  --tile-active: #e4e3e0;
+  --tile-active: #e3e3e5;
   --panel: #ffffff;
-  --panel-2: #f2f1ef;
-  --panel-3: #e6e5e2;
+  --panel-2: #f1f1f3;
+  --panel-3: #e5e5e7;
   --sidebar: var(--ground);
   /* Primary actions. */
   --ink: #18181a;
@@ -52,11 +52,11 @@
   --line: rgb(17 17 17 / 0.09);
   --line-strong: rgb(17 17 17 / 0.16);
   --fg: #141414;
-  --fg-2: #3b3a38;
+  --fg-2: #3a3a3c;
   /* muted is the quiet text colour (≥4.5:1 on ground, bg, tile, panel, panel-2, and on the hover/active fills over them; dark panel-3 under --active is 4.4:1, use fg-2 there). */
-  --muted: #5d5c59;
+  --muted: #5c5c5e;
   /* faint is NOT a text colour, and a placeholder is text (use muted): disabled states and decorative icons only (≥3:1). */
-  --faint: #7f7e7a;
+  --faint: #7e7e80;
   /* Interaction fills: translucent, so they read on ground, bg, tile and panel alike. */
   --hover: rgb(17 17 17 / 0.045);
   --active: rgb(17 17 17 / 0.075);
@@ -70,7 +70,7 @@
   --accent-fill-hover: #3149bf;
   --accent-fill-fg: #ffffff;
   /* A switch that is off: 3:1 or more against ground, bg, tile and panel, and against its white knob. */
-  --switch-off: #82817c;
+  --switch-off: #818183;
   /* Focus ring: the solid accent (4.5:1 or more on every surface). */
   --ring: var(--accent);
   --selection: rgb(61 91 217 / 0.2);
@@ -97,16 +97,16 @@
   --panel-2: #222226;
   --panel-3: #2a2a2f;
   --sidebar: var(--ground);
-  --ink: #f2f2f0;
-  --ink-hover: #d9d9d5;
-  --ink-active: #c4c4c0;
+  --ink: #f2f2f4;
+  --ink-hover: #d9d9db;
+  --ink-active: #c4c4c6;
   --ink-fg: #111113;
   --line: rgb(255 255 255 / 0.09);
   --line-strong: rgb(255 255 255 / 0.15);
-  --fg: #f2f2f0;
-  --fg-2: #cfcfcb;
-  --muted: #a3a39e;
-  --faint: #8a8a85;
+  --fg: #f2f2f4;
+  --fg-2: #cfcfd1;
+  --muted: #a2a2a4;
+  --faint: #89898b;
   --hover: rgb(255 255 255 / 0.05);
   --active: rgb(255 255 255 / 0.08);
   --accent: #8b99ff;
@@ -137,9 +137,9 @@
  * ≥4.5:1 on plain ink. On an --active fill only --fg and --fg-2 are: use those there.
  */
 .on-ink {
-  --fg: #f2f2f0;
-  --fg-2: #cfcfcb;
-  --muted: #a3a39e;
+  --fg: #f2f2f4;
+  --fg-2: #cfcfd1;
+  --muted: #a2a2a4;
   --hover: rgb(255 255 255 / 0.1);
   --active: rgb(255 255 255 / 0.16);
   --line: rgb(255 255 255 / 0.16);
@@ -150,8 +150,8 @@
 }
 .dark .on-ink {
   --fg: #111113;
-  --fg-2: #3b3a38;
-  --muted: #5d5c59;
+  --fg-2: #3a3a3c;
+  --muted: #5c5c5e;
   --hover: rgb(17 17 17 / 0.07);
   --active: rgb(17 17 17 / 0.12);
   --line: rgb(17 17 17 / 0.14);
@@ -164,17 +164,17 @@
 /* Higher contrast: the switch in Settings, or the device asks for it (hooks/data useContrast). Same surfaces, stronger words and edges. */
 :root[data-contrast='more'] {
   --muted: var(--fg-2);
-  --faint: #5d5c59;
+  --faint: #5c5c5e;
   --line: rgb(17 17 17 / 0.35);
   --line-strong: #6f6e6a;
   --hover: rgb(17 17 17 / 0.1);
   --active: rgb(17 17 17 / 0.16);
 }
 .dark[data-contrast='more'] {
-  --muted: #cfcfcb;
-  --faint: #a3a39e;
+  --muted: #cfcfd1;
+  --faint: #a2a2a4;
   --line: rgb(255 255 255 / 0.35);
-  --line-strong: #a3a39e;
+  --line-strong: #a2a2a4;
   --hover: rgb(255 255 255 / 0.1);
   --active: rgb(255 255 255 / 0.16);
 }

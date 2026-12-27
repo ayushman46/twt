@@ -304,10 +304,12 @@ function Shell() {
         ui.setShortcutsOpen(true);
         return;
       }
-      // The Library, Shelf and Settings have a search field of their own. Everywhere else the palette is the search.
+      // The Library, Shelf and Settings see to their own search field. Home has one too, but for a small library. Everywhere else the palette is the search.
       if (e.key === '/' && route.page !== 'library' && route.page !== 'shelf' && route.page !== 'settings') {
         e.preventDefault();
-        ui.setPaletteOpen(true);
+        const field = document.querySelector<HTMLInputElement>('main [data-first-search] input');
+        if (field) field.focus();
+        else ui.setPaletteOpen(true);
         return;
       }
       if (g) {

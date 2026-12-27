@@ -6,14 +6,13 @@ import { aiReady, AiError } from '@/lib/ai-config';
 import { HAS_PRO } from '@/lib/build';
 import {
   AskError,
-  browserLanguage,
   defaultTranslateTarget,
   ensureNvidiaAccess,
   getCachedTranslation,
-  postLanguage,
   setCachedTranslation,
   translateText,
   translationKey,
+  writtenIn,
 } from '@/lib/ask';
 import { proPrice } from '@/lib/pricing';
 import { getLocale, rich, useT } from '@/i18n';
@@ -44,23 +43,14 @@ function remember(code: TranslateLanguageCode) {
 
 const langOf = (code: TranslateLanguageCode) => TRANSLATE_LANGUAGES.find((l) => l.code === code)!;
 
-/**
- * The reader's language: the one they chose for twtdash itself, else the
- * browser's. Someone using twtdash in Hindi gets "Translate to हिन्दी" first.
- */
-function readerLanguage(): TranslateLanguageCode | null {
-  const ui = getLocale();
-  return ui !== 'en' && TRANSLATE_LANGUAGES.some((l) => l.code === ui) ? (ui as TranslateLanguageCode) : browserLanguage();
-}
-
 type State = { status: 'idle' } | { status: 'loading'; target: TranslateLanguageCode } | { status: 'done'; target: TranslateLanguageCode; text: string };
 
 /**
- * Written in a language the app is not set to? Then Translate stands above the words. Someone who uses twtdash in Hindi
- * reads Hindi in Latin letters too, and Marathi and Hindi look the same here (both Devanagari).
+ * Written in a language the app is not set to? Then Translate stands above the words, and only then. Someone who uses twtdash in Hindi
+ * reads Hindi in Latin letters too, and Marathi and Hindi look the same here (both Devanagari). `label`: the language X gives it.
  */
-export function isForeign(text: string, locale: string): boolean {
-  const lang = postLanguage(text);
+export function isForeign(text: string, locale: string, label?: string): boolean {
+  const lang = writtenIn(text, label);
   if (!lang || lang === locale) return false;
   return !((lang === 'hinglish' && locale === 'hi') || (lang === 'hi' && locale === 'mr'));
 }
@@ -70,11 +60,13 @@ export function isForeign(text: string, locale: string): boolean {
  * (free NVIDIA key or Pro). Results are cached for the session.
  * Two siblings, the control and (when there is one) the translation, so a row can hold the one and give the other a line of its own.
  */
-export function TranslateButton({ text, postId, resultClassName }: { text: string; postId: string; resultClassName?: string }) {
+export function TranslateButton({ text, label, postId, resultClassName }: { text: string; /** The language X gives the post. */ label?: string; postId: string; resultClassName?: string }) {
   const t = useT();
   const [settings] = useSettings();
   const ready = aiReady(settings);
-  const [target, setTarget] = useState<TranslateLanguageCode>(() => defaultTranslateTarget(text, remembered(), readerLanguage()));
+  const source = writtenIn(text, label);
+  const first = () => defaultTranslateTarget(source, remembered(), getLocale());
+  const [target, setTarget] = useState<TranslateLanguageCode>(first);
   const [state, setState] = useState<State>({ status: 'idle' });
   const [shown, setShown] = useState(false);
   const [ctaOpen, setCtaOpen] = useState(false);
@@ -83,7 +75,7 @@ export function TranslateButton({ text, postId, resultClassName }: { text: strin
 
   // A different post: start fresh (and drop any request still in flight).
   useEffect(() => {
-    setTarget(defaultTranslateTarget(text, remembered(), readerLanguage()));
+    setTarget(first());
     setState({ status: 'idle' });
     setShown(false);
     return () => abortRef.current?.abort();
@@ -146,7 +138,6 @@ export function TranslateButton({ text, postId, resultClassName }: { text: strin
     run(target);
   };
 
-  const source = postLanguage(text);
   const loading = state.status === 'loading';
   const done = state.status === 'done' ? state : null;
   const lang = langOf(done?.target ?? target);

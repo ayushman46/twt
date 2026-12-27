@@ -150,6 +150,11 @@ const cases: Array<[string, Expect | null]> = [
   ['https://www.semanticscholar.org/paper/Attention-is-All-you-Need-Vaswani/204e3073870fae3d05bcbc2f6a8e263d9b72e776', { type: 'paper', key: 'semantic-scholar:204e3073870fae3d05bcbc2f6a8e263d9b72e776' }],
   ['https://paperswithcode.com/paper/attention-is-all-you-need', { type: 'paper', title: 'Attention is all you need' }],
   ['https://www.biorxiv.org/content/10.1101/2024.01.01.573000v2.full', { type: 'paper', key: 'doi:10.1101/2024.01.01.573000' }],
+  // What a site added to its address is not part of the DOI, and must not be sent with it.
+  ['https://journal.test/doi/10.1234/abcd;token=SECRET', { type: 'paper', key: 'doi:10.1234/abcd' }],
+  ['https://doi.org/10.1234/abcd&utm_source=x', { type: 'paper', key: 'doi:10.1234/abcd' }],
+  ['https://journal.test/doi/10.1234/abcd%253Ftoken=SECRET', { type: 'paper', key: 'doi:10.1234/abcd' }],
+  ['https://doi.org/10.1002/(SICI)1097-0258(19980815/30)17:15/16%3C1661::AID-SIM968%3E3.0.CO;2-2', { type: 'paper', key: 'doi:10.1002/(sici)1097-0258(19980815/30)17:15/16<1661::aid-sim968>3.0.co;2-2' }],
   ['https://www.nature.com/articles/s41586-024-07421-0', { type: 'paper', key: 'doi:10.1038/s41586-024-07421-0' }],
   ['https://cdn.openai.com/papers/gpt-4.pdf', { type: 'paper', subtype: 'pdf' }],
   // Video

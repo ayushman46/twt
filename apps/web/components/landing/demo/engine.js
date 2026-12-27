@@ -626,14 +626,55 @@ var perfStat = () => {
 
 // src/lib/query.ts
 var JOINERS = /* @__PURE__ */ new Set(["and", "or", "&", "|", "और", "या"]);
-var FILLERS = new Set(
-  [
-    "a an the in on at to of for from by with is are how what",
-    "aur ya ka ke ki ko ne se me mein par wala wali wale vala vali vale hai hain kya kaise liye",
-    "का के की को ने से में मे पर वाला वाली वाले है हैं क्या कैसे लिए लिये"
-  ].flatMap((line) => line.split(" ").map(foldText))
-);
+var wordSet = (lines) => new Set(lines.flatMap((line) => line.split(" ").map(foldText)));
+var SMALL = [
+  "a an the in on at to of for from by with is are how what",
+  "aur ya ka ke ki ko ne se me mein par wala wali wale vala vali vale hai hain kya kaise liye",
+  "का के की को ने से में मे पर वाला वाली वाले है हैं क्या कैसे लिए लिये"
+];
+var FILLERS_BESIDE_OR = wordSet(SMALL);
+var FILLERS = wordSet([
+  ...SMALL,
+  "that this these those about into i i'm i've i'd my me we our you your he she his her him they them their its it's that's",
+  "was were be been am do does did has have had there which when where whose why while as if then than so just also very really some any because not",
+  "don't doesn't didn't isn't can't can could would should shall might must",
+  "wo woh ye yeh bhi baare jisme tha thi",
+  "वो वह ये यह जो भी बारे जिसमें जिसमे था थी थे"
+]);
 var isFiller = (word) => tokenize(word).every((t) => JOINERS.has(t) || FILLERS.has(t));
+var isSmall = (word) => tokenize(word).every((t) => JOINERS.has(t) || FILLERS_BESIDE_OR.has(t));
+var isOr = (w) => w === "OR" || w === "|";
+var setOf = (words) => new Set(words.split(" "));
+var POST_WORDS = setOf("tweet tweets post posts thread threads someone somebody something");
+var THAT_WORDS = setOf("article video link story one thing piece guy person people");
+var POINTING = setOf("that the this a an some my one");
+var LEADS_ON = setOf("about on where that which from by who whose saying says said of with when how i i'd talking explaining");
+var TELLS = setOf("saying says said talking talks talked posted tweeted explaining");
+var ASKS = setOf("find show search looking");
+var MET = setOf("saw read saved bookmarked liked");
+function heldTogether(words) {
+  if (words.some(isOr)) return words.map(isSmall);
+  const plain = words.map(isFiller);
+  if (words.length < 3) return plain;
+  const w = words.map((x) => tokenize(x).join(" "));
+  const out = [...plain];
+  if (ASKS.has(w[0]) && (w[1] === "me" || w[1] === "for" || POINTING.has(w[1]))) out[0] = true;
+  let subject = false;
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i];
+    if (out[i]) continue;
+    const before = w[i - 1] ?? "";
+    const names = POST_WORDS.has(x) || THAT_WORDS.has(x) && POINTING.has(before);
+    if (!subject && names && LEADS_ON.has(w[i + 1] ?? "")) out[i] = true;
+    else if (names && (before === "wala" || before === "wali")) out[i] = true;
+    else if (subject && names && i === w.length - 1 && POINTING.has(w[0])) out[i] = true;
+    else if (!subject && i > 0 && TELLS.has(x)) out[i] = true;
+    else if (MET.has(x) && before === "i") out[i] = true;
+    else if ((x === "who" || x === "it") && words[i] !== words[i].toUpperCase() && (!subject && i > 0 || plain.filter(Boolean).length > 1)) out[i] = true;
+    else subject = true;
+  }
+  return out.every(Boolean) ? plain : out;
+}
 function oneEditApart(a, b) {
   if (Math.abs(a.length - b.length) > 1 || a === b) return false;
   let i = 0;
@@ -1132,6 +1173,261 @@ function familyOf(token) {
   return f;
 }
 
+// src/lib/related-words.ts
+var RELATED = `
+yearly annual annually
+monthly > month
+weekly > week
+daily > every_day
+charge cost fee > price pricing
+price pricing cost
+expensive costly > price cost
+cheap cheaper affordable inexpensive
+money > cash finance fund
+cash > money
+salary wage compensation
+salary wage compensation > pay
+pay paid payment > price fee
+subscription > pricing plan
+discount coupon
+discount coupon > deal
+buy purchase
+sell sale
+revenue income earnings mrr arr
+profit > margin earnings
+=saving =savings > fund
+budget > spending finance
+invest > stocks fund
+investor vc venture_capital
+investors > vc fund
+fundraising > funding investor
+=stocks =shares > stocks shares equity
+crypto cryptocurrency > bitcoin ethereum blockchain
+=coin coins > bitcoin crypto token
+tax taxes > irs deduction
+debt loan
+hire hiring recruit recruiting recruitment
+job jobs vacancy > hiring career role
+career > job
+employee staff > team
+employer company
+company business startup
+boss manager
+colleague coworker teammate
+quit resign
+layoff laid_off
+=fired > layoff laid_off
+interview > hiring candidate
+resume cv
+founder entrepreneur
+customer buyer
+customer buyer > client
+customers users
+user customer
+audience > followers subscribers readers
+followers subscribers
+readers > subscribers audience
+growth > grow scale
+marketing > advertising promotion
+ad ads advert advertising
+ad ads advert > copywriting marketing
+brand branding
+launch release
+launch release > ship
+feedback > review
+meeting meetings > calls
+email mail inbox
+newsletter > subscribers email
+website site webpage web_page
+website site > landing_page homepage
+app > application software
+software > program code
+programmer developer engineer coder
+programming coding
+backend > server database engineer
+frontend front_end > react css ui
+database db > postgres sqlite sql
+bug error defect
+crash outage incident > postmortem failure
+outage incident > postmortem
+fail failure
+error mistake
+slow > performance latency
+quick =fast speedy
+speed > performance
+faster > performance quick
+pr pull_request
+test testing > qa
+deploy deployment release
+tool tools > software plugin app
+plugin extension add-on
+compare comparison diff
+difference > diff compare
+architecture > system_design design
+security secure > vulnerability privacy
+privacy > tracking cookie
+password credentials
+ai artificial_intelligence > llm gpt machine_learning
+llm llms language_model
+chatgpt gpt
+chatbot > llm agent assistant
+bot > agent
+prompt prompting > prompt_engineering
+laptop computer
+computer > laptop machine
+phone smartphone mobile
+picture photo
+picture photo > image
+video > clip footage
+drawing > sketch illustration
+design designer > ui ux
+font fonts typeface > typography
+colour > palette
+animation animate > transition motion
+layout > grid spacing
+inspiration ideas
+write writing > essay
+essay article
+article essay > blog
+document doc
+memo > document note
+edit editing > rewrite revise
+paragraph > sentence
+note notes note-taking
+=books > reading novel
+read > reading
+study > research paper
+studying > learning study
+research study
+paper papers > research study
+experiment > study trial
+learn learning > course study
+lesson > course tutorial
+course tutorial
+course tutorial > class
+tutorial guide walkthrough
+guide > tutorial how-to handbook
+beginner beginners newbie > basics introduction
+basics fundamentals foundations
+explanation > explained explain
+simple easy
+hard difficult
+teach teaching > course lesson
+advice tips > guide lessons
+=tip =tips > advice
+example > template sample
+template > framework example
+checklist > steps list
+method technique approach
+plan strategy
+strategy > plan framework
+goal target objective
+decide decision > choose choice
+choose pick select
+choice > decision option
+start begin
+stop quit
+fix repair solve
+problem issue challenge
+reason > why
+important essential crucial
+useful helpful
+funny joke humor > meme lol
+joke meme
+news announcement
+trend > trending
+podcast > episode
+talk speech > conversation presentation
+presentation slides deck
+conversation chat > talk
+productivity > focus routine deep_work
+concentrate concentration > focus deep_work
+focus concentrate > deep_work
+distraction distractions > focus
+habit > routine
+routine habit > ritual
+time_management > productivity
+procrastination > focus habit
+remote wfh work_from_home
+office workplace
+travel trip
+travel trip > flight vacation
+vacation holiday
+health > fitness wellness
+exercise workout
+exercise workout > training
+exercise workout > cardio lifting gym fitness
+gym > workout lifting
+fitness > workout exercise cardio
+jog jogging > running cardio
+walking > walk steps
+diet nutrition > food eating
+food > meal recipe cooking
+cook cooking > recipe
+meal > recipe food
+muscle > strength protein lifting
+sleep asleep insomnia
+tired fatigue > sleep
+bedtime > sleep
+coffee caffeine
+doctor physician > medical clinical
+medical medicine clinical
+medicine > drug
+drug medication
+illness disease sickness
+anxiety stress > mental_health
+happy happiness > joy
+ageing aging > longevity
+astronomy astronomer > telescope galaxy stars
+science scientific > research
+climate > global_warming carbon emissions
+energy > electricity solar
+car cars vehicle automobile
+house > home
+rent lease
+city town
+child kid
+children kids parenting
+law legal > regulation
+lawyer attorney
+rule rules regulation > policy
+government > policy politics
+election vote
+history historical
+statistics stats > data
+data > dataset statistics
+dataset > data csv
+chart graph > visualization dashboard
+spreadsheet excel > csv sheet
+report > analysis
+math maths mathematics
+open_source oss
+legal > law contract
+contract agreement
+negotiate negotiation > bargaining
+`;
+var byForm = null;
+function read() {
+  const map = /* @__PURE__ */ new Map();
+  const add = (word, to) => {
+    const only = word.startsWith("=");
+    const from = only ? word.slice(1) : word;
+    for (const form of only ? [from] : wordsOf(from)) {
+      const set = map.get(form) ?? /* @__PURE__ */ new Set();
+      for (const w of to) if (w !== from) set.add(w);
+      map.set(form, set);
+    }
+  };
+  for (const line of RELATED.trim().split("\n")) {
+    const [left, right] = line.split(" > ").map((part) => part.split(" ").map((w) => w.replaceAll("_", " ")));
+    for (const w of left) add(w, (right ?? left).map((x) => x.replace("=", "")));
+  }
+  return new Map([...map].map(([w, set]) => [w, [...set]]));
+}
+function relatedTo(word) {
+  return (byForm ??= read()).get(word) ?? [];
+}
+
 // src/lib/scan-search.ts
 var DEVA_TEST = /[\u0900-\u097f]/;
 var DEVA_WORD = /[\u0900-\u097f]+/g;
@@ -1283,7 +1579,7 @@ function scanWords(view, wanted) {
   view.blocks.forEach((block, b) => {
     const { text, starts, entries } = block;
     const { at, from } = wordsIn(block);
-    for (const { form, bucket, worth, scores, seen } of looks) {
+    for (const { form, bucket, worth, scores, seen, most = MAX_SEEN } of looks) {
       let post = 0;
       for (let k = from[bucket]; k < from[bucket + 1]; k++) {
         const i = at[k];
@@ -1294,7 +1590,7 @@ function scanWords(view, wanted) {
         while (f < ends.length && ends[f] <= i - starts[post]) f++;
         const value = worth + WEIGHTS[f];
         if (value > scores[b * BLOCK + post]) scores[b * BLOCK + post] = value;
-        if (seen && seen.size < MAX_SEEN) {
+        if (seen && seen.size < most) {
           let end = i + form.base.length;
           while (isWordAt(text, end)) end++;
           seen.add(text.slice(i, end));
@@ -1340,10 +1636,14 @@ var MAX_SCORED = 16;
 var MAX_SEEN = 12;
 function groupsOf(text, skipFillers = true) {
   const items = [];
-  for (const w of text.split(/\s+/)) {
+  const typed = text.split(/\s+/).filter(Boolean);
+  const held = skipFillers ? heldTogether(typed) : [];
+  const fillers = typed.some((w) => w === "OR" || w === "|") ? FILLERS_BESIDE_OR : FILLERS;
+  for (const [i, w] of typed.entries()) {
     if (w === "OR" || w === "|") items.push("or");
+    else if (held[i]) continue;
     else {
-      const words = tokenize(w).filter((t) => !JOINERS.has(t) && !(skipFillers && FILLERS.has(t)));
+      const words = tokenize(w).filter((t) => !JOINERS.has(t) && !(skipFillers && fillers.has(t)));
       if (words.length) items.push(words);
     }
   }
@@ -1362,8 +1662,17 @@ function groupsOf(text, skipFillers = true) {
   return tokenize(text).map((t) => [[t]]);
 }
 var SearchHits = class extends Map {
-  /** No post contains every word, so these match any of them. */
+  /** No post contains every word, so these match some of them. */
   partial = false;
+  /**
+   * Nothing has every word as typed, so words that mean nearly the same were looked for too ("yearly" → annual). `used`: those the
+   * hits have. Empty in every other case, also when none of the hits has one.
+   */
+  related = [];
+  /** What `related` and `corrections` are read from, for any list of these posts. See `wordsUsed`. */
+  stood = { list: [], related: [], corrections: [] };
+  /** With `partial` or `related`: the posts left out as they have too little of what was typed. See `listed`. */
+  weaker = /* @__PURE__ */ new Map();
   /**
    * Nothing matched as typed, so the hits are for a spelling a slip or two away ("typograhy" → typography). With `partial`
    * they have some of the words, of which one may be a spelling like that. Empty in every other case.
@@ -1455,9 +1764,10 @@ var SearchIndex = class {
   }
   /**
    * id → score. Every word must match, or one of the words an OR joins. When no post has them all, a word
-   * found nowhere is taken for a typing slip (`corrections`); failing that, any of the words will do (`partial`).
+   * found nowhere is taken for a typing slip (`corrections`); failing that, some of the words will do (`partial`), or
+   * words that mean nearly the same (`related`; not when asked for the words as they are).
    */
-  search(text) {
+  search(text, { related = true } = {}) {
     const t0 = performance.now();
     const out = new SearchHits();
     const words = groupsOf(text);
@@ -1467,15 +1777,18 @@ var SearchIndex = class {
     for (const t of new Set(words.flat(2))) byWord2.set(t, scoreWord(view, t));
     let groups = words.map((g) => g.map((alt) => alt.map((t) => byWord2.get(t))));
     const phrase = groups.every((g) => g.length === 1) ? tokenize(text).join(" ") : "";
-    collect(view, groups, phrase, out);
+    const pairs = pairsOf(text);
+    collect(view, groups, phrase, out, words.length < tokenize(text).length ? pairs : []);
     if (phrase.includes(" ")) keepOrder(view, groups, phrase, out);
     if (!out.size) {
+      const asTyped = !related || words.some((g) => g.length > 1);
       const fixed = findFixed(view, byWord2);
+      const guesses = () => new Set([...fixed.values()].map((f) => f.word));
       if (fixed.size) {
         const typed = groups;
         groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
         collect(view, groups, phrase, out);
-        const guessed = new Set([...fixed.values()].map((f) => f.word));
+        const guessed = guesses();
         const plain = view.list.filter((b, i) => out.has(b.id) && groups.every((g) => g.some((alt) => alt.every((w) => w.scores[i] >= (guessed.has(w) ? GUESS_SCORE : EXACT)))));
         if (plain.length) {
           const keep = new Set(plain.map((b) => b.id));
@@ -1484,40 +1797,114 @@ var SearchIndex = class {
         if (!out.size) {
           for (const [word, f] of fixed) if (!f.sure) fixed.delete(word);
           groups = typed.map((g) => g.map((alt) => alt.map((w) => fixed.get(w)?.word ?? w)));
-          collectAny(view, groups, out);
+          const left = guesses();
+          collectAny(view, groups, pairs, out, (w) => asTyped || left.has(w));
         }
         if (fixed.size) out.translated.clear();
-        if (out.size) out.corrections = [...fixed.values()].map((f) => f.correction);
-      } else collectAny(view, groups, out);
+        out.stood.corrections = [...fixed.values()].map(({ word, correction }) => ({ typed: correction.typed, words: correction.used, at: word.scores }));
+      } else collectAny(view, groups, pairs, out, () => asTyped);
     }
+    out.stood.list = view.list;
+    if (out.size) Object.assign(out, readUsed(out, out));
     out.also = [...new Set(groups.flat(2).flatMap((w) => [...w.seen]))];
     perfStat("search", performance.now() - t0);
     return out;
   }
 };
+var MAX_PAIRS = 12;
+var SMALL2 = new Set("a an the in on at to of for from by with is are and or".split(" "));
+function pairsOf(text) {
+  const said = tokenize(text);
+  return [...new Set(said.slice(1).flatMap((t, i) => SMALL2.has(t) || SMALL2.has(said[i]) ? [] : [`${said[i]} ${t}`]))].slice(0, MAX_PAIRS);
+}
+var pairsIn = (text, pairs) => pairs.reduce((n, pair) => hasPhrase(text, pair) ? n + 1 : n, 0);
 var surety = (v) => v >= TIER[3] ? 1 : v >= EXACT ? 0.8 : v >= FORM_SCORE ? 0.85 : v >= ALT_SCORE ? 0.8 : v >= KIN_SCORE ? 0.7 : v >= TIER[1] ? 0.3 : 0.2;
-function collectAny(view, groups, out) {
-  const words = [...new Set(groups.flat(2))].map(({ scores }) => {
-    let n = 0;
-    for (const v of scores) if (v) n++;
-    return { scores, weight: Math.log(1 + view.list.length / Math.max(n, 1)) };
+var LIGHT = new Set(
+  "get gets getting got make makes making made use uses using used want wants wanted need needs needed know knows go goes going come say says saying said think take put give gives keep keeps let try trying find look looking good better best great nice new old big small more most less much many lot few other same thing things something someone people person way ways one two first last every all only even still ever never now today own without actually vs versus".split(" ")
+);
+var LIGHT_WEIGHT = 0.25;
+var RELATED_SURETY = 0.6;
+var ENOUGH = 0.5;
+var PAIR = 0.1;
+var CLOSE = 0.75;
+var SHORT_START = 0.5;
+var MOST_COUNTED = 300;
+function scoreRelated(view, t) {
+  const words = relatedTo(t);
+  if (!words.length) return null;
+  return remembered(view, `~${t}`, () => {
+    const w = { t, scores: new Float32Array(view.list.length), seen: /* @__PURE__ */ new Set() };
+    scanWords(view, [{ forms: words.flatMap((x) => [{ base: x, tails: WHOLE }, ...familyOf(x).own]), worth: GUESS_SCORE, most: 60, ...w }]);
+    return w;
   });
-  if (words.length < 2) return;
+}
+function collectAny(view, groups, pairs, out, asTyped) {
+  const words = [...new Set(groups.flat(2))].map((word) => {
+    const near = asTyped(word) ? null : scoreRelated(view, word.t);
+    let typed = 0;
+    let all = 0;
+    for (let i = 0; i < view.list.length; i++) {
+      if (word.scores[i]) typed++;
+      if (word.scores[i] || near?.scores[i]) all++;
+    }
+    const light = LIGHT.has(word.t);
+    const worth = (n) => Math.log(1 + view.list.length / Math.max(n, 1)) * (light ? LIGHT_WEIGHT : 1);
+    return { t: word.t, short: word.t.length < 4, scores: word.scores, near, light, weight: worth(typed), nearWeight: worth(all) * RELATED_SURETY };
+  });
+  if (words.length < 2 && !words[0]?.near) return;
+  const onlyLight = words.every((w) => w.light);
+  const sums = new Float32Array(view.list.length);
+  let best = 0;
   for (let i = 0; i < view.list.length; i++) {
     let sum = 0;
-    let translated = false;
-    for (const { scores, weight } of words) {
-      const v = scores[i];
-      if (v) sum += weight * surety(v);
-      translated ||= isAlt(v);
+    let telling = onlyLight;
+    for (const { short, scores, near, weight, nearWeight, light } of words) {
+      const value = Math.max(scores[i] ? weight * surety(scores[i]) : 0, near?.scores[i] ? nearWeight : 0) * (short && scores[i] >= EXACT && scores[i] < TIER[3] ? SHORT_START : 1);
+      sum += value;
+      telling ||= !!value && !light;
     }
-    if (!sum) continue;
-    out.set(view.list[i].id, sum);
-    if (translated) out.translated.add(view.list[i].id);
+    if (telling) sums[i] = sum;
+    if (telling && sum > best) best = sum;
   }
-  out.partial = out.size > 0;
+  const unit = PAIR * Math.max(...words.map((w) => w.weight));
+  const close = best * CLOSE;
+  const through = words.map((w) => w.near ? new Uint8Array(view.list.length) : null);
+  for (let i = 0; i < view.list.length; i++) {
+    if (!sums[i]) continue;
+    const { id } = view.list[i];
+    words.forEach(({ scores, near, weight, nearWeight }, k) => {
+      if (near?.scores[i] && !(scores[i] && weight * surety(scores[i]) >= nearWeight)) through[k][i] = 1;
+    });
+    if (sums[i] < best * ENOUGH) {
+      out.weaker.set(id, sums[i]);
+      continue;
+    }
+    out.set(id, sums[i] + (sums[i] < close ? 0 : unit * pairsIn(entryAt(view, i).all, pairs)));
+    if (words.some(({ scores }) => isAlt(scores[i]))) out.translated.add(id);
+  }
+  out.partial = out.size > 0 && words.length > 1;
+  out.stood.related = words.flatMap(({ t, near }, k) => near ? [{ typed: t, words: near.seen, at: through[k] }] : []);
 }
-function collect(view, groups, phrase, out) {
+function readUsed(shown, { stood }) {
+  const read2 = ({ typed, words, at }) => {
+    const times = /* @__PURE__ */ new Map();
+    let there = 0;
+    for (let i = 0; i < stood.list.length; i++) {
+      const b = stood.list[i];
+      if (!at[i] || !shown.has(b.id)) continue;
+      if (++there > MOST_COUNTED) break;
+      const { all } = postText(b);
+      for (const w of words) if (hasPhrase(all, w)) times.set(w, (times.get(w) ?? 0) + 1);
+    }
+    return there ? [{ typed, used: [...times].sort((a, b) => b[1] - a[1]).map(([w]) => w) }] : [];
+  };
+  return {
+    related: stood.related.flatMap(read2).filter((c) => c.used.length),
+    // The posts may have only another form of it ("typographic"): then the word itself is named.
+    corrections: stood.corrections.flatMap((c) => read2(c).map((x) => x.used.length ? x : { ...x, used: [...c.words] }))
+  };
+}
+function collect(view, groups, phrase, out, pairs = []) {
   const together = phrase.includes(" ") ? phrase : "";
   for (let i = 0; i < view.list.length; i++) {
     let sum = 0;
@@ -1561,7 +1948,8 @@ function collect(view, groups, phrase, out) {
     }
     if (!sum) continue;
     const adjacent = together && entryAt(view, i).all.includes(together);
-    out.set(view.list[i].id, sum / groups.length + (adjacent ? ADJACENT_BONUS : 0) + (exact ? EXACT_BONUS : 0));
+    const near = exact || adjacent || !pairs.length ? 0 : Math.min(pairsIn(entryAt(view, i).all, pairs), ADJACENT_BONUS - 1);
+    out.set(view.list[i].id, sum / groups.length + (adjacent ? ADJACENT_BONUS : near) + (exact ? EXACT_BONUS : 0));
     if (translated) out.translated.add(view.list[i].id);
   }
 }
@@ -1571,7 +1959,7 @@ function findFixed(view, byWord2) {
   for (const [t, word] of byWord2) {
     if (fixed.size >= MAX_FIXED) break;
     const bare = t.replace(/^[#@]/, "");
-    if (!FIXABLE.test(bare) || word.scores.some((s) => s > 0) || isListedWord(bare)) continue;
+    if (!FIXABLE.test(bare) || word.scores.some((s) => s > 0) || isListedWord(bare) || relatedTo(bare).length) continue;
     const { words: used, cost } = nearestWords(view, bare);
     if (!used.length) continue;
     const meant = remembered(view, `?${used.join(" ")}`, () => {

@@ -120,7 +120,7 @@ describe('the check of a finished zip', () => {
     incognito: 'not_allowed',
     permissions: ['storage', 'unlimitedStorage'],
     host_permissions: ['https://x.com/*', 'https://twitter.com/*'],
-    content_security_policy: { extension_pages: "script-src 'self'; connect-src 'self' https://*.twimg.com; frame-src 'none'" },
+    content_security_policy: { extension_pages: "script-src 'self'; connect-src 'self' https://api.crossref.org https://api.datacite.org https://*.twimg.com; frame-src 'none'" },
     icons: { 128: 'icon/128.png' },
   };
   const messages = JSON.stringify({ extName: { message: 'twtdash' }, extDescription: { message: 'Bookmarks' } });
@@ -167,6 +167,10 @@ describe('the check of a finished zip', () => {
     expect(problems(withManifest({ permissions: ['storage', 'unlimitedStorage', 'tabs'] })).join()).toMatch(/permissions are/);
     expect(problems(withManifest({ optional_host_permissions: ['https://integrate.api.nvidia.com/*'] })).join()).toMatch(/optional_host_permissions/);
     expect(problems(withManifest({ content_security_policy: { extension_pages: "script-src 'self'; connect-src 'self' https://twtdash.vercel.app; " } })).join()).toMatch(/twtdash’s server/);
+    const connect = (to: string) => problems(withManifest({ content_security_policy: { extension_pages: `script-src 'self'; connect-src ${to}; frame-src 'none'` } })).join();
+    const ours = "'self' https://api.crossref.org https://api.datacite.org https://*.twimg.com";
+    expect(connect(ours)).toBe('');
+    for (const other of [`${ours} https://evil.test`, `${ours} https://integrate.api.nvidia.com`, ours.replace('api.datacite.org', '*.datacite.org'), "'self' *"]) expect(connect(other)).toMatch(/connect-src is/);
     expect(problems(withManifest({ incognito: 'spanning' })).join()).toMatch(/private windows/);
     expect(problems(withManifest({ minimum_chrome_version: undefined })).join()).toMatch(/minimum_chrome_version/);
     expect(problems({ '_locales/hi/messages.json': undefined }).join()).toMatch(/_locales\/hi/);

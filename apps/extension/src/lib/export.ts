@@ -12,6 +12,7 @@ import { demoPicture } from './demo-images';
 import { isFolderMark, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
 import { changeTime, invalidateCategories } from './ingest';
+import { everyPost, settled } from './journal';
 import { withRightDates } from './old-dates';
 import { bookmarkTimeFromSortIndex, domainOf, placeOf, positionTime, snowflakeToMs, tweetUrl } from './parse';
 import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
@@ -120,7 +121,7 @@ function backupSettings(s: Settings): BackupSettings {
 
 export async function exportJson(list?: Bookmark[], ctx?: ExportContext) {
   // Which X accounts saved a post is nobody else's business; the next sync notes it again.
-  const bookmarks = list?.map(({ savedBy: _, ...b }): Bookmark => b) ?? (await db.bookmarks.toArray());
+  const bookmarks = list?.map(({ savedBy: _, ...b }): Bookmark => b) ?? (await everyPost());
   const ids = list ? new Set(list.map((b) => b.id)) : null;
   const recall = (await db.recall.toArray()).filter((c) => !ids || ids.has(c.id));
   const collections = await db.collections.toArray();
@@ -234,7 +235,7 @@ export async function buildCsv(bookmarks: readonly Bookmark[]): Promise<string> 
 }
 
 export async function exportCsv(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await db.bookmarks.toArray());
+  const bookmarks = list ?? (await everyPost());
   download(exportFileName('csv', ctx, !list), await buildCsv(bookmarks), 'text/csv;charset=utf-8');
   done(bookmarks.length, ctx);
 }
@@ -348,7 +349,7 @@ export async function buildMarkdown(list: readonly Bookmark[], ctx?: ExportConte
 }
 
 export async function exportMarkdown(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await db.bookmarks.toArray());
+  const bookmarks = list ?? (await everyPost());
   download(exportFileName('md', ctx, !list), await buildMarkdown(bookmarks, ctx), 'text/markdown;charset=utf-8');
   done(bookmarks.length, ctx);
 }
@@ -385,7 +386,7 @@ export async function writeClipboard(text: string): Promise<boolean> {
  * Returns false (after a toast) when the clipboard is unavailable.
  */
 export async function copyMarkdown(list?: Bookmark[], ctx?: ExportContext): Promise<boolean> {
-  const bookmarks = list ?? (await db.bookmarks.toArray());
+  const bookmarks = list ?? (await everyPost());
   const md = await buildMarkdown(bookmarks, ctx);
   if (!(await writeClipboard(md))) {
     if (!ctx?.silent) toast.error(t('export.copyFailed'), { description: t('export.copyFailedDesc') });
@@ -477,7 +478,7 @@ export async function buildVault(list: readonly Bookmark[], ctx?: ExportContext,
 
 /** Obsidian-ready vault: one Markdown note per post with front-matter, plus an index note. */
 export async function exportObsidian(list?: Bookmark[], ctx?: ExportContext) {
-  const bookmarks = list ?? (await db.bookmarks.toArray());
+  const bookmarks = list ?? (await everyPost());
   const zip = await buildVault(bookmarks, ctx);
   download(exportFileName('zip', ctx, !list, 'obsidian-'), zip as BlobPart, 'application/zip');
   done(bookmarks.length, ctx);
@@ -1129,6 +1130,7 @@ interface LibraryChanges {
 }
 
 async function undoLibrary(c: LibraryChanges): Promise<number> {
+  await settled();
   const count = await db.transaction('rw', [db.bookmarks, db.collections, db.categories, db.recall, db.dismissed, db.linkMarks], async () => {
     // The new time makes open pages notice.
     const updatedAt = await changeTime();
@@ -1239,6 +1241,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
       });
       await updateSettings((s) => ({ ...patch.prefs, ai: { ...s.ai, ...patch.ai } }));
     }
+    await settled();
     const { changes, ...library } = await writeLibrary(posts.rows, cols.rows, cats.rows, recallRows.rows, shared ? [] : removed.rows, shared ? [] : marks.rows, shared);
     invalidateCategories();
     let undoId: number | undefined;

@@ -245,7 +245,10 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
         }
         const retrieval = retrieveForQuestion(question, bookmarks, {
           categories: lib.categoryMap,
-          substringSearch: (s) => searchIndex.search(s),
+          substringSearch: (s) => {
+            const hits = searchIndex.search(s, { related: false });
+            return new Map([...hits, ...hits.weaker]);
+          },
           // A retry looks where the answer it replaces looked.
           unread: unread ?? replacing?.unread,
           previous: prior

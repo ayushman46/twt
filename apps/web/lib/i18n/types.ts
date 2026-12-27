@@ -97,14 +97,17 @@ export interface Dictionary {
     titleLine1: string;
     titleLine2: string;
     description: string;
-    /** Under the install button: what people ask before they press it. */
-    assurance: string;
     /** Text link under the primary button. */
     firefox: string;
     otherBrowsers: string;
     /** The same, for someone in Edge. */
     otherBrowsersEdge: string;
   };
+  /**
+   * What has and has not been shown about sync, and what to do about it. Next to the first install button and on the
+   * install guide: people read it before they decide, not after.
+   */
+  syncStatus: { text: string; link: string };
   demo: DemoCopy;
   /** Phones can't install the extension: their primary action sends the link to a computer. `note` is the home page's, next to the live search. */
   send: { text: string; note: string; cta: string; subject: string; email: string; copy: string; copied: string; here: string; shareText: string; onComputer: string };
@@ -112,8 +115,8 @@ export interface Dictionary {
   video: { title: string; description: string; play: string; label: string };
   /** The library picture: posts sorted into topics. */
   sorted: { title: ReactNode; body: string; alt: string };
-  /** What people do with a library. The first ones are shown with a real capture. */
-  use: { title: ReactNode; items: Array<{ title: string; body: string; shot?: ShotName; alt?: string }> };
+  /** What people do with a library: two things shown with a real capture, the rest in the description. */
+  use: { title: ReactNode; description: string; items: Array<{ title: string; body: string; shot: ShotName; alt: string }> };
   /** The three real steps, without promising how long they take. */
   how: { title: ReactNode; steps: Array<{ title: string; body: string }>; guide: string };
   /** Privacy and trust: verifiable facts only. */

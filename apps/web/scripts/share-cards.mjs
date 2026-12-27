@@ -30,7 +30,7 @@ function draw({ lang, lines, size, sub }) {
   const root = getComputedStyle(document.documentElement);
   const font = [root.getPropertyValue("--font-geist"), root.getPropertyValue("--font-deva")].filter(Boolean).join(", ");
   const el = (tag, css, text = "") => Object.assign(document.createElement(tag), { style: css, textContent: text });
-  const card = el("div", `position:fixed;inset:0;z-index:9999;width:1200px;height:630px;box-sizing:border-box;padding:64px;display:flex;flex-direction:column;justify-content:space-between;background:#EBEAE7;color:#141414;font-family:${font}`);
+  const card = el("div", `position:fixed;inset:0;z-index:9999;width:1200px;height:630px;box-sizing:border-box;padding:64px;display:flex;flex-direction:column;justify-content:space-between;background:#F3F3F6;color:#141414;font-family:${font}`);
   card.id = "share-card";
   card.lang = lang;
   const name = el("div", "display:flex;align-items:center;gap:16px;font-size:38px;font-weight:600;letter-spacing:-1px");
@@ -38,7 +38,7 @@ function draw({ lang, lines, size, sub }) {
     '<svg width="52" height="52" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#3D5BD9"/><path transform="translate(-2 0)" d="M44 24h44a7 7 0 0 1 7 7v71.2a3.2 3.2 0 0 1-5 2.6L66 88 42 104.8a3.2 3.2 0 0 1-5-2.6V31a7 7 0 0 1 7-7z" fill="#fff"/><rect x="52" y="49" width="24" height="9" rx="4.5" fill="#3D5BD9"/></svg>twtdash';
   const words = el("div", "");
   for (const line of lines) words.append(el("div", `font-size:${size}px;font-weight:600;line-height:${lang === "hi" ? 1.32 : 1};letter-spacing:${lang === "hi" ? 0 : "-0.05em"};white-space:nowrap`, line));
-  words.append(el("div", `margin-top:28px;max-width:980px;font-size:32px;line-height:${lang === "hi" ? 1.55 : 1.4};color:#3B3B39`, sub));
+  words.append(el("div", `margin-top:28px;max-width:980px;font-size:32px;line-height:${lang === "hi" ? 1.55 : 1.4};color:#3B3B3D`, sub));
   card.append(name, words);
   document.body.append(card);
   return font;

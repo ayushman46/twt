@@ -5,7 +5,7 @@
 twtdash is a free browser extension that turns your X bookmarks into a library: sorted by topic, searchable, and kept in your own browser. It is for engineers, founders, researchers, investors, writers and anyone else who saves more on X than they can find again.
 
 - **Stays in your browser:** your saved posts, notes, tags and collections. There is no twtdash account, no analytics and no ads.
-- **Leaves your browser:** requests to X for pages, pictures and videos, and a daily check for a new version. Posts go to an AI service only if you turn AI on. [What is sent, and when](#what-leaves-your-browser)
+- **Leaves your browser:** requests to X for pages, pictures and videos, and a daily check for a new version. Posts go to an AI service only if you turn AI on, and the DOIs of papers go to Crossref and DataCite only if you look up their authors. [What is sent, and when](#what-leaves-your-browser)
 - **Install:** on a computer, [download for Chrome, Edge, Brave, Arc or Opera](https://twtdash.vercel.app/downloads/twtdash-chrome.zip), unzip it and load the folder. [All steps](#install)
 
 > **Before you rely on it:** sync has been tested against a simulated x.com, not yet on a live X account, and X is changing its site. twtdash scrolls your own bookmarks page to read it, and X's rules restrict automation. [What that means](#sync-and-your-x-account)
@@ -23,9 +23,11 @@ twtdash is a free browser extension that turns your X bookmarks into a library: 
 
 ### Chrome, Edge, Brave, Arc and Opera
 
-1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep. The browser runs twtdash from there, so don't move, rename or delete it.
+You can [try the search on the website](https://twtdash.vercel.app/#try) before you install anything.
+
+1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep, such as `Documents\twtdash`. The browser runs twtdash from there, so don't move, rename or delete it.
 2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`, `opera://extensions`) and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the folder that contains `manifest.json`. A welcome tab opens.
+3. Choose **Load unpacked** and select the folder that contains `manifest.json`. It worked if twtdash opens in a new tab.
 4. To look around first, choose **Explore sample data**. It needs no X account.
 5. To bring in your own posts, log in to x.com in the same browser and choose **Sync bookmarks**. Keep the X tab open and in front while it scrolls. If you stop early, what came in is kept.
 
@@ -56,10 +58,10 @@ Firefox loads twtdash as a temporary add-on and **removes it when Firefox restar
 
 ## Features
 
-- **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. It finds other forms of a word, and if nothing matches it tries nearby spellings. In Chrome, type `tw` and a space in the address bar to search from any tab.
+- **Search.** Look through post text, authors, notes, tags and the titles of linked pages as you type. Narrow it down with [operators](#search-operators) such as `from:`, `has:video` and `after:30d`. A whole sentence works too: small words are set aside. It finds other forms of a word, and if nothing matches it tries nearby spellings and a short list of related words, such as annual for yearly. In Chrome, type `tw` and a space in the address bar to search from any tab.
 - **Sorting by topic.** Each post goes into one of 18 categories, on your device. Move a post that landed in the wrong place, or add categories and keywords of your own.
-- **Notes, tags and collections.** Write down why you saved a post, next to the post. Star, archive or tag many posts at once.
-- **Shelf.** The papers, articles, code, books, videos and other links inside your saved posts, as a reading list. Links shared by the most people you saved come first. Mark them as read, or cite them in BibTeX or RIS (without authors, because twtdash does not know who wrote them).
+- **Notes, tags and collections.** Write down why you saved a post, next to the post. Star, archive or tag many posts at once; a large change that is interrupted finishes at the next start. Save a picture from a post.
+- **Shelf.** The papers, articles, code, books, videos and other links inside your saved posts, as a reading list. Links shared by the most people you saved come first. Mark them as read, or cite them in BibTeX or RIS. For papers with a DOI or an arXiv number, twtdash can look up the authors when you ask; other links are cited without them.
 - **Recall.** A few saved posts a day, brought back on a schedule that follows your answers.
 - **Export.** Markdown, one note per post for Obsidian, CSV for a spreadsheet, or a full JSON backup. You can also copy posts, or save a file, for an AI app of your choice; twtdash itself sends nothing.
 - **Insights and Wrapped.** What you save and who you save it from, and a recap you can download as a picture.
@@ -106,6 +108,7 @@ flowchart LR
   bg --> db[("IndexedDB<br/>in your browser")]
   db --> ui["Dashboard and popup"]
   ui -. "only if you turn AI on" .-> ai["NVIDIA"]
+  ui -. "only if you look up authors" .-> papers["Crossref and DataCite"]
 ```
 
 twtdash does not change X's requests or send its own to X's API. Scrolling makes X's page load more posts, and twtdash reads the answers. The [parser](apps/extension/src/lib/parse.ts) turns them into saved posts.
@@ -123,6 +126,7 @@ twtdash does not change X's requests or send its own to X's API. Scrolling makes
 | You turn on AI sorting | Each post's ID, text, author, links and link titles, any quoted post and a short description of its media; also the names, descriptions and keywords of your categories | NVIDIA |
 | You use Ask with AI on | Your question, up to three earlier questions and answers from the same chat, and up to 12 matching posts with their ID, text, author, link titles, any quoted post, category and saved date | NVIDIA |
 | You translate a post | The text of that post | NVIDIA |
+| You press **Look up authors** when you cite papers | The DOIs of those papers (for arXiv papers, made from the arXiv number), with nothing else from your library | Crossref and DataCite, two public registries of papers |
 
 Like any web request, these show your IP address to the service that receives them. Your notes, tags and collection names are not added to anything sent to AI. twtdash asks before it sends AI the posts you already had. The [privacy policy](https://twtdash.vercel.app/privacy) has the full details.
 

@@ -1,9 +1,9 @@
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { t } from '@/i18n/core';
-import { db } from '@/lib/db';
 import { download, writeClipboard } from '@/lib/export';
 import { buildForAi, bytesOf, COPY_LIMIT, forAiFileName, forAiLookups, type ForAiFile } from '@/lib/for-ai';
+import { everyPost } from '@/lib/journal';
 import { showable } from '@/lib/library-store';
 import type { Bookmark } from '@/lib/types';
 
@@ -36,7 +36,7 @@ async function prepare(): Promise<void> {
   let shown = performance.now();
   useForAi.setState({ phase: 'preparing', done: 0, total: posts?.length ?? 0, file: null });
   try {
-    const [lookups, list] = await Promise.all([forAiLookups(), posts ?? db.bookmarks.toArray().then((rows) => rows.map(showable))]);
+    const [lookups, list] = await Promise.all([forAiLookups(), posts ?? everyPost().then((rows) => rows.map(showable))]);
     signal.throwIfAborted();
     posts = list;
     useForAi.setState({ total: list.length });

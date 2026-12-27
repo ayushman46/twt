@@ -23,6 +23,12 @@ function ogImages(alt: string, card: string | null) {
   };
 }
 
+/** The page's language, and the other one it can be read in. */
+const ogLocales = (locale: Locale, translated: boolean) => ({
+  locale: LOCALE_META[locale].ogLocale,
+  ...(translated ? { alternateLocale: LOCALES.filter((l) => l !== locale).map((l) => LOCALE_META[l].ogLocale) } : {}),
+});
+
 /** Site-wide metadata for a root layout (one per language). */
 export function rootMetadata(dict: Dictionary): Metadata {
   const { locale, meta } = dict;
@@ -38,8 +44,7 @@ export function rootMetadata(dict: Dictionary): Metadata {
       title: meta.title,
       description: meta.description,
       url: localePath(locale, "/"),
-      locale: LOCALE_META[locale].ogLocale,
-      alternateLocale: LOCALES.filter((l) => l !== locale).map((l) => LOCALE_META[l].ogLocale),
+      ...ogLocales(locale, true),
     },
     twitter: { card: "summary_large_image", title: meta.title, description: meta.description },
     formatDetection: { telephone: false, email: false, address: false },
@@ -57,7 +62,7 @@ export function homeMetadata(dict: Dictionary): Metadata {
       title: dict.meta.title,
       description: dict.meta.description,
       url: localePath(dict.locale, "/"),
-      locale: LOCALE_META[dict.locale].ogLocale,
+      ...ogLocales(dict.locale, true),
       images: images.og,
     },
     twitter: { card: "summary_large_image", title: dict.meta.title, description: dict.meta.description, images: images.twitter },
@@ -98,7 +103,7 @@ export function pageMetadata({
     openGraph: {
       type: "website",
       siteName: BRAND.name,
-      locale: LOCALE_META[locale].ogLocale,
+      ...ogLocales(locale, Boolean(translated)),
       url,
       title: fullTitle,
       description,

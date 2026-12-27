@@ -91,7 +91,7 @@ export function HomeView({ settings }: { settings: Settings }) {
   // Decided once per opening of Home, when the library is first there: a sync that brings the tenth post must not push the
   // page down, nor may the field go from under the hand. (The first part of a large library is more than ten.)
   const offered = useRef<boolean | undefined>(undefined);
-  if (offered.current === undefined && !lib.loading) offered.current = !stored.searched && stored.visits < FIRST_VISITS && lib.counts.all >= WORTH_SEARCHING && !hasSearched();
+  if (offered.current === undefined && !lib.loading) offered.current = lib.counts.all >= WORTH_SEARCHING;
   // The import that has just ended brings the help with it, also to a Home that was open meanwhile.
   const { loaded, state, backfill } = useSyncSnapshot();
   const due = !finding && loaded && !stored.found && !stored.searched && stored.visits < FIRST_VISITS && !isSyncActive(state) && justImported(backfill.bookmark, now) && !hasSearched();
@@ -104,13 +104,14 @@ export function HomeView({ settings }: { settings: Settings }) {
   }, [helping]);
   const words = useMemo(() => (helping && ready ? firstWords(lib.bookmarks) : undefined), [helping, ready, lib.bookmarks]);
   const searched = () => updateHome(() => ({ searched: true }));
-  const searchable = (helping || (!!offered.current && !stored.searched)) && lib.counts.all > 0;
+  const searchable = (helping || !!offered.current) && lib.counts.all > 0;
   // It was here on the last visit: its room is kept until the posts are read.
-  const [expected] = useState(() => !stored.searched && stored.visits > 0 && stored.visits < FIRST_VISITS && !hasSearched());
+  const [expected] = useState(() => stored.visits > 0);
   useEffect(() => {
     if (!searchable || counted) return;
     counted = true;
-    updateHome((m) => ({ visits: m.visits + 1 }));
+    // Only the first few are of interest: they decide about the help.
+    if (homeMemory().visits < FIRST_VISITS) updateHome((m) => ({ visits: m.visits + 1 }));
   }, [searchable]);
 
   const recall = useRecallToday(lib);

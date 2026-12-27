@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/primitives';
 import type { FirstWord } from './first-find';
 
 /**
- * For the first visits: what this is for, in one field. It goes after the first search (HomeView remembers).
+ * What Home is for, in one field: finding a post. It is there on every visit.
  * `find`: once, right after the first import, it also says how and offers words from the person's own posts.
  */
 export function FirstSearch({ count, ready, onSearch, find }: { count: number; /** The whole library is there: before that the number would tick up. */ ready: boolean; onSearch: () => void; find?: { /** Undefined until the whole library has been read. */ words: FirstWord[] | undefined; onClose: () => void } }) {

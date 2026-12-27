@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildShelf } from '../resources';
 import { arxivYear, citeKey, toBibtex, toRis, type Citable } from '../shelf-cite';
+import type { PaperAuthor, PaperFacts } from '../paper-facts';
 import type { Bookmark } from '../types';
 
 const DAY = new Date(2026, 4, 9, 15).getTime();
@@ -82,6 +83,31 @@ function printed(s: string): string {
   return out;
 }
 
+/** Names in an author field, split as BibTeX does: at "and" outside braces, then at commas outside braces. */
+function readNames(field: string): string[][] {
+  const split = (s: string, re: RegExp) => {
+    const out = [''];
+    let depth = 0;
+    for (let i = 0; i < s.length; ) {
+      re.lastIndex = i;
+      const m = depth ? null : re.exec(s);
+      if (m) {
+        out.push('');
+        i += m[0].length;
+        continue;
+      }
+      if (s[i] === '{') depth++;
+      else if (s[i] === '}') depth--;
+      out.push((out.pop() ?? '') + s[i++]!);
+    }
+    return out;
+  };
+  // A whole part in braces is one word; what is inside prints as usual.
+  const bare = (s: string) => printed(/^\{(?!\\)([\s\S]*)\}$/.exec(s)?.[1] ?? s);
+  return split(field, /\s+and\s+/iy).map((n) => split(n, /,\s*/y).map(bare));
+}
+
+/** `AU` may come many times; its values are joined with " / ". */
 function readRis(src: string): Array<Record<string, string>> {
   if (/(^|[^\r])\n|\r(?!\n)/.test(src)) throw new Error('a line that does not end in CRLF');
   const out: Array<Record<string, string>> = [];
@@ -99,8 +125,8 @@ function readRis(src: string): Array<Record<string, string>> {
       out.push(open);
       open = null;
     } else {
-      if (tag in open) throw new Error(`${tag} twice`);
-      open[tag] = value;
+      if (tag in open && tag !== 'AU') throw new Error(`${tag} twice`);
+      open[tag] = tag in open ? `${open[tag]} / ${value}` : value;
     }
   }
   if (open) throw new Error('no ER');
@@ -203,5 +229,98 @@ describe('what is never claimed', () => {
 
   it('a year only where the number holds one', () => {
     expect([arxivYear('hep-th/9901001'), arxivYear('2401.12345'), arxivYear('hep-th/0703001'), arxivYear('2413.1'), arxivYear('nonsense')]).toEqual([1999, 2024, 2007, undefined, undefined]);
+  });
+});
+
+describe('papers that were looked up', () => {
+  const doi = (id: string, title = 'DOI ' + id) => link({ key: `doi:${id}`, type: 'paper', subtype: 'doi', id, url: `https://doi.org/${id}`, title, domain: 'doi.org' } as Partial<Citable>);
+  const found = (id: string, p: Partial<PaperFacts>) => new Map([[id, { id, at: 1, kind: 'other', authors: [{ family: 'Rao', given: 'Ana' }], ...p } as PaperFacts]]);
+  const both = (r: Citable, papers: Map<string, PaperFacts>) => {
+    const [bib, ris] = [readBibtex(toBibtex([r, link()], papers)), readRis(toRis([r, link()], papers))];
+    expect([bib.length, ris.length, bib[1]!.type, ris[1]!.TY]).toEqual([2, 2, 'misc', 'ELEC']);
+    return { bib: bib[0]!, ris: ris[0]! };
+  };
+
+  it('a journal article', () => {
+    const { bib, ris } = both(
+      doi('10.1038/nature14539'),
+      found('10.1038/nature14539', { kind: 'article', title: 'Deep learning', year: 2015, container: 'Nature', publisher: 'Springer', volume: '521', issue: '7553', pages: '436-444', authors: [{ family: 'LeCun', given: 'Yann' }, { family: 'Bengio', given: 'Yoshua' }] }),
+    );
+    expect(bib).toEqual({
+      type: 'article',
+      key: citeKey(doi('10.1038/nature14539')),
+      fields: { author: 'LeCun, Yann and Bengio, Yoshua', title: 'Deep learning', journal: 'Nature', volume: '521', number: '7553', pages: '436--444', year: '2015', doi: '10.1038/nature14539', url: 'https://doi.org/10.1038/nature14539', urldate: '2026-05-09' },
+    });
+    expect(ris).toEqual({ TY: 'JOUR', AU: 'LeCun, Yann / Bengio, Yoshua', TI: 'Deep learning', T2: 'Nature', PB: 'Springer', VL: '521', IS: '7553', SP: '436', EP: '444', PY: '2015', DO: '10.1038/nature14539', UR: 'https://doi.org/10.1038/nature14539', Y2: '2026/05/09/' });
+  });
+
+  it('an arXiv paper stays @misc with its number, also one with an old number', () => {
+    const { bib, ris } = both(paper('1706.03762', 'arXiv 1706.03762'), found('10.48550/arxiv.1706.03762', { kind: 'preprint', title: 'Attention Is All You Need', year: 2017, publisher: 'arXiv' }));
+    expect(bib).toMatchObject({ type: 'misc', key: 'arxiv-1706.03762', fields: { author: 'Rao, Ana', title: 'Attention Is All You Need', eprint: '1706.03762', year: '2017' } });
+    expect(bib.fields).not.toHaveProperty('howpublished');
+    expect(ris).toMatchObject({ TY: 'UNPB', AU: 'Rao, Ana', T2: 'arXiv', PY: '2017', AN: 'arXiv:1706.03762' });
+    expect(both(paper('math.gt/0309136'), found('10.48550/arxiv.math/0309136', { kind: 'preprint' })).bib.fields.author).toBe('Rao, Ana');
+  });
+
+  it.each([
+    ['proceedings', { container: 'Proc. X' }, 'inproceedings', 'CONF'],
+    ['chapter', { container: 'A book', publisher: 'P' }, 'incollection', 'CHAP'],
+    ['book', { publisher: 'P' }, 'book', 'BOOK'],
+    ['thesis', { publisher: 'A university' }, 'phdthesis', 'THES'],
+    ['report', { publisher: 'P' }, 'techreport', 'RPRT'],
+    ['data', { publisher: 'Zenodo' }, 'misc', 'DATA'],
+    ['software', { publisher: 'Zenodo' }, 'misc', 'COMP'],
+    // What the type asks for is not there: no type.
+    ['article', {}, 'misc', 'JOUR'],
+    ['article', { container: 'J', year: undefined }, 'misc', 'JOUR'],
+  ] as const)('%s with %j is @%s and %s', (kind, more, type, ty) => {
+    const { bib, ris } = both(doi('10.1/x'.replace('10.1', '10.1234')), found('10.1234/x', { kind, year: 2020, ...more } as Partial<PaperFacts>));
+    expect([bib.type, ris.TY]).toEqual([type, ty]);
+  });
+
+  it('names keep their parts, whatever is in them', () => {
+    const authors: PaperAuthor[] = [
+      { family: 'van der Waals', given: 'J. D.' }, { family: 'Müller', given: 'Jörg', suffix: 'Jr.' }, { name: 'The Research and Development Team, Inc.' }, { name: 'Suharto' },
+      { family: 'Rock and Roll', given: 'A, B' }, { name: 'others' }, { family: '} and {Evil', given: '\\input{x} % &' }, { family: '山田', given: '太郎' }, ...NASTY.map((name) => ({ name })),
+    ];
+    const { bib, ris } = both(doi('10.1234/x'), found('10.1234/x', { authors }));
+    expect(readNames(bib.fields.author!)).toEqual(authors.map((a) => (a.family ? [a.family, a.suffix, a.given].filter(Boolean) : [a.name])));
+    expect(ris.AU!.split(' / ')).toHaveLength(authors.length);
+    expect(ris.AU).toMatch(/^van der Waals, J\. D\. \/ Müller, Jörg, Jr\. \/ The Research/);
+  });
+
+  it.each(NASTY)('survives in every field: %s', (x) => {
+    for (const kind of ['article', 'proceedings', 'chapter', 'book', 'thesis', 'report', 'other'] as const) {
+      const { bib } = both(doi('10.1234/x'), found('10.1234/x', { kind, year: 2020, title: x, container: x, series: x, publisher: x, volume: x, issue: x, pages: x }));
+      for (const [k, v] of Object.entries(bib.fields)) if (!/^(author|url|doi|urldate|year|type)$/.test(k)) expect(printed(v)).toBe(x);
+    }
+  });
+
+  it('a thesis is not said to be a doctoral one', () => {
+    // Without a type, every style prints "PhD thesis" for @phdthesis.
+    expect(both(doi('10.1234/x'), found('10.1234/x', { kind: 'thesis', year: 2020, publisher: 'U' })).bib.fields.type).toBe('Thesis');
+  });
+
+  it('a retracted paper has a note', () => {
+    const { bib, ris } = both(doi('10.1234/x'), found('10.1234/x', { kind: 'article', container: 'J', year: 2020, retracted: true }));
+    expect([bib.fields.note, ris.N1]).toEqual(['Retracted', 'Retracted']);
+  });
+
+  it('a page elsewhere that only has a paper’s DOI in its address does not get its authors', () => {
+    const at = (title: string, domain = 'evil.test') => ({ ...doi('10.1234/x', title), domain, url: `https://${domain}/doi/10.1234/x` }) as Citable;
+    const nature = found('10.1234/x', { kind: 'article', title: 'Deep residual learning for image recognition', container: 'Nature Communications', year: 2020 });
+    const has = (r: Citable) => /author/.test(toBibtex([r], nature));
+    expect(has(at('Free coins for everyone who signs up today'))).toBe(false);
+    for (const title of ['Deep Residual Learning', 'Image recognition with residuals', 'Nature Communications | Home page', 'DOI 10.1234/x', 'Article', 'हिंदी में गहन अधिगम के बारे में लेख']) expect(has(at(title)), title).toBe(true);
+    // doi.org leads to the paper, whatever its card says.
+    expect(has(at('Just a moment, checking your browser', 'doi.org'))).toBe(true);
+  });
+
+  it('one that was not found is written as before, and a key stays the same', () => {
+    const list = [paper('1706.03762'), doi('10.1234/x')];
+    const none = new Map([...found('10.1234/x', { authors: [], title: 'Never this' }), ...found('10.48550/arxiv.1706.03762', { authors: [] })]);
+    expect([toBibtex(list, none), toRis(list, none)]).toEqual([toBibtex(list), toRis(list)]);
+    const keys = (s: string) => readBibtex(s).map((e) => e.key);
+    expect(keys(toBibtex(list, found('10.1234/x', { title: 'Another title' })))).toEqual(keys(toBibtex(list)));
   });
 });

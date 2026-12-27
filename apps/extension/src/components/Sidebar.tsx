@@ -36,13 +36,13 @@ import {
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { catName, setLocale, useLocale, useT } from '@/i18n';
 import { HAS_AI, HAS_PRO } from '@/lib/build';
-import { fmtCompact } from '@/lib/format';
+import { fmtNumber } from '@/lib/format';
 import type { Scope } from '@/lib/query';
 import { stopAiRun } from '@/lib/shell-jobs';
 import { viewerItem } from '@/lib/storage';
 import { loggedOutOfX, primaryAction, type SyncView } from '@/lib/sync-status';
 import { syncActionLabel } from '@/lib/sync-text';
-import type { Facet } from '@/lib/types';
+import type { Category, Facet } from '@/lib/types';
 import { useSettings, useStorageItem, useSyncState } from '@/hooks/data';
 import { useShortRail } from '@/hooks/media';
 import { useSyncView } from '@/hooks/sync';
@@ -123,13 +123,13 @@ function NavItem({
       {rail ? null : (
         <>
           <span className={cn('min-w-0 flex-1 truncate text-left', sheet && 'group-data-tight/grid:leading-[18px] group-data-tight/grid:whitespace-normal')}>{label}</span>
-          {busy ? <LoaderCircle aria-hidden className="size-3.5 animate-spin text-muted" /> : count ? <span className={cn('tabular font-normal', sheet ? 'text-[13px]' : 'text-[12px]', active ? 'text-fg-2' : 'text-muted')}>{fmtCompact(count)}</span> : null}
+          {busy ? <LoaderCircle aria-hidden className="size-3.5 animate-spin text-muted" /> : count ? <span className={cn('tabular font-normal', sheet ? 'text-[13px]' : 'text-[12px]', active ? 'text-fg-2' : 'text-muted')}>{fmtNumber(count)}</span> : null}
         </>
       )}
     </button>
   );
   return rail ? (
-    <Tip label={count ? `${name} · ${fmtCompact(count)}` : name} side="right">
+    <Tip label={count ? `${name} · ${fmtNumber(count)}` : name} side="right">
       {button}
     </Tip>
   ) : (
@@ -208,6 +208,8 @@ function SheetGrid({ children }: { children: ReactNode }) {
 
 const COLLAPSE_KEY = 'twtdash:sidebar-collapsed';
 const RAIL_KEY = 'twtdash:sidebar-rail';
+/** The categories in sight until "Show all": the ones with the most posts. */
+const TOP_CATEGORIES = 6;
 /** Goes with the library (lib/wipe-signal). */
 const SHAPE_KEY = 'twtdash:sidebar-shape';
 
@@ -613,6 +615,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
   const openCollectionDialog = useUi((s) => s.openCollectionDialog);
   const aiState = useUi((s) => s.ai);
   const [showEmpty, setShowEmpty] = useState(false);
+  const [allCategories, setAllCategories] = useState(() => readJson<Record<string, boolean>>(COLLAPSE_KEY, {}).allCategories === true);
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [showAllTags, setShowAllTags] = useState(false);
   const railPref = useSidebarRail();
@@ -650,14 +653,20 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
   const cats = lib.categories.filter((c) => c.enabled);
   const withCount = cats.filter((c) => (lib.counts.categories.get(c.id) ?? 0) > 0);
   const empty = cats.filter((c) => !(lib.counts.categories.get(c.id) ?? 0));
+  // In a long list the ones used most, in their usual order, so that no row changes places as posts come in. Never without the
+  // one whose page is open, nor one the person made; and not to hide a row or two.
+  const count = (c: Category) => lib.counts.categories.get(c.id) ?? 0;
+  const most = new Set([...withCount].sort((a, b) => count(b) - count(a)).slice(0, TOP_CATEGORIES));
+  const top = cats.filter((c) => most.has(c) || (!c.builtin && count(c) > 0) || isScope({ kind: 'category', value: c.id }));
+  const long = withCount.length - top.length > 2;
   // A read that failed leaves `loading` true for good (hooks/library): the reserved rows must not stay with it.
   const settled = lib.failed || (!lib.loading && !lib.partial);
   const shape = useShape(
     {
       likes: lib.counts.likes > 0,
       collections: lib.collections.length,
-      categories: withCount.map((c) => c.id),
-      fold: withCount.length > 0 && empty.length > 0,
+      categories: (long && !allCategories ? top : withCount).map((c) => c.id),
+      fold: withCount.length > 0 && (long || empty.length > 0),
       smart: (Object.keys(FACET_ICONS) as Facet[]).some((f) => lib.counts.facets.get(f)),
       authors: lib.authors.length > 0,
       tags: lib.tags.length > 0,
@@ -667,7 +676,7 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
   );
   // First run after an update: nothing remembered, so the lists fill as they come.
   const known = !settled && shape.categories.length > 0;
-  const shownCats = known ? cats.filter((c) => shape.categories.includes(c.id)) : showEmpty || !withCount.length ? cats : withCount;
+  const shownCats = known ? cats.filter((c) => shape.categories.includes(c.id)) : long && !allCategories ? top : showEmpty || !withCount.length ? cats : withCount;
   const authors = lib.authors.slice(0, showAllAuthors ? 20 : 6);
   const tagLimit = showAllTags ? 60 : 16;
   // The tag whose page is open always has its chip.
@@ -852,7 +861,23 @@ function SidebarContent({ route, variant = 'desktop', onNavigate, tablet, onExpa
             />
           ))}
           {known ? <RoomFor rows={shape.categories.length - shownCats.length + (shape.fold ? 1 : 0)} /> : null}
-          {!known && empty.length && withCount.length ? (
+          {!known && long ? (
+            <button
+              type="button"
+              data-nav-item
+              data-all-categories
+              aria-expanded={allCategories}
+              onClick={() => {
+                setAllCategories(!allCategories);
+                writeJson(COLLAPSE_KEY, { ...readJson<Record<string, boolean>>(COLLAPSE_KEY, {}), allCategories: !allCategories });
+              }}
+              className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}
+            >
+              <ChevronRight aria-hidden className={cn('size-3.5 transition-transform', allCategories && 'rotate-90')} />
+              {allCategories ? t('sidebar.showFewer') : t('sidebar.showAllCategories', { count: withCount.length })}
+            </button>
+          ) : null}
+          {!known && (!long || allCategories) && empty.length && withCount.length ? (
             <button type="button" data-nav-item onClick={() => setShowEmpty((x) => !x)} className={cn(foldRow, 'text-muted hover:bg-hover hover:text-fg active:bg-active')}>
               <ChevronRight className={cn('size-3.5 transition-transform', showEmpty && 'rotate-90')} />
               {showEmpty ? t('sidebar.hideEmpty') : t('sidebar.nEmpty', { count: empty.length })}

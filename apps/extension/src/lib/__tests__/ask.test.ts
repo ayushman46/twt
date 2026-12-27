@@ -698,11 +698,12 @@ describe('translation', () => {
   });
 
   it('picks a sensible default target language', () => {
-    expect(defaultTranslateTarget('Raise when you do not need the money', null, null)).toBe('hi');
-    expect(defaultTranslateTarget('Raise when you do not need the money', null, 'ta')).toBe('ta');
-    expect(defaultTranslateTarget('Raise when you do not need the money', 'bn', 'ta')).toBe('bn');
-    expect(defaultTranslateTarget('आज का मैच शानदार था', null, 'hi')).toBe('en');
-    expect(defaultTranslateTarget('ஆட்டம் அருமை', 'hi', null)).toBe('hi');
+    expect(defaultTranslateTarget('en', null, 'ta')).toBe('ta');
+    expect(defaultTranslateTarget('en', 'bn', 'ta')).toBe('bn');
+    expect(defaultTranslateTarget('hi', null, 'en')).toBe('en');
+    expect(defaultTranslateTarget('hinglish', null, 'en')).toBe('en');
+    expect(defaultTranslateTarget('es', 'hi', 'en')).toBe('hi');
+    expect(defaultTranslateTarget('ta', 'ta', 'ta')).toBe('en');
   });
 });
 

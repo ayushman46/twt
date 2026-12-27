@@ -231,7 +231,7 @@ export function RecallPost({
               <ArticleCard article={b.article} url={b.url} />
             </div>
           ) : null}
-          {b.media.length ? <PostPictures media={b.media} /> : null}
+          {b.media.length ? <PostPictures media={b.media} post={b} /> : null}
           {b.poll ? (
             <div className="mt-6">
               <PollView poll={b.poll} />

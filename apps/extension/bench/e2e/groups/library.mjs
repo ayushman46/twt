@@ -883,6 +883,30 @@ export async function run({ base, suite }) {
       await page.mouse.move(5, 5);
     });
 
+    await suite.check('a long list of categories shows the ones used most, all of them on request, and remembers it', async () => {
+      const rows = () => page.evaluate(() => {
+        const box = document.querySelector('[data-all-categories]').parentElement;
+        return [...box.querySelectorAll('[data-nav-item]')].map((b) => ({ name: b.querySelector('span:nth-child(2)')?.textContent ?? b.textContent, n: Number(b.querySelector('.tabular')?.textContent ?? 0), on: b.getAttribute('aria-current') }));
+      });
+      const few = (await rows()).filter((r) => r.n);
+      assertEq(few.length, 6, 'categories in sight');
+      await page.click('[data-all-categories]');
+      const all = (await rows()).filter((r) => r.n);
+      assert(all.length > 8, `${all.length} in all`);
+      const least = Math.min(...few.map((r) => r.n));
+      assert(all.filter((r) => r.n > least).every((r) => few.some((f) => f.name === r.name)), 'a larger one was hidden');
+      const hidden = all.find((r) => !few.some((f) => f.name === r.name)).name;
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-all-categories][aria-expanded="true"]', { timeout: 15_000 });
+      await page.evaluate((n) => [...document.querySelectorAll('aside [data-nav-item]')].find((b) => b.textContent.startsWith(n)).click(), hidden);
+      await settle(page);
+      await page.click('[data-all-categories]');
+      assert((await rows()).some((r) => r.name === hidden && r.on === 'page'), 'the open category was hidden');
+      await setHash(page, '#/library/all');
+      await settle(page);
+      assertEq((await rows()).filter((r) => r.n).length, 6, 'after leaving it');
+    });
+
     await suite.check('an empty Archive says how posts get there, with its own icon and no filters', async () => {
       await setHash(page, '#/library/archived');
       assertEq(await stableCount(page), 0, 'archived posts in the sample');

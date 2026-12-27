@@ -10,8 +10,9 @@ import { loadOverlayStrings, ot } from '@/entrypoints/x-bridge.content/overlay';
 import { overlayStringsItem } from '@/i18n/overlay-en';
 import { wellFormed } from './captured';
 import { db } from './db';
-import { applyOperators, isEmptyQuery, parseQuery, withoutUnfinished } from './query';
-import { SearchIndex } from './scan-search';
+import { everyPost } from './journal';
+import { applyOperators, isEmptyQuery, mayRelate, parseQuery, withoutUnfinished } from './query';
+import { listed, SearchIndex } from './scan-search';
 import type { Bookmark, Category, Collection } from './types';
 import { withLibraryAddress } from './url-state';
 
@@ -97,15 +98,16 @@ export class BarSearch {
   find(typed: string, max = MAX_POSTS): Bookmark[] {
     const pq = parseQuery(withoutUnfinished(typed));
     if (isEmptyQuery(pq)) return [];
-    const scores = pq.text.trim() ? this.index.search(pq.text) : undefined;
-    const list = scores ? [...scores.keys()].flatMap((id) => this.byId.get(id) ?? []) : this.posts;
-    const found = applyOperators(list, pq, { categories: this.categories, collections: this.collections, matchText: (words) => this.index.search(words) });
+    const hits = pq.text.trim() ? this.index.search(pq.text, { related: mayRelate(pq) }) : undefined;
+    const list = hits ? [...hits.keys(), ...hits.weaker.keys()].flatMap((id) => this.byId.get(id) ?? []) : this.posts;
+    const all = applyOperators(list, pq, { categories: this.categories, collections: this.collections, matchText: (words) => this.index.search(words, { related: false }) });
+    const { posts: found, scores } = hits ? listed(all, hits) : { posts: all, scores: undefined };
     return [...found].sort((a, b) => (scores ? scores.get(b.id)! - scores.get(a.id)! : 0) || b.savedAt - a.savedAt).slice(0, max);
   }
 }
 
 async function readLibrary(): Promise<BarSearch> {
-  const [rows, categories, collections, strings] = await Promise.all([db.bookmarks.toArray(), db.categories.toArray(), db.collections.toArray(), overlayStringsItem.getValue().catch(() => null)]);
+  const [rows, categories, collections, strings] = await Promise.all([everyPost(), db.categories.toArray(), db.collections.toArray(), overlayStringsItem.getValue().catch(() => null)]);
   // The Library page leaves the archive out; a row an old version stored broken must not stop the search.
   return new BarSearch(rows.filter((b) => !b.archived && wellFormed(b)), categories, collections, strings?.strings);
 }

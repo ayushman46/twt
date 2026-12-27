@@ -17,7 +17,8 @@ const PRODUCTION_API = 'https://twtdash.vercel.app';
  * backup brought in (lib/format isXMedia). Any new host the dashboard talks to has to be added here.
  */
 const contentSecurityPolicy = (apiBase = PRODUCTION_API) => {
-  const hosts = [!flags.store ? new URL(apiBase).origin : '', flags.ai ? 'https://integrate.api.nvidia.com' : '', 'https://*.twimg.com'].filter(Boolean);
+  // Crossref and DataCite: "Look up authors" on the Shelf (lib/paper-lookup.ts). Both answer any origin, so no host permission.
+  const hosts = [!flags.store ? new URL(apiBase).origin : '', flags.ai ? 'https://integrate.api.nvidia.com' : '', 'https://api.crossref.org', 'https://api.datacite.org', 'https://*.twimg.com'].filter(Boolean);
   return [
     "default-src 'self'",
     "script-src 'self'",
@@ -113,7 +114,7 @@ export default defineConfig({
               id: 'twtdash@twtdash.app',
               // The first version that asks people itself before the data below is sent (see aiPermissions in src/lib/ai-config.ts).
               strict_min_version: '140.0',
-              // Nothing leaves the browser unless the user opts into AI features.
+              // Nothing is sent on its own. AI asks for these when it is turned on; "Look up authors" sends the DOIs of papers, and says so beside its button.
               data_collection_permissions: { required: ['none'], ...(flags.ai ? { optional: ['websiteContent', 'personalCommunications', 'authenticationInfo'] } : {}) },
             },
           },

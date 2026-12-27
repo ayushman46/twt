@@ -183,25 +183,79 @@ export function parseDate(v: string): number | undefined {
 /** Words that join terms rather than being searched for ("llm and rag", "क्रिकेट या फ़ुटबॉल"). */
 export const JOINERS = new Set(['and', 'or', '&', '|', 'और', 'या']);
 
+const wordSet = (lines: string[]): ReadonlySet<string> => new Set(lines.flatMap((line) => line.split(' ').map(foldText)));
+/** Those that are no choice either: in "deep OR then" the second word was picked on purpose, in "the sleep OR postgres" the first was not. */
+const SMALL = [
+  'a an the in on at to of for from by with is are how what',
+  'aur ya ka ke ki ko ne se me mein par wala wali wale vala vali vale hai hain kya kaise liye',
+  'का के की को ने से में मे पर वाला वाली वाले है हैं क्या कैसे लिए लिये',
+];
+export const FILLERS_BESIDE_OR = wordSet(SMALL);
+
 /**
  * Words that only hold a phrase together, in English, Hinglish and Hindi ("jobs in bangalore", "UPSC ki taiyari").
  * Next to any other word they are not searched for or highlighted: a post without "ki" is as good a match.
  * Leave out words people look for in their own right, or that are also a name: it (IT jobs), us (US visa),
- * who (WHO), pe (PE ratio), main.
+ * who (WHO), pe (PE ratio), main, will, jo. `heldTogether` leaves "it" and "who" out of a sentence.
  */
-export const FILLERS: ReadonlySet<string> = new Set(
-  [
-    'a an the in on at to of for from by with is are how what',
-    'aur ya ka ke ki ko ne se me mein par wala wali wale vala vali vale hai hain kya kaise liye',
-    'का के की को ने से में मे पर वाला वाली वाले है हैं क्या कैसे लिए लिये',
-  ].flatMap((line) => line.split(' ').map(foldText)),
-);
+export const FILLERS = wordSet([
+  ...SMALL,
+  "that this these those about into i i'm i've i'd my me we our you your he she his her him they them their its it's that's",
+  "was were be been am do does did has have had there which when where whose why while as if then than so just also very really some any because not",
+  "don't doesn't didn't isn't can't can could would should shall might must",
+  'wo woh ye yeh bhi baare jisme tha thi',
+  'वो वह ये यह जो भी बारे जिसमें जिसमे था थी थे',
+]);
 
 /** Is there nothing to look for in this word when the search has others? */
 export const isFiller = (word: string) => tokenize(word).every((t) => JOINERS.has(t) || FILLERS.has(t));
 
+const isSmall = (word: string) => tokenize(word).every((t) => JOINERS.has(t) || FILLERS_BESIDE_OR.has(t));
+
 /** Uppercase OR (or |) between two terms means "either". */
 const isOr = (w: string) => w === 'OR' || w === '|';
+
+const setOf = (words: string): ReadonlySet<string> => new Set(words.split(' '));
+/** What people call the thing they look for. The second list only after "that" or "the": a video may be the subject. */
+const POST_WORDS = setOf('tweet tweets post posts thread threads someone somebody something');
+const THAT_WORDS = setOf('article video link story one thing piece guy person people');
+const POINTING = setOf('that the this a an some my one');
+/** "The one about", "a guy who", "a post saying". */
+const LEADS_ON = setOf("about on where that which from by who whose saying says said of with when how i i'd talking explaining");
+const TELLS = setOf('saying says said talking talks talked posted tweeted explaining');
+const ASKS = setOf('find show search looking');
+const MET = setOf('saw read saved bookmarked liked');
+
+/**
+ * Which of these words, as typed, are only there to hold a sentence together? Always the fillers; and those that say what is
+ * looked for rather than what it is about: "that tweet about", "someone who said", "the thread I saved", "pricing wala tweet".
+ * "post" in "blog post" stays, and so does a search that would have nothing left.
+ */
+export function heldTogether(words: readonly string[]): boolean[] {
+  if (words.some(isOr)) return words.map(isSmall);
+  const plain = words.map(isFiller);
+  if (words.length < 3) return plain;
+  const w = words.map((x) => tokenize(x).join(' '));
+  const out = [...plain];
+  if (ASKS.has(w[0]!) && (w[1] === 'me' || w[1] === 'for' || POINTING.has(w[1]!))) out[0] = true;
+  let subject = false;
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i]!;
+    if (out[i]) continue;
+    const before = w[i - 1] ?? '';
+    const names = POST_WORDS.has(x) || (THAT_WORDS.has(x) && POINTING.has(before));
+    // Nothing that says what it is about has come before it.
+    if (!subject && names && LEADS_ON.has(w[i + 1] ?? '')) out[i] = true;
+    else if (names && (before === 'wala' || before === 'wali')) out[i] = true;
+    else if (subject && names && i === w.length - 1 && POINTING.has(w[0]!)) out[i] = true;
+    else if (!subject && i > 0 && TELLS.has(x)) out[i] = true;
+    else if (MET.has(x) && before === 'i') out[i] = true;
+    // In capitals these are IT and the WHO.
+    else if ((x === 'who' || x === 'it') && words[i] !== words[i]!.toUpperCase() && ((!subject && i > 0) || plain.filter(Boolean).length > 1)) out[i] = true;
+    else subject = true;
+  }
+  return out.every(Boolean) ? plain : out;
+}
 
 const OPERATOR_KEYS = new Set([
   'from', 'by', 'author', 'cat', 'category', 'tag', 'in', 'collection', 'has', 'is', 'lang', 'domain', 'url', 'site', 'after', 'since', 'before', 'until',
@@ -541,10 +595,12 @@ export function parseQuery(raw: string): ParsedQuery {
   }
   q.text = words.join(' ');
   // `"deep work" in`: with a phrase to look for, a lone "in" is no word to look for as well.
-  if (q.phrases.length && words.every(isFiller)) q.text = '';
+  if (q.phrases.length && words.every(isSmall)) q.text = '';
   // "llm and rag", "jobs in pune": the words in between are never something to highlight, unless quoted.
-  const typed = new Set(tokens.filter((t) => t.kind === 'word').map((t) => t.m[0]));
-  const terms = q.highlight.filter((w) => !(typed.has(w) && isFiller(w)));
+  const typed = tokens.filter((t) => t.kind === 'word' || t.kind === 'or').map((t) => t.m[0]);
+  const held = heldTogether(typed);
+  const skip = new Set(typed.filter((_, i) => held[i]));
+  const terms = q.highlight.filter((w) => !skip.has(w));
   if (terms.length) q.highlight = terms;
   return q;
 }
@@ -861,6 +917,12 @@ function compileOperators(q: ParsedQuery, ctx: FilterContext): Predicate {
     return true;
   };
 }
+
+/**
+ * May the search also look for words that mean nearly the same? Not for someone who says exactly what they want: a phrase in
+ * quotes, a word to hide, one or the other. Filters are no such sign, as a click on a category adds one.
+ */
+export const mayRelate = (q: ParsedQuery): boolean => !q.phrases.length && !q.exclude.length && !q.any.length;
 
 /** Apply every operator except free text (which is handled by the search index). */
 export function applyOperators(list: Bookmark[], q: ParsedQuery, ctx: FilterContext): Bookmark[] {

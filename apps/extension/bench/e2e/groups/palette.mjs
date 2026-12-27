@@ -72,6 +72,25 @@ export async function run({ base, suite }) {
       assertEq(await hash(page), '#/library/all', 'second item (Library)');
     });
 
+    await suite.check('a command said as a sentence runs with Enter: go to shelf, open settings, export my library', async () => {
+      for (const [said, to] of [['go to shelf', '#/shelf'], ['open settings', '#/settings/general'], ['export my library', '#/settings/data']]) {
+        await setHash(page, '#/home');
+        await open(page);
+        await page.keyboard.type(said);
+        await page.waitForFunction(() => document.querySelector('[cmdk-item][aria-selected="true"]') && !document.querySelector('[cmdk-item]')?.dataset.value.startsWith('search:'), { timeout: 3000 });
+        await page.keyboard.press('Enter');
+        await closed(page);
+        await page.waitForFunction((h) => location.hash === h, { timeout: 3000 }, to);
+      }
+      // The posts are still there under it, and "open ai" is a search first.
+      await setHash(page, '#/home');
+      await open(page);
+      await page.keyboard.type('open ai');
+      await page.waitForFunction(() => document.querySelector('[cmdk-item]')?.dataset.value === 'search:open ai' && document.querySelector('[cmdk-item][data-value^="post:"]'), { timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await closed(page);
+    });
+
     await suite.check('palette filters items as you type', async () => {
       await open(page);
       await page.type('[cmdk-input]', 'insig', { delay: 10 });

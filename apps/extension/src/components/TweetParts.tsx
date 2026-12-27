@@ -80,7 +80,7 @@ export function QuotedPost({ q, highlight, className, compact, full, onHashtag, 
           <TweetText text={q.text} highlight={highlight} fullLinks={full} onHashtag={onHashtag} onMention={onMention} className={cn('text-fg-2', full ? 'text-[15px] leading-6' : 'line-clamp-5 text-[13px] leading-5')} />
         </div>
       ) : null}
-      {q.media.length ? <MediaGrid media={q.media} compact className="mx-3 mb-3 rounded-md border-0" /> : null}
+      {q.media.length ? <MediaGrid media={q.media} post={q} compact className="mx-3 mb-3 rounded-md border-0" /> : null}
     </div>
   );
 }

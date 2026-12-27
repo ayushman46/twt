@@ -484,7 +484,8 @@ const DOI_RE = /(?:^|\/)(10\.\d{4,9}\/[^?#\s]+)/;
 export function doiFromPath(path: string): string | undefined {
   const m = DOI_RE.exec(dec(path));
   if (!m) return undefined;
-  let d = m[1]!;
+  // Not what a site or a sharer added after it (";token=…", "&utm_source=…", an escaped "?").
+  let d = m[1]!.replace(/(?:[;&][a-z][\w.-]*=|%3f|%23).*$/i, '');
   for (let i = 0; i < 2; i++) d = d.replace(/\/(?:full|abstract|pdf|epdf|pdfft|summary|meta|references|fulltext|html|epub|suppl|figures|citedby)$/i, '').replace(/\.(?:full\.pdf(?:\+html)?|full-text|full|pdf|html|abstract)$/i, '');
   d = d.toLowerCase();
   if (d.startsWith('10.1101/')) d = d.replace(/v\d+$/, ''); // bioRxiv / medRxiv versions

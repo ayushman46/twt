@@ -1,14 +1,14 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "released": "2026-12-27",
-  "notes": "Shelf is now a reading list: links shared by the most people you saved come first, you can mark them as read, and cite them in BibTeX or RIS. Copy posts for an AI app, or save them as a file: twtdash itself sends nothing. In Chrome, type tw and a space in the address bar to search your saved posts.",
-  "notesHi": "शेल्फ़ अब पढ़ने की सूची है: जिन लिंक को आपके सेव किए सबसे ज़्यादा लोगों ने शेयर किया, वे सबसे ऊपर। उन्हें पढ़ा हुआ मार्क करें, और BibTeX या RIS में साइट करें। पोस्ट किसी AI ऐप के लिए कॉपी करें या फ़ाइल में सेव करें: twtdash ख़ुद कुछ नहीं भेजता। Chrome के एड्रेस बार में tw और स्पेस लिखकर अपनी सेव की हुई पोस्ट खोजें।",
+  "notes": "Search copes with whole sentences and lists far fewer wrong posts. Citations can include the authors: press Look up authors, and only the DOIs of those papers are sent to two public registries. Large bulk changes are faster to confirm and are never left half done. You can save a picture from a post. The colors are neutral greys.",
+  "notesHi": "अब पूरे वाक्य से भी खोज सकते हैं, और ग़लत पोस्ट बहुत कम दिखती हैं। साइटेशन में लेखकों के नाम आ सकते हैं: “लेखकों के नाम पता करें” दबाने पर सिर्फ़ उन पेपर के DOI दो सार्वजनिक रजिस्ट्री को जाते हैं। एक साथ कई पोस्ट में किए गए बड़े बदलाव जल्दी पक्के होते हैं और अधूरे नहीं रहते। पोस्ट की तस्वीर सेव कर सकते हैं।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "2c7c0c2944680308473c9c94dbb2bf6edd507953efe0c3a30751eec78bc4f238",
-    "firefox": "39254b10fca669dd0fb94af236e9b65f24a1939678ffedc1fcc52657fff74a60"
+    "chrome": "152020ea89d1e3b6d0908575512e2ba165d2d347aacb5ad4142c406a0508e69e",
+    "firefox": "827f93fe2d92a01939ecd7d5622f2483780b9e89eacad0a28f4ce411b4e28989"
   }
 }

@@ -26,6 +26,7 @@ import {
   Monitor,
   Moon,
   Pencil,
+  Quote,
   RefreshCw,
   Rows3,
   Rows4,
@@ -45,9 +46,10 @@ import { fmtNumber, fmtShortDate } from '@/lib/format';
 import { useOverlayHistory } from '@/lib/menu-history';
 import { postDate } from '@/lib/post-date';
 import { undoLast } from '@/lib/library-ops';
+import { saidCommand, type SaidCommand } from '@/lib/palette-command';
 import { orderGroups } from '@/lib/palette-order';
-import { applyOperators, foldText, isEmptyQuery, parseQuery, withoutUnfinished } from '@/lib/query';
-import { searchIndex } from '@/lib/scan-search';
+import { applyOperators, foldText, isEmptyQuery, mayRelate, parseQuery, withoutUnfinished } from '@/lib/query';
+import { listed, searchIndex } from '@/lib/scan-search';
 import type { ViewMode } from '@/lib/storage';
 import type { Bookmark } from '@/lib/types';
 import { useLibrary, type LibraryData } from '@/hooks/library';
@@ -61,6 +63,7 @@ import { CategoryGlyph } from './CategoryGlyph';
 import { CollectionGlyph } from './CollectionGlyph';
 import { MOD } from './Dialogs';
 import { runExport } from './run-export';
+import { requestCite } from './shelf/cite-request';
 import { startSync } from './SyncControl';
 import { excerpt, Highlight, highlightRegex, postLang } from './TweetText';
 import { focusOrigin, highlightCls, returnFocus } from './ui/overlays';
@@ -72,6 +75,8 @@ interface Entry {
   label: string;
   /** Extra search words (always includes the English name, so commands are findable in any UI language). */
   words?: string;
+  /** What it is called after a verb ("switch to dark mode"), in full: then Enter runs it. */
+  means?: string[];
   icon: ReactNode;
   hint?: ReactNode;
   /** Words about the command, not a count: on a phone they go under the label, which would be cut short beside them. */
@@ -128,13 +133,27 @@ function scoreFolded(tokens: string[], l: string, words = ''): number {
   return score;
 }
 
+/**
+ * How well an entry answers a command said as a sentence ("go to shelf"). It is a sure match only when its whole name is said:
+ * "open ai" and "go to market" are searches as much as commands, so for those the entry is listed and Enter still searches.
+ */
+export function commandScore(said: SaidCommand | undefined, e: Pick<Entry, 'label' | 'words' | 'means'>, place: boolean): number {
+  if (!said) return 0;
+  if (e.means?.includes(said.rest)) return 4;
+  const score = matchScore(said.rest, e.label, e.words);
+  if (score === 5) return 5;
+  const named = place && said.strong && score > 0 && tokensOf(said.rest).every((tok) => foldText(`${e.label} ${e.words ?? ''}`).split(/[\s:/·()-]+/).includes(tok));
+  return named ? SURE : Math.min(score, SURE - 1);
+}
+
 /** The best posts for what is typed, read as the Library reads it: its operators filter, its words are searched for. */
 export function palettePosts(typed: string, lib: Pick<LibraryData, 'bookmarks' | 'byId' | 'categories' | 'collections'>): Bookmark[] {
   const pq = parseQuery(withoutUnfinished(typed));
   if (isEmptyQuery(pq)) return [];
-  const scores = pq.text.trim() ? searchIndex.search(pq.text) : undefined;
-  const list = scores ? [...scores.keys()].flatMap((id) => lib.byId.get(id) ?? []) : lib.bookmarks;
-  const found = applyOperators(list, pq, { categories: lib.categories, collections: lib.collections, matchText: (text) => searchIndex.search(text) });
+  const hits = pq.text.trim() ? searchIndex.search(pq.text, { related: mayRelate(pq) }) : undefined;
+  const list = hits ? [...hits.keys(), ...hits.weaker.keys()].flatMap((id) => lib.byId.get(id) ?? []) : lib.bookmarks;
+  const all = applyOperators(list, pq, { categories: lib.categories, collections: lib.collections, matchText: (text) => searchIndex.search(text, { related: false }) });
+  const { posts: found, scores } = hits ? listed(all, hits) : { posts: all, scores: undefined };
   // One pass, not a sort: a common word or `is:unread` finds most of a big library, and this runs on every key.
   const order = (a: Bookmark, b: Bookmark) => (scores ? scores.get(b.id)! - scores.get(a.id)! : 0) || b.savedAt - a.savedAt;
   const best: Bookmark[] = [];
@@ -243,6 +262,7 @@ export function CommandPalette() {
       value: `layout ${id}`,
       label: t('palette.layoutNamed', { name: label }),
       words: `layout view ${id} ${t('library.layout')}`,
+      means: [`${id} view`, `${id} layout`],
       icon,
       // The number keys work only in the Library.
       keys: onLibrary ? [key] : undefined,
@@ -266,15 +286,27 @@ export function CommandPalette() {
       { value: `wrapped year recap ${t('nav.wrapped')}`, label: t('nav.wrapped'), words: 'wrapped year recap', icon: <Gift />, keys: ['G', 'W'], run: go('#/wrapped') },
       { value: 'edit categories', label: t('sidebar.manageCategories'), words: 'edit manage categories', icon: <Pencil />, keys: ['G', 'C'], run: go('#/settings/categories') },
       { value: `settings preferences ${t('nav.settings')}`, label: t('nav.settings'), words: 'settings preferences options', icon: <Settings />, keys: ['G', ','], run: go('#/settings/general') },
+      // Where every format is: "export my library" does not say which.
+      { value: 'settings data export', label: t('settings.data'), words: 'data export backup restore download', means: ['export', 'download', 'backup', 'back up'], icon: <Download />, run: go('#/settings/data') },
     ];
 
     // Every export of the whole library has the private notes in it.
     const notes = lib.bookmarks.some((b) => b.note.trim()) ? t('export.withNotes') : undefined;
     const commands: Entry[] = [
-      { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
+      { value: `quick sync bookmarks ${t('palette.quickSync')}`, label: t('palette.quickSync'), words: 'quick sync bookmarks import', means: ['sync', 'sync now'], icon: <Zap />, run: act(() => void startSync('bookmark', 'quick')) },
       { value: `full sync bookmarks refresh ${t('palette.fullSync')}`, label: t('palette.fullSync'), words: 'full sync bookmarks refresh resync', icon: <RefreshCw />, run: act(() => void startSync('bookmark', 'full')) },
       { value: `import likes ${t('palette.importLikes')}`, label: t('palette.importLikes'), words: 'import likes', icon: <Heart />, run: act(() => void startSync('like', 'full')) },
       { value: `new collection create ${t('sidebar.newCollection')}`, label: t('sidebar.newCollection'), words: 'new collection create folder', icon: <FolderPlus />, run: act(() => ui.openCollectionDialog()) },
+      {
+        value: 'cite links',
+        label: t('palette.cite'),
+        words: 'cite citation citations bibtex ris zotero mendeley endnote reference references bibliography papers research shelf',
+        icon: <Quote />,
+        run: act(() => {
+          requestCite();
+          if (route.page !== 'shelf') navigate('#/shelf/papers');
+        }),
+      },
       { value: 'undo last action', label: t('palette.undo'), words: 'undo revert', icon: <Undo2 />, keys: [MOD, 'Z'], run: act(() => void undoLast(), true) },
       ...(onLibrary
         ? [{ value: 'select posts mode', label: ui.selectMode ? t('library.doneSelecting') : t('library.selectPosts'), words: 'select posts multiple bulk', icon: <ListChecks />, keys: ['X'], run: act(() => ui.setSelectMode(!ui.selectMode), true) } satisfies Entry]
@@ -284,18 +316,19 @@ export function CommandPalette() {
       layout('table', t('view.table'), <Table2 />, '3'),
       layout('gallery', t('view.gallery'), <Images />, '4'),
       settings.density === 'compact'
-        ? { value: 'density comfortable rows', label: t('palette.densityComfortable'), words: 'density comfortable rows spacing roomy', icon: <Rows3 />, run: act(() => void update({ density: 'comfortable' }), true) }
-        : { value: 'density compact rows', label: t('palette.densityCompact'), words: 'density compact rows spacing dense', icon: <Rows4 />, run: act(() => void update({ density: 'compact' }), true) },
+        ? { value: 'density comfortable rows', label: t('palette.densityComfortable'), words: 'density comfortable rows spacing roomy', means: ['comfortable rows'], icon: <Rows3 />, run: act(() => void update({ density: 'comfortable' }), true) }
+        : { value: 'density compact rows', label: t('palette.densityCompact'), words: 'density compact rows spacing dense', means: ['compact rows'], icon: <Rows4 />, run: act(() => void update({ density: 'compact' }), true) },
       {
         value: `toggle theme dark light mode ${t('palette.toggleDark')}`,
         label: dark ? t('palette.themeLight') : t('palette.themeDark'),
         words: `toggle theme dark light mode appearance ${t('palette.toggleDark')}`,
+        means: dark ? ['light mode', 'light theme', 'लाइट मोड', 'लाइट थीम'] : ['dark mode', 'dark theme', 'डार्क मोड', 'डार्क थीम'],
         icon: dark ? <Sun /> : <Moon />,
         run: act(() => void update({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' }), true),
       },
       ...(settings.theme === 'system'
         ? []
-        : [{ value: 'theme system match device', label: t('palette.themeSystem'), words: 'theme system auto device appearance', icon: <Monitor />, run: act(() => void update({ theme: 'system' }), true) } satisfies Entry]),
+        : [{ value: 'theme system match device', label: t('palette.themeSystem'), words: 'theme system auto device appearance', means: ['system theme', 'device theme'], icon: <Monitor />, run: act(() => void update({ theme: 'system' }), true) } satisfies Entry]),
       ...(locale === 'en'
         ? []
         : [
@@ -304,6 +337,7 @@ export function CommandPalette() {
               label: 'Use English',
               lang: 'en',
               words: `language english ${t('settings.language')}`,
+              means: ['english'],
               icon: <Globe />,
               run: act(() => {
                 void setLocale('en');
@@ -319,6 +353,7 @@ export function CommandPalette() {
               label: 'हिन्दी में इस्तेमाल करें',
               lang: 'hi',
               words: `language hindi हिंदी ${t('settings.language')}`,
+              means: ['hindi'],
               icon: <Globe />,
               run: act(() => {
                 void setLocale('hi');
@@ -375,8 +410,9 @@ export function CommandPalette() {
 
     // Typed: the best match on top, then what else matches, group by group in the order of the untyped list (lib/palette-order),
     // then up to five posts, then "Search …". With no sure match "Search …" is the first row instead, so Enter searches.
+    const said = saidCommand(typed);
     const rank = (id: string, heading: string, entries: Entry[]) => {
-      const scored = entries.map((e) => ({ e, s: matchScore(typed, e.label, e.words) })).filter((x) => x.s > 0);
+      const scored = entries.map((e) => ({ e, s: Math.max(matchScore(typed, e.label, e.words), commandScore(said, e, id !== 'commands')) })).filter((x) => x.s > 0);
       scored.sort((a, b) => b.s - a.s);
       return { id, heading, entries: scored.map((x) => x.e), best: scored[0]?.s ?? 0 };
     };

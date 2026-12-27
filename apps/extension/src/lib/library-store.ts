@@ -70,8 +70,13 @@ class BookmarkStore {
   private subs: Subscription[] = [];
   /** Changes on screen that are not stored yet, oldest first. */
   private open: OpenChange[] = [];
-  /** Times of this page's own bulk writes: `stored` hands their rows over, so the live query leaves them out. */
+  /** Times of this page's own bulk writes: `stored` hands their rows over, so `recent` leaves them out. */
   private own: number[] = [];
+
+  /** Set by lib/bulk-write: puts changes that an earlier page left unfinished on screen, and gives how to go on with them. */
+  resume?: () => Promise<(() => void) | undefined>;
+  /** Set by lib/bulk-write: another page may have written down a large change. */
+  follow?: () => Promise<void>;
 
   get = (): StoreSnapshot => this.snapshot;
 
@@ -212,6 +217,8 @@ class BookmarkStore {
     const t0 = performance.now();
     const startedAt = Date.now();
 
+    // Before the first post, so that none is seen as it was.
+    const goOn = await this.resume?.();
     const first = await db.bookmarks.orderBy('savedAt').reverse().limit(FIRST_SLICE).toArray();
     this.absorb(first);
     perfStat('loadFirst', performance.now() - t0);
@@ -236,8 +243,13 @@ class BookmarkStore {
     mark('data:complete');
 
     this.subs.push(
-      liveQuery(() => this.recent()).subscribe({
-        next: (rows) => this.applyChanges(rows),
+      // Shown whole, not in the parts in which its posts come in.
+      liveQuery(() => db.journal.orderBy(':id').lastKey()).subscribe({
+        next: (newest) => void (newest !== undefined && this.follow?.().catch((e: unknown) => console.error('[twtdash] live changes failed', e))),
+        error: (e) => console.error('[twtdash] live changes failed', e),
+      }),
+      liveQuery(() => db.bookmarks.where('updatedAt').aboveOrEqual(this.cursor - OVERLAP_MS).count()).subscribe({
+        next: () => this.catchUp(),
         error: (e) => console.error('[twtdash] live updates failed', e),
       }),
       liveQuery(() => db.bookmarks.count()).subscribe({
@@ -245,6 +257,29 @@ class BookmarkStore {
         error: (e) => console.error('[twtdash] live count failed', e),
       }),
     );
+    goOn?.();
+  }
+
+  private catching?: Promise<void>;
+  private behind = false;
+  /**
+   * Take in what changed. Not inside the live query: that one starts again with every write, so while another page or the
+   * background stores a large change it would read ever more posts and never get to hand them over.
+   */
+  private catchUp() {
+    this.behind = true;
+    this.catching ??= (async () => {
+      try {
+        while (this.behind) {
+          this.behind = false;
+          this.applyChanges(await this.recent());
+        }
+      } catch (e) {
+        console.error('[twtdash] live updates failed', e);
+      } finally {
+        this.catching = undefined;
+      }
+    })();
   }
 
   private applyChanges(rows: Bookmark[]) {
@@ -252,10 +287,14 @@ class BookmarkStore {
     for (const row of rows.map(showable)) {
       const b = this.withOpen(row);
       const prev = this.map.get(b.id);
-      if (prev && prev.updatedAt === b.updatedAt && JSON.stringify(prev) === JSON.stringify(b)) continue;
+      if (b.updatedAt > this.cursor) this.cursor = b.updatedAt;
+      if (prev && sameButTime(prev, b)) {
+        // Part of a large change that is on screen already: 20,000 posts are not drawn again for every 500.
+        Object.assign(prev, { updatedAt: b.updatedAt, editedAt: b.editedAt });
+        continue;
+      }
       changed = true;
       this.map.set(b.id, b);
-      if (b.updatedAt > this.cursor) this.cursor = b.updatedAt;
     }
     if (changed) this.emit(false);
     // As many posts deleted as added in one step: the count alone looks unchanged, or came before these rows did.

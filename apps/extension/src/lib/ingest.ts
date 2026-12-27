@@ -8,6 +8,7 @@ import { db, type Dismissed } from './db';
 import { dismiss, savedAgain, undismiss, usablePosition } from './dismissed';
 import { computeFacets } from './facets';
 import { isXTime } from './format';
+import { pending, promised } from './journal';
 import { bookmarkTimeFromSortIndex, isBlankPost, type TimelineTweet } from './parse';
 import type { Author, Bookmark, Media, Metrics, QuotedTweet, Source, TweetData } from './types';
 import type { IngestSummary, RemoveResult } from './messages';
@@ -383,12 +384,13 @@ export async function isCurated(b: Bookmark): Promise<boolean> {
  * `stillOnX`: Undo removes it here only, so syncing must not add it again.
  */
 export function removeSource(tweetId: string, source: Source, mirrorDeletions: boolean, { stillOnX = false, account }: { stillOnX?: boolean; account?: string } = {}): Promise<RemoveResult> {
-  return db.transaction('rw', db.bookmarks, db.collections, db.dismissed, () => dropSource(tweetId, source, mirrorDeletions, stillOnX, account));
+  return db.transaction('rw', db.bookmarks, db.collections, db.dismissed, db.journal, () => dropSource(tweetId, source, mirrorDeletions, stillOnX, account));
 }
 
 async function dropSource(tweetId: string, source: Source, mirrorDeletions: boolean, stillOnX: boolean, account?: string): Promise<RemoveResult> {
   // Gone from X: saving it there again later is a new save.
   if (!stillOnX) await undismiss([tweetId], source);
+  const waiting = await pending();
   const b = await db.bookmarks.get(tweetId);
   if (!b || !b.sources.includes(source)) return 'unchanged';
   const now = Date.now();
@@ -405,7 +407,8 @@ async function dropSource(tweetId: string, source: Source, mirrorDeletions: bool
     await db.bookmarks.update(tweetId, { sources, savedBy, updatedAt });
     return 'unchanged';
   }
-  if (mirrorDeletions && !(await isCurated(b))) {
+  // A star or a tag may still be on its way to it.
+  if (mirrorDeletions && !(await isCurated(promised([b], waiting)[0]!))) {
     await db.bookmarks.delete(tweetId);
     if (stillOnX) await dismiss([{ ...b, sources: [source] }]);
     return 'removed';

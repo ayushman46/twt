@@ -838,7 +838,6 @@ const messages: Messages = {
   'settings.updateHow': 'എങ്ങനെ അപ്‌ഡേറ്റ് ചെയ്യാം',
   'settings.upToDate': 'ഏറ്റവും പുതിയ വേർഷനാണ് ഉപയോഗിക്കുന്നത്',
   'settings.checkUpdates': 'ദിവസം ഒരിക്കൽ അപ്‌ഡേറ്റ് നോക്കുക',
-  'settings.checkUpdatesDesc': 'പുതിയ വേർഷൻ നമ്പർ മാത്രം twtdash വെബ്‌സൈറ്റിൽ ചോദിക്കും. നിങ്ങളെയോ ലൈബ്രറിയെയോ കുറിച്ച് ഒന്നും അയയ്ക്കില്ല.',
   'settings.checkNow': 'ഇപ്പോൾ നോക്കുക',
   'settings.updateCheckFailed': 'ഇപ്പോൾ നോക്കാനായില്ല. ഇന്റർനെറ്റ് നോക്കിയിട്ട് വീണ്ടും ശ്രമിക്കൂ.',
   'update.title': 'twtdash {version} വന്നു',

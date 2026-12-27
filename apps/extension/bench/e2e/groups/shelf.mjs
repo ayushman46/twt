@@ -207,7 +207,7 @@ export async function run({ base, suite }) {
 
     await suite.check('compact list and sort are remembered', async () => {
       const open = async () => {
-        await page.click('main button[aria-label="Sort, layout and export"]');
+        await page.click('main button[aria-label="Sort, layout, cite and export"]');
         await page.waitForSelector('[role="menuitemradio"]');
       };
       await open();
@@ -445,7 +445,7 @@ export async function run({ base, suite }) {
       const v = await axeViolations(p, 'main');
       assertEq(v.length, 0, JSON.stringify(v).slice(0, 600));
       await clickText(p, '[data-bulk] button', /^Cite$/);
-      await clickText(p, '[role="menuitem"]', /^Copy as BibTeX$/);
+      await clickText(p, '[role="dialog"] button', /^Copy as BibTeX$/);
       await p.waitForFunction(() => window.__copied, { timeout: 3000 });
       const bib = await p.evaluate(() => window.__copied);
       assertEq(bib.match(/^@misc\{/gm)?.length, total, 'entries');
@@ -456,7 +456,8 @@ export async function run({ base, suite }) {
       mkdirSync(dir, { recursive: true });
       await allowDownloads(p, dir);
       await clickText(p, '[data-bulk] button', /^Cite$/);
-      await clickText(p, '[role="menuitem"]', /^Save as RIS/);
+      await clickText(p, '[role="dialog"] [role="radio"]', /^RIS$/);
+      await clickText(p, '[role="dialog"] button', /^Save as RIS/);
       let name;
       for (let i = 0; i < 50 && !name; i++) {
         await sleep(100);
@@ -466,6 +467,7 @@ export async function run({ base, suite }) {
       const ris = readFileSync(join(dir, name), 'utf8');
       assertEq(ris.match(/^TY  - ELEC\r$/gm)?.length, total, 'records');
       assert(!/^A[U1-4]  - /m.test(ris), 'an author in RIS');
+      assertEq([...c.log.external].filter((h) => /crossref|datacite/.test(h)).length, 0, 'papers were looked up unasked');
       await clickText(p, '[data-bulk] button', /^Mark read$/);
       await waitIdb(p, 'linkMarks', (r) => readIn(r).length === total);
       await p.keyboard.press('Escape');
@@ -475,6 +477,163 @@ export async function run({ base, suite }) {
       await p.close();
       suite.untrack(c);
       return { note: `${total} papers, ${name}` };
+    });
+
+    await suite.check('look up authors: only when pressed, only DOIs, with Cancel; remembered; in the file', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/papers' });
+      const { page: p } = c;
+      await idbClear(p, 'papers');
+      // The two services, on this computer.
+      const asked = [];
+      let slow = true;
+      p.__qaServe = (req) => {
+        const u = new URL(req.url());
+        if (!/^api\.(crossref|datacite)\.org$/.test(u.hostname)) return false;
+        asked.push(req.url());
+        const headers = { 'access-control-allow-origin': '*' };
+        const doi = decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+        const body = u.hostname.includes('datacite')
+          ? { data: { attributes: { doi, titles: [{ title: `<i>Paper</i> ${doi}` }], publisher: 'arXiv', publicationYear: 2017, types: { resourceTypeGeneral: 'Preprint' }, creators: [{ name: 'Vaswani, Ashish', nameType: 'Personal', givenName: 'Ashish', familyName: 'Vaswani' }, { name: '<img src=x onerror=alert(1)>' }] } } }
+          : { message: { DOI: doi, type: 'journal-article', title: ['T'], 'container-title': ['J'], issued: { 'date-parts': [[2015]] }, author: [{ family: 'LeCun', given: 'Yann' }] } };
+        setTimeout(() => void req.respond({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) }).catch(() => undefined), slow ? 1500 : 0);
+        return true;
+      };
+      await p.waitForSelector('main [data-link]');
+      const total = await readCount(p);
+      await p.evaluate(() => {
+        window.__copied = null;
+        navigator.clipboard.writeText = async (x) => void (window.__copied = x);
+      });
+      const open = async () => {
+        await p.click('main button[aria-label="Sort, layout, cite and export"]');
+        await clickText(p, '[role="menuitem"]', /^Cite what’s shown/);
+        await p.waitForSelector('[role="dialog"] [data-cite-authors] h3');
+        await sleep(300);
+      };
+      await open();
+      assertEq(await p.evaluate(() => document.activeElement?.textContent.trim()), 'Copy as RIS', 'the focus as it opens, and the format of the last time');
+      await clickText(p, '[role="dialog"] [role="radio"]', /^BibTeX$/);
+      assertEq(await p.$$eval('[role="tooltip"]', (x) => x.length), 0, 'tooltips over the window');
+      const text = () => p.$eval('[role="dialog"]', (d) => d.innerText);
+      assert(/Crossref and DataCite/.test(await text()) && /IP address/.test(await text()), await text());
+      await sleep(500);
+      assertEq(asked.length, 0, 'asked before the button was pressed');
+      const v = await axeViolations(p, '[role="dialog"]');
+      assertEq(v.length, 0, JSON.stringify(v).slice(0, 600));
+      await clickText(p, '[role="dialog"] button', /^Look up authors$/);
+      await p.waitForSelector('[role="dialog"] [role="progressbar"]');
+      await clickText(p, '[role="dialog"] button', /^Cancel$/);
+      await p.waitForFunction(() => !document.querySelector('[role="dialog"] [role="progressbar"]'), { timeout: 3000 });
+      const before = asked.length;
+      await sleep(1000);
+      assertEq(asked.length, before, 'asked after Cancel');
+      slow = false;
+      await clickText(p, '[role="dialog"] button', /^Look up authors$/);
+      await p.waitForFunction(() => /have authors|has authors/.test(document.querySelector('[data-cite-count]')?.textContent ?? '') && ![...document.querySelectorAll('[role="dialog"] button')].some((b) => /Look up|Cancel/.test(b.textContent)), { timeout: 30_000 });
+      const focus = await p.evaluate(() => document.activeElement?.textContent.trim());
+      assertEq(focus, 'Copy as BibTeX', 'the focus');
+      for (const u of asked) assert(/^https:\/\/api\.(crossref\.org\/works|datacite\.org\/dois)\/10\.\d+\/[^?#]+$/.test(u), u);
+      const said = await p.$eval('[data-cite-count]', (x) => x.textContent);
+      await clickText(p, '[role="dialog"] button', /^Copy as BibTeX$/);
+      await p.waitForFunction(() => window.__copied && !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      const bib = await p.evaluate(() => window.__copied);
+      const yes = bib.match(/^ {2}author = /gm)?.length ?? 0;
+      assert(yes > 0 && said.includes(String(yes)), `${said} / ${yes} in the file`);
+      assertEq(bib.match(/^@\w+\{/gm)?.length, total, 'entries');
+      assert(bib.includes('Vaswani, Ashish') && !bib.includes('<i>'), bib.slice(0, 400));
+      const n = asked.length;
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-link]');
+      await open();
+      assert((await text()).includes(said) && !/Look up authors/.test(await text()), await text());
+      assertEq(asked.length, n, 'asked again');
+      await p.keyboard.press('Escape');
+      await p.close();
+      suite.untrack(c);
+      return { note: `${said} ${n} requests` };
+    });
+
+    await suite.check('look up authors: a double click does not cancel it, the focus is not taken away, and a full disk is named, at 320 px', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/shelf/papers' });
+      const { page: p } = c;
+      await idbClear(p, 'papers');
+      await p.setViewport({ width: 320, height: 640 });
+      let asked = 0;
+      p.__qaServe = (req) => {
+        const u = new URL(req.url());
+        if (!/^api\.(crossref|datacite)\.org$/.test(u.hostname)) return false;
+        asked++;
+        const doi = decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+        const body = u.hostname.includes('datacite') ? { data: { attributes: { doi, creators: [{ name: 'A' }] } } } : { message: { DOI: doi, author: [{ name: 'A' }] } };
+        setTimeout(() => void req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }).catch(() => undefined), 300);
+        return true;
+      };
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('main [data-link]');
+      await p.evaluate(() => {
+        window.__put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...a) {
+          if (this.name === 'papers') throw new DOMException('full', 'QuotaExceededError');
+          return window.__put.apply(this, a);
+        };
+      });
+      await p.click('main button[aria-label="Sort, layout, cite and export"]');
+      await clickText(p, '[role="menuitem"]', /^Cite what’s shown/);
+      await p.waitForSelector('[data-cite-authors] button');
+      await sleep(400);
+      const button = await p.$('[data-cite-authors] button');
+      await button.scrollIntoView();
+      await button.click({ count: 2 });
+      await sleep(100);
+      assert(await p.$('[role="progressbar"]'), 'the second click cancelled it');
+      await p.waitForFunction(() => /disk may be full/.test(document.querySelector('[data-cite-authors] [role="status"]')?.textContent ?? ''), { timeout: 10_000 });
+      assert(asked <= 3, `${asked} requests, though nothing could be stored`);
+      const wide = await p.$eval('[role="dialog"]', (d) => [d.scrollWidth - d.clientWidth, d.getBoundingClientRect().right]);
+      assert(wide[0] <= 0 && wide[1] <= 320, `wider than the screen: ${wide}`);
+      assertEq((await axeViolations(p, '[role="dialog"]')).length, 0, 'axe');
+      await p.evaluate(() => void (IDBObjectStore.prototype.put = window.__put));
+      await clickText(p, '[role="dialog"] button', /^Look up authors$/);
+      await p.waitForSelector('[role="progressbar"]');
+      await p.focus('[role="dialog"] [role="radio"][aria-checked="true"]');
+      await p.waitForFunction(() => document.querySelector('[data-cite-count]') && !document.querySelector('[data-cite-authors] button'), { timeout: 30_000 });
+      await sleep(200);
+      assertEq(await p.evaluate(() => document.activeElement?.getAttribute('role')), 'radio', 'the focus was taken away');
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('Cite from the command palette: the links are ready to be picked, then the picked ones are cited', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/home' });
+      const { page: p } = c;
+      const palette = async (word) => {
+        await p.keyboard.down('Control');
+        await p.keyboard.press('k');
+        await p.keyboard.up('Control');
+        await p.waitForSelector('[cmdk-input]');
+        await p.keyboard.type(word);
+        await clickText(p, '[cmdk-item]', /^Cite links from your Shelf/);
+      };
+      for (const word of ['citation', 'bibtex', 'ris', 'zotero', 'reference']) {
+        await p.keyboard.down('Control');
+        await p.keyboard.press('k');
+        await p.keyboard.up('Control');
+        await p.waitForSelector('[cmdk-input]');
+        await p.keyboard.type(word);
+        await p.waitForFunction(() => [...document.querySelectorAll('[cmdk-item]')].some((x) => /^Cite links/.test(x.textContent.trim())), { timeout: 5000 });
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('[cmdk-input]'), { timeout: 3000 });
+      }
+      await palette('cite');
+      await p.waitForSelector('[data-bulk]');
+      assert((await hash(p)).startsWith('#/shelf/papers'), await hash(p));
+      await p.click('main [data-link] > [role="checkbox"]');
+      await palette('cite');
+      await p.waitForFunction(() => /^Cite 1 link/.test(document.querySelector('[role="dialog"] h2')?.textContent ?? ''), { timeout: 5000 });
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 3000 });
+      assert(await p.$('[data-bulk]'), 'Esc ended selecting too');
+      await p.close();
+      suite.untrack(c);
     });
 
     await suite.check('while selecting, the boxes scroll away under the bar, not over it', async () => {

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useT } from '@/i18n';
+import { HAS_PRO } from '@/lib/build';
 import { sendAsked } from '@/lib/send-to-ai';
 import { useSettings } from '@/hooks/data';
 import { useUi } from '@/store/ui';
@@ -15,7 +16,7 @@ export function SendToAiDialog({ onSend }: { onSend: (ids: string[], force: bool
   useEffect(() => () => setSending(null), [setSending]);
   if (!sending || !loaded) return null;
   const count = sending.ids.length;
-  const who = settings.ai.provider === 'pro' ? t('settings.whoPro') : 'NVIDIA';
+  const who = HAS_PRO && settings.ai.provider === 'pro' ? t('settings.whoPro') : 'NVIDIA';
   return (
     <ConfirmDialog
       open

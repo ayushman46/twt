@@ -14,7 +14,7 @@ const CHOICES: ReadonlyArray<{ value: Theme; label: MessageKey }> = [
 ];
 
 /** Fixed colours: each picture shows its own theme whatever is on now. Desk, sheet, posts, the current row. */
-const LIGHT = ['#ebeae7', '#ffffff', '#e4e4e0', '#c9c9c4'] as const;
+const LIGHT = ['#f3f3f6', '#ffffff', '#e4e4e6', '#c9c9cb'] as const;
 const DARK = ['#0a0a0b', '#131315', '#2c2c31', '#47474d'] as const;
 
 /** The app in 104 × 64: the sidebar on the desk, the sheet beside it with a wall of posts. */

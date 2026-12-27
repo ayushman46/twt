@@ -61,7 +61,7 @@ describe('database upgrade from version 3 (the last release)', () => {
 
     const { db } = await import('../db');
     await db.open();
-    expect(db.verno).toBe(5);
+    expect(db.verno).toBeGreaterThanOrEqual(6);
     expect(await db.bookmarks.toArray()).toEqual([...rows].sort((a, b) => (a.id < b.id ? -1 : 1)));
     expect(await db.recall.count()).toBe(1);
     expect(await db.syncRuns.count()).toBe(1);
@@ -93,7 +93,7 @@ describe('database upgrade from version 4 (1.2.5)', () => {
     vi.resetModules();
     const { db } = await import('../db');
     await db.open();
-    expect(db.verno).toBe(5);
+    expect(db.verno).toBeGreaterThanOrEqual(6);
     const after = await db.bookmarks.toArray();
     expect(after).toHaveLength(rows.length);
     // Ids sort as they were made. One comparison, as a list of 20,000 is slow to compare deeply.
@@ -104,10 +104,43 @@ describe('database upgrade from version 4 (1.2.5)', () => {
     expect(await db.linkMarks.count()).toBe(0);
     await db.linkMarks.put({ id: 'arxiv:1706.03762', read: 1, at: 1 });
     expect(await db.linkMarks.count()).toBe(1);
+    // v6: papers that were looked up.
+    expect(await db.papers.count()).toBe(0);
     db.close();
     await Dexie.delete('twtdash');
     vi.resetModules();
   }, 120_000);
+});
+
+describe.each([5, 6])('database upgrade from version %i (1.3.0, and a build before 1.4.0)', (from) => {
+  it('goes on to the newest, with an older tab still open, and keeps what is there', async () => {
+    const old = new Dexie('twtdash');
+    old.version(1).stores(V1);
+    old.version(2).stores({ bookmarks: V2_BOOKMARKS });
+    old.version(3).stores({ recall: 'id, due, state' });
+    old.version(4).stores({ dismissed: 'id' });
+    old.version(5).stores({ linkMarks: 'id' });
+    if (from === 6) old.version(6).stores({ papers: 'id' });
+    await old.open();
+    const rows = Array.from({ length: 50 }, (_, i) => oldBookmark(i));
+    await old.table('bookmarks').bulkAdd(rows);
+    await old.table('linkMarks').add({ id: 'arxiv:1', read: 1, at: 1 });
+    const paper = { id: '10.1234/x', at: 1, kind: 'article', authors: [{ name: 'A' }] };
+    if (from === 6) await old.table('papers').add(paper);
+
+    vi.resetModules();
+    const { db } = await import('../db');
+    await db.open();
+    expect(db.verno).toBe(7);
+    expect(JSON.stringify(await db.bookmarks.toArray())).toBe(JSON.stringify(rows));
+    expect(await db.linkMarks.count()).toBe(1);
+    expect(await db.papers.toArray()).toEqual(from === 6 ? [paper] : []);
+    expect(await db.journal.count()).toBe(0);
+    old.close();
+    db.close();
+    await Dexie.delete('twtdash');
+    vi.resetModules();
+  });
 });
 
 describe('database upgrade from version 2', () => {

@@ -3,13 +3,13 @@
  * syncing. Every person and post here is fictional.
  */
 import { db } from './db';
-import { demoPicture } from './demo-images';
+import { DEMO_PREFIX, demoPicture } from './demo-images';
 import { buildMoreDemoPosts } from './demo-more';
 import { ingestTweets } from './ingest';
 import { domainOf } from './parse';
 import type { Bookmark, Media, TweetData } from './types';
 
-export const DEMO_PREFIX = 'demo-';
+export { DEMO_PREFIX };
 const demoId = (i: number) => `${DEMO_PREFIX}${String(i + 1).padStart(3, '0')}`;
 const starredAtFirst = (i: number) => (i % 7 === 0 ? 1 : 0);
 
