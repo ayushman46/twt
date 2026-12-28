@@ -32,6 +32,11 @@ const NOTE_LINES = 3;
 const PREVIEW_SEEN = 70;
 const MAX = 80;
 
+/** Far more than the three lines a tile shows of a note, at any width. */
+const NOTE_ON_TILE = 600;
+/** The start of a note, for a tile: laying out a very long one, of which no more is seen, held up the page for many seconds. A match further on is in the line below (matchReason). */
+export const tileNote = (note: string): string => (note.length > NOTE_ON_TILE ? note.slice(0, NOTE_ON_TILE).replace(/[\ud800-\udbff]$/, '') : note);
+
 const compiled = new WeakMap<string[], RegExp[]>();
 /** One expression per word looked for. The list is the same object for every tile of a search. */
 function wordsOf(terms: string[]): RegExp[] {

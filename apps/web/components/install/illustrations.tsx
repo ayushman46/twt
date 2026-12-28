@@ -92,7 +92,7 @@ export function UnzipFigure() {
   );
 }
 
-/** Step 4: the folder picker that "Load unpacked" opens. Windows takes the path from step 2, which holds wherever OneDrive keeps Documents. */
+/** Step 4: the folder picker that "Load unpacked" opens. Windows takes the path from step 2, wherever the picker opened. */
 export function PickerFigure() {
   return (
     <>

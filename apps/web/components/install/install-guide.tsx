@@ -97,7 +97,7 @@ const EN: Copy = {
   lead: "You install it by hand, from a zip. The steps show what to press. No twtdash account and no API key.",
   download: { chrome: "Download for Chrome", edge: "Download for Edge", firefox: "Download for Firefox" },
   auto: { started: "Your download has started.", missed: "Didn’t start?", again: "Download again." },
-  fold: (n) => `Show the ${n} steps`,
+  fold: (n) => `The ${n} steps`,
   store: { chrome: "Add from Chrome Web Store", firefox: "Add from Firefox Add-ons", note: "Prefer to install by hand? Manual steps are below." },
   tryFirst: { href: "/#try", label: "Try the search on this site first" },
   seeAccess: "See what twtdash can access",
@@ -225,8 +225,8 @@ const EN: Copy = {
           title: "Something not right?",
           items: [
             <>
-              <Kbd>You can’t find the twtdash folder</Kbd>: OneDrive may have moved your Documents, so the picker shows a different one. On Windows,
-              paste the whole path: <code className={code}>C:\Users\{"<you>"}\twtdash</code>. If it isn’t there either, unzip again as in step 2.
+              <Kbd>You can’t find the twtdash folder</Kbd>: the picker may have opened another folder. On Windows, paste the whole path from
+              step 2: <code className={code}>C:\Users\{"<you>"}\twtdash</code>. On a Mac, look in Documents. If it isn’t there, unzip again as in step 2.
             </>,
             <>
               <Kbd>“Manifest file is missing or unreadable”</Kbd>: you picked the folder above or below. Choose the one named{" "}
@@ -497,7 +497,7 @@ const HI: Copy = {
   lead: "इसे ज़िप फ़ाइल से ख़ुद इंस्टॉल करना होता है। हर स्टेप में दिखाया गया है कि क्या दबाना है। न twtdash अकाउंट चाहिए, न API key।",
   download: { chrome: "Chrome के लिए डाउनलोड करें", edge: "Edge के लिए डाउनलोड करें", firefox: "Firefox के लिए डाउनलोड करें" },
   auto: { started: "डाउनलोड शुरू हो गया है।", missed: "नहीं हुआ?", again: "फिर से डाउनलोड करें।" },
-  fold: (n) => `${n} स्टेप देखें`,
+  fold: (n) => `कुल ${n} स्टेप`,
   store: { chrome: "Chrome Web Store से जोड़ें", firefox: "Firefox Add-ons से जोड़ें", note: "ख़ुद इंस्टॉल करना चाहें तो नीचे स्टेप दिए हैं।" },
   tryFirst: { href: "/hi#try", label: "पहले इसी साइट पर सर्च आज़माएं" },
   seeAccess: "twtdash किन चीज़ों तक पहुंचता है",
@@ -624,8 +624,8 @@ const HI: Copy = {
           title: "कुछ ठीक नहीं लग रहा?",
           items: [
             <>
-              <Kbd>twtdash फ़ोल्डर नहीं मिल रहा</Kbd>: हो सकता है OneDrive ने आपका Documents कहीं और रख दिया हो, इसलिए यहां दूसरा Documents दिखता है। Windows में
-              पूरा पाथ पेस्ट करें: <code className={code}>C:\Users\{"<you>"}\twtdash</code>। वहां भी न हो, तो स्टेप 2 की तरह ज़िप फिर से खोलें।
+              <Kbd>twtdash फ़ोल्डर नहीं मिल रहा</Kbd>: हो सकता है यहां कोई और फ़ोल्डर खुला हो। Windows में स्टेप 2 वाला पूरा पाथ
+              पेस्ट करें: <code className={code}>C:\Users\{"<you>"}\twtdash</code>। Mac में Documents में देखें। वहां न हो, तो स्टेप 2 की तरह ज़िप फिर से खोलें।
             </>,
             <>
               <Kbd lang="en">“Manifest file is missing or unreadable”</Kbd>: आपने ऊपर या अंदर का कोई और फ़ोल्डर चुना है।{" "}

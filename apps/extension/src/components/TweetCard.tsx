@@ -6,7 +6,7 @@ import { starPosts } from '@/lib/library-ops';
 import { fmtCompact, fmtRelative, mediaUrl } from '@/lib/format';
 import { postDate, type DateBasis, type SortMetric } from '@/lib/post-date';
 import { authorName, isLinkOnly } from '@/lib/from-file';
-import { REASON_LABEL, matchReason, tileText } from '@/lib/match-reason';
+import { REASON_LABEL, matchReason, tileNote, tileText } from '@/lib/match-reason';
 import { fromAuthor } from '@/lib/query';
 import type { Bookmark, Category, Collection } from '@/lib/types';
 import { Avatar, Verified } from './Brand';
@@ -468,7 +468,7 @@ export const TweetCard = memo(function TweetCard({ b, category, collections, hig
               <span className="sr-only">{t('common.note')}:</span>
               {/* The edge of a mark on the first folded line would show below the last one. */}
               <span className="line-clamp-3 whitespace-pre-wrap [clip-path:inset(-2px_-2px_1px)]">
-                <Highlight text={b.note} re={re} />
+                <Highlight text={tileNote(b.note)} re={re} />
               </span>
             </div>
           ) : null}

@@ -6,7 +6,7 @@ import { DOWNLOADS_DIR, SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { axeViolations, clickText, clickToastAction, clippedText, hash, idbAll, idbPut, openApp, idbClear, overflowReport, readCount, setHash, settle, waitCount, waitIdb } from '../lib/ui.mjs';
 import { newPage } from '../lib/browser.mjs';
-import { demoPage } from './shared.mjs';
+import { demoPage, heard, listen } from './shared.mjs';
 
 export const name = 'shelf';
 
@@ -53,6 +53,28 @@ export async function run({ base, suite }) {
       assert(n < total, 'not filtered');
       await page.keyboard.press('Escape');
       await waitCount(page, (c) => c === total);
+      await page.keyboard.press('Escape');
+    });
+
+    await suite.check('a search is told of once, when typing stops, also when nothing is found', async () => {
+      await listen(page);
+      await page.keyboard.press('/');
+      await page.keyboard.type('github', { delay: 150 });
+      await sleep(1200);
+      const n = await readCount(page);
+      const one = await heard(page);
+      assertEq(one.length, 1, JSON.stringify(one));
+      assert(one[0].startsWith(`${n} `) && one[0].includes('github'), one[0]);
+      await page.keyboard.type('zzqq', { delay: 150 });
+      await sleep(1200);
+      const two = (await heard(page)).slice(1);
+      assertEq(JSON.stringify(two), '["Nothing matches"]', 'after a search that finds nothing');
+      // Typed and cleared again: no count of a search that is over.
+      await page.keyboard.press('Escape');
+      await page.keyboard.type('git', { delay: 60 });
+      await page.keyboard.press('Escape');
+      await sleep(1200);
+      assertEq((await heard(page)).slice(2).filter((x) => /git/.test(x)).length, 0, 'said after it was cleared');
       await page.keyboard.press('Escape');
     });
 
@@ -227,6 +249,23 @@ export async function run({ base, suite }) {
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
     });
 
+    await suite.check('while selecting, one Escape closes the open post and the next one ends the selection', async () => {
+      await page.focus('main [data-link]');
+      await page.keyboard.press('x');
+      await sleep(300);
+      const selecting = () => page.$eval('main button[aria-label="Select links"]', (b) => b.getAttribute('aria-pressed') === 'true');
+      assert(await selecting(), 'not selecting');
+      await page.evaluate(() => [...document.querySelectorAll('main article button')].find((b) => /^in 1 post/i.test(b.textContent.trim())).click());
+      await page.waitForFunction(() => !!document.querySelector('[data-detail]'), { timeout: 5000 });
+      await sleep(500);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 5000 });
+      await sleep(300);
+      assert(await selecting(), 'the Escape that closed the post ended the selection too');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('main button[aria-label="Select links"]').getAttribute('aria-pressed') === 'false', { timeout: 3000 });
+    });
+
     await suite.check('an article’s author is not cut while its site or free space is there to give', async () => {
       await page.setViewport({ width: 1366, height: 768 });
       await settle(page);
@@ -285,6 +324,18 @@ export async function run({ base, suite }) {
         return { /* Of a search field, Chrome gives this without the padding. */ room: i.clientWidth, left: f.left, right: f.right };
       });
       assert(at.room >= 150, `${at.room}px for the words`);
+      // A computer's window at 400% is as narrow, with a keyboard: its key hint must not lie on the placeholder.
+      await p.keyboard.press('Escape');
+      await p.setViewport({ width: 320, height: 256, isMobile: false, hasTouch: false });
+      await settle(p);
+      const hint = await p.evaluate(() => {
+        const i = document.querySelector('main input[type="search"]');
+        const s = getComputedStyle(i);
+        const pen = document.createElement('canvas').getContext('2d');
+        pen.font = s.font;
+        return { words: i.getBoundingClientRect().left + parseFloat(s.paddingLeft) + pen.measureText(i.placeholder).width, key: [...i.parentElement.querySelectorAll('kbd')].filter((k) => k.offsetWidth).map((k) => k.getBoundingClientRect().left)[0] ?? null };
+      });
+      assert(hint.key === null || hint.key >= hint.words, `the key hint covers the placeholder: ${JSON.stringify(hint)}`);
       assert(at.left >= 0 && at.right <= 320, JSON.stringify(at));
       const o = await overflowReport(p);
       assert(!o.overflow, `overflow ${o.sw}>${o.vw}: ${JSON.stringify(o.offenders)}`);

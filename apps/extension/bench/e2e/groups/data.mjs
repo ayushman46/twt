@@ -245,6 +245,29 @@ export async function run({ base, suite }) {
       for (const s of LIBRARY) assertSameRows(after[s], saved[s], s);
     });
 
+    await suite.check('a backup with another note on a post keeps both, says so, and a second time adds nothing', async () => {
+      const file = join(dir, 'two-notes.json');
+      const data = JSON.parse(readFileSync(backupFile, 'utf8'));
+      const mine = (await idbAll(page, 'bookmarks')).find((b) => b.note.trim());
+      data.bookmarks = data.bookmarks.filter((b) => b.id === mine.id).map(({ noteAt, noteSum, ...b }) => ({ ...b, note: 'Words from the other computer' }));
+      writeFileSync(file, JSON.stringify(data));
+      const input = () => page.$('main input[type="file"]');
+      await dismissToasts(page);
+      await (await input()).uploadFile(file);
+      await waitToast(page, /1 post had two different notes: both are kept, the one from this browser first/);
+      const both = `${mine.note}\n\nWords from the other computer`;
+      await waitIdb(page, 'bookmarks', (l) => l.find((b) => b.id === mine.id).note === both);
+      await dismissToasts(page);
+      await (await input()).uploadFile(file);
+      // The first message may still be there, hidden.
+      const said = await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].find((e) => e.style.visibility !== 'hidden' && /0 new · 1 already here/.test(e.textContent))?.textContent, { timeout: 15_000 }).then((h) => h.jsonValue());
+      assert(!/two different notes/.test(said), 'joined a second time');
+      assertEq((await idbAll(page, 'bookmarks')).find((b) => b.id === mine.id).note, both, 'the note after the second time');
+      await idbPut(page, 'bookmarks', [mine]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('main input[type="file"]', { timeout: 10_000 });
+    });
+
     await suite.check('a damaged backup is refused and changes nothing', async () => {
       const bad = join(dir, 'damaged-backup.json');
       const data = JSON.parse(readFileSync(backupFile, 'utf8'));
@@ -438,6 +461,36 @@ export async function run({ base, suite }) {
       }
       await other.page.close();
       suite.untrack(other);
+    });
+
+    await suite.check('delete everything while a note is being typed in another tab: the post closes and no word of it stays', async () => {
+      const writer = suite.track(await newPage(browser, { label: 'data:writer' }));
+      try {
+        await openApp(writer.page, base, { hash: '#/library/all' });
+        await writer.page.waitForSelector('main article[data-id]', { timeout: 10_000 });
+        await writer.page.$eval('main article[data-id]', (e) => e.click());
+        await writer.page.waitForSelector('#detail-note', { timeout: 5000 });
+        await writer.page.focus('#detail-note');
+        await writer.page.keyboard.type('private words', { delay: 10 });
+        await waitIdb(writer.page, 'bookmarks', (l) => l.some((b) => b.note.includes('private words')));
+        await page.bringToFront();
+        await setHash(page, '#/settings/data');
+        await dismissToasts(page);
+        await clickText(page, 'main button', /^\s*Delete\s*$/);
+        await page.waitForSelector('[role="dialog"] button[data-confirm]', { timeout: 5000 });
+        await page.click('[role="dialog"] button[data-confirm]');
+        await waitIdb(page, 'bookmarks', (l) => l.length === 0, { timeout: 15_000 });
+        await writer.page.bringToFront();
+        await writer.page.waitForFunction(() => !document.querySelector('#detail-note'), { timeout: 5000 });
+        await writer.page.keyboard.type(' and more', { delay: 10 });
+        await new Promise((r) => setTimeout(r, 900));
+        const kept = await writer.page.evaluate(() => JSON.stringify({ ...localStorage }) + document.body.innerText);
+        assert(!/private words|and more|just been removed/.test(kept), 'words of the note are still there');
+        assertEq((await idbAll(writer.page, 'bookmarks')).length, 0, 'posts after deleting everything');
+      } finally {
+        await writer.page.close();
+        suite.untrack(writer);
+      }
     });
 
     await page.close();

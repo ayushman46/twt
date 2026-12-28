@@ -78,13 +78,23 @@ function NoteField({ b, close }: { b: Bookmark; close: (refocus: boolean) => voi
 function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean; setEditing: (v: boolean) => void; keys: boolean }) {
   const t = useT();
   const button = useRef<HTMLButtonElement>(null);
+  /** The field was closed from the keyboard: the focus goes to the button that opens it again. Saving takes a moment, and then "Add a note" gives way to "Edit note", or the other way round. */
+  const back = useRef(false);
+  useEffect(() => {
+    if (editing) back.current = false;
+    if (!back.current) return;
+    const at = document.activeElement;
+    // The reader has gone on by themselves.
+    if (at && at !== document.body && at !== button.current && !at.matches('[data-add-note]')) back.current = false;
+    else (button.current ?? [...document.querySelectorAll<HTMLElement>('[data-add-note]')].find((x) => x.offsetWidth))?.focus({ preventScroll: true });
+  }, [editing, b.note]);
   if (editing) {
     return (
       <NoteField
         b={b}
         close={(refocus) => {
+          if (refocus) back.current = true;
           setEditing(false);
-          if (refocus) requestAnimationFrame(() => (button.current ?? [...document.querySelectorAll<HTMLElement>('[data-add-note]')].find((x) => x.offsetWidth))?.focus({ preventScroll: true }));
         }}
       />
     );
@@ -101,7 +111,7 @@ function Note({ b, editing, setEditing, keys }: { b: Bookmark; editing: boolean;
             ref={button}
             type="button"
             onClick={() => setEditing(true)}
-            className="touch-44 -my-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg active:bg-active"
+            className="touch-44 -my-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:-outline-offset-2 active:bg-active"
             aria-label={t('recall.editNote')}
             aria-keyshortcuts={keys ? 'N' : undefined}
           >

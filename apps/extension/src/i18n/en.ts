@@ -164,6 +164,8 @@ export const en = {
   'detail.removeTag': 'Remove {tag}',
   'detail.addTag': 'Add tag',
   'detail.addTags': 'Add tags…',
+  'detail.postRemoved': 'This post has just been removed',
+  'detail.postRemovedDesc': 'What you type here is kept while this page is open, and comes back if the removal is undone.',
   'detail.notePlaceholder': 'Why did you save this? Add a private note…',
   'detail.followers': '{count} followers',
   'card.linkOnly': 'Only the link is known so far',
@@ -235,6 +237,7 @@ export const en = {
   'ops.finishing': '{count, plural, one {Finishing your last change first, # post to go} other {Finishing your last change first, # posts to go}}',
   'ops.resumed': '{count, plural, one {Your last change is finished: # post was still to do.} other {Your last change is finished: # posts were still to do.}}',
   'ops.waits': 'Your last change could not be finished yet. twtdash goes on with it at the next start.',
+  'ops.targetGone': '“{name}” no longer exists: it was deleted in another tab. Nothing was changed.',
   'ops.changeFailed': 'Couldn’t save that change. Nothing is lost, try again.',
 
   /* Post menu */
@@ -954,6 +957,7 @@ export const en = {
   'settings.chooseFile': 'Choose file',
   'settings.importedCounts': '{added} new · {updated} already here',
   'settings.importedAlso': 'Also restored: {what}',
+  'settings.joinedNotes': '{count, plural, one {# post had two different notes: both are kept, the one from this browser first.} other {# posts had two different notes: both are kept, the one from this browser first.}}',
   'settings.importedCollections': '{count, plural, one {# collection} other {# collections}}',
   'settings.importedRecall': 'Recall progress',
   'settings.importedPrefs': 'preferences',

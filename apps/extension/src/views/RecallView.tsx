@@ -24,6 +24,7 @@ import {
   ratingHint,
   recallPrefsItem,
   recallSessionItem,
+  normalizeStats,
   recallStatsItem,
   resetRecall,
   review,
@@ -149,7 +150,8 @@ export function RecallView() {
   const prefs = useMemo(() => (prefsRaw ? withoutDeleted(normalizePrefs(prefsRaw), lib.categories.map((c) => c.id)) : undefined), [prefsRaw, lib.categories]);
   const [session, acceptSession] = useSessionState();
   const [statsRaw, setStats] = useStoredItem(recallStatsItem);
-  const stats = statsRaw ?? EMPTY_STATS;
+  // Days a wrong clock has ahead of today are stored, not shown.
+  const stats = useMemo(() => (statsRaw ? normalizeStats(statsRaw) : EMPTY_STATS), [statsRaw]);
   const now = useClock(30_000);
   const today = dayKey(now);
   const streak = useMemo(() => computeStreak(stats, today), [stats, today]);
@@ -286,6 +288,9 @@ export function RecallView() {
     shownBefore.current = !!onScreen;
   }, [onScreen]);
 
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  /** The post that was read out last. */
+  const read = useRef<string | undefined>(undefined);
   // Each new post is read out: where it stands, who wrote it, and its words. R says it once more.
   const sayPost = () => {
     if (!current) return;
@@ -293,7 +298,19 @@ export function RecallView() {
     say(`${lastAction.current}${t('recall.srCardBy', { n: reviewedCount + 1, total, name: b.author.name || b.author.handle })}`, { words: hidden && opening ? opening : spokenText(b), lang: postLang(b.lang) }, hidden ? t('recall.whatRest') : undefined);
     lastAction.current = '';
   };
-  useEffect(sayPost, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // Each option that is ticked plans the day again: only the post it ends with is read out, once the options close.
+    if (optionsOpen || (current && read.current === current.id)) return;
+    read.current = current?.id;
+    sayPost();
+  }, [current?.id, optionsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Something was taken back. It is said with the post that comes back; by itself when that post was on screen all along. (After the effect above, on purpose.) */
+  const [undone, setUndone] = useState(0);
+  useEffect(() => {
+    if (!undone || !lastAction.current) return;
+    say(lastAction.current.trim());
+    lastAction.current = '';
+  }, [undone, say]);
 
   // Warm the next card's images so the transition never waits on the network.
   const upcoming = queue[1]?.b;
@@ -334,7 +351,8 @@ export function RecallView() {
   /** The answer still being written, on a slow or busy disk: Undo waits for it instead of missing it. */
   const saving = useRef<Promise<ReviewResult | undefined> | null>(null);
   const undo = useCallback(
-    async (r?: ReviewResult | null) => {
+    /** `told`: whoever asked for it shows a message, which is read out. */
+    async (r?: ReviewResult | null, told = false) => {
       const target = r ?? (saving.current ? await saving.current : latest.current);
       // Pressed twice while it was being saved: the first press has taken it back.
       if (!target || (!r && latest.current !== target)) return;
@@ -353,15 +371,14 @@ export function RecallView() {
         const res = await undoReview(target);
         acceptSession(res.session);
         setStats(res.stats);
-        const undid = t('recall.srUndid', { rating: ratingLabel(target.rating) });
-        lastAction.current = `${undid} `;
-        say(undid);
+        lastAction.current = told ? '' : `${t('recall.srUndid', { rating: ratingLabel(target.rating) })} `;
+        setUndone((n) => n + 1);
       } catch {
         toast.error(t('recall.undoFailed'));
         return 0;
       }
     },
-    [acceptSession, setStats, say, setLastReview, ask],
+    [acceptSession, setStats, setLastReview, ask],
   );
 
   const rate = useCallback(
@@ -390,7 +407,7 @@ export function RecallView() {
         run: async () => {
           const r = await saved;
           // Not once the card was answered again or Recall was reset.
-          return r && (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt ? undo(r) : 0;
+          return r && (await db.recall.get(r.id))?.lastReviewedAt === r.card.lastReviewedAt ? undo(r, true) : 0;
         },
       });
       ownUndo.current.add(entry.id);
@@ -443,7 +460,7 @@ export function RecallView() {
   }, [queue, exiting, startExit, acceptSession]);
 
   /** "Read tomorrow" taken back with Z, as an answer is: the newest thing done here goes first. */
-  const putOff = useRef(new Set<number>());
+  const putOff = useRef(new Map<number, () => Promise<unknown>>());
   const later = useCallback(() => {
     const row = queue[0];
     if (!row || exiting) return;
@@ -457,41 +474,39 @@ export function RecallView() {
     if (queue.length === 1) {
       // The last one of the day: say so, the screen changes with it, and the button that was pressed goes. The focus is on
       // the title of the last page, or of the screen when nothing was answered.
-      say(label);
       if (reviewedCount) setCelebrate(true);
       else document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
-    } else lastAction.current = `${label} `;
+    }
     let shown: string | number | undefined;
-    const entry = pushUndo({
-      label,
-      ids: [row.id],
-      run: async () => {
-        const p = await saved;
-        // Without a number this would take away every message there is.
-        if (shown !== undefined) toast.dismiss(shown);
-        if (!p) return 0;
-        try {
-          const s = await undoPostpone(p);
-          if (s === undefined) return 0;
-          setCelebrate(false);
-          // Put off without looking at it: still a question.
-          if (!wasHidden) ask(row.id);
-          lastAction.current = `${t('recall.srUndid', { rating: t('recall.readLater') })} `;
-          acceptSession(s);
-          // Undo offers the answer before it again.
-          if (!latest.current) setLastReview(before);
-        } catch (err) {
-          console.error('[twtdash] recall undo failed', err);
-          toast.error(t('recall.undoFailed'));
-          return 0;
-        }
-      },
-    });
-    putOff.current.add(entry.id);
+    const back = async (told = false) => {
+      const p = await saved;
+      // Without a number this would take away every message there is.
+      if (shown !== undefined) toast.dismiss(shown);
+      if (!p) return 0;
+      try {
+        const s = await undoPostpone(p);
+        if (s === undefined) return 0;
+        setCelebrate(false);
+        // Put off without looking at it: still a question.
+        if (!wasHidden) ask(row.id);
+        lastAction.current = told ? '' : `${t('recall.srUndid', { rating: t('recall.readLater') })} `;
+        acceptSession(s);
+        setUndone((n) => n + 1);
+        // Undo offers the answer before it again.
+        if (!latest.current) setLastReview(before);
+      } catch (err) {
+        console.error('[twtdash] recall undo failed', err);
+        toast.error(t('recall.undoFailed'));
+        return 0;
+      }
+    };
+    const entry = pushUndo({ label, ids: [row.id], run: () => back(true) });
+    putOff.current.set(entry.id, back);
     const saved = postpone(row.id)
       .then((p) => {
         acceptSession(p.session);
-        shown = toast(label, { duration: ACTION_TOAST_MS, position: 'top-center', action: { label: t('common.undo'), onClick: () => void takeUndo(entry.id)?.run() } });
+        // It is also what a screen reader is told: a message is read out by itself.
+        shown = toast(label, { duration: ACTION_TOAST_MS, position: 'top-center', action: { label: t('common.undo'), onClick: () => void (takeUndo(entry.id) && back()) } });
         return p;
       })
       .catch((err) => {
@@ -504,12 +519,12 @@ export function RecallView() {
         return undefined;
       })
       .finally(() => setOps((o) => o.filter((x) => x.seq !== n)));
-  }, [queue, exiting, hidden, reviewedCount, startExit, acceptSession, setLastReview, say, ask]);
+  }, [queue, exiting, hidden, reviewedCount, startExit, acceptSession, setLastReview, ask]);
 
   /** Z: the newest thing done here: an answer, "Read tomorrow", or what was done to a post opened over this screen. Ctrl+Z goes through the stack by itself. */
   const undoLast = useCallback(() => {
     const top = peekUndo();
-    if (top && putOff.current.has(top.id)) return void takeUndo(top.id)?.run();
+    if (top && putOff.current.has(top.id)) return void (takeUndo(top.id) && putOff.current.get(top.id)!());
     if (top && top.id > undoFrom && !ownUndo.current.has(top.id)) return void undoInLibrary();
     void undo();
   }, [undo, undoFrom]);
@@ -797,7 +812,7 @@ export function RecallView() {
       <Page className={cn('flex min-h-page flex-col', !empty && 'max-w-[744px]', inSession && 'pb-0')}>
         <PageHeader
           title={t('nav.recall')}
-          actions={chrome && prefs ? <SettingsPopover prefs={prefs} categories={lib.categories} counts={lib.counts.categories} mastered={outlook?.mastered ?? 0} onDoneWith={() => setDoneWithOpen(true)} onReset={() => setResetOpen(true)} /> : undefined}
+          actions={chrome && prefs ? <SettingsPopover prefs={prefs} categories={lib.categories} counts={lib.counts.categories} mastered={outlook?.mastered ?? 0} open={optionsOpen} setOpen={setOptionsOpen} onDoneWith={() => setDoneWithOpen(true)} onReset={() => setResetOpen(true)} /> : undefined}
         />
         <div className={cn('flex w-full flex-1 flex-col', !inSession && chrome && 'justify-center')}>{body}</div>
       </Page>

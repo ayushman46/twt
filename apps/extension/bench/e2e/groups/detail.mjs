@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { launch, newPage } from '../lib/browser.mjs';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, ariaIn, axeViolations, clickText, icon, idbAll, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, ariaIn, axeViolations, clickText, clickToastAction, icon, idbAll, idbGet, idbPut, keys, openApp, replaceText, setHash, settle, waitIdb } from '../lib/ui.mjs';
 import { demoPage, detailOpen, detailPosition, search } from './shared.mjs';
 
 export const name = 'detail';
@@ -560,6 +560,103 @@ export async function run({ base, suite }) {
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
       await page.waitForFunction((id) => document.activeElement?.getAttribute('data-id') === id, { timeout: 3000 }, other);
+    });
+
+    await suite.check('wide window: one Escape closes the post and nothing else, also when opening it marked it read; then the selection, then the search', async () => {
+      const box = () => page.$eval('main input[type="search"]', (e) => e.value);
+      for (const select of [false, true]) {
+        await search(page, 'from:mayabuilds');
+        await page.evaluate(() => document.activeElement?.blur());
+        const ids = await page.$$eval('main article[data-id]', (l) => l.map((e) => e.getAttribute('data-id')));
+        const id = ids[0];
+        // Unread by the page's own key, so that opening it changes it.
+        if ((await idbGet(page, 'bookmarks', id)).read) {
+          await page.focus(`main article[data-id="${id}"]`);
+          await page.keyboard.press('r');
+          await waitIdb(page, 'bookmarks', (rows) => !rows.find((b) => b.id === id)?.read);
+          await sleep(400);
+        }
+        if (select) {
+          await page.focus(`main article[data-id="${ids[1]}"]`);
+          await page.keyboard.press('x');
+          await page.waitForSelector('[data-bulk]', { timeout: 3000 });
+        }
+        await page.focus(`main article[data-id="${id}"]`);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('aside[data-reading-pane][data-detail]', { timeout: 3000 });
+        await waitIdb(page, 'bookmarks', (rows) => !!rows.find((b) => b.id === id)?.read);
+        await sleep(300);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+        await sleep(300);
+        assertEq(await box(), 'from:mayabuilds', `the search after the Escape that closed the post${select ? ', with a selection' : ''}`);
+        if (select) {
+          assert(await page.$('[data-bulk]'), 'the Escape that closed the post ended the selection too');
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !document.querySelector('[data-bulk]'), { timeout: 3000 });
+          assertEq(await box(), 'from:mayabuilds', 'the search after the Escape that ended the selection');
+        }
+        await sleep(300);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('main input[type="search"]').value, { timeout: 3000 });
+      }
+    });
+
+    await suite.check('another tab removes the post whose note is being typed: the words stay in the note, and Undo there brings both back', async () => {
+      const id = await page.$eval('main article[data-id]', (e) => e.getAttribute('data-id'));
+      const before = await idbAll(page, 'bookmarks');
+      await page.$eval(`main article[data-id="${id}"]`, (e) => e.click());
+      await page.waitForSelector('#detail-note', { timeout: 3000 });
+      await page.focus('#detail-note');
+      await page.keyboard.down('Control');
+      await page.keyboard.press('End');
+      await page.keyboard.up('Control');
+      await page.keyboard.type(' ask her', { delay: 10 });
+      await waitIdb(page, 'bookmarks', (rows) => rows.find((b) => b.id === id)?.note.endsWith(' ask her'));
+      const other = suite.track(await newPage(browser, { label: 'detail:other-tab' }));
+      try {
+        await openApp(other.page, base, { hash: '#/library/all' });
+        await other.page.waitForSelector(`main article[data-id="${id}"]`);
+        await other.page.focus(`main article[data-id="${id}"]`);
+        await other.page.keyboard.press('d');
+        await waitIdb(other.page, 'bookmarks', (rows) => !rows.some((b) => b.id === id));
+        await page.bringToFront();
+        await page.waitForFunction(() => /just been removed/.test([...document.querySelectorAll('[data-sonner-toast]')].map((e) => e.textContent).join()), { timeout: 5000 });
+        await page.screenshot({ path: join(SHOTS_DIR, 'detail-removed-elsewhere.png') });
+        // Every one of these is a shortcut on the page behind.
+        await page.keyboard.type(' x sed rent', { delay: 30 });
+        assert((await page.$eval('#detail-note', (e) => e.value)).endsWith(' ask her x sed rent'), 'the words are not in the note');
+        await sleep(700);
+        const now = await idbAll(page, 'bookmarks');
+        const was = new Map(before.map((b) => [b.id, b]));
+        for (const b of now) assertEq([b.note, b.starred, b.archived].join('|'), [was.get(b.id).note, was.get(b.id).starred, was.get(b.id).archived].join('|'), `post ${b.id}`);
+        await other.page.bringToFront();
+        await clickToastAction(other.page);
+        await waitIdb(other.page, 'bookmarks', (rows) => rows.find((b) => b.id === id)?.note.endsWith(' ask her x sed rent'));
+        await page.bringToFront();
+        assert(await page.evaluate(() => document.activeElement?.id === 'detail-note'), 'the note lost the focus');
+        await page.keyboard.type('!');
+        await waitIdb(page, 'bookmarks', (rows) => rows.find((b) => b.id === id)?.note.endsWith(' ask her x sed rent!'));
+
+        // Removed again, and this time the field is left: the reader closes.
+        await other.page.bringToFront();
+        await other.page.waitForSelector(`main article[data-id="${id}"]`);
+        await other.page.focus(`main article[data-id="${id}"]`);
+        await other.page.keyboard.press('d');
+        await waitIdb(other.page, 'bookmarks', (rows) => !rows.some((b) => b.id === id));
+        await page.bringToFront();
+        await sleep(500);
+        assert(await page.$('#detail-note'), 'the reader closed while the note had the focus');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-detail]'), { timeout: 3000 });
+        await other.page.bringToFront();
+        await clickToastAction(other.page);
+        await waitIdb(other.page, 'bookmarks', (rows) => rows.some((b) => b.id === id));
+      } finally {
+        await other.page.close();
+        suite.untrack(other);
+        await page.bringToFront();
+      }
     });
 
     await suite.check('below 1280px the panel is modal: it traps focus and its backdrop closes it', async () => {

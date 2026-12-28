@@ -6,6 +6,7 @@
  * What a closed page left behind comes back the next time the dashboard opens (recoverDrafts): a note is
  * stored, a half-typed tag waits in its post's field, as only Enter makes it a tag.
  */
+import { liveQuery, type Subscription } from 'dexie';
 import { t } from '@/i18n';
 import { announce } from '@/store/ui';
 import { normalizeTag } from './actions';
@@ -84,6 +85,13 @@ const cleanNote = (s: string) => (s.trim() ? s : '');
 
 /** Notes with words not stored yet, so leaving a post and coming straight back continues with them. */
 const unsaved = new Map<string, NoteEditing>();
+/** Goes up with every "Delete everything": words written before it are not kept. */
+let wipes = 0;
+onWipe(() => {
+  wipes++;
+  for (const e of unsaved.values()) e.forget();
+  unsaved.clear();
+});
 
 /** The note of one post while it is being edited. Text that is not stored yet is never replaced by what the library says. */
 export class NoteEditing {
@@ -98,6 +106,8 @@ export class NoteEditing {
   private saving: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<() => void>();
+  /** The post was removed: its words wait here for an Undo, also one in another tab. */
+  private back: Subscription | undefined;
 
   constructor(
     readonly id: string,
@@ -149,7 +159,28 @@ export class NoteEditing {
     return stored;
   }
 
+  /** "Delete everything": nothing of this is stored any more. */
+  forget() {
+    clearTimeout(this.timer);
+    this.back?.unsubscribe();
+    this.back = undefined;
+    this.dirty = false;
+  }
+
+  private waitForPost() {
+    this.back ??= liveQuery(() => db.bookmarks.where('id').equals(this.id).count()).subscribe({
+      next: (there) => {
+        if (!there) return;
+        this.back?.unsubscribe();
+        this.back = undefined;
+        void this.save();
+      },
+      error: () => (this.back = undefined),
+    });
+  }
+
   private async store() {
+    const began = wipes;
     const sent = this.text;
     this.dirty = false;
     this.failed = false;
@@ -163,6 +194,12 @@ export class NoteEditing {
         const theirs = result.note === cleanNote(sent) ? '' : result.note.slice(0, result.note.length - cleanNote(sent).length);
         if (theirs) this.set(this.text.trim() && !sent.trim() ? `${theirs}\n\n${this.text}` : theirs + this.text);
         this.known = { note: result.note, updatedAt: result.updatedAt };
+      } else if (began === wipes && this.text.trim()) {
+        this.dirty = true;
+        this.failed = true;
+        this.keep([this.known.note]);
+        this.waitForPost();
+        return;
       }
       if (this.dirty) this.keep([this.known.note]);
       else {

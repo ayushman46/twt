@@ -368,7 +368,12 @@ export async function waitIdb(page, store, predicate, { timeout = 6000 } = {}) {
 export async function clickToastAction(page, re = L.undo, timeout = 5000) {
   await page.waitForSelector('[data-sonner-toast] button[data-button]', { timeout });
   // Toasts slide in: a click on a moving button misses. Wait until every toast has stopped.
-  await page.waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].every((el) => el.dataset.mounted === 'true' && el.getAnimations().length === 0), { timeout });
+  await page
+    .waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].every((el) => el.dataset.mounted === 'true' && el.getAnimations().length === 0), { timeout })
+    .catch(async (e) => {
+      const now = await page.evaluate(() => [document.visibilityState, ...[...document.querySelectorAll('[data-sonner-toast]')].map((el) => [el.innerText, el.dataset.mounted, el.dataset.removed, el.getAnimations().map((a) => `${a.transitionProperty ?? a.animationName} ${a.playState} ${a.currentTime}`)])]);
+      throw new Error(`${e.message}; toasts: ${JSON.stringify(now)}`);
+    });
   await clickText(page, '[data-sonner-toast] button[data-button]', re, { timeout });
 }
 

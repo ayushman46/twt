@@ -169,7 +169,8 @@ export function InsightsView() {
   usePaintMark('route:insights:painted', !pending);
 
   const picker = (className: string) => (
-    <Segmented className={className} label={t('insights.timeRange')} value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r.id, label: t(r.label) }))} disabled={pending} />
+    // At 320px (a window at 400% zoom) the last choice would be cut in the middle of a word.
+    <Segmented className={cn('max-[359px]:[&>button]:px-1.5', className)} label={t('insights.timeRange')} value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r.id, label: t(r.label) }))} disabled={pending} />
   );
   // Nothing to filter in an empty library: the bar is the title alone.
   const header = (

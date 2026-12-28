@@ -196,8 +196,13 @@ export async function hasDemoData(): Promise<boolean> {
   return (await db.bookmarks.where('id').startsWith(DEMO_PREFIX).count()) > 0;
 }
 
-export async function removeDemoData(): Promise<number> {
-  return db.bookmarks.where('id').startsWith(DEMO_PREFIX).delete();
+/** Gives the posts as they were, for Undo. */
+export async function removeDemoData(): Promise<Bookmark[]> {
+  return db.transaction('rw', db.bookmarks, async () => {
+    const samples = await db.bookmarks.where('id').startsWith(DEMO_PREFIX).toArray();
+    await db.bookmarks.bulkDelete(samples.map((b) => b.id));
+    return samples;
+  });
 }
 
 type AsLoaded = Pick<Bookmark, 'tags' | 'note' | 'starred'>;

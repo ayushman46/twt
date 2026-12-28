@@ -161,6 +161,8 @@ const messages: Messages = {
   'detail.removeTag': '{tag} हटाएं',
   'detail.addTag': 'टैग जोड़ें',
   'detail.addTags': 'टैग जोड़ें…',
+  'detail.postRemoved': 'यह पोस्ट अभी-अभी हटा दी गई है',
+  'detail.postRemovedDesc': 'यहां जो लिखेंगे, वह यह पेज खुला रहने तक रहेगा, और पोस्ट वापस लाई गई तो लौट आएगा।',
   'detail.notePlaceholder': 'इसे क्यों सेव किया? अपना प्राइवेट नोट लिखें…',
   'detail.followers': '{count} फ़ॉलोअर्स',
   'card.linkOnly': 'अभी सिर्फ़ लिंक पता है',
@@ -232,6 +234,7 @@ const messages: Messages = {
   'ops.finishing': '{count, plural, one {पहले आपका पिछला बदलाव पूरा कर रहे हैं, # पोस्ट बाकी है} other {पहले आपका पिछला बदलाव पूरा कर रहे हैं, # पोस्ट बाकी हैं}}',
   'ops.resumed': '{count, plural, one {आपका पिछला बदलाव पूरा हो गया: # पोस्ट बाकी थी।} other {आपका पिछला बदलाव पूरा हो गया: # पोस्ट बाकी थीं।}}',
   'ops.waits': 'आपका पिछला बदलाव अभी पूरा नहीं हो पाया। twtdash अगली बार खुलने पर इसे पूरा करेगा।',
+  'ops.targetGone': '“{name}” अब मौजूद नहीं है: इसे किसी दूसरे टैब में हटा दिया गया है। कुछ नहीं बदला गया।',
   'ops.changeFailed': 'यह बदलाव सेव नहीं हो पाया। कुछ खोया नहीं है, फिर कोशिश करें।',
 
   /* Post menu */
@@ -950,6 +953,7 @@ const messages: Messages = {
   'settings.chooseFile': 'फ़ाइल चुनें',
   'settings.importedCounts': '{added} नई · {updated} पहले से यहां',
   'settings.importedAlso': 'साथ में रीस्टोर हुआ: {what}',
+  'settings.joinedNotes': '{count, plural, one {# पोस्ट पर दो अलग नोट थे: दोनों रखे गए हैं, पहले यहां वाला।} other {# पोस्ट पर दो अलग नोट थे: दोनों रखे गए हैं, पहले यहां वाला।}}',
   'settings.importedCollections': '{count, plural, one {# कलेक्शन} other {# कलेक्शन}}',
   'settings.importedRecall': 'रिकॉल की प्रगति',
   'settings.importedPrefs': 'पसंद की सेटिंग्स',

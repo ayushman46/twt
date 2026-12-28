@@ -9,7 +9,7 @@
 5. For your own posts, log in to **x.com** in this browser and press **Sync bookmarks**.
    Keep the X tab that opens visible while it scrolls; the more you have, the longer it takes. You can stop any time and keep what came in.
 
-Sync has been tested against a simulated x.com, not on a live X account. If it stops early, what came in is kept, and you can run it again.
+Sync copies your bookmarks from X. It has only been tried on a test copy of X, not with a real X account. If it stops early, you keep the posts it has copied, and you can run it again.
 
 X's rules restrict automation, and sync scrolls your own bookmarks page. What X does about that is up to X, so decide with that in mind.
 

@@ -13,7 +13,7 @@ import { localizeDemoPictures } from '@/lib/demo-images';
 import { undismissFolders } from '@/lib/dismissed';
 import { ensureFolderCollection, mergeDuplicateFolders } from '@/lib/folders';
 import { settled } from '@/lib/journal';
-import { ingestTweets, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
+import { ingestTweets, keepOrder, recallOrder, recategorizeAll, removeSource, resetOrderCursor } from '@/lib/ingest';
 import { fixSavedDates } from '@/lib/old-dates';
 import { SYNC_LINE, type Message, type MessageMap, type MessageType, type SyncPing, type SyncPong, type SyncTask } from '@/lib/messages';
 import {
@@ -193,7 +193,9 @@ const handlers: Handlers = {
     if (isFolderId(msg.folderId)) collectionId = (await ensureFolderCollection(msg.folderId))?.id;
     let samplesGone = false;
     const makeRoom = () => clearUntouchedDemo().then((samples) => (samplesGone = samples.removed > 0 && !samples.kept));
-    const res = await ingestTweets(readTimelineTweets(msg.tweets), { source: msg.source, account: msg.account, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved, beforeAdding: makeRoom });
+    await recallOrder();
+    const res = await ingestTweets(readTimelineTweets(msg.tweets), { source: msg.source, account: msg.account, collectionId, fromFolder: !!msg.folderId, restoreRemoved: inRun && state.restoreRemoved, startedAt: state.startedAt, beforeAdding: makeRoom });
+    await keepOrder();
     if (res.added) await unseenItem.setValue((await unseenItem.getValue()) + res.added);
     if (inRun || late) {
       await withSyncState(async () => {
@@ -614,6 +616,7 @@ async function startSyncNow(source: Source, requested: SyncMode, sender?: Browse
   if (!tab) return { ok: false, reason: 'couldNotOpen' };
 
   resetOrderCursor(source);
+  await keepOrder();
   const now = Date.now();
   const state: SyncState = {
     status: 'starting',

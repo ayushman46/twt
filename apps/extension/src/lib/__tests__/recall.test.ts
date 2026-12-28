@@ -687,6 +687,19 @@ describe('sessions (IndexedDB + storage)', () => {
     expect((await undoReview(sixth)).stats).toMatchObject({ longest: 30, activeDays: [] });
   });
 
+  it('an answer while the clock is behind keeps the days that are ahead of it', async () => {
+    const history = { ...EMPTY_STATS, totalReviews: 40, longest: 6, activeDays: ['2026-10-23', '2026-11-20', '2026-11-21'], restDays: ['2026-11-22'], daily: { '2026-10-23': 5, '2026-11-20': 7, '2026-11-21': 8 } };
+    await recallStatsItem.setValue(history);
+    await updateRecallPrefs({ cardsPerDay: 5 });
+    const s = await ensureTodaySession(source, { now: NOW, tz: IST });
+    const r = await review(s.ids[0]!, 'good', { now: NOW, tz: IST });
+    // Not shown: for this clock they have not come yet.
+    expect(r.stats.activeDays).toEqual(['2026-10-23']);
+    expect(await recallStatsItem.getValue()).toMatchObject({ totalReviews: 41, activeDays: history.activeDays, restDays: history.restDays, daily: { ...history.daily, '2026-10-24': 1 } });
+    await undoReview(r);
+    expect(await recallStatsItem.getValue()).toMatchObject({ totalReviews: 40, activeDays: history.activeDays, daily: history.daily });
+  });
+
   it('undo reopens a session that a later review had finished', async () => {
     await updateRecallPrefs({ cardsPerDay: 5 });
     const s = await ensureTodaySession(source, { now: NOW, tz: IST });

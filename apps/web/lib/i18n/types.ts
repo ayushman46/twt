@@ -113,7 +113,7 @@ export interface Dictionary {
   syncStatus: { text: string; link: string };
   demo: DemoCopy;
   /** Phones can't install the extension: their primary action sends the link to a computer. `note` is the home page's, next to the live search. */
-  send: { text: string; note: string; cta: string; subject: string; email: string; copy: string; copied: string; here: string; shareText: string; onComputer: string };
+  send: { text: string; note: string; byHand: string; cta: string; subject: string; email: string; copy: string; copied: string; copyFailed: string; here: string; shareText: string; onComputer: string };
   /** Launch video (public/media/twtdash-launch.mp4). The block is left out while the file is missing. */
   video: { title: string; description: string; play: string; label: string };
   /** The library picture: posts sorted into topics. */

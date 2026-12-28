@@ -1,6 +1,7 @@
 import { Dialog as D } from 'radix-ui';
 import { backToCard } from '@/components/library/use-place';
 import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FolderPlus, Layers, Plus, Share2, Trash, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { catName, getLocale, useT, type MessageKey } from '@/i18n';
 import { markOpened } from '@/lib/actions';
@@ -12,6 +13,7 @@ import { fromAuthor } from '@/lib/query';
 import { relatedPosts } from '@/lib/related-posts';
 import { shareLabel, sharePost } from '@/lib/share-post';
 import type { Bookmark } from '@/lib/types';
+import { onWipe } from '@/lib/wipe-signal';
 import { useLibrary } from '@/hooks/library';
 import { announce, inOverlay, isTypingTarget, useUi } from '@/store/ui';
 import { Avatar, Verified } from './Brand';
@@ -45,7 +47,7 @@ const LABEL = 'text-[13px] font-medium text-muted';
 /** The id of the open post's author name: the docked pane is named after it. */
 const TITLE_ID = 'detail-title';
 
-function TagEditor({ b, phone, inputRef, onDone }: { b: Bookmark; phone: boolean; inputRef: RefObject<HTMLInputElement | null>; onDone: () => void }) {
+function TagEditor({ b, phone, gone, inputRef, onDone }: { b: Bookmark; phone: boolean; gone: boolean; inputRef: RefObject<HTMLInputElement | null>; onDone: () => void }) {
   const t = useT();
   return (
     // The suggestions open under the field but line up with the whole row (`relative` here, `static` on the field), so they never leave the pane.
@@ -69,6 +71,7 @@ function TagEditor({ b, phone, inputRef, onDone }: { b: Bookmark; phone: boolean
         label={t('detail.addTag')}
         placeholder={b.tags.length ? t('detail.addTag') : t('detail.addTags')}
         draftFor={b.id}
+        hold={gone}
         touch={phone}
         className={cn('static', phone ? 'w-full' : 'min-w-40 flex-1')}
         onDone={onDone}
@@ -259,6 +262,9 @@ interface Shown {
   highlight?: string[];
 }
 
+/** The note or a tag of the open post is being typed. Also while another window or tab is in front. */
+const typingHere = () => !!document.activeElement?.closest('[data-detail]') && isTypingTarget(document.activeElement);
+
 export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[]; highlight?: string[]; onSearch: (q: string) => void }) {
   const t = useT();
   const activeId = useUi((s) => s.activeId);
@@ -270,7 +276,17 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   const layout = useReaderLayout();
   const docked = layout === 'docked';
   const phone = layout === 'phone';
-  const b = activeId ? lib.byId.get(activeId) : undefined;
+  const found = activeId ? lib.byId.get(activeId) : undefined;
+  /**
+   * The post was removed elsewhere (another tab, or on X) while its note or a tag is being typed: it stays open until
+   * that field is left. Closing it would send the rest of the sentence to the page behind, as shortcuts on another post.
+   */
+  const kept = useRef<{ post?: Bookmark; gone: boolean }>({ gone: false });
+  if (found) kept.current = { post: found, gone: false };
+  else if (kept.current.post?.id !== activeId) kept.current = { gone: false };
+  else if (!kept.current.gone) kept.current.gone = typingHere();
+  const gone = !found && kept.current.gone;
+  const b = found ?? (gone ? kept.current.post : undefined);
   const index = b ? items.findIndex((x) => x.id === b.id) : -1;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -317,6 +333,23 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
   useEffect(() => {
     if (activeId && !b && !lib.loading && !lib.partial) openDetail(null);
   }, [activeId, b, lib.loading, lib.partial, openDetail]);
+
+  // "Delete everything", also in another tab: nothing of the post stays, not even while its note is being typed.
+  useEffect(
+    () =>
+      onWipe(() => {
+        kept.current = { gone: false };
+        openDetail(null);
+      }),
+    [openDetail],
+  );
+  useEffect(() => {
+    if (!gone) return;
+    toast(t('detail.postRemoved'), { description: t('detail.postRemovedDesc'), duration: 10_000 });
+    const left = () => setTimeout(() => kept.current.gone && !typingHere() && useUi.getState().activeId === activeId && openDetail(null));
+    window.addEventListener('focusout', left);
+    return () => window.removeEventListener('focusout', left);
+  }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mark as read after a moment on the post.
   const readTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -505,6 +538,8 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
     if (!isOpen || !docked) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || isTypingTarget(e.target) || inOverlay(e.target)) return;
+      // Used up: the page behind must not also end the selection or clear the search with it.
+      e.preventDefault();
       openDetail(null);
     };
     window.addEventListener('keydown', onKey);
@@ -772,7 +807,7 @@ export function DetailPanel({ items, highlight, onSearch }: { items: Bookmark[];
                 </Field>
 
                 <Field label={t('common.tags')} id="detail-f-tags" phone={phone}>
-                  <TagEditor key={b.id} b={b} phone={phone} inputRef={tagRef} onDone={() => headingRef.current?.focus()} />
+                  <TagEditor key={b.id} b={b} phone={phone} gone={gone} inputRef={tagRef} onDone={() => headingRef.current?.focus()} />
                 </Field>
 
                 <Field label={t('common.note')} id="detail-f-note" htmlFor="detail-note" phone={phone} stacked={phone}>

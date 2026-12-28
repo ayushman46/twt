@@ -460,7 +460,7 @@ export function AskView({ route, settings }: { route: Route; settings: Settings 
     if (!busy) return;
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState();
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || ui.activeId || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || ui.activeId || ui.paletteOpen || ui.shortcutsOpen || isTypingTarget(e.target) || inOverlay(e.target)) return;
       stop();
     };
     // Capture: the Stop button's own tooltip, which names this key, would otherwise use it up to close itself.

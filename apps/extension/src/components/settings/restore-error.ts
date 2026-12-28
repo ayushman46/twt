@@ -27,7 +27,7 @@ async function restoreRest(err: DamagedBackupError) {
   } catch (e) {
     return toastRestoreError(e);
   }
-  toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { description: skipped(err.damage), duration: 60_000, action: undoButton(r.undoId) });
+  toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { description: [skipped(err.damage), r.joinedNotes ? t('settings.joinedNotes', { count: r.joinedNotes }) : null].filter(Boolean).join(' '), duration: 60_000, action: undoButton(r.undoId) });
   // The empty screens that offer a restore have done their job.
   if (location.hash.startsWith('#/welcome')) navigate('#/home');
 }

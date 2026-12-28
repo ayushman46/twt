@@ -39,6 +39,19 @@ beforeEach(async () => {
   useUi.setState({ removing: null, selection: new Set() });
 });
 
+describe('sample posts', () => {
+  it('removing them can be undone, with the notes and tags written on them', async () => {
+    await db.bookmarks.bulkAdd([post('demo-001', { note: 'my own words', tags: ['mine'], collections: ['c1'] }), post('demo-002'), post('7')]);
+    await db.collections.add(col());
+    const before = await state();
+    expect(await ops.removeSamples('Sample data removed')).toBe(true);
+    expect((await all()).map((b) => b.id)).toEqual(['7']);
+    expect(last().undo).toBeTypeOf('function');
+    await ops.undoLast();
+    expect(await state()).toEqual(before);
+  });
+});
+
 describe('category', () => {
   const seed = () =>
     db.bookmarks.bulkAdd([
@@ -252,6 +265,18 @@ describe('collections', () => {
     expect(await state()).toEqual(before);
   });
 
+  it('posts are not put into a collection or category that another tab has just deleted', async () => {
+    await db.bookmarks.bulkAdd([post('1'), post('2')]);
+    const before = await state();
+    // Still on this page's screen; the other tab has deleted both.
+    await expect(ops.addPostsToCollection(await all(), col())).rejects.toThrow();
+    expect(last()).toMatchObject({ label: '“Wedding” no longer exists: it was deleted in another tab. Nothing was changed.', undo: undefined });
+    await expect(ops.categorizePosts(await all(), 'custom-gone', 'Climbing')).rejects.toThrow();
+    expect(last().label).toContain('Climbing');
+    expect(await state()).toEqual(before);
+    expect(undoSize()).toBe(0);
+  });
+
   it('making and editing one are steps of their own', async () => {
     await db.bookmarks.add(post('1'));
     const before = await state();
@@ -282,6 +307,7 @@ describe('collections', () => {
 
   it('says so when every post is in it already, instead of offering an Undo for nothing', async () => {
     await db.bookmarks.add(post('1', { collections: ['c1'] }));
+    await db.collections.add(col());
     await ops.addPostsToCollection(await all(), col());
     expect(last()).toEqual({ label: 'Already in Wedding', description: undefined, undo: undefined });
     expect(undoSize()).toBe(0);

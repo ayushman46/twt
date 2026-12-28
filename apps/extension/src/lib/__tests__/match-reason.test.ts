@@ -1,6 +1,6 @@
 /* lib/__tests__/match-reason.test.ts */
 import { describe, expect, it } from 'vitest';
-import { matchReason, rowText, tileText } from '../match-reason';
+import { matchReason, rowText, tileNote, tileText } from '../match-reason';
 import type { Bookmark } from '../types';
 
 const post = (over: object): Bookmark => ({ id: '1', text: 'about pasta', note: '', tags: [], links: [], media: [], collections: [], author: { handle: 'maya_r', name: 'Maya' }, ...over }) as unknown as Bookmark;
@@ -17,6 +17,16 @@ describe('matchReason', () => {
     expect(matchReason(post({}), ['nothing'])).toBe(null);
     expect(matchReason(post({}), [])).toBe(null);
     expect(matchReason(post({}), undefined)).toBe(null);
+  });
+
+  it('gives a tile the start of a very long note, and names a match further on', () => {
+    const note = `${'क्या '.repeat(119)}भारत ${'😀'.repeat(5000)} biryani`;
+    const shown = tileNote(note);
+    expect(shown.length).toBeLessThanOrEqual(600);
+    expect(note.startsWith(shown)).toBe(true);
+    expect(/[\ud800-\udbff]$/.test(shown)).toBe(false);
+    expect(tileNote('short')).toBe('short');
+    expect(matchReason(post({ note }), ['biryani'])).toMatchObject({ field: 'note' });
   });
 
   it('names the place it does not show', () => {

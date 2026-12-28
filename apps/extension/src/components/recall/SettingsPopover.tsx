@@ -1,5 +1,4 @@
 import { Check, CircleCheck, Ellipsis, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
 import { toast } from 'sonner';
 import { catName, useT } from '@/i18n';
 import { fmtNumber } from '@/lib/format';
@@ -11,9 +10,8 @@ import { Button, cn } from '../ui/primitives';
 import { Segmented } from '../ui/segmented';
 
 /** What Recall draws from, how much, and starting over. Also where the page explains itself. */
-export function SettingsPopover({ prefs, categories, counts, mastered, onDoneWith, onReset }: { prefs: RecallPrefs; categories: Category[]; counts: Map<string, number>; /** How many posts are marked "Done with it". */ mastered: number; onDoneWith: () => void; onReset: () => void }) {
+export function SettingsPopover({ prefs, categories, counts, mastered, open, setOpen, onDoneWith, onReset }: { prefs: RecallPrefs; categories: Category[]; counts: Map<string, number>; /** How many posts are marked "Done with it". */ mastered: number; open: boolean; setOpen: (open: boolean) => void; onDoneWith: () => void; onReset: () => void }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
   const shown = categories.filter((c) => (counts.get(c.id) ?? 0) > 0 || prefs.categories.includes(c.id));
   /** Nobody has chosen yet: everything but jokes and sports. */
   const atFirst = !prefs.categories.length && !prefs.everything;

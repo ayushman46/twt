@@ -652,6 +652,20 @@ export function normalizeStats(s: Partial<RecallStats> | null | undefined, now =
   };
 }
 
+/**
+ * `stats` as it is to be stored: with the days that `stored` has and `normalizeStats` leaves out as not here yet. A clock
+ * that is behind for a while must not cost the person their history; those days count again once it is right.
+ */
+export function withDaysAhead(stats: RecallStats, stored: Partial<RecallStats> | null | undefined, now = Date.now()): RecallStats {
+  const last = addDays(dayKey(now), 1);
+  const every = normalizeStats(stored, Date.UTC(9998, 0, 1));
+  const ahead = (days: string[], have: string[]) => [...new Set([...have, ...days.filter((d) => d > last)])].sort();
+  const daily = Object.entries(every.daily).filter(([d]) => d > last && !(d in stats.daily));
+  const activeDays = ahead(every.activeDays, stats.activeDays);
+  if (!daily.length && activeDays.length === stats.activeDays.length && !every.restDays.some((d) => d > last)) return stats;
+  return { ...stats, activeDays, restDays: ahead(every.restDays, stats.restDays), daily: { ...stats.daily, ...Object.fromEntries(daily) } };
+}
+
 export async function getRecallPrefs(): Promise<RecallPrefs> {
   return normalizePrefs(await recallPrefsItem.getValue());
 }
@@ -782,11 +796,12 @@ export function ensureTodaySession(lib: LibrarySource, opts: TimeOpts = {}): Pro
       completedAt: sameDay && !fill.length && !again.length ? current.completedAt : undefined,
       rev: nextRev(current),
     };
-    if (!session.ids.length && lib.bookmarks.length) await recallStatsItem.setValue(markRestDay(normalizeStats(await recallStatsItem.getValue(), now), today));
+    const stored = await recallStatsItem.getValue();
+    if (!session.ids.length && lib.bookmarks.length) await recallStatsItem.setValue(withDaysAhead(markRestDay(normalizeStats(stored, now), today), stored, now));
     else if (fill.length) {
       // An earlier plan today found nothing (another filter, fewer posts); now there is something to review after all.
-      const stats = normalizeStats(await recallStatsItem.getValue(), now);
-      if (stats.restDays.includes(today)) await recallStatsItem.setValue({ ...stats, restDays: stats.restDays.filter((d) => d !== today) });
+      const stats = normalizeStats(stored, now);
+      if (stats.restDays.includes(today)) await recallStatsItem.setValue(withDaysAhead({ ...stats, restDays: stats.restDays.filter((d) => d !== today) }, stored, now));
     }
     await recallSessionItem.setValue(session);
     return session;
@@ -876,7 +891,7 @@ export function review(id: string, rating: RecallRating, opts: TimeOpts = {}): P
       stats = markDayComplete(stats, today);
       completed = true;
     }
-    await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(stats)]);
+    await Promise.all([recallSessionItem.setValue(session), recallStatsItem.setValue(withDaysAhead(stats, rawStats, now))]);
     return { id, rating, card, session, stats, completed, requeued: requeue, undo: { prevCard, prevSession, prevStats, prevRead: bookmark?.read, prevImported: bookmark?.imported, prevArchived: bookmark?.archived, day: today } };
   });
 }
@@ -935,7 +950,7 @@ export function undoReview(r: ReviewResult): Promise<{ session: RecallSession | 
       next = next && { ...next, rev: nextRev(session) };
     }
     const nextStats = withoutReview(stats, prevStats, day, next?.day === day && !!next.completedAt);
-    await Promise.all([recallSessionItem.setValue(next), recallStatsItem.setValue(nextStats)]);
+    await Promise.all([recallSessionItem.setValue(next), recallStatsItem.setValue(withDaysAhead(nextStats, rawStats))]);
     return { session: next, stats: nextStats };
   });
 }
@@ -1026,7 +1041,7 @@ export function completeSession(opts: TimeOpts = {}): Promise<{ session: RecallS
     if (!session || session.day !== today || session.completedAt || !session.reviewed.length) return { session, stats };
     const next = { ...session, completedAt: now, rev: nextRev(session) };
     stats = markDayComplete(stats, today);
-    await Promise.all([recallSessionItem.setValue(next), recallStatsItem.setValue(stats)]);
+    await Promise.all([recallSessionItem.setValue(next), recallStatsItem.setValue(withDaysAhead(stats, rawStats, now))]);
     return { session: next, stats };
   });
 }

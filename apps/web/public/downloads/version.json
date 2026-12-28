@@ -1,14 +1,14 @@
 {
-  "version": "1.5.2",
+  "version": "1.5.3",
   "released": "2026-12-28",
-  "notes": "Fixes. A bulk action no longer reaches posts it has just moved, and asks before it archives posts you cannot see. A word typed quickly outside the search box no longer archives or removes posts. Words found in your notes are marked. A complete first sync says so more calmly. A sync waits for a real login on X. Spreadsheet files are safer to open.",
-  "notesHi": "सुधार। एक साथ कई पोस्ट पर किया गया काम अब उन पोस्ट तक नहीं पहुंचता जो अभी हटाई गई हैं, और जो पोस्ट दिख नहीं रहीं उन्हें आर्काइव करने से पहले पूछता है। सर्च बॉक्स के बाहर तेज़ी से टाइप किए शब्द से पोस्ट आर्काइव या डिलीट नहीं होतीं। नोट में मिले शब्द हाइलाइट होते हैं। सिंक X पर असली लॉग इन का इंतज़ार करता है। स्प्रेडशीट फ़ाइलें खोलना ज़्यादा सुरक्षित है।",
+  "notes": "Fixes. After restoring a backup from another computer, a newer note no longer loses to an older one. Escape closes one thing at a time. Posts you remove during a full resync stay removed. Removing the sample data can be undone. Very long notes no longer slow the Library down. Recall and Shelf work better with a keyboard and a screen reader.",
+  "notesHi": "सुधार। दूसरे कंप्यूटर का बैकअप रीस्टोर करने पर नया नोट अब पुराने नोट की वजह से नहीं छूटता। Escape एक बार में एक ही चीज़ बंद करता है। फ़ुल रीसिंक के दौरान हटाई गई पोस्ट हटी रहती हैं। सैंपल डेटा हटाना वापस लिया जा सकता है। बहुत लंबे नोट से लाइब्रेरी अब धीमी नहीं होती। रिकॉल और शेल्फ़ कीबोर्ड और स्क्रीन रीडर के साथ बेहतर चलते हैं।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "cb14b4e7ca82ae018740d10813660ab690eeed888071bd0912bb121938dfd4af",
-    "firefox": "fc28054c10e19bcdece1dcd4177f62cb229a6de223670d7d50789c13e589565d"
+    "chrome": "eadd895fc755382ae22f82471f114d0104312e833afa238219ffcb82bec971a2",
+    "firefox": "cf5693d1a19ad4df78b832b1992e3d21d76e10fe5a42486983c7f71606f945dc"
   }
 }

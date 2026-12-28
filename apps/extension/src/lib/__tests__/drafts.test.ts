@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { deleteBookmarks, restoreBookmarks } from '../actions';
 import { db } from '../db';
 import { draftTag, tagDraft, onTagDrafts, editNote, recoverDrafts, type NoteEditing } from '../drafts';
 import { ingestTweets } from '../ingest';
@@ -42,7 +43,7 @@ beforeEach(async () => {
   clearUndo();
   store = new MemoryStorage();
   vi.stubGlobal('localStorage', store);
-  await db.bookmarks.clear();
+  await Promise.all([db.bookmarks.clear(), db.dismissed.clear()]);
   const t = normalizeTweet(cardTweet)!;
   id = t.id;
   await ingestTweets([{ tweet: t }], { source: 'bookmark' });
@@ -58,6 +59,34 @@ describe('the note of an open post', () => {
     expect(tagDraft(id)).toBe('private wo');
     announceWipe();
     expect(tagDraft(id)).toBe('');
+  });
+
+  it('words typed after another tab removed the post come back with Undo there', async () => {
+    const e = await open();
+    e.change('call the');
+    await e.save();
+    const gone = await deleteBookmarks([id]);
+    e.change('call the CA tomorrow');
+    expect(await e.save()).toBe(false);
+    expect(e.text).toBe('call the CA tomorrow');
+    expect(store.length).toBe(1);
+    await restoreBookmarks(gone);
+    await vi.waitFor(async () => expect(await note()).toBe('call the CA tomorrow'));
+    await vi.waitFor(() => expect(store.length).toBe(0));
+  });
+
+  it('"Delete everything" also forgets words that wait for their post', async () => {
+    const e = await open();
+    const was = await row();
+    await deleteBookmarks([id]);
+    e.change('private');
+    await e.save();
+    announceWipe();
+    expect(store.length).toBe(0);
+    await db.bookmarks.put(was);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await note()).toBe('');
+    expect((await open()).text).toBe('');
   });
 
   it('is stored, and its draft goes', async () => {

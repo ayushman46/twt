@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
 import { axeViolations, clickText, clippedText, idbAll, idbClear, idbPut, openApp, overflowReport, settle } from '../lib/ui.mjs';
-import { demoPage, detailOpen } from './shared.mjs';
+import { demoPage, detailOpen, heard, listen } from './shared.mjs';
 
 export const name = 'recall';
 
@@ -598,6 +598,98 @@ export async function run({ base, suite }) {
         await answerable(p);
         await sleep(200);
       }
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('a new note closed with Escape or Ctrl+Enter leaves the keyboard on "Edit note"; left empty, on "Add a note"', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/recall', label: 'recall:note-focus' });
+      const { page: p } = c;
+      const on = () => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'the page' : (e.getAttribute('aria-label') ?? e.textContent.trim()); });
+      const undoNote = async () => {
+        await p.keyboard.press('n');
+        await p.waitForSelector('main textarea');
+        await p.keyboard.down('Control');
+        await p.keyboard.press('a');
+        await p.keyboard.up('Control');
+        await p.keyboard.press('Backspace');
+      };
+      for (const how of ['Escape', 'Ctrl+Enter', 'empty']) {
+        await answerable(p);
+        await undoNote();
+        if (how !== 'empty') await p.keyboard.type('why I kept this');
+        if (how === 'Ctrl+Enter') {
+          await p.keyboard.down('Control');
+          await p.keyboard.press('Enter');
+          await p.keyboard.up('Control');
+        } else await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('main textarea'), { timeout: 3000 });
+        await sleep(800);
+        const at = await on();
+        assert(how === 'empty' ? /^Add a note/.test(at) : at === 'Edit note', `${how}: the focus is on ${at}`);
+        if (how === 'Escape') {
+          await undoNote();
+          await p.keyboard.press('Escape');
+          await sleep(800);
+        }
+      }
+      await p.close();
+      suite.untrack(c);
+    });
+
+    await suite.check('undo and "Read tomorrow" are said once, whichever way they are done; the options read no post out until they close', async () => {
+      const c = await demoPage(browser, suite, base, { hash: '#/recall', label: 'recall:said-once' });
+      const { page: p } = c;
+      const times = async (re) => (await heard(p)).filter((x) => re.test(x));
+      const once = async (re, what) => {
+        const l = await times(re);
+        assertEq(l.length, 1, `${what}: ${JSON.stringify(await heard(p))}`);
+      };
+      const back = async (ctrl) => {
+        if (ctrl) await p.keyboard.down('Control');
+        await p.keyboard.press('z');
+        if (ctrl) await p.keyboard.up('Control');
+      };
+      for (const ctrl of [false, true]) {
+        const way = ctrl ? 'Ctrl+Z' : 'Z';
+        await answerable(p);
+        await p.keyboard.press('2');
+        await waitProgress(p, 1);
+        await answerable(p);
+        await sleep(600);
+        await listen(p);
+        await back(ctrl);
+        await waitProgress(p, 0);
+        await answerable(p);
+        await sleep(1200);
+        await once(/Undid|Undone/, `an answer taken back with ${way}`);
+        await once(/Card 1 of/, `the post that came back with ${way}`);
+
+        await listen(p);
+        await p.evaluate(() => [...document.querySelectorAll('[data-recall-later]')].find((b) => b.offsetWidth).click());
+        await sleep(1500);
+        await once(/It comes back tomorrow/, 'read tomorrow');
+        await answerable(p);
+        await listen(p);
+        await back(ctrl);
+        await sleep(1500);
+        await once(/Undid|Undone/, `read tomorrow taken back with ${way}`);
+      }
+      await answerable(p);
+      await sleep(4000);
+      await p.click('main [data-page-bar] button[aria-label="Recall options"]');
+      await p.waitForSelector('[role="dialog"] [role="checkbox"]', { timeout: 3000 });
+      await listen(p);
+      for (let i = 0; i < 3; i++) {
+        await p.evaluate((n) => document.querySelectorAll('[role="dialog"] [role="checkbox"][aria-checked="true"]')[n].click(), 0);
+        await sleep(700);
+      }
+      assertEq(JSON.stringify(await times(/Card \d+ of/)), '[]', 'posts read out while options are ticked');
+      const was = await p.evaluate(() => document.querySelector('main article h2')?.textContent);
+      await p.keyboard.press('Escape');
+      await sleep(900);
+      const after = await times(/Card \d+ of/);
+      assert(after.length <= 1 && (!after.length || after[0].includes(was)), JSON.stringify(after));
       await p.close();
       suite.untrack(c);
     });

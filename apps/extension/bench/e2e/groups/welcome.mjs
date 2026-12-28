@@ -2,7 +2,7 @@
 import { launch, newPage } from '../lib/browser.mjs';
 import { sleep } from '../lib/env.mjs';
 import { assert, assertEq } from '../lib/oracle.mjs';
-import { L, clickText, icon, idbAll, idbPut, openApp, overflowReport, readCount, screenSanity, setHash, settle, waitIdb } from '../lib/ui.mjs';
+import { L, clickText, clickToastAction, icon, idbAll, idbPut, openApp, overflowReport, readCount, screenSanity, setHash, settle, waitIdb } from '../lib/ui.mjs';
 
 export const name = 'welcome';
 
@@ -145,7 +145,11 @@ export async function run({ base, suite }) {
           await page.waitForSelector('main [data-demo-banner] [data-action="demo-sync"]', { timeout: 5000 });
         });
 
+        let mineId;
         await suite.check('"Remove sample data" (banner) empties the library', async () => {
+          const first = (await idbAll(page, 'bookmarks'))[0];
+          mineId = first.id;
+          await idbPut(page, 'bookmarks', [{ ...first, note: 'my own words on a sample' }]);
           const ok = await page.evaluate(() => {
             const btn = document.querySelector('main [data-demo-banner] [data-action="remove-demo"]');
             btn?.click();
@@ -158,6 +162,15 @@ export async function run({ base, suite }) {
           // Focus goes to the page that is left, and the message says what is left.
           await page.waitForFunction(() => document.activeElement?.matches('main h1'), { timeout: 5000 });
           await page.waitForFunction(() => /Sample data removed\. Your library is empty\./.test(document.querySelector('[data-sonner-toast]')?.textContent ?? ''), { timeout: 5000 });
+        });
+
+        await suite.check('… and its Undo brings the samples back, with a note written on one', async () => {
+          await clickToastAction(page);
+          const rows = await waitIdb(page, 'bookmarks', (r) => r.length > 0, { timeout: 8000 }).then(() => idbAll(page, 'bookmarks'));
+          assertEq(rows.find((r) => r.id === mineId)?.note, 'my own words on a sample', 'the note');
+          await page.waitForSelector('main [data-demo-banner] [data-action="remove-demo"]', { timeout: 5000 });
+          await page.$eval('main [data-demo-banner] [data-action="remove-demo"]', (e) => e.click());
+          await waitIdb(page, 'bookmarks', (r) => r.length === 0, { timeout: 8000 });
         });
       }
 

@@ -23,9 +23,9 @@ export const libraryMarkItem = storage.defineItem<LibraryMark | null>('local:lib
 
 /** What this version brought, in two short sentences. It is for the version it names: at the next release it is written anew. */
 const NEWS: VersionInfo = {
-  version: '1.5.2',
-  notes: 'Fixed: a bulk action no longer reaches posts it has just moved, and a word typed quickly outside the search box no longer archives posts. Words found in your notes are now marked.',
-  notesHi: 'ठीक किया: एक साथ कई पोस्ट पर किया गया काम अब उन पोस्ट पर दोबारा नहीं होता जो अभी हटाई गई हैं, और सर्च बॉक्स के बाहर तेज़ी से टाइप किए शब्द से पोस्ट आर्काइव नहीं होतीं। आपके नोट में मिले शब्द अब हाइलाइट होते हैं।',
+  version: '1.5.3',
+  notes: 'Fixed: after restoring a backup from another computer, a newer note no longer loses to an older one. Escape closes one thing at a time, and removing the sample data can be undone.',
+  notesHi: 'ठीक किया: दूसरे कंप्यूटर का बैकअप रीस्टोर करने पर नया नोट अब पुराने नोट की वजह से नहीं छूटता। Escape एक बार में एक ही चीज़ बंद करता है, और सैंपल डेटा हटाना वापस लिया जा सकता है।',
 };
 
 export const whatsNew = (version: string, locale: string): string | undefined => (version === NEWS.version ? notesIn(NEWS, locale) : undefined);

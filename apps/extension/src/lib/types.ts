@@ -128,6 +128,9 @@ export interface Bookmark extends TweetData {
   updatedAt: number;
   /** The user's own last change here or on the device it came from; syncing, AI and restores leave it alone. */
   editedAt?: number;
+  /** When the note's text was last changed by the user, and a checksum of that text (see lib/note-time). */
+  noteAt?: number;
+  noteSum?: number;
   sortIndex?: string;
   category: string;
   categorySource: CategorySource;

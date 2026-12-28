@@ -287,8 +287,10 @@ const WARNING_TEXT: Record<QueryWarning['reason'], MessageKey> = {
   'unknown-name': 'library.warn.unknownName',
 };
 
-/** One quiet line when the search was not taken exactly as typed: a near spelling or related words were used, only some words matched, or a filter was not understood. */
-function SearchNotes({ pq, hits, posts, offered, setQuery }: { pq: ParsedQuery; hits: SearchHits | null; posts: Post[]; offered: boolean; setQuery: (q: string) => void }) {
+const warningText = (t: ReturnType<typeof useT>, w: QueryWarning) => t(w.reason === 'unknown-operator' && w.token.startsWith('-') ? 'library.warn.unknownOperatorHidden' : WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value });
+
+/** What to say when the search was not taken exactly as typed: a near spelling or related words were used, only some words matched, or a filter was not understood. */
+function useSearchNotes(pq: ParsedQuery, hits: SearchHits | null, posts: Post[], offered: boolean) {
   const t = useT();
   const lib = useLibrary();
   // The word at the end may still be on its way ("has:vid"): nothing is said about it until typing pauses.
@@ -299,16 +301,25 @@ function SearchNotes({ pq, hits, posts, offered, setQuery }: { pq: ParsedQuery; 
   }, [pq.raw]);
   const warnings = useMemo(() => queryWarnings(pq, { categories: lib.categories, collections: lib.collections, tags: lib.partial ? undefined : lib.allTags.map(([name]) => name) }), [pq, lib.categories, lib.collections, lib.partial, lib.allTags]);
   // While the field offers the values for it, a filter without one needs no line, which would push the posts down.
-  const shown = warnings.filter((w) => !w.atEnd || (settled === pq.raw && !(offered && w.reason === 'missing-value'))).slice(0, 2);
+  const meant = warnings.filter((w) => !(w.atEnd && offered && w.reason === 'missing-value'));
+  const shown = meant.filter((w) => !w.atEnd || settled === pq.raw).slice(0, 2);
   // Of the posts listed, not of all in the library: a filter may leave out those that had a related word.
   const close = useMemo(() => (hits && posts.length ? closeNote(t, { partial: hits.partial, ...wordsUsed(posts, hits) }) : ''), [t, hits, posts]);
+  /** For the page's announcement, which waits until typing stops. */
+  const said = [close, ...meant.slice(0, 2).map((w) => warningText(t, w))].filter(Boolean).join(' ');
+  return { shown, close, said };
+}
+
+/** The same as one quiet line. The page announces it: a status region that comes with its text is often not read out. */
+function SearchNotes({ pq, shown, close, setQuery }: { pq: ParsedQuery; shown: QueryWarning[]; close: string; setQuery: (q: string) => void }) {
+  const t = useT();
   if (!shown.length && !close) return null;
   return (
-    <div role="status" data-search-notes className="mt-2 space-y-1 text-[13px] leading-5 text-muted">
+    <div data-search-notes className="mt-2 space-y-1 text-[13px] leading-5 text-muted">
       {close ? <p>{close}</p> : null}
       {shown.map((w) => (
         <p key={w.index}>
-          {t(w.reason === 'unknown-operator' && w.token.startsWith('-') ? 'library.warn.unknownOperatorHidden' : WARNING_TEXT[w.reason], { token: w.token, key: w.key, value: w.value })}
+          {warningText(t, w)}
           {w.suggestion ? (
             <>
               {' '}
@@ -602,6 +613,9 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     return known?.name || (lib.authors.some((a) => a.name.toLowerCase() === who) ? author.who : `@${author.who}`);
   }, [author, lib.authors, lib.bookmarks]);
   const suggestions = useSearchSuggestions({ query, setQuery, enabled: !phone, found: shown.length, input: searchRef });
+  // The whole text: a filter left without its value is said so too.
+  const wholeQuery = useMemo(() => (filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)), [pq, filterQuery, deferredQuery]);
+  const notes = useSearchNotes(wholeQuery, scores, items, !!suggestions.panel);
   useEffect(() => selectingChanged(selecting, phone), [selecting, phone]);
   useEffect(() => {
     const onPop = () => {
@@ -637,7 +651,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
     const unseen = [...selection].filter((id) => !listed.has(id)).length;
     // What the bulk bar shows to the eye: posts are still selected that this list does not have.
     const found = [t('library.resultsAnnounce', { count: shown.length }), unseen && `${t('bulk.selected', { count: selection.size })}, ${t('bulk.unseen', { count: unseen })}`].filter(Boolean).join('. ');
-    announce(authorName ? `${t('library.postsBy', { name: authorName })}. ${found}` : found, 700);
+    announce([authorName && `${t('library.postsBy', { name: authorName })}.`, !picked && notes.said, found].filter(Boolean).join(' '), 700);
   }, [shown.length, deferredQuery, routeKey, lib.loading, lib.partial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // … and how many posts are selected.
@@ -1362,8 +1376,7 @@ export function LibraryView({ route, settings, aiAvailable, onAi }: { route: Rou
         </>
       )}
 
-      {/* The whole text: a filter left without its value is said so here. */}
-      {picked ? null : <SearchNotes pq={filterQuery === deferredQuery ? pq : parseQuery(deferredQuery)} hits={scores} posts={items} offered={!!suggestions.panel} setQuery={setQuery} />}
+      {picked ? null : <SearchNotes pq={wholeQuery} shown={notes.shown} close={notes.close} setQuery={setQuery} />}
       {picked ? (
         <p data-only-selected role="status" className="mt-2 text-[13px] leading-5 text-muted">
           {t('bulk.onlySelected')}{' '}

@@ -90,4 +90,22 @@ export function detailPosition(page) {
   });
 }
 
+/** From now on, keep every text that a live region is given (the lasting ones and the messages), in order. Read it with `heard`. */
+export const listen = (page) =>
+  page.evaluate(() => {
+    // Each message on its own: the list they are in is one region.
+    const regions = () => [...document.querySelectorAll('[aria-live="polite"], [role="status"], [data-sonner-toast]')].filter((e) => e.matches('[data-sonner-toast]') || (!e.querySelector('[data-sonner-toast], [data-sonner-toaster]') && !e.parentElement.closest('[aria-live="polite"], [role="status"]')));
+    const texts = () => new Map(regions().map((e) => [e, e.textContent]));
+    let last = texts();
+    window.__heard = [];
+    window.__listener?.disconnect();
+    window.__listener = new MutationObserver(() => {
+      const now = texts();
+      for (const [e, text] of now) if (text.trim() && text !== last.get(e)) window.__heard.push(text.trim());
+      last = now;
+    });
+    window.__listener.observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+export const heard = (page) => page.evaluate(() => window.__heard);
+
 export const detailOpen = (page) => page.evaluate(() => !!document.querySelector('[data-detail]'));

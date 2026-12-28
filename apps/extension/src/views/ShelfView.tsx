@@ -208,6 +208,19 @@ export function ShelfView({ route }: { route: Route }) {
     return list.map((r) => r.key);
   }, [groups, filter, layout]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // What a search found is said once, when typing stops, as in the library. The line above the links is for the eye.
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shelf) return;
+    const key = `${filter}|${show}|${query}`;
+    const before = told.current ?? key;
+    told.current = key;
+    if (before === key) return;
+    if (query) announce(items.length ? (filter !== 'all' ? t('shelf.matchesIn', { count: items.length, query, type: typeLabel(filter) }) : t('shelf.matches', { count: items.length, query })).replace(/<\/?b>/g, '') : t('shelf.nothingTitle'), 700);
+    // Cleared: also of a count that was still to be said.
+    else if (!before.endsWith('|')) announce(t('shelf.mdLinks', { count: items.length }), 700);
+  }, [query, filter, show, !!shelf]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(NONE);
   /** Where a range starts, and what was picked before it. */
@@ -480,7 +493,7 @@ export function ShelfView({ route }: { route: Route }) {
             <X className="size-3.5" />
           </button>
         ) : keys ? (
-          <Kbd>/</Kbd>
+          <Kbd className="max-sm:hidden">/</Kbd>
         ) : null}
       </div>
     </div>
@@ -559,18 +572,14 @@ export function ShelfView({ route }: { route: Route }) {
           </div>
         </div>
 
-        <div aria-live="polite">
-          {query && items.length ? (
-            <div className="flex min-h-9 items-center justify-between gap-3 text-[13px] text-muted">
-              <span className="min-w-0 truncate">{rich(filter !== 'all' ? t('shelf.matchesIn', { count: items.length, query, type: typeLabel(filter) }) : t('shelf.matches', { count: items.length, query }), { b: strong })}</span>
-              <Button size="xs" variant="ghost" className="-mr-2.5" onClick={clear}>
-                {t('shelf.clearFilters')}
-              </Button>
-            </div>
-          ) : query ? (
-            <span className="sr-only">{t('shelf.nothingTitle')}</span>
-          ) : null}
-        </div>
+        {query && items.length ? (
+          <div className="flex min-h-9 items-center justify-between gap-3 text-[13px] text-muted">
+            <span className="min-w-0 truncate">{rich(filter !== 'all' ? t('shelf.matchesIn', { count: items.length, query, type: typeLabel(filter) }) : t('shelf.matches', { count: items.length, query }), { b: strong })}</span>
+            <Button size="xs" variant="ghost" className="-mr-2.5" onClick={clear}>
+              {t('shelf.clearFilters')}
+            </Button>
+          </div>
+        ) : null}
 
         {/* Before the links in the DOM: a few Tabs away, not hundreds. */}
         {selecting ? (

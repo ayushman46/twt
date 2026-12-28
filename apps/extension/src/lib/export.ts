@@ -14,9 +14,10 @@ import { computeFacets } from './facets';
 import { authorName, isFromFile, isLinkOnly, wordless } from './from-file';
 import { changeTime, invalidateCategories } from './ingest';
 import { everyPost, settled } from './journal';
+import { mergeNote, takeNote } from './note-time';
 import { withRightDates } from './old-dates';
 import { bookmarkTimeFromSortIndex, domainOf, placeOf, positionTime, snowflakeToMs, tweetUrl } from './parse';
-import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, type RecallPrefs, type RecallStats } from './recall';
+import { DEFAULT_RECALL_PREFS, EMPTY_STATS, MAX_DAILY_KEPT, MAX_DAYS_KEPT, MAX_EASE, MAX_INTERVAL, MIN_EASE, normalizePrefs, normalizeStats, recallPrefsItem, recallStatsItem, withDaysAhead, type RecallPrefs, type RecallStats } from './recall';
 import { mergeSaved, readSavedSearches, savedSearchesItem, type SavedSearch } from './saved-searches';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from './storage';
 import type { Article, Author, Bookmark, Category, Collection, Facet, LinkCard, LinkRef, Media, Poll, QuotedTweet, RecallCard } from './types';
@@ -114,7 +115,7 @@ async function readable(list: readonly Bookmark[] | undefined, ctx: ExportContex
   if (!posts.some((b) => b.note.trim())) return { posts };
   return ctx?.notes ? { posts, own: true } : { posts: withoutNotes(posts), own: false };
 }
-const withoutNotes = (posts: readonly Bookmark[]): Bookmark[] => posts.map((b) => (b.note ? { ...b, note: '' } : b));
+const withoutNotes = (posts: readonly Bookmark[]): Bookmark[] => posts.map((b) => (b.note || b.noteSum !== undefined ? { ...b, note: '', noteAt: undefined, noteSum: undefined } : b));
 
 function backupSettings(s: Settings): BackupSettings {
   // An explicit allow-list, so a future secret field can never leak into a file.
@@ -594,6 +595,8 @@ export interface ImportResult {
   settings: boolean;
   /** The undo entry of this restore, for the toast that reports it. */
   undoId?: number;
+  /** Posts whose note here and in the file were joined, as neither is known to be the later one. */
+  joinedNotes: number;
   /** Posts that syncing will leave out from now on, because the file lists them as removed. */
   removed: number;
 }
@@ -769,7 +772,7 @@ function readBookmark(v: unknown): Bookmark {
   const createdAt = realTime(created, snowflakeToMs(id), saved);
   const savedAt = realTime(saved, isPosition(b.sortIndex) ? (bookmarkTimeFromSortIndex(b.sortIndex, createdAt) ?? positionTime(b.sortIndex)) : undefined, createdAt);
   const strings = (x: unknown) => listOf(x, (s) => (isStr(s) ? s : null));
-  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isPosition, summary: isStr, aiAt: isTime, editedAt: isTime, partial: isBool, removedFromX: isTime, savedAtGuess: (x) => x === 1, aiTags: isStrs, imported: (x) => x === 1 });
+  const out = tidy(b, { replyTo: isStr, conversationId: isStr, sortIndex: isPosition, summary: isStr, aiAt: isTime, editedAt: isTime, noteAt: isTime, noteSum: isNum, partial: isBool, removedFromX: isTime, savedAtGuess: (x) => x === 1, aiTags: isStrs, imported: (x) => x === 1 });
   const embeds = { card: readCard, poll: readPoll, article: readArticle, quoted: readQuoted };
   for (const [k, read] of Object.entries(embeds)) {
     const piece = b[k] === undefined ? null : attempt<unknown>(() => read(b[k]));
@@ -1015,6 +1018,7 @@ const sameRow = (a: Bookmark, b: Bookmark) => a.capturedAt === b.capturedAt;
  * apart: it is set once, so equal values mean this row is the backup's own
  * later self, and what it says (even "not starred") is the user's last word.
  * Of two devices that both hold the row, the last word is where the user changed it last (`editedAt`).
+ * The note has a time of its own: see lib/note-time.
  *
  * `shared`: the file is a selection of posts, perhaps from someone else. Unless this is the same row, it only adds
  * tags, collections and a missing note; a stranger's flags, category and summary are not the user's.
@@ -1033,8 +1037,11 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookma
   if (aiTags.length) next.aiTags = aiTags;
   else delete next.aiTags;
   next.collections = uniq(mine.collections, theirs.collections);
-  if (!mine.note.trim() && theirs.note) next.note = theirs.note;
-  if (shared && !sameRow(mine, theirs)) return next;
+  if (shared && !sameRow(mine, theirs)) {
+    if (!mine.note.trim() && theirs.note.trim()) takeNote(next, theirs);
+    return next;
+  }
+  mergeNote(next, mine, theirs, sameRow(mine, theirs) && !shared);
   if (mine.partial && !theirs.partial) {
     const from = theirs as unknown as Row;
     const to = next as unknown as Row;
@@ -1051,8 +1058,6 @@ function mergeBookmark(mine: Bookmark, theirs: Bookmark, shared = false): Bookma
   }
   if (newerThan(theirs.editedAt, mine.editedAt)) next.editedAt = theirs.editedAt;
   if (!laterSelf) {
-    // Two notes, and neither is known to replace the other: both stay.
-    if (mine.note.trim() && theirs.note.trim() && !mine.note.includes(theirs.note)) next.note = theirs.note.includes(mine.note) ? theirs.note : `${mine.note}\n\n${theirs.note}`;
     for (const k of ['starred', 'read', 'archived'] as const) next[k] = mine[k] || theirs[k];
     // Filed as read by a first import on both sides, opened on neither. One real opening settles it.
     const opened = (b: Bookmark) => b.read === 1 && b.imported !== 1;
@@ -1315,7 +1320,7 @@ export async function importJson(file: File, { skipDamaged = false } = {}): Prom
   try {
     if (theirStats) {
       const was = await recallStatsItem.getValue();
-      await replace(recallStatsItem, was, mergeRecallStats(normalizeStats(was), theirStats));
+      await replace(recallStatsItem, was, withDaysAhead(mergeRecallStats(normalizeStats(was), theirStats), was));
     }
     if (theirPrefs) {
       const was = await recallPrefsItem.getValue();
@@ -1398,9 +1403,11 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
     // Stamped so open screens pick the rows up; rows the backup doesn't change are not touched.
     const now = await changeTime();
     const put: Bookmark[] = [];
+    let joinedNotes = 0;
     for (const b of incoming.values()) {
       const mine = existing.get(b.id);
       const next = mine ? mergeBookmark(mine, b, shared) : b;
+      if (mine && next.note !== mine.note && next.note !== b.note) joinedNotes++;
       if (!mine || !same(next, mine)) put.push({ ...next, updatedAt: now });
     }
     if (categories.length) {
@@ -1454,6 +1461,6 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       changes.recall = changed([...mine.values()], take);
       recall = take.length;
     }
-    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall, removed: changes.dismissed.filter((c) => !isFolderMark(c.after.id)).length, changes };
+    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall, joinedNotes, removed: changes.dismissed.filter((c) => !isFolderMark(c.after.id)).length, changes };
   });
 }

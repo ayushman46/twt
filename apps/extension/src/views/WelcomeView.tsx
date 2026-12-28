@@ -270,7 +270,7 @@ export function WelcomeView({ embedded, settings }: { embedded?: boolean; settin
               announce(t('welcome.restoring'), 0);
               try {
                 const r = await importJson(f);
-                toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { action: undoButton(r.undoId) });
+                toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), { description: r.joinedNotes ? t('settings.joinedNotes', { count: r.joinedNotes }) : undefined, action: undoButton(r.undoId) });
                 navigate('#/home');
               } catch (err) {
                 toastRestoreError(err);

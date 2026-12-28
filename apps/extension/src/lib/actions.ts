@@ -12,6 +12,7 @@ import { dismiss, dismissFolder, folderMark, undismiss } from './dismissed';
 import { changeTime, invalidateCategories } from './ingest';
 import { changeInTurn, settled } from './journal';
 import type { Change } from './library-store';
+import { forgetNoteTime, takeNote, writeNote } from './note-time';
 import type { Bookmark, Category, CategorySource, Collection } from './types';
 
 /**
@@ -268,7 +269,9 @@ export async function setNote(id: string, note: string, expected?: string): Prom
   const [before] = await modify([id], (b) => {
     if (b.note === note || (expected !== undefined && b.note !== expected)) return false;
     const was = b.note;
-    b.note = note;
+    writeNote(b, note, Date.now());
+    // Undo that empties a note says nothing about the notes of other copies: a restore may still fill it in.
+    if (expected !== undefined && !note.trim()) forgetNoteTime(b);
     return was;
     // No large change is about notes, so this one need not wait for them.
   }, false);
@@ -291,8 +294,11 @@ const CATEGORY_RANK: Record<CategorySource, number> = { rule: 0, author: 0, ai: 
 /** The post came back on its own (a Full resync, or saved again): what was done to it since stays, and the old work is added. */
 function addOldWork(now: Bookmark, old: Bookmark): Bookmark {
   const next: Bookmark = { ...now };
-  if (!now.note.trim()) next.note = old.note;
-  else if (old.note.trim() && !now.note.includes(old.note)) next.note = `${now.note}\n\n${old.note}`;
+  if (!now.note.trim()) takeNote(next, old);
+  else if (old.note.trim() && !now.note.includes(old.note)) {
+    next.note = `${now.note}\n\n${old.note}`;
+    forgetNoteTime(next);
+  }
   next.tags = [...new Set([...now.tags, ...old.tags])];
   // A tag is the AI's only while the user did not choose it on either copy.
   const chosen = (b: Bookmark, tag: string) => b.tags.includes(tag) && !b.aiTags?.includes(tag);

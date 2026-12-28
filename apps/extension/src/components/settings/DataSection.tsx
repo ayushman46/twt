@@ -182,7 +182,7 @@ export function DataSection() {
       const r = await importJson(file);
       const also = [r.collections ? t('settings.importedCollections', { count: r.collections }) : null, r.recall ? t('settings.importedRecall') : null, r.settings ? t('settings.importedPrefs') : null].filter(Boolean);
       toast.success(t('settings.importedCounts', { added: fmtNumber(r.added), updated: fmtNumber(r.updated) }), {
-        description: also.length ? t('settings.importedAlso', { what: also.join(', ') }) : undefined,
+        description: [r.joinedNotes ? t('settings.joinedNotes', { count: r.joinedNotes }) : null, also.length ? t('settings.importedAlso', { what: also.join(', ') }) : null].filter(Boolean).join(' ') || undefined,
         duration: 20_000,
         action: undoButton(r.undoId),
       });

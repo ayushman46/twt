@@ -816,7 +816,8 @@ describe('export / import', () => {
     expect(await db.categories.get('custom-1')).toBeDefined();
     const merged = (await db.bookmarks.get(data.bookmarks[0]!.id))!;
     expect(merged.tags).toEqual(['local-tag', ...data.bookmarks[0]!.tags]);
-    expect(merged.note).toBe('local note');
+    // Neither note says when it was written: both stay, the one here first.
+    expect(merged.note).toBe(`local note\n\n${data.bookmarks[0]!.note}`);
   });
 
   it('importing the same file twice does not duplicate anything', async () => {

@@ -3,6 +3,7 @@
  * user's own fields, keeps bookmark order, and auto-categorizes new posts.
  */
 import { FALLBACK_CATEGORY_ID } from '@twtdash/shared';
+import { storage } from 'wxt/utils/storage';
 import { classifyTweet, compileCategories, inferFromAuthor } from './classify';
 import { db, type Dismissed } from './db';
 import { dismiss, savedAgain, undismiss, usablePosition } from './dismissed';
@@ -68,6 +69,15 @@ const orderCursor: Record<Source, { t: number; at: number }> = {
 export function resetOrderCursor(source: Source) {
   orderCursor[source] = { t: Date.now(), at: Date.now() };
 }
+
+/** The browser ends the background worker when it likes, also in the middle of a sync: the next one goes on in the same order. Gone when the browser closes. */
+const cursorItem = storage.defineItem<typeof orderCursor | null>('session:orderCursor', { fallback: null });
+export async function recallOrder(): Promise<void> {
+  if (orderCursor.bookmark.t || orderCursor.like.t) return;
+  const kept = await cursorItem.getValue().catch(() => null);
+  for (const source of ['bookmark', 'like'] as const) if (!orderCursor[source].t && kept?.[source]?.t) orderCursor[source] = kept[source];
+}
+export const keepOrder = (): Promise<void> => cursorItem.setValue(orderCursor).catch(() => undefined);
 
 function cursorFor(source: Source) {
   const c = orderCursor[source];
@@ -209,6 +219,8 @@ interface IngestOptions {
   savedNow?: boolean;
   /** Also bring back posts the user had removed from twtdash (a Full resync they asked for). */
   restoreRemoved?: boolean;
+  /** When that run started: a post removed after it was removed knowing of it, and stays away. */
+  startedAt?: number;
   /**
    * Runs just before posts the library didn't have are stored, in the same transaction, so that no screen ever
    * shows the one change without the other. May only use the bookmarks table, and returns Dexie's own promise.
@@ -238,11 +250,12 @@ async function store(batch: TimelineTweet[], opts: IngestOptions, compiled: Retu
 
   const back: string[] = [];
   const positions: Dismissed[] = [];
+  const asked = (d: Dismissed) => !!opts.restoreRemoved && !(opts.startedAt !== undefined && d.at >= opts.startedAt && d.at <= now);
   const keep = batch.map((item, i) => {
     const d = removedHere[i];
     if (!d?.sources.includes(opts.source)) return true;
     const main = opts.source === 'bookmark' && !opts.collectionId && !opts.fromFolder;
-    if (opts.savedNow || opts.restoreRemoved || rows[i]?.sources.includes(opts.source) || (main && savedAgain(d, item))) {
+    if (opts.savedNow || asked(d) || rows[i]?.sources.includes(opts.source) || (main && savedAgain(d, item))) {
       back.push(d.id);
       return true;
     }

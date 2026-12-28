@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { t, useT } from '@/i18n';
-import { DEMO_PREFIX, removeDemoData } from '@/lib/demo';
+import { DEMO_PREFIX } from '@/lib/demo';
+import { removeSamples } from '@/lib/library-ops';
 import { isSyncActive } from '@/lib/storage';
 import { primaryAction } from '@/lib/sync-status';
 import { useLibrary } from '@/hooks/library';
@@ -72,8 +73,7 @@ export function DemoBanner() {
   // Sample posts next to the user's own (they tried the demo after syncing).
   const mixed = own > 0;
   const remove = async () => {
-    await removeDemoData();
-    toast(t(mixed ? 'demo.removed' : 'demo.removedEmpty'));
+    if (!(await removeSamples(t(mixed ? 'demo.removed' : 'demo.removedEmpty')))) return;
     navigate('#/home');
     focusPage();
   };

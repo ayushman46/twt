@@ -15,6 +15,7 @@ import { isFromFile } from './from-file';
 import { nameKey, type FoundPost } from './import-table';
 import { changeTime } from './ingest';
 import { settled } from './journal';
+import { forgetNoteTime } from './note-time';
 import { tweetUrl } from './parse';
 import type { Bookmark, Collection } from './types';
 import { pushUndo } from './undo';
@@ -55,7 +56,11 @@ function enrich(mine: Bookmark, found: FoundPost, collections: string[]): Bookma
   }
   const cols = collections.filter((id) => !mine.collections.includes(id));
   if (cols.length) next.collections = [...mine.collections, ...cols];
-  if (found.note && !mine.note.includes(found.note)) next.note = mine.note.trim() ? `${mine.note}\n\n${found.note}` : found.note;
+  if (found.note && !mine.note.includes(found.note)) {
+    next.note = mine.note.trim() ? `${mine.note}\n\n${found.note}` : found.note;
+    // The file does not say when its note was written.
+    forgetNoteTime(next);
+  }
   // The words and the author only where nothing is known: a second file may have what the first one lacked.
   if (isFromFile(mine)) {
     if (!mine.text.trim() && found.text) next.text = found.text;

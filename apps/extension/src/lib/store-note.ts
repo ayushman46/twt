@@ -1,5 +1,6 @@
 import { db } from './db';
 import { changeTime } from './ingest';
+import { writeNote } from './note-time';
 import type { Bookmark } from './types';
 
 export type StoredNote = Pick<Bookmark, 'note' | 'updatedAt'>;
@@ -27,7 +28,7 @@ export async function storeNote(id: string, text: string, seen?: string[]): Prom
       before = b.note;
       const note = merge(b.note, text.trim() ? text : '', seen);
       if (note === b.note) return false;
-      b.note = note;
+      writeNote(b, note, updatedAt);
       b.updatedAt = b.editedAt = updatedAt;
     });
   });

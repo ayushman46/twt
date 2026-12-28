@@ -44,10 +44,10 @@ describe("install guide", () => {
   it("says where to unzip, and to use the same folder for an update", async () => {
     const [en, hi] = [text(await guide("en")), text(await guide("hi"))];
     for (const page of [en, hi]) {
-      // Not in Documents on Windows: where OneDrive has moved it, the folder picker opens another one.
+      // Not in Documents on Windows: where OneDrive has moved it, the folder picker opens another one. Nothing is said of it: the path is not in there.
       expect(page).toMatch(/C:\\Users\\(<|&lt;)you(>|&gt;)\\twtdash/);
       expect(page).not.toContain("Documents\\twtdash");
-      expect(page).toContain("OneDrive");
+      expect(page).not.toContain("OneDrive");
       expect(page).not.toContain("\\\\");
       expect(page).toContain("Replace the files in the destination");
       expect(page).toMatch(/Mac:/);
@@ -55,6 +55,18 @@ describe("install guide", () => {
     expect(en).toMatch(/the folder you loaded twtdash from before/);
     expect(en).toMatch(/Library looks empty\?.*Don’t remove the old twtdash card/);
     expect(hi).toMatch(/लाइब्रेरी ख़ाली दिख रही है\?/);
+  });
+
+  it("says before the first click that it is added by hand, and in how many steps", async () => {
+    const { Hero } = await import("@/components/landing/hero");
+    for (const [locale, said, steps] of [
+      ["en", "You add it by hand from a zip file. The guide shows each of the five steps.", "The 5 steps"],
+      ["hi", "इसे ज़िप फ़ाइल से ख़ुद जोड़ना होता है। गाइड में पांचों स्टेप दिखाए गए हैं।", "कुल 5 स्टेप"],
+    ]) {
+      expect(text(html(Hero, { dict: await dictionary(locale) }))).toContain(said);
+      // The line that opens the steps on a phone, which reads the same when they are open.
+      expect(text(await guide(locale))).toContain(steps);
+    }
   });
 
   it("says that Chrome may warn about twtdash and what to check, and what to do when x.com is off limits", async () => {
@@ -193,7 +205,7 @@ describe("footer", () => {
 });
 
 describe("what is known about sync", () => {
-  const SAID = { en: "Sync has been tested against a simulated x.com, not on a live X account.", hi: "सिंक की जांच x.com की नक़ल पर हुई है, किसी असली X अकाउंट पर नहीं।" };
+  const SAID = { en: "It has only been tried on a test copy of X, not with a real X account.", hi: "इसे सिर्फ़ X जैसी एक टेस्ट साइट पर आज़माया गया है, किसी असली X अकाउंट के साथ नहीं।" };
   it("is said beside the first install button and before the install steps, with what to do about it", async () => {
     const { Hero } = await import("@/components/landing/hero");
     for (const locale of LOCALES) {
@@ -202,9 +214,11 @@ describe("what is known about sync", () => {
       for (const part of [html(Hero, { dict }), page.slice(0, page.indexOf('id="chrome"'))]) {
         expect(part).toContain("data-sync-status");
         expect(text(part)).toContain(SAID[locale]);
-        expect(text(part)).toMatch(/Start with the sample library.*what came in is kept|पहले साथ आई सैंपल लाइब्रेरी देखें.*जो आ चुका है वह रहता है/);
+        expect(text(part)).toMatch(/Look at the sample posts first.*you keep the posts it has copied|पहले सैंपल पोस्ट देख लें.*जो पोस्ट कॉपी हो चुकी हैं, वे रहती हैं/);
         expect(part).toMatch(/href="https:\/\/github\.com\/[^"]+#what-has-been-tested"/);
       }
+      // The question about it says the same.
+      expect(dict.faq.items[2].text).toContain(SAID[locale]);
       // Once on the home page in these words: the button at the end doesn't repeat the small print.
       const home = html((await import("@/components/landing/landing-page")).LandingPage, { dict });
       expect(home.match(/data-sync-status/g)).toHaveLength(1);
@@ -538,7 +552,7 @@ describe("the source code", () => {
       expect(page).toContain(`href="${locale === "hi" ? "/hi" : ""}/install#verify"`);
       expect(text(page)).toContain(JSON.parse(readFileSync(join(web, "public/downloads/version.json"), "utf8")).version);
       expect(text(page)).toMatch(/SHA-256/);
-      expect(text(page)).toMatch(/not on a live X account|किसी असली X अकाउंट पर नहीं/);
+      expect(text(page)).toMatch(/only been tried on a test copy of X, not with a real X account|किसी असली X अकाउंट के साथ नहीं/);
       expect(text(page)).not.toMatch(/\{\w+\}/);
     }
   });

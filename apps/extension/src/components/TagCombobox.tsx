@@ -66,6 +66,8 @@ interface Props {
   onPick: (tag: string, created: boolean) => unknown;
   /** The post being tagged: a half-typed tag then waits in its field, also after a closed or reloaded tab. */
   draftFor?: string;
+  /** Not now: what is typed waits in the field, as its post is gone for the moment. */
+  hold?: boolean;
   /** Enter in the empty field. */
   onDone?: () => void;
   /** Backspace pressed in an empty field (remove the last tag). */
@@ -86,7 +88,7 @@ interface Props {
   among?: { counts: ReadonlyMap<string, number>; total: number; onRemove: (tag: string) => void };
 }
 
-export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, onDone, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch, among }, ref) {
+export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombobox({ exclude, onPick, draftFor, hold, onDone, onBackspaceEmpty, label, placeholder, className, inputClassName, autoFocus, side = 'bottom', touch, among }, ref) {
   const t = useT();
   const { allTags: tags } = useLibrary();
   const listId = useId();
@@ -122,6 +124,7 @@ export const TagCombobox = forwardRef<HTMLInputElement, Props>(function TagCombo
     setActive(-1);
   };
   const add = (picked: string[]) => {
+    if (hold) return;
     type('');
     void Promise.all(picked.map((tag) => onPick(tag, !tags.some(([x]) => x === tag)))).then(
       () => draftFor && !typed.current && draftTag(draftFor, ''),

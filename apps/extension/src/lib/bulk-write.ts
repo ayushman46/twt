@@ -23,6 +23,20 @@ export interface Outcome<U> {
 }
 export type Store<U> = () => Promise<Outcome<U>>;
 
+/** The collection or category the posts were to go into has been deleted, in another tab: nothing was stored. */
+export class TargetGone extends Error {
+  constructor() {
+    super('The collection or category is gone');
+  }
+}
+
+/** Looked up in the transaction that writes the posts, so that it cannot go in between. */
+async function checkTarget(spec: ChangeSpec) {
+  if (spec.kind === 'collection' && spec.on && !(await db.collections.get(spec.id))) throw new TargetGone();
+  // None at all: they are not made yet, as in a library that is being set up.
+  if (spec.kind === 'category' && !(await db.categories.get(spec.category)) && (await db.categories.count())) throw new TargetGone();
+}
+
 /** Goes up with every "Delete everything": a write that began before it stops. */
 let wipes = 0;
 /** Changes on screen whose posts come from the journal. */
@@ -67,8 +81,9 @@ export function startChange<S extends ChangeSpec>(ids: string[], spec: S, { size
     if ((!all.length && !also) || began !== wipes) return { done: [] };
     let time: number | undefined;
     try {
-      const wrote = await db.transaction('rw', WRITES, async () => {
+      const wrote = await db.transaction('rw', [...WRITES, db.categories], async () => {
         await also?.();
+        await checkTarget(spec);
         const waiting = await pending();
         if (!waiting.length && all.length <= size) return { ...(await writeRows<U>(all, spec, (at) => bookmarkStore.claim((time = at)))), op: undefined, dropped: false, changes: new Set<string>() };
 

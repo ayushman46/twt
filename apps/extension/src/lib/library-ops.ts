@@ -34,9 +34,9 @@ import {
   type Flag,
   type TagUndo,
 } from './actions';
-import { startChange, type Outcome, type Store } from './bulk-write';
+import { startChange, TargetGone, type Outcome, type Store } from './bulk-write';
 import { db, uid } from './db';
-import { DEMO_PREFIX } from './demo';
+import { DEMO_PREFIX, removeDemoData } from './demo';
 import { pending, promised, screen, settled } from './journal';
 import { chose } from './last-choice';
 import type { Scope } from './query';
@@ -71,10 +71,10 @@ export function inOrder<T>(job: () => Promise<T>): Promise<T> {
 /** The "… · Undo" toast of each undoable action still on screen, by undo entry id. */
 const undoToasts = new Map<number, string | number>();
 
-export function record(label: string, touched: string[], run: () => Promise<number>, opts: { toast: boolean; description?: string }) {
+export function record(label: string, touched: string[], run: () => Promise<number>, opts: { toast: boolean; description?: string; text?: string }) {
   const entry = pushUndo({ label, ids: touched, run });
   if (opts.toast) {
-    const toastId = toast.success(label, {
+    const toastId = toast.success(opts.text ?? label, {
       description: opts.description,
       duration: ACTION_TOAST_MS,
       action: { label: t('common.undo'), onClick: () => void runUndo(() => takeUndo(entry.id), { fromToast: true }) },
@@ -93,8 +93,9 @@ function runUndo(take: () => UndoEntry | undefined, { fromToast = false } = {}) 
     const newest = peekUndo();
     const e = take();
     if (!e) {
-      announce(t('ops.nothingToUndo'));
-      if (!fromToast) toast(t('ops.nothingToUndo'));
+      // A message is read out by itself.
+      if (fromToast) announce(t('ops.nothingToUndo'));
+      else toast(t('ops.nothingToUndo'));
       return;
     }
     // The action is being reversed (Ctrl+Z, z or the palette): its own toast must not stay behind offering an Undo that is already used up.
@@ -212,11 +213,14 @@ const alone =
 screen.resumed = (count) => toast(t('ops.resumed', { count }));
 screen.failed = () => toast.error(t('ops.waits'), { duration: ACTION_TOAST_MS });
 
-/** The change a person asked for: what was done is returned, for Undo. All or nothing: if nothing was stored, that is said and it throws. */
-async function perform<U>(store: Store<U>, asked: number): Promise<Outcome<U>> {
+/**
+ * The change a person asked for: what was done is returned, for Undo. All or nothing: if nothing was stored, that is said and it throws.
+ * `into`: the name of the collection or category the posts go into.
+ */
+async function perform<U>(store: Store<U>, asked: number, into = ''): Promise<Outcome<U>> {
   const out = await during(t('ops.saving', { count: asked }), store);
   if (!out.error) return out;
-  toast.error(t('ops.changeFailed'));
+  toast.error(out.error instanceof TargetGone ? t('ops.targetGone', { name: into }) : t('ops.changeFailed'));
   throw out.error;
 }
 
@@ -336,7 +340,7 @@ export async function categorizePosts(posts: Bookmark[], category: string, name:
   chose({ category: { id: category, name } });
   const store = startChange(ids(posts), { kind: 'category', category });
   await inOrder(async () => {
-    const { done: changes, op } = await perform(store, posts.length);
+    const { done: changes, op } = await perform(store, posts.length, name);
     if (!changes.length) return void toast(t('ops.alreadyIn', { name }));
     record(t('ops.movedTo', { count: changes.length, name }), ids(changes), () => putCategoriesBack(changes, op), { toast: true });
   });
@@ -373,7 +377,7 @@ export async function addPostsToCollection(posts: Bookmark[], col: Pick<Collecti
   chose({ collection: { id: col.id, name: col.name } });
   const store = startChange(ids(posts), { kind: 'collection', id: col.id, on: true });
   await inOrder(async () => {
-    const { done: added, op } = await perform(store, posts.length);
+    const { done: added, op } = await perform(store, posts.length, col.name);
     if (!added.length) return void toast(t('ops.alreadyIn', { name: col.name }));
     record(t('ops.addedTo', { count: added.length, name: col.name }), added, () => reverse(added, { kind: 'collection', id: col.id, on: false }, op), { toast: true });
   });
@@ -550,6 +554,28 @@ export function removePosts(postIds: string[], { onUndone }: ChangeOptions = {})
       record(t('menu.removed', { count: removed.length }), ids(removed), thenCall(undo, onUndone), { toast: true, description: synced ? t('menu.removedSynced') : undefined });
       return true;
     }, t('ops.removingAll', { count: postIds.length })),
+  );
+}
+
+/** Remove the sample posts, with Undo: the person may have written notes on them, or tagged them. `text`: what the message says. False: it failed, and that has been said. */
+export function removeSamples(text: string): Promise<boolean> {
+  return inOrder(
+    alone(async () => {
+      let removed: Bookmark[];
+      try {
+        removed = await removeDemoData();
+      } catch (err) {
+        console.error('[twtdash] removing the sample posts failed', err);
+        toast.error(t('ops.changeFailed'));
+        return false;
+      }
+      const undo = async () => {
+        await restoreBookmarks(removed);
+        return removed.length;
+      };
+      if (removed.length) record(t('demo.removed'), ids(removed), undo, { toast: true, text });
+      return true;
+    }),
   );
 }
 

@@ -912,6 +912,19 @@ async function checkBrowsers(browser) {
       const direct = await newPage(phone, { viewport: "phone" });
       await direct.goto(`${BASE}${path}#verify`, { waitUntil: "networkidle0" });
       check(group, "phone: a link to the checksum opens the steps around it", await direct.$eval("#verify code", (c) => c.getClientRects().length > 0), "", ctx);
+      // Copying refused, and a browser without a clipboard: the address is there to copy by hand.
+      for (const how of ["refused", "missing"]) {
+        const plain = await newPage(phone, { viewport: "phone" });
+        await plain.evaluateOnNewDocument((h) => {
+          const clipboard = h === "missing" ? undefined : { writeText: () => Promise.reject(new DOMException("no", "NotAllowedError")) };
+          Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => clipboard });
+        }, how);
+        await plain.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+        await plain.evaluate(() => [...document.querySelectorAll("main button")].find((b) => /^(Copy link|लिंक कॉपी करें)$/.test(b.textContent.trim()) && b.getClientRects().length).click());
+        const shown = await plain.waitForSelector("[data-copy-failed]", { timeout: 2000 }).then((e) => e.evaluate((p) => ({ text: p.innerText, select: getComputedStyle(p.querySelector("span")).userSelect, over: document.documentElement.scrollWidth - innerWidth }))).catch(() => null);
+        check(group, `phone: with the clipboard ${how}, "Copy link" shows the address`, !!shown && shown.text.includes(path) && shown.select === "all" && shown.over <= 0, shown, ctx);
+        await plain.close();
+      }
     } catch (err) {
       check(group, "phone guide run", false, String(err?.stack ?? err), ctx);
     } finally {

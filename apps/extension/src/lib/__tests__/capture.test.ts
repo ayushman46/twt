@@ -304,6 +304,46 @@ describe('un-bookmarking on X', () => {
   });
 });
 
+describe('Full resync', () => {
+  it('brings back what was removed before it, not what is removed while it runs', async () => {
+    await ingestTweets([item(1), item(2)], { source: 'bookmark' });
+    await deleteBookmarks([idOf(1)]);
+    await new Promise((r) => setTimeout(r, 5));
+    const startedAt = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
+    await deleteBookmarks([idOf(2)]);
+    const res = await ingestTweets([item(1), item(2), item(3)], { source: 'bookmark', restoreRemoved: true, startedAt });
+    expect(res).toMatchObject({ added: 2, skipped: 1 });
+    expect(await row(1)).toBeDefined();
+    expect(await row(2)).toBeUndefined();
+    // The next one brings it back.
+    await ingestTweets([item(2)], { source: 'bookmark', restoreRemoved: true, startedAt: Date.now() + 1 });
+    expect(await row(2)).toBeDefined();
+  });
+
+  it('also brings back what was removed while the clock was ahead', async () => {
+    await ingestTweets([item(1)], { source: 'bookmark' });
+    await deleteBookmarks([idOf(1)]);
+    await db.dismissed.update(idOf(1), { at: Date.now() + 30 * 86_400_000 });
+    await ingestTweets([item(1)], { source: 'bookmark', restoreRemoved: true, startedAt: Date.now() });
+    expect(await row(1)).toBeDefined();
+  });
+});
+
+describe('the order of a list without positions', () => {
+  it('goes on where it was when the browser restarts the background in the middle', async () => {
+    const bare = (i: number) => ({ ...item(i), sortIndex: undefined });
+    let bg = await startBackground();
+    await bg.call(page([bare(1), bare(2)]));
+    await new Promise((r) => setTimeout(r, 20));
+    vi.resetModules();
+    bg = await startBackground();
+    await bg.call(page([bare(3), bare(4)]));
+    const order = (await db.bookmarks.orderBy('savedAt').reverse().toArray()).map((b) => b.id);
+    expect(order).toEqual([1, 2, 3, 4].map(idOf));
+  });
+});
+
 describe('Undo of a removal', () => {
   it('adds the old work to a post that came back, and never replaces newer work (data-undo-removal-overwrites-newer-note)', async () => {
     await ingestTweets([item(1), item(2)], { source: 'bookmark' });

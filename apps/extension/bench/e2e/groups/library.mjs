@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { SHOTS_DIR, sleep } from '../lib/env.mjs';
 import { assert, assertEq, expectCount, haystack, phraseText } from '../lib/oracle.mjs';
 import { axeViolations, clickText, currentLayout, icon, idbAll, idbPut, keys, openApp, readCount, renderedIds, setHash, settle, waitCount } from '../lib/ui.mjs';
-import { demoPage, search, stableCount } from './shared.mjs';
+import { demoPage, heard, listen, search, stableCount } from './shared.mjs';
 
 export const name = 'library';
 
@@ -182,6 +182,21 @@ export async function run({ base, suite }) {
       assertEq(await page.$$eval('main [data-id]', (l) => l.length), 0, 'items');
       const hasClear = await page.evaluate(() => [...document.querySelectorAll('main button')].some((b) => b.offsetParent && /clear/i.test(b.textContent)));
       assert(hasClear, 'no clear-search button in the empty state');
+    });
+
+    await suite.check('related words: said once by the lasting announcement, with the count; the line itself is no status region', async () => {
+      await search(page, '');
+      await sleep(900);
+      await listen(page);
+      await search(page, 'coffee');
+      await page.waitForSelector('[data-search-notes]', { timeout: 3000 });
+      await sleep(1200);
+      const note = await page.$eval('[data-search-notes]', (e) => e.textContent);
+      assert(!(await page.$('[data-search-notes][role="status"]')), 'a status region that comes with its text');
+      const told = (await heard(page)).filter((x) => x.includes(note));
+      assertEq(told.length, 1, `times it was said: ${JSON.stringify(await heard(page))}`);
+      assert(/posts? found/.test(told[0]), told[0]);
+      await search(page, '');
     });
 
     await suite.check('a mistyped filter says so quietly, and its suggestion fixes the search with one click', async () => {
@@ -1876,6 +1891,28 @@ export async function finding(suite, browser, base) {
   });
   await p.close();
   suite.untrack(c5);
+
+  await suite.check('a note of 100,000 characters in Hindi does not hold up the page, and a match at its end is named and marked', async () => {
+    const c = suite.track(await newPage(browser, { label: 'library:long-note' }));
+    const { page } = c;
+    await openApp(page, base, { query: 'demo', hash: '#/library/all' });
+    const row = (await idbAll(page, 'bookmarks')).sort((a, b) => b.savedAt - a.savedAt)[0];
+    await idbPut(page, 'bookmarks', [{ ...row, note: `${'क्या यह नोट बहुत लंबा है? '.repeat(3900)} zarda` }]);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const from = Date.now();
+    await page.waitForSelector(`main article[data-id="${row.id}"]`, { timeout: 60_000 });
+    await settle(page);
+    const took = Date.now() - from;
+    const inCard = await page.$eval(`main article[data-id="${row.id}"]`, (e) => e.textContent.length);
+    assert(inCard < 4000, `${inCard} characters in the card (${took} ms)`);
+    assertEq(await search(page, 'zarda'), 1, 'posts');
+    const reason = await page.$eval(`main article[data-id="${row.id}"] [data-match="note"]`, (e) => [...e.querySelectorAll('mark')].map((m) => m.textContent).join());
+    assertEq(reason, 'zarda', 'the marked word');
+    await page.screenshot({ path: join(SHOTS_DIR, 'library-long-note.png') });
+    await page.close();
+    suite.untrack(c);
+    return { data: { took, inCard } };
+  });
 
   await suite.check('phone: a saved Table is a compact list there and a table again on a wide window; the gallery has two columns; no suggestions', async () => {
     const c = suite.track(await newPage(browser, { viewport: { width: 390, height: 844 }, label: 'library:phone-table' }));

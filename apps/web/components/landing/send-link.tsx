@@ -12,6 +12,8 @@ import { mailHref, type SendCopy } from "@/lib/send";
  */
 export function SendLink({ t, url, note }: { t: SendCopy; url: string; note: ReactNode }) {
   const [copied, setCopied] = useState(false);
+  /** Copying was refused, or this browser has none: the address is shown instead, to copy by hand. */
+  const [failed, setFailed] = useState(false);
   const mail = mailHref(t.subject, t.shareText, url);
 
   useEffect(() => {
@@ -39,10 +41,14 @@ export function SendLink({ t, url, note }: { t: SendCopy; url: string; note: Rea
         <button
           type="button"
           onClick={() => {
-            // Clipboard access can be refused; the other button still works.
-            navigator.clipboard?.writeText(url).then(
-              () => setCopied(true),
-              () => undefined,
+            // Clipboard access can be refused, or missing: the address is then shown to copy by hand.
+            const written = navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject(new Error("no clipboard"));
+            written.then(
+              () => {
+                setCopied(true);
+                setFailed(false);
+              },
+              () => setFailed(true),
             );
           }}
           className={buttonClasses({ variant: "secondary", size: "lg", className: "grow px-3" })}
@@ -51,9 +57,14 @@ export function SendLink({ t, url, note }: { t: SendCopy; url: string; note: Rea
           {copied ? t.copied : t.copy}
         </button>
       </div>
+      {failed ? (
+        <p data-copy-failed="" className="mt-3 text-[14.5px] leading-relaxed text-fg-2">
+          {t.copyFailed} <span className="block select-all break-all font-medium text-fg">{url}</span>
+        </p>
+      ) : null}
       <p className="mt-3 text-pretty text-[13.5px] leading-relaxed text-muted">{note}</p>
       <span className="sr-only" aria-live="polite">
-        {copied ? t.copied : ""}
+        {copied ? t.copied : failed ? t.copyFailed : ""}
       </span>
     </div>
   );

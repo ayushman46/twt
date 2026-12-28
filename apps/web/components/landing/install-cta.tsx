@@ -31,6 +31,7 @@ export function InstallCta({ dict, sendNote, full = false }: { dict: Dictionary;
             <Link href={guide} className="link-inline whitespace-nowrap">
               {dict.send.onComputer}
             </Link>
+            {full && cta.note ? <span className="mt-1.5 block">{dict.send.byHand}</span> : null}
           </>
         }
       />

@@ -218,6 +218,15 @@ export async function run({ base, suite }) {
       suite.untrack(m);
     }
 
+    await suite.check('320px, a window at 400%: no time range is cut', async () => {
+      const m = await demoPage(browser, suite, base, { hash: '#/insights', viewport: { width: 320, height: 640 }, label: 'insights:320' });
+      await m.page.waitForSelector('[role="radiogroup"][aria-label="Time range"]');
+      const cut = await m.page.$$eval('[role="radiogroup"][aria-label="Time range"]', (l) => l.filter((g) => g.offsetWidth).map((g) => g.scrollWidth - g.clientWidth));
+      assertEq(JSON.stringify(cut), '[0]', 'px that are hidden');
+      await m.page.close();
+      suite.untrack(m);
+    });
+
     for (const width of [390, 1024]) {
       const m = await demoPage(browser, suite, base, { hash: '#/insights', viewport: { width, height: 844 }, label: `insights:${width}` });
       await suite.check(`no sideways scroll at ${width}px`, async () => {

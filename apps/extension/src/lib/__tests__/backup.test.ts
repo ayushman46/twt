@@ -101,12 +101,13 @@ afterEach(() => {
 });
 
 describe('restoring over a library that has moved on', () => {
-  it('keeps newer notes, flags, categories and collection names', async () => {
+  it('keeps notes, newer flags, categories and collection names', async () => {
     const old = post('1', { note: 'old draft', starred: 1, read: 1, collections: ['c'], tags: ['june'] });
     await db.bookmarks.put(post('1', { note: 'NEW long note', starred: 0, archived: 1, category: 'design', categorySource: 'user', updatedAt: T0 + DAY, tags: ['october'], collections: ['c'] }));
     await db.collections.put(col('c', 'New name', { color: '#ff0000' }));
+    // Neither note says when it was written, as in rows from before 1.5.3: both stay.
     await restore(file({ bookmarks: [old], collections: [col('c', 'Old name', { description: 'kept from the backup' })] }));
-    expect(await get('1')).toMatchObject({ note: 'NEW long note', starred: 0, read: 0, archived: 1, category: 'design', categorySource: 'user', tags: ['october', 'june'] });
+    expect(await get('1')).toMatchObject({ note: 'NEW long note\n\nold draft', starred: 0, read: 0, archived: 1, category: 'design', categorySource: 'user', tags: ['october', 'june'] });
     expect(await db.collections.get('c')).toMatchObject({ name: 'New name', color: '#ff0000', description: 'kept from the backup' });
   });
 
@@ -171,6 +172,8 @@ describe('restoring over a library that has moved on', () => {
     expect((await get('1')).updatedAt).toBe(updatedAt);
   });
 
+  const notesOf = async () => (await db.bookmarks.toArray()).map((b) => b.note);
+
   /** The same library on two devices; the other one then changes it, and its backup comes here. */
   const elsewhere = async (change: () => Promise<unknown>) => {
     const here = await db.bookmarks.toArray();
@@ -211,6 +214,99 @@ describe('restoring over a library that has moved on', () => {
     await db.bookmarks.bulkPut(other);
     await restore(back);
     expect(await get('1')).toMatchObject(both);
+  });
+
+  it('a star elsewhere does not make an older note there the newer one', async () => {
+    await db.bookmarks.put(post('1'));
+    await storeNote('1', 'the day we met');
+    const text = await elsewhere(() => setStarred(['1'], true));
+    await storeNote('1', 'the day we met was a Friday, and it rained');
+    const data = JSON.parse(text);
+    // Starred there after the note was finished here.
+    data.bookmarks[0].editedAt = data.bookmarks[0].updatedAt = Date.now() + 5000;
+    const r = await restore(data);
+    expect(r.joinedNotes).toBe(0);
+    expect(await get('1')).toMatchObject({ note: 'the day we met was a Friday, and it rained', starred: 1 });
+  });
+
+  it('two different notes with a time: the later one stays when it is here; a later one from the file never takes away what is here', async () => {
+    await db.bookmarks.bulkPut([post('1'), post('2')]);
+    await storeNote('2', 'written here first');
+    await new Promise((r) => setTimeout(r, 5));
+    const text = await elsewhere(async () => {
+      await storeNote('1', 'written there first');
+      await storeNote('2', 'corrected there');
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await storeNote('1', 'written here later');
+    expect((await restore(text)).joinedNotes).toBe(1);
+    expect(await notesOf()).toEqual(['written here later', 'written here first\n\ncorrected there']);
+    await setStarred(['1', '2'], true);
+    await restore(text);
+    expect(await notesOf()).toEqual(['written here later', 'written here first\n\ncorrected there']);
+  });
+
+  it('two computers that change the same long note and restore each other: every paragraph stays once', async () => {
+    let [here, there] = [post('1', { note: 'plan\n\nbudget 40k' }), post('1', { note: 'plan\n\nbudget 40k', capturedAt: T0 + 1 })];
+    for (let i = 0; i < 6; i++) {
+      here = { ...here, note: here.note.replace('plan', `plan h${i}`) };
+      there = { ...there, note: there.note.replace('plan', `plan t${i}`) };
+      await db.bookmarks.clear();
+      await db.bookmarks.put(here);
+      await restore(file({ bookmarks: [there] }));
+      here = await get('1') as Bookmark;
+      await db.bookmarks.clear();
+      await db.bookmarks.put(there);
+      await restore(file({ bookmarks: [here] }));
+      there = await get('1') as Bookmark;
+    }
+    expect(here.note.split('budget 40k')).toHaveLength(2);
+    expect(here.note.length).toBeLessThan(400);
+  });
+
+  it('an empty note in a file says nothing about the note emptied here', async () => {
+    await db.bookmarks.put(post('1'));
+    await storeNote('1', 'a secret');
+    const old = await backupText();
+    await storeNote('1', '');
+    await restore({ ...file({ bookmarks: [post('1', { capturedAt: T0 + DAY })] }), scope: 'selection' } as never);
+    await restore(old);
+    expect((await get('1')).note).toBe('');
+  });
+
+  it('without a time on both sides no words are lost: joined, said, and not a second time', async () => {
+    await db.bookmarks.bulkPut([post('1', { note: 'mine', editedAt: T0 + DAY }), post('2', { note: 'long and longer', editedAt: T0 + DAY }), post('3')]);
+    await storeNote('3', 'timed');
+    const data = file({ bookmarks: [post('1', { note: 'theirs' }), post('2', { note: 'long' }), post('3', { note: 'older' })] });
+    expect((await restore(data)).joinedNotes).toBe(2);
+    expect(await notesOf()).toEqual(['mine\n\ntheirs', 'long and longer', 'timed\n\nolder']);
+    expect((await restore(data)).joinedNotes).toBe(0);
+    // The other computer, where the same two were joined the other way round.
+    expect((await restore(file({ bookmarks: [post('1', { note: 'theirs\n\nmine' })] }))).joinedNotes).toBe(0);
+    expect(await notesOf()).toEqual(['mine\n\ntheirs', 'long and longer', 'timed\n\nolder']);
+  });
+
+  it('an old backup does not bring back a note deleted or shortened here since', async () => {
+    await db.bookmarks.bulkPut([post('1'), post('2')]);
+    await storeNote('1', 'a secret');
+    await storeNote('2', 'one. two. three.');
+    const old = await backupText();
+    await new Promise((r) => setTimeout(r, 5));
+    await storeNote('1', '');
+    await storeNote('2', 'one.');
+    await restore(old);
+    expect(await notesOf()).toEqual(['', 'one.']);
+  });
+
+  it('a note changed by an older version, which leaves the old time there, is not taken for the older one', async () => {
+    await db.bookmarks.put(post('1'));
+    await storeNote('1', 'start');
+    const there = JSON.parse(await backupText());
+    there.bookmarks[0].note = 'written in 1.5.2';
+    await new Promise((r) => setTimeout(r, 5));
+    await storeNote('1', 'written here');
+    expect((await restore(there)).joinedNotes).toBe(1);
+    expect(await notesOf()).toEqual(['written here\n\nwritten in 1.5.2']);
   });
 
   it('what was changed here last still stands, also over a backup synced after it', async () => {

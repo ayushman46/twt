@@ -126,7 +126,7 @@ export const en: Dictionary = {
     enough: { text: "X has bookmark search too.", link: "What twtdash adds" },
   },
   syncStatus: {
-    text: "Sync has been tested against a simulated x.com, not on a live X account. Start with the sample library; if sync stops, what came in is kept.",
+    text: "Sync copies your bookmarks from X. It has only been tried on a test copy of X, not with a real X account. Look at the sample posts first. If sync stops, you keep the posts it has copied.",
     link: "What was tested",
   },
   demo: {
@@ -155,11 +155,13 @@ export const en: Dictionary = {
   send: {
     text: "twtdash runs in a desktop browser, so open this page on your laptop or PC.",
     note: "twtdash runs in a desktop browser. You can try the search here first.",
+    byHand: "You add it by hand from a zip file. The guide shows each of the five steps.",
     cta: "Send this to my computer",
     subject: "Install twtdash on this computer",
     email: "Email it to me",
     copy: "Copy link",
     copied: "Link copied",
+    copyFailed: "The link could not be copied. This is the address:",
     here: "Do this on your computer",
     shareText: "twtdash: a library made from my X bookmarks. Install it on the computer:",
     onComputer: "See the install guide",
@@ -262,7 +264,7 @@ export const en: Dictionary = {
       },
       tests: {
         link: "What was tested, with the results",
-        body: "Search, updates, accessibility and sync, which ran against a simulated x.com, not on a live X account.",
+        body: "Search, updates, accessibility and sync. Sync has only been tried on a test copy of X, not with a real X account.",
       },
       download: {
         link: "Check the download",
@@ -298,7 +300,7 @@ export const en: Dictionary = {
       {
         id: "coverage",
         q: "Does it get all my bookmarks?",
-        text: "It is built to save every bookmark X loads while it scrolls, and has been tested against a simulated x.com, not on a live X account. If X stops loading older ones, twtdash can’t reach them. When it can tell that the list is unfinished, it says so.",
+        text: "It is built to save every bookmark X loads while it scrolls. It has only been tried on a test copy of X, not with a real X account. If X stops loading older ones, twtdash can’t reach them. When it can tell that the list is unfinished, it says so.",
       },
       {
         id: "switching",
