@@ -54,10 +54,11 @@ function holds(note: string, other: string): boolean {
  * is, also when it was emptied. In every other case no words go, a later note from the file included: the longer note if
  * it holds the other one, otherwise both. A restore never takes away what is written here.
  */
-export function mergeNote(next: Noted, mine: Noted, theirs: Noted, sameRow: boolean) {
+export function mergeNote(next: Noted, mine: Noted, theirs: Noted & { updatedAt: number }, sameRow: boolean) {
   if (!theirs.note.trim()) return;
-  const [here, there] = sameRow ? [timeOf(mine), timeOf(theirs)] : [];
-  if (here !== undefined && there !== undefined && here > there) return;
+  // Backups from before notes had a time: no note in them is newer than the last change of its row.
+  const [here, there] = sameRow ? [timeOf(mine), timeOf(theirs) ?? theirs.updatedAt] : [];
+  if (here !== undefined && here > there!) return;
   if (!mine.note.trim()) takeNote(next, theirs);
   else if (holds(mine.note, theirs.note)) return;
   else if (holds(theirs.note, mine.note)) takeNote(next, theirs);

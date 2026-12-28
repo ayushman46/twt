@@ -186,7 +186,8 @@ const EN: Copy = {
             <p>
               Then press the <Kbd>Developer mode</Kbd> switch. It’s{" "}
               <span className="off-edge">in the top-right corner.</span>
-              <span className="on-edge">in the left sidebar.</span>
+              <span className="on-edge">in the left sidebar.</span> Leave it on: without it the browser switches twtdash off
+              too. Your library is kept either way.
             </p>
             <p className="off-edge text-[14px]">
               In Brave and Opera the address is <code className={code}>brave://extensions</code> or{" "}
@@ -586,7 +587,7 @@ const HI: Copy = {
             </p>
             <p>
               फिर <Kbd lang="en">Developer mode</Kbd> (डेवलपर मोड) का स्विच दबाएं। यह <span className="off-edge">ऊपर दाईं ओर है।</span>
-              <span className="on-edge">बाईं ओर के साइडबार में है।</span>
+              <span className="on-edge">बाईं ओर के साइडबार में है।</span> इसे चालू ही रहने दें: इसे बंद करने पर ब्राउज़र twtdash को भी बंद कर देता है। आपकी लाइब्रेरी दोनों हाल में बनी रहती है।
             </p>
             <p className="off-edge text-[14px]">
               Brave और Opera में पता है <code className={code}>brave://extensions</code> या <code className={code}>opera://extensions</code>।

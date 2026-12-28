@@ -1000,7 +1000,7 @@ export const en = {
   'deleteAll.collections': '{count, plural, one {# collection} other {# collections}}',
   'deleteAll.categories': '{count, plural, one {# category you made (the built-in ones come back)} other {# categories you made (the built-in ones come back)}}',
   'deleteAll.recall': 'Recall progress and streak, and which links you marked as read',
-  'deleteAll.history': 'Sync history, saved Ask answers and the authors you looked up',
+  'deleteAll.history': 'Saved searches, sync history, saved Ask answers and the authors you looked up',
   'deleteAll.filesStay': 'Files you exported stay on your computer.',
   'deleteAll.includeSettings': 'Also remove settings, your NVIDIA key and Pro license',
   'deleteAll.includeSettingsHint': 'Leave this off to keep your theme, language, AI setup and plan.',

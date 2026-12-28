@@ -1,14 +1,14 @@
 {
-  "version": "1.5.3",
+  "version": "1.5.4",
   "released": "2026-12-28",
-  "notes": "Fixes. After restoring a backup from another computer, a newer note no longer loses to an older one. Escape closes one thing at a time. Posts you remove during a full resync stay removed. Removing the sample data can be undone. Very long notes no longer slow the Library down. Recall and Shelf work better with a keyboard and a screen reader.",
-  "notesHi": "सुधार। दूसरे कंप्यूटर का बैकअप रीस्टोर करने पर नया नोट अब पुराने नोट की वजह से नहीं छूटता। Escape एक बार में एक ही चीज़ बंद करता है। फ़ुल रीसिंक के दौरान हटाई गई पोस्ट हटी रहती हैं। सैंपल डेटा हटाना वापस लिया जा सकता है। बहुत लंबे नोट से लाइब्रेरी अब धीमी नहीं होती। रिकॉल और शेल्फ़ कीबोर्ड और स्क्रीन रीडर के साथ बेहतर चलते हैं।",
+  "notes": "Fixes. Restoring a backup from an older version no longer brings back a note you emptied or rewrote since. After a restore from the first screen, Undo stays for 20 seconds.",
+  "notesHi": "सुधार। पुराने वर्शन का बैकअप रीस्टोर करने पर वह नोट वापस नहीं आता, जिसे आपने तब से खाली किया या बदला है। पहली स्क्रीन से रीस्टोर करने के बाद “वापस लें” 20 सेकंड तक रहता है।",
   "downloads": {
     "chrome": "/downloads/twtdash-chrome.zip",
     "firefox": "/downloads/twtdash-firefox.zip"
   },
   "sha256": {
-    "chrome": "eadd895fc755382ae22f82471f114d0104312e833afa238219ffcb82bec971a2",
-    "firefox": "cf5693d1a19ad4df78b832b1992e3d21d76e10fe5a42486983c7f71606f945dc"
+    "chrome": "bbf9c2fe9a2806f24eb9ded00fe0033a505c66da3d474d2cdcef208a6da03367",
+    "firefox": "a8b7db0562a7ea9fc00d82064ad7eaa8b6eabdbfa127222ebb917a078556c9e1"
   }
 }

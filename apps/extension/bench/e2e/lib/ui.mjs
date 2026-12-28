@@ -368,6 +368,9 @@ export async function waitIdb(page, store, predicate, { timeout = 6000 } = {}) {
 export async function clickToastAction(page, re = L.undo, timeout = 5000) {
   await page.waitForSelector('[data-sonner-toast] button[data-button]', { timeout });
   // Toasts slide in: a click on a moving button misses. Wait until every toast has stopped.
+  // A tab that was behind another one may draw no frame for a while on a busy computer, and its toast then stays at the
+  // start of its way in. A picture makes it draw.
+  await page.screenshot({ type: 'jpeg', quality: 10 });
   await page
     .waitForFunction(() => [...document.querySelectorAll('[data-sonner-toast]')].every((el) => el.dataset.mounted === 'true' && el.getAnimations().length === 0), { timeout })
     .catch(async (e) => {

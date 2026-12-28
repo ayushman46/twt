@@ -23,7 +23,7 @@ export const libraryMarkItem = storage.defineItem<LibraryMark | null>('local:lib
 
 /** What this version brought, in two short sentences. It is for the version it names: at the next release it is written anew. */
 const NEWS: VersionInfo = {
-  version: '1.5.3',
+  version: '1.5.4',
   notes: 'Fixed: after restoring a backup from another computer, a newer note no longer loses to an older one. Escape closes one thing at a time, and removing the sample data can be undone.',
   notesHi: 'ठीक किया: दूसरे कंप्यूटर का बैकअप रीस्टोर करने पर नया नोट अब पुराने नोट की वजह से नहीं छूटता। Escape एक बार में एक ही चीज़ बंद करता है, और सैंपल डेटा हटाना वापस लिया जा सकता है।',
 };

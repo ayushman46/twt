@@ -996,7 +996,7 @@ const messages: Messages = {
   'deleteAll.collections': '{count} कलेक्शन',
   'deleteAll.categories': 'आपकी बनाई {count} कैटेगरी (पहले से बनी कैटेगरी वापस आ जाएंगी)',
   'deleteAll.recall': 'रिकॉल की प्रगति और स्ट्रीक, और पढ़े हुए मार्क किए लिंक',
-  'deleteAll.history': 'सिंक हिस्ट्री, “पूछें” के सेव जवाब और पता किए गए लेखक',
+  'deleteAll.history': 'सेव की हुई खोजें, सिंक हिस्ट्री, “पूछें” के सेव जवाब और पता किए गए लेखक',
   'deleteAll.filesStay': 'एक्सपोर्ट की हुई फ़ाइलें आपके कंप्यूटर पर बनी रहेंगी।',
   'deleteAll.includeSettings': 'सेटिंग्स, आपकी NVIDIA key और Pro लाइसेंस भी हटाएं',
   'deleteAll.includeSettingsHint': 'थीम, भाषा, AI सेटअप और प्लान रखने के लिए इसे बंद रहने दें।',

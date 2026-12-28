@@ -26,7 +26,7 @@ twtdash is a free browser extension that turns your X bookmarks into a library: 
 You can [try the search on the website](https://twtdash.vercel.app/#try) before you install anything.
 
 1. Download [`twtdash-chrome.zip`](https://twtdash.vercel.app/downloads/twtdash-chrome.zip) and unzip it into a folder you will keep, such as `C:\Users\<you>\twtdash`. The browser runs twtdash from there, so don't move, rename or delete it.
-2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`, `opera://extensions`) and turn on **Developer mode**.
+2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`, `opera://extensions`) and turn on **Developer mode**. Leave it on: without it the browser switches twtdash off too.
 3. Choose **Load unpacked** and select the folder that contains `manifest.json`. It worked if twtdash opens in a new tab.
 4. To look around first, choose **Explore sample data**. It needs no X account.
 5. To bring in your own posts, log in to x.com in the same browser and choose **Sync bookmarks**. Keep the X tab open and in front while it scrolls. If you stop early, what came in is kept.

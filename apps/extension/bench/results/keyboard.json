@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-28T00:47:49.446Z",
+  "at": "2026-12-28T03:26:32.136Z",
   "summary": {
     "total": 23,
     "pass": 23,
@@ -12,139 +12,139 @@
       "group": "keyboard",
       "name": "skip link is the first Tab stop, is visible when focused, and moves focus into main",
       "status": "pass",
-      "ms": 376
+      "ms": 337
     },
     {
       "group": "keyboard",
       "name": "page title and a single status region",
       "status": "pass",
-      "ms": 192
+      "ms": 150
     },
     {
       "group": "keyboard",
       "name": "results are one Tab stop (roving tabindex); j and k move real focus",
       "status": "pass",
-      "ms": 1779
+      "ms": 1607
     },
     {
       "group": "keyboard",
       "name": "open a post: focus moves into the docked panel, Escape returns to the card",
       "status": "pass",
-      "ms": 1781
+      "ms": 1414
     },
     {
       "group": "keyboard",
       "name": "below 1280 px the panel is a modal that keeps Tab inside",
       "status": "pass",
-      "ms": 4940
+      "ms": 5506
     },
     {
       "group": "keyboard",
       "name": "Enter on a button inside a card activates the button, not the post",
       "status": "pass",
-      "ms": 1181
+      "ms": 1092
     },
     {
       "group": "keyboard",
       "name": "select 5 → toolbar within a few Tabs → archive → Ctrl+Z restores them and focus",
       "status": "pass",
-      "ms": 3819
+      "ms": 3405
     },
     {
       "group": "keyboard",
       "name": "palette: highlighted row is visible; a command returns focus to where it was",
       "status": "pass",
-      "ms": 5905
+      "ms": 5406
     },
     {
       "group": "keyboard",
       "name": "t opens the tag field; the first suggestion is highlighted; Enter picks; Esc steps out, then closes",
       "status": "pass",
-      "ms": 2876
+      "ms": 2908
     },
     {
       "group": "keyboard",
       "name": "the post panel opens without a ring on the author name; j / k do not draw one either",
       "status": "pass",
-      "ms": 1495
+      "ms": 1544
     },
     {
       "group": "keyboard",
       "name": "m opens the collection menu on its first item; \"New collection\" starts in the Name field",
       "status": "pass",
-      "ms": 2552
+      "ms": 2541
     },
     {
       "group": "keyboard",
       "name": "tag field: Enter adds what was typed, never a tag that merely contains it (\"ag\" on a post with #agents)",
       "status": "pass",
-      "ms": 4220
+      "ms": 4194
     },
     {
       "group": "keyboard",
       "name": "Ctrl+Z takes the \"Archived · Undo\" toast away with it (no Undo left that says \"Nothing to undo\")",
       "status": "pass",
-      "ms": 2744
+      "ms": 2763
     },
     {
       "group": "keyboard",
       "name": "changing screen moves focus to the new heading and renames the tab",
       "status": "pass",
-      "ms": 1865
+      "ms": 1679
     },
     {
       "group": "keyboard",
       "name": "checkbox tick is drawn only when checked; cards expose list semantics",
       "status": "pass",
-      "ms": 2079
+      "ms": 2152
     },
     {
       "group": "keyboard",
       "name": "list, table and gallery keep one Tab stop; the table header box is reachable; compact rows are 36px",
       "status": "pass",
-      "ms": 6258
+      "ms": 6450
     },
     {
       "group": "keyboard",
       "name": "single-key shortcuts can be turned off (arrows, Enter and Ctrl shortcuts keep working)",
       "status": "pass",
-      "ms": 5492
+      "ms": 5931
     },
     {
       "group": "keyboard",
       "name": "drawer at 720×450: focus moves in, is trapped, everything is reachable, Escape returns to the button",
       "status": "pass",
-      "ms": 6864
+      "ms": 6514
     },
     {
       "group": "keyboard",
       "name": "dialogs fit at 200% zoom: body scrolls, actions stay on screen",
       "status": "pass",
-      "ms": 9535
+      "ms": 10524
     },
     {
       "group": "keyboard",
       "name": "post panel at 720×450 and 360×640: header fits, focus is inside",
       "status": "pass",
-      "ms": 2945
+      "ms": 3262
     },
     {
       "group": "keyboard",
       "name": "the focused post is never under a bar: 320×256, 390×844 and 1440×900, with and without the bulk bar",
       "status": "pass",
-      "ms": 17318
+      "ms": 17263
     },
     {
       "group": "keyboard",
       "name": "removing the sample data leaves focus on the page heading, not on nothing",
       "status": "pass",
-      "ms": 690
+      "ms": 700
     },
     {
       "group": "keyboard",
       "name": "no stray page errors outside checks",
       "status": "pass",
-      "ms": 134
+      "ms": 154
     }
   ]
 }

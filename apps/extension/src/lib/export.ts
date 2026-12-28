@@ -1461,6 +1461,6 @@ function writeLibrary(posts: Bookmark[], collections: Collection[], categories: 
       changes.recall = changed([...mine.values()], take);
       recall = take.length;
     }
-    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: cols.put.length, recall, joinedNotes, removed: changes.dismissed.filter((c) => !isFolderMark(c.after.id)).length, changes };
+    return { bookmarks: incoming.size, added: incoming.size - existing.size, updated: existing.size, collections: changes.collections.length, recall, joinedNotes, removed: changes.dismissed.filter((c) => !isFolderMark(c.after.id)).length, changes };
   });
 }

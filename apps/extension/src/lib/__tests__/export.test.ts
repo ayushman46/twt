@@ -304,7 +304,7 @@ describe('backup import', () => {
   it('reports new and updated posts separately', async () => {
     await db.bookmarks.bulkPut([post('30', { note: 'mine' }), post('31')]);
     const r = await importJson(fileOf(backup()));
-    expect(r).toMatchObject({ bookmarks: 3, added: 1, updated: 2, collections: 2, recall: 0, settings: false });
+    expect(r).toMatchObject({ bookmarks: 3, added: 1, updated: 2, collections: 0, recall: 0, settings: false });
     expect((await db.bookmarks.get('30'))!.note).toBe('mine');
     const again = await importJson(fileOf(backup()));
     expect(again).toMatchObject({ added: 0, updated: 3 });

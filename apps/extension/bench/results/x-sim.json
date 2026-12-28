@@ -1,6 +1,6 @@
 {
   "suite": "x-sim",
-  "at": "2026-12-28T01:26:49.073Z",
+  "at": "2026-12-28T04:05:40.144Z",
   "summary": {
     "total": 35,
     "pass": 35,
@@ -13,7 +13,7 @@
       "group": "x-sim",
       "name": "the built extension installs and its service worker starts",
       "status": "pass",
-      "ms": 551,
+      "ms": 636,
       "data": {
         "extId": "ghiabbkkjfajihhcnfchhiboenhkaako"
       }
@@ -22,13 +22,13 @@
       "group": "x-sim",
       "name": "a new install lands on the Welcome screen with an empty library",
       "status": "pass",
-      "ms": 1374
+      "ms": 1471
     },
     {
       "group": "x-sim",
       "name": "the built pages are set in Geist at 16px, in English and Hindi",
       "status": "pass",
-      "ms": 556,
+      "ms": 578,
       "data": {
         "dashboard/en": {
           "family": "\"Geist Variable\", \"Indic UI\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Nirmala UI\", \"Noto Sans Devanagari\", \"Noto Sans Bengali\", \"Noto Sans Gurmukhi\", \"Noto Sans Gujarati\", \"Noto Sans Tamil\", \"Noto Sans Telugu\", \"Noto Sans Kannada\", \"Noto Sans Malayalam\", \"Kohinoor Devanagari\", \"Kohinoor Bangla\", \"Kohinoor Gujarati\", \"Kohinoor Telugu\", \"Tamil Sangam MN\", \"Kannada Sangam MN\", \"Malayalam Sangam MN\", \"Gurmukhi MN\", Mangal, Vrinda, Raavi, Shruti, Latha, Gautami, Tunga, Kartika, sans-serif, \"Segoe UI Emoji\", \"Apple Color Emoji\", \"Noto Color Emoji\"",
@@ -56,7 +56,7 @@
       "group": "x-sim",
       "name": "before the agreement nothing from X is kept: no posts, no account, no sync",
       "status": "pass",
-      "ms": 5429,
+      "ms": 5448,
       "data": {
         "requestsOnX": 6,
         "stored": [
@@ -71,7 +71,7 @@
       "group": "x-sim",
       "name": "first import interrupted (X tab closed): shown as interrupted with \"Resume import\", never as synced",
       "status": "pass",
-      "ms": 3095,
+      "ms": 3184,
       "data": {
         "imported": 20,
         "of": 87,
@@ -82,7 +82,7 @@
       "group": "x-sim",
       "name": "Sync during an unfinished import is forced to a full import",
       "status": "pass",
-      "ms": 468,
+      "ms": 465,
       "data": {
         "xTabs": 1
       }
@@ -91,7 +91,7 @@
       "group": "x-sim",
       "name": "Resume import: paused while the X tab is hidden, then finishes with every bookmark and leaves Welcome",
       "status": "pass",
-      "ms": 18396,
+      "ms": 18326,
       "data": {
         "stored": 87,
         "helped": "this tab",
@@ -106,25 +106,25 @@
       "group": "x-sim",
       "name": "\"See N new bookmarks\" opens the whole library with the search cleared",
       "status": "pass",
-      "ms": 398
+      "ms": 400
     },
     {
       "group": "x-sim",
       "name": "opening the same \"new bookmarks\" link again clears what was typed and sorted since",
       "status": "pass",
-      "ms": 1901
+      "ms": 1530
     },
     {
       "group": "x-sim",
       "name": "synced posts keep their content, media, quotes, cards and bookmark order",
       "status": "pass",
-      "ms": 132
+      "ms": 136
     },
     {
       "group": "x-sim",
       "name": "posts are auto-sorted into the right categories (incl. Hindi and Hinglish)",
       "status": "pass",
-      "ms": 143,
+      "ms": 144,
       "data": {
         "accuracy": "100.0%",
         "misses": []
@@ -134,13 +134,13 @@
       "group": "x-sim",
       "name": "the dashboard library shows the synced posts",
       "status": "pass",
-      "ms": 143
+      "ms": 138
     },
     {
       "group": "x-sim",
       "name": "quick sync adds only the new posts and stops early",
       "status": "pass",
-      "ms": 1445,
+      "ms": 1433,
       "data": {
         "added": 5,
         "pages": 2,
@@ -159,7 +159,7 @@
       "group": "x-sim",
       "name": "a quick sync cut short leaves no gap: the next one gets the rest before it says \"synced\"",
       "status": "pass",
-      "ms": 7750,
+      "ms": 7700,
       "data": {
         "left": 60,
         "stored": 192,
@@ -170,7 +170,7 @@
       "group": "x-sim",
       "name": "scrolling the bookmarks page by hand first leaves no gap either",
       "status": "pass",
-      "ms": 4131,
+      "ms": 4165,
       "data": {
         "byHand": 40,
         "stored": 272,
@@ -181,7 +181,7 @@
       "group": "x-sim",
       "name": "X in Hindi limits requests: the sync waits as long as X asks, then finishes",
       "status": "pass",
-      "ms": 15556,
+      "ms": 15589,
       "data": {
         "stored": 352,
         "seconds": 15,
@@ -192,7 +192,7 @@
       "group": "x-sim",
       "name": "a post removed from twtdash stays removed on sync, and comes back with Full resync",
       "status": "pass",
-      "ms": 26018,
+      "ms": 25973,
       "data": {
         "stored": 352,
         "quickPages": 2
@@ -202,7 +202,7 @@
       "group": "x-sim",
       "name": "bookmarking a post on X saves it to twtdash instantly",
       "status": "pass",
-      "ms": 1304,
+      "ms": 1298,
       "data": {
         "category": "design"
       }
@@ -211,13 +211,13 @@
       "group": "x-sim",
       "name": "removing the bookmark on X removes it from twtdash",
       "status": "pass",
-      "ms": 613
+      "ms": 631
     },
     {
       "group": "x-sim",
       "name": "un-bookmarking on X keeps posts the user tagged, noted, starred or put in a collection",
       "status": "pass",
-      "ms": 2675,
+      "ms": 2624,
       "data": {
         "kept": [
           "a tag",
@@ -241,19 +241,19 @@
       "group": "x-sim",
       "name": "after logging in on the X tab the sync starts by itself, and the failure is gone",
       "status": "pass",
-      "ms": 2657
+      "ms": 2659
     },
     {
       "group": "x-sim",
       "name": "the toolbar popup shows the synced library",
       "status": "pass",
-      "ms": 275
+      "ms": 286
     },
     {
       "group": "x-sim",
       "name": "looking at one’s likes on X saves nothing; \"Import likes\" does, and keeps bookmark dates",
       "status": "pass",
-      "ms": 20638,
+      "ms": 20685,
       "data": {
         "likes": 30
       }
@@ -262,25 +262,25 @@
       "group": "x-sim",
       "name": "an X bookmark folder becomes one collection with its posts",
       "status": "pass",
-      "ms": 759
+      "ms": 758
     },
     {
       "group": "x-sim",
       "name": "an un-bookmark or a bookmark that X refuses changes nothing in twtdash",
       "status": "pass",
-      "ms": 2865
+      "ms": 2915
     },
     {
       "group": "x-sim",
       "name": "messages forged by a script on x.com cannot store broken posts or foreign addresses",
       "status": "pass",
-      "ms": 2431
+      "ms": 2433
     },
     {
       "group": "x-sim",
       "name": "\"Delete everything\" during a sync: nothing comes back, however slow X answers",
       "status": "pass",
-      "ms": 26999,
+      "ms": 31130,
       "data": {
         "tries": [
           600,
@@ -294,7 +294,7 @@
       "group": "x-sim",
       "name": "nor from a bookmarks page that is open without a sync; and a new sync brings every post",
       "status": "pass",
-      "ms": 30925,
+      "ms": 30937,
       "data": {
         "stored": 352
       }
@@ -303,7 +303,7 @@
       "group": "x-sim",
       "name": "an X account without bookmarks: Welcome, the card and the popup say so and offer the likes",
       "status": "pass",
-      "ms": 9884,
+      "ms": 9865,
       "data": {
         "card": "No bookmarks found on X | Bookmark something on X and it will appear in twtdash. | Import likes instead | Close tab | ×"
       }
@@ -312,13 +312,13 @@
       "group": "x-sim",
       "name": "no likes on X either, before any bookmarks were read: a message says so, and the first import stays the button",
       "status": "pass",
-      "ms": 18244
+      "ms": 18242
     },
     {
       "group": "x-sim",
       "name": "logged out before the first import: nothing starts after 16 minutes, after Stop, or for a login in another tab",
       "status": "pass",
-      "ms": 6122,
+      "ms": 6182,
       "data": {
         "samples": 64
       }
@@ -327,7 +327,7 @@
       "group": "x-sim",
       "name": "Welcome, \"Log in to X\", log in: the posts arrive with no other click, and the sample posts make way",
       "status": "pass",
-      "ms": 30154,
+      "ms": 30229,
       "data": {
         "stored": 353,
         "samplesLeft": 1
@@ -337,7 +337,7 @@
       "group": "x-sim",
       "name": "no errors in the service worker, dashboard, popup or on x.com",
       "status": "pass",
-      "ms": 191
+      "ms": 192
     }
   ],
   "errors": []
